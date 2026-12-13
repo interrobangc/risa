@@ -45,8 +45,9 @@ export function noindexTemp(env = process.env, base = tmpdir()) {
 }
 
 export default async function setup() {
-  // No git repository or job variable reaches a worker or anything the setup runs: under
-  // `git bisect run` or a hook, a fixture's git would write the caller's repo (RISA-3564).
+  // No git repository, job or check variable reaches a worker or anything the setup runs:
+  // under `git bisect run` or a hook, a fixture's git would write the caller's repo
+  // (RISA-3564), and under a check, a fixture's lease take beats into its lease-wait (RISA-3610).
   dropCallerRepoVars(process.env);
   checkGit();
   noindexTemp();

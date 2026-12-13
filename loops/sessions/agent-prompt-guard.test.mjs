@@ -28,4 +28,12 @@ describe("promptRefusal", () => {
       promptRefusal(long),
     ]).toEqual([null, null]);
   });
+
+  it("passes Markdown that only quotes a read, and still refuses one in prose or alone on its line (RISA-3680)", () => {
+    const fenced = "Do slice 3.\n\n```bash\nrisa check $(cat x)\n```\n\nThen hand off.";
+    const span = "Do slice 3: never pass `cat x` as a prompt.";
+    expect([promptRefusal(fenced), promptRefusal(span)]).toEqual([null, null]);
+    const refused = ["Do slice 3: $(cat x.md)", "Do slice 3.\n  `cat /tmp/p.md`  \nThanks."];
+    expect(refused.filter((p) => promptRefusal(p) === null)).toEqual([]);
+  });
 });

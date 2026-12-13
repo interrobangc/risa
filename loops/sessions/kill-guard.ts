@@ -16,6 +16,12 @@ import { isMain } from "../shared/is-main.mjs";
 export interface Stage {
   words: string[];
   subs: string[];
+  /** Whether a heredoc (`<<`) on its stdin feeds it (stdin-guard.ts reads it; its word and body are dropped). */
+  heredoc?: boolean;
+  /** The indexes in subs of its `>( … )` process substitutions, whose command reads what the stage writes (stdin-guard.ts reads it). */
+  outputs?: number[];
+  /** The indexes in subs of its `( … )` groups, the rest being substitutions (stdin-guard.ts reads it). */
+  groups?: number[];
 }
 
 /** The commands that kill by pattern, refused wherever they stand. */
@@ -144,12 +150,20 @@ export function parse(command: string): Stage[][] {
       inWord = true;
       i++;
     } else if (!quote && ch === "<" && next === "<" && command[i + 2] !== "<") {
+      // A digit word joined to it is its file descriptor (`3<<EOF`), not a word of the command.
+      const fd = inWord && /^\d+$/.test(word) ? word : "";
+      if (fd) {
+        word = "";
+        inWord = false;
+      }
       endWord();
       const doc = heredocWord(command, i + 2);
       heredocs.push(doc);
+      if (fd === "" || fd === "0") stage.heredoc = true;
       i = doc.end - 1;
     } else if ((ch === "$" || ch === "<" || ch === ">") && next === "(") {
       const end = closeParen(command, i + 2);
+      if (ch === ">") (stage.outputs ??= []).push(stage.subs.length);
       stage.subs.push(command.slice(i + 2, end));
       word += PLACEHOLDER;
       inWord = true;
@@ -174,6 +188,7 @@ export function parse(command: string): Stage[][] {
       i = stop;
     } else if (ch === "(" && !inWord) {
       const end = closeParen(command, i + 1);
+      (stage.groups ??= []).push(stage.subs.length);
       stage.subs.push(command.slice(i + 1, end));
       i = end;
     } else if (ch === "#" && !inWord) {
@@ -186,7 +201,7 @@ export function parse(command: string): Stage[][] {
         for (const doc of heredocs) i = heredocEnd(command, i + 1, doc.delim, doc.dash);
         heredocs = [];
       } else if (ch !== ";") i++;
-    } else if (ch === "&" && next !== ">" && command[i - 1] !== ">") endPipeline();
+    } else if (ch === "&" && next !== ">" && command[i - 1] !== ">" && command[i - 1] !== "<") endPipeline();
     else if (ch === " " || ch === "\t") endWord();
     else {
       word += ch;

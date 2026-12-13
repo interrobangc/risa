@@ -731,6 +731,13 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       expect(r).toMatchObject({ status: 0, count: 3, ran: [] });
       expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([...unit].sort());
       expect(existsSync(`${listed}.hook`)).toBe(true);
+      // a quick check on the slice branch counts the same (RISA-3693: it counted every test)
+      rmSync(`${listed}.hook`);
+      rmSync(listed);
+      const quick = on("part/t/8", ["--files", "quick", base, "0"], { RISA_CHECK_FILES_LIST: listed });
+      expect(quick).toMatchObject({ status: 0, count: 3, ran: [] });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([...unit].sort());
+      expect(existsSync(`${listed}.hook`)).toBe(true);
       // a prd branch's quick check and a full check: every tracked test, as now
       expect(on("topic/v", ["--files", "quick", base, "0"]).count).toBe(all);
       expect(on("part/t/8", ["--files", "full", base, "0"]).count).toBe(all);
@@ -1879,5 +1886,70 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     });
     expect(r.status, r.err).toBe(0);
     expect(r.failed).toEqual([]);
+  });
+});
+
+// RISA-3661: a fix that `git mv`s the Check test left the plan naming the old path, and
+// the check ran a file that was gone. An absent entry the slice's diff renames is followed.
+describe("a Check test the slice moved (RISA-3661)", () => {
+  const PLAN =
+    "# T plan\n\n## Slice 11: moves its test\n\nStack: no · Reads: a · Tests: unit · Check: old/a.test.mjs\n\n" +
+    "## Slice 12: a test not yet written\n\nStack: no · Reads: a · Tests: unit · Check: old/never.test.mjs\n";
+  let dir, base;
+  const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    dir = join(root, "moved");
+    makeRepo(dir, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "old/a.test.mjs": "// a's test\n// its cases\n",
+        "src/m.mjs": "export const m = 1;\n",
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(
+      join(dir, "risa.json"),
+      JSON.stringify({ ...cfg, commands: { ...commands, staticCheck: "true", testFile: "echo test file:" } }),
+    );
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/11", base);
+    mkdirSync(join(dir, "new"));
+    git("mv", "old/a.test.mjs", "new/a.test.mjs");
+    git("commit", "-qm", "slice 11");
+    git("checkout", "-q", "-B", "part/t/12", base);
+    writeFileSync(join(dir, "src/m.mjs"), "export const m = 2;\n");
+    git("commit", "-qam", "slice 12");
+  });
+  const on = (/** @type {number} */ n, /** @type {string[]} */ args, extra = {}) => {
+    git("checkout", "-q", `part/t/${n}`);
+    return hook([...args, base, "0"], extra, dir, dir);
+  };
+
+  it("runs and counts the moved test at its new path, naming both", () => {
+    const r = on(11, ["slice"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.testFile).toEqual(["new/a.test.mjs"]);
+    expect(named(r.err)).toEqual(["old/a.test.mjs", "new/a.test.mjs"]);
+    const listed = join(root, "files-list-11");
+    try {
+      expect(on(11, ["--files", "slice"], { RISA_CHECK_FILES_LIST: listed }).count).toBe(1);
+      expect(readFileSync(listed, "utf8").trim()).toBe("new/a.test.mjs");
+    } finally {
+      rmSync(listed, { force: true });
+    }
+  });
+
+  it("counts an absent Check test the diff doesn't rename as the one named", () => {
+    const listed = join(root, "files-list-12");
+    try {
+      expect(on(12, ["--files", "slice"], { RISA_CHECK_FILES_LIST: listed }).count).toBe(1);
+      expect(readFileSync(listed, "utf8").trim()).toBe("old/never.test.mjs");
+    } finally {
+      rmSync(listed, { force: true });
+    }
   });
 });

@@ -403,10 +403,15 @@ process.exit(Number(process.env.STUB_RC));
     expect(r.stderr).not.toMatch(/review \S+ --wait/);
   });
 
+  // Codex's verdict stale (clean on dev, not carried): a waiting one would wait for Codex
+  // inside the landing (RISA-3763).
   it("keeps Codex as a standing row's gate", async (context) => {
-    const { expect, tipOf, record, landOn } = gate(context);
+    const { expect, git, tipOf, record, landOn } = gate(context);
     record("go", tipOf());
-    const r = await landOn([], { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) });
+    const r = await landOn([], {
+      PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }),
+      ...codexClean(git("rev-parse", "dev")),
+    });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
   });

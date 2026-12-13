@@ -90,6 +90,20 @@ beforeAll(async () => {
     sentAt: "2026-12-02T10:05:00Z",
     inReplyTo: "g2",
   });
+  // A loop of replies (c1 and c2 answer each other) and a row answering itself.
+  for (const [id, parent] of [
+    ["c1", "c2"],
+    ["c2", "c1"],
+    ["s1", "s1"],
+  ])
+    await file({
+      id,
+      from: from("sample", "prd-a"),
+      to: "other",
+      text: `loop ${id}`,
+      sentAt: "2026-12-03T10:00:00Z",
+      inReplyTo: parent,
+    });
 }, scaledWait(60_000));
 afterAll(async () => {
   await db?.end();
@@ -114,6 +128,17 @@ describe("message --thread", () => {
     const out = (await lines("g3")).split("\n");
     expect(out[0]).toBe("first message gone is not on the hub");
     expect(out.slice(1).map((l) => l.match(/orphan reply|orphan/)?.[0])).toEqual(["orphan", "orphan reply"]);
+  });
+
+  it("ends the walk of a loop of replies, returning its rows with no missing first message", async () => {
+    const texts = (/** @type {any} */ r) => r.rows.map((/** @type {any} */ x) => x.record.text).sort();
+    const loop = await hub("messages.thread", { id: "c1" });
+    expect(texts(loop)).toEqual(["loop c1", "loop c2"]);
+    expect(loop.missing).toBeNull();
+    const self = await hub("messages.thread", { id: "s1" });
+    expect(texts(self)).toEqual(["loop s1"]);
+    expect(self.missing).toBeNull();
+    expect(await lines("c2")).not.toContain("not on the hub");
   });
 
   it("resolves a mailbox id to its hub id", async () => {
