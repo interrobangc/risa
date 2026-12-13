@@ -28,7 +28,9 @@
 //       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
 //       reason on stderr on a refusal, then a line `refusal-code: <code>` (RefusalCode) for
 //       callers that branch on which refusal fired (RISA-3015); 3 (CARD_EXIT) on a card
-//       refusal, 2 on a usage or read failure.
+//       refusal, 2 on a usage or read failure. A check whose finish would change nothing
+//       (no draft, no card, no plans leak to judge) ends its stdout with IDLE_LINE, so
+//       land.sh starts no second process for it (RISA-3465).
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.mjs markPlanStart).
 // The skeptic dir is --skeptic-dir, else skeptics.mjs's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
@@ -106,6 +108,9 @@ export type DraftRefusal = "draft-redesign" | "draft-no-verdict";
 /** Any non-card refusal's code: a draft's, no registry row and no branch, or plan files leaked. */
 export type RefusalCode = DraftRefusal | "no-row" | "plans-leak";
 
+/** A check's last stdout line when the finish would change nothing (FinishResult's idle). */
+export const IDLE_LINE = "finish: nothing to change";
+
 /** The CLI's stderr line naming a refusal's code (after the reason). */
 export const REFUSAL_CODE_PREFIX = "refusal-code: ";
 
@@ -115,6 +120,8 @@ export type FinishResult = {
   cleared?: boolean;
   verdict?: Record<string, any> | null;
   card?: Record<string, any> | null;
+  /** A check's: the finish would change nothing (no draft, no card, no leak to judge), so it needn't run (RISA-3465). */
+  idle?: boolean;
   reason?: string;
   code?: RefusalCode;
   cause?: "card";
@@ -145,7 +152,8 @@ export function finishPlan({
   const row = rows().find((r) => r.topic === topic) ?? null;
   if (!row && !branch)
     return { ok: false, code: "no-row", reason: `${topic} has no registry row and no plan branch` };
-  if (branch && planningStore(config) && home() === "store") {
+  const leakJudged = Boolean(branch && planningStore(config) && home() === "store");
+  if (leakJudged) {
     const leaked = plansLeak(repo, trunk, branch, config.paths.plans);
     if (leaked.length)
       return {
@@ -211,7 +219,14 @@ export function finishPlan({
       throw e;
     }
   }
-  if (check) return { ok: true, cleared: false, verdict, card: card?.ask ?? null };
+  if (check)
+    return {
+      ok: true,
+      cleared: false,
+      verdict,
+      card: card?.ask ?? null,
+      idle: !draft && !card && !leakJudged,
+    };
   if (card) {
     try {
       const stamped: { ok: boolean; reason?: string } = stampCard(card.dir, card.ask, { topic, now });
@@ -275,6 +290,7 @@ function main(argv: string[]) {
     console.log(`${topic}'s plan: skeptic ${result.verdict.id} said ${result.verdict.verdict}`);
   if (result.card) console.log(`${topic}'s card: ${result.card.id}`);
   if (result.cleared) console.log(`${topic}: no longer a draft in the PRD registry`);
+  if (result.idle) console.log(IDLE_LINE);
   return 0;
 }
 

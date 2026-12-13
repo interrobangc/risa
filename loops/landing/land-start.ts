@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// A landing's start in one process (RISA-3465): land.sh asked four Node processes for it,
+// one each: the skeptic records' folder (asks/card-section.mjs skepticDir), the run log's
+// land-start line (run-log.mjs), the branch's retry signal (land-retry.ts signalRetries)
+// and whether the landing queue is live (land-queue-wait.ts queueLive).
+//
+//   node landing/land-start.ts --main <main checkout> --branch <b> --path <p> --log <run log> [--resume]
+//       the skeptic folder on its first line, then 1 when the queue is live (empty when
+//       it isn't, or with --resume, which reads no queue), then the retry signal's lines.
+//       Exit 2, nothing logged, when the skeptic folder can't be read; past that it never
+//       fails: the log line and the signal are signals, and a queue it can't read isn't live.
+import { parseArgs } from "node:util";
+
+import { skepticDir } from "../asks/card-section.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { signalRetries } from "./land-retry.ts";
+import { queueLive } from "./land-queue-wait.ts";
+import { appendEvent } from "./run-log.mjs";
+
+/** The start's lines, or null when the skeptic folder can't be read. */
+export function landStart(
+  {
+    main,
+    branch,
+    path,
+    log,
+    resume,
+  }: { main: string; branch: string; path: string; log: string; resume: boolean },
+  env: NodeJS.ProcessEnv = process.env,
+): string[] | null {
+  let dir: string;
+  try {
+    dir = skepticDir(main, env);
+  } catch {
+    return null;
+  }
+  appendEvent(log, "land-start", { branch, path });
+  const signal = signalRetries(branch, { env: { ...env, RISA_RUN_LOG: log } });
+  let live = false;
+  if (!resume) {
+    try {
+      live = queueLive({ env });
+    } catch {
+      // fallback: a queue that can't be read isn't live
+    }
+  }
+  return [dir, live ? "1" : "", ...(signal?.lines ?? [])];
+}
+
+if (isMain(import.meta.url)) {
+  const { values } = parseArgs({
+    options: {
+      main: { type: "string" },
+      branch: { type: "string" },
+      path: { type: "string" },
+      log: { type: "string" },
+      resume: { type: "boolean" },
+    },
+  });
+  const lines =
+    values.main && values.branch
+      ? landStart({
+          main: values.main,
+          branch: values.branch,
+          path: values.path ?? "",
+          log: values.log ?? "",
+          resume: values.resume ?? false,
+        })
+      : null;
+  if (!lines) process.exit(2);
+  process.stdout.write(lines.map((l) => `${l}\n`).join(""));
+}

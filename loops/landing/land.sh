@@ -249,9 +249,6 @@ queue_leave() {
   return 0
 }
 ci_bin="$(cd "$(dirname "$0")/../.." && pwd)/ci/ci.mjs"
-# The skeptic records' folder, from its one source: card-section.mjs's skepticDir (RISA-3128).
-skeptic_dir=$(node --input-type=module -e 'const [, f, m] = process.argv; console.log((await import(f)).skepticDir(m))' \
-  "$land_here/../asks/card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
 while (($#)); do
   case $1 in
     -m) msg=${2:?-m "subject"}; shift 2 ;;
@@ -401,15 +398,24 @@ journal_step() {
 # journal_note key=value… → add fields to the step in hand (no kill seam).
 journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/null || true; }
 journal_drop() { rm -f "$journal" "$journal_body"; }
-run_log land-start "branch=$branch" "path=$path"
+# The landing's start, one process (landing/land-start.ts, RISA-3465): the skeptic records'
+# folder, from its one source (card-section.mjs's skepticDir, RISA-3128); the run log's
+# land-start line; the branch's retry signal (land-retry.ts: two or more failed attempts
+# since its last landing report land-retry:<step>; a signal never fails or stops a
+# landing); and whether the landing queue is live (land-queue-wait.ts queueLive, no queue
+# call), read unless this is a resume.
+start_out=$(node "$land_here/land-start.ts" --main "$main" --branch "$branch" --path "$path" \
+  --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" ${resume:+--resume} </dev/null 2>/dev/null) ||
+  { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
+{ IFS= read -r skeptic_dir; IFS= read -r queue_live; start_lines=$(cat); } <<< "$start_out" || true
+unset start_out
 trap land_log_end EXIT
+[[ -z $start_lines ]] || printf '%s\n' "$start_lines"
 # land_signal ARGS… → landing/land-retry.ts on this run log (a signal: it never fails or stops
-# a landing). retries: two or more failed attempts since the branch's last landing
-# report land-retry:<step>; rescue land-resume: a third --resume in 7 days reports.
+# a landing). rescue land-resume: a third --resume in 7 days reports.
 land_signal() {
   RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.ts" "$@" </dev/null 2>/dev/null || true
 }
-land_signal retries "$branch"
 # read_queue_live → whether the landing queue is live (landing/land-queue-wait.ts queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
 # owed (finish_from's dev-sync), and makes no other queue call.
@@ -419,7 +425,6 @@ read_queue_live() {
     queue_live=1
   fi
 }
-[[ -n $resume ]] || read_queue_live
 
 # A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
@@ -537,6 +542,9 @@ land_sync() {
 # refusal there would leave a cut-off landing, and a skip would miss the report.
 land_fence() {
   local rc=0 line skip
+  # It passes any other branch with no hub call (plan/ and hotfix/ are never claimed):
+  # no process for it (RISA-3465).
+  [[ $branch == "$prd_prefix"* ]] || return 0
   # Its retries' lines (a hub that doesn't answer yet) go to stderr as they come.
   line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main") || rc=$?
   ((rc)) || return 0
@@ -553,10 +561,14 @@ land_fence() {
 # as the landing sees it (drift_ref), in the project's paths.migrations (else its
 # default): a migration the branch adds must number above every one there. A clash
 # refuses with its lines and the next free number; --force never skips it. Run beside
-# the last land_fence, so the queue's go comes after it.
+# the last land_fence, so the queue's go comes after it. A branch that adds no file
+# under the folder can't clash: no process for it (RISA-3465; the folder's default is
+# land-migrations.ts's DEFAULT_MIGRATIONS).
 land_migrations() {
   local rc=0 out dir
   dir=$(config_get paths.migrations 2>/dev/null || true)
+  out=$(git -C "$main" diff --diff-filter=A --name-only "$drift_ref...$branch" -- "$(m=${dir:-db/migrations} && echo "${m%/}")/" 2>/dev/null) || out=x
+  [[ -n $out ]] || return 0
   out=$(node "$land_here/land-migrations.ts" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
   ((rc)) || return 0
   refuse_cause=precondition
@@ -605,14 +617,24 @@ taken_lists_moved() {
 # judge_drift → judge_unsynced when the trunk drifted (trunk_drift); with no
 # drift but a CI list the branch took and the trunk changed again
 # (taken_lists_moved), resync_why: only a sync lands it.
+# A trunk and tip it judged clean already (drift_clean: both shas) aren't judged again:
+# the same two commits get the same answer (RISA-3465).
+drift_clean=""
+# REFS, when given, is that read (`<trunk sha> <tip sha>`) made just before; drift_refs
+# keeps the last read.
+drift_refs=""
 judge_drift() {
-  local taken
+  local taken refs=${1:-}
+  [[ -n $refs ]] || refs=$(git -C "$main" rev-parse "$drift_ref" "$branch" 2>/dev/null | paste -sd ' ' -) || refs=""
+  drift_refs=$refs
+  [[ -z $refs || $refs != "$drift_clean" ]] || return 0
   if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
     judge_unsynced
     return 0
   fi
   taken=$(taken_lists_moved)
   [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
+  [[ -n $taken ]] || drift_clean=$refs
 }
 # code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
 # no registry or no row, as asks/skeptic.ts's gate reads them) or unread (code_row_why).
@@ -658,7 +680,10 @@ if [[ -z $resume ]]; then
   }
   # A store topic's planner works in a checkout detached at the trunk: with no plan
   # branch, land finishes the plan in the store (its pulled copy saved) and stops.
-  if ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
+  # The main checkout's git dir and the ref its HEAD is on, read with the branch in one
+  # call (RISA-3465); a call that fails reads the branch alone first, as before.
+  pre=$(git -C "$main" rev-parse --absolute-git-dir --symbolic-full-name HEAD "$branch" 2>/dev/null) || pre=""
+  if [[ -z $pre ]] && ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
     [[ -n $planning && $branch == "$plan_prefix"* ]] || { refuse_cause=precondition; die "no branch $branch"; }
     if [[ -d $dir ]]; then
       saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
@@ -671,8 +696,10 @@ if [[ -z $resume ]]; then
     echo "$topic: plan finished in the store"
     exit 0
   fi
-  [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
-  [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || {
+  [[ -n $pre ]] || pre=$(git -C "$main" rev-parse --absolute-git-dir --symbolic-full-name HEAD 2>/dev/null) || pre=""
+  { read -r main_git_dir; read -r main_head; } <<< "$pre" || true
+  [[ $main_head == "refs/heads/$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
+  [[ ! -e $main_git_dir/MERGE_HEAD ]] || {
     refuse_cause=precondition
     die "the main checkout is in the middle of a merge"
   }
@@ -696,8 +723,13 @@ if [[ -z $resume ]]; then
     refuse_cause=precondition
     die "nothing to land: $branch has no commits that $drift_ref lacks"
   }
-  # A plan's finish refuses early; it clears the row's draft just before the merge.
-  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch" --check > /dev/null
+  # A plan's finish refuses early; it clears the row's draft just before the merge. A
+  # check that finds nothing to change (plan-finish.ts's IDLE_LINE) needs no finish.
+  plan_idle=""
+  if [[ $branch == "$plan_prefix"* ]]; then
+    plan_check=$(plan_finish --branch "$branch" --check)
+    [[ ${plan_check##*$'\n'} != "finish: nothing to change" ]] || plan_idle=1
+  fi
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
@@ -1062,11 +1094,22 @@ trunk_needs_sync() {
 # at the tip and clean, refuses; red refuses as a red gate does (exit 5).
 context_map=docs/context-map.json
 context_checked=""
+# Its read of the trunk and the tip (context_refs) is the drift check's after a run_gate
+# with no gate (judge_drift's REFS); the landing's changed files are read again only
+# when either moved since (changed_refs, RISA-3465).
+context_refs=""
 context_gate() {
-  local tip changed out
-  tip=$(git -C "$main" rev-parse "$branch")
+  local tip changed out refs
+  refs=$(git -C "$main" rev-parse "$drift_ref" "$branch" 2>/dev/null | paste -sd ' ' -) || refs=""
+  context_refs=$refs
+  tip=${refs#* }
+  [[ -n $refs ]] || tip=$(git -C "$main" rev-parse "$branch")
   [[ $tip != "$context_checked" ]] || return 0
-  changed=$(git -C "$main" diff --name-only "$drift_ref...$branch") || {
+  if [[ -n $refs && $refs == "${changed_refs:-}" ]]; then
+    changed=$landing_changed
+  else
+    changed=$(git -C "$main" diff --name-only "$drift_ref...$branch")
+  fi || {
     refuse_cause=ci
     die "couldn't read $branch's changed files for the context check: nothing landed"
   }
@@ -1076,6 +1119,7 @@ context_gate() {
     refuse_cause=ci
     die "$branch changes $context_map, whose context check runs in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
   }
+  context_refs=""
   out=$(cd "$dir" && node loops/context-map.mjs --check 2>&1) || {
     refuse_cause=ci
     echo "$out" >&2
@@ -1357,7 +1401,8 @@ gate_then_unsynced() {
       gate_rerun=""
       continue
     fi
-    if [[ -z $resync_why && -z $unsynced ]]; then judge_drift; fi
+    # With no gate run, the context gate's read of the trunk and the tip is this one's.
+    if [[ -z $resync_why && -z $unsynced ]]; then judge_drift "$([[ -n $tier ]] || echo "$context_refs")"; fi
     [[ -n $resync_why ]] || land_unsynced
     [[ -n $resync_why ]] || return 0
     land_sync "$resync_why"
@@ -1658,13 +1703,15 @@ hot_line() {
 push_local_landing() {
   local machine
   if (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk"))"
+    pushed_short=$(git -C "$main" rev-parse --short "refs/heads/$trunk")
+    echo "pushed $trunk to origin ($pushed_short)"
     return 0
   fi
   echo "origin refused the push of $trunk: dev-sync, then one push more"
   if (dev_sync "$branch") &&
     (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync"
+    pushed_short=$(git -C "$main" rev-parse --short "refs/heads/$trunk")
+    echo "pushed $trunk to origin ($pushed_short) after dev-sync"
     return 0
   fi
   local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
@@ -1684,7 +1731,13 @@ if [[ -z $resume ]]; then
   want_to_test=""
   if [[ $branch != "$plan_prefix"* ]] && ! docs_only "$drift_ref" "$branch"; then want_to_test=1; fi
   changed=$(git -C "$main" diff --name-only "$drift_ref...$branch")
-  commits=$(git -C "$main" log --first-parent --format='- %s (`%h`)' "$drift_ref..$branch" | grep -vE "\): merge (origin/)?$trunk( |\$)" | head -30 || true)
+  # The drift check's read of the trunk and the tip just before, if any: the context
+  # gate reads these files again only when either has moved since (RISA-3465).
+  changed_refs=$drift_refs landing_changed=$changed
+  # The to-test file's commits: read only for a landing that writes one (render_to_test).
+  commits=""
+  [[ -z $want_to_test ]] ||
+    commits=$(git -C "$main" log --first-parent --format='- %s (`%h`)' "$drift_ref..$branch" | grep -vE "\): merge (origin/)?$trunk( |\$)" | head -30 || true)
 fi
 checkline=${checkline:-}
 # try_lines → the to-test file's "What to try" bullets (no "- "). A diff that is
@@ -1846,6 +1899,18 @@ landed_sha() {
     git -C "$main" rev-parse "$trunk"
   fi
 }
+# landed_facts → for the install and the restart, one read (RISA-3465): landed_at, the
+# landed commit (landed_sha's), and the main checkout's HEAD: head_at, its commit, and
+# head_ref, the ref it is on (HEAD when detached). Unread: landed_at is landed_sha's.
+landed_at="" head_at="" head_ref=""
+landed_facts() {
+  local out="" ref=$trunk
+  [[ $path != pr ]] || ref=origin/$trunk
+  out=$(git -C "$main" rev-parse "$ref" HEAD --symbolic-full-name HEAD 2>/dev/null) ||
+    { [[ $ref != "$trunk" ]] && out=$(git -C "$main" rev-parse "$trunk" HEAD --symbolic-full-name HEAD 2>/dev/null); } || out=""
+  { read -r landed_at; read -r head_at; read -r head_ref; } <<< "$out" || true
+  [[ -n $landed_at ]] || landed_at=$(landed_sha 2>/dev/null) || landed_at=""
+}
 # landing_session → the session a landing's notices come from.
 landing_session() {
   case $branch in
@@ -1876,7 +1941,7 @@ post_notice() {
 # install_main → main_install (lib.sh) after a landing; when it couldn't install,
 # a notice for the dev keeper. Never fails the landing.
 install_main() {
-  main_install "$(landed_sha)" "$changed" && return 0
+  main_install "$landed_at" "$changed" && return 0
   post_notice "dependencies changed in $topic's landing; the main checkout needs its install by hand: $install_why" &&
     echo "notice posted for the dev keeper: the main checkout's install" ||
     echo "warning: couldn't post the install notice (ignored)" >&2
@@ -1888,11 +1953,11 @@ install_main() {
 # a notice naming why, posted only when some service opts in. Never fails the
 # landing; a resume asks again, and the later request replaces the first.
 restart_services() {
-  local sha off=""
-  sha=$(landed_sha) || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
-  if [[ $(git -C "$main" branch --show-current 2>/dev/null) != "$trunk" ]]; then
+  local sha=$landed_at off=""
+  [[ -n $sha ]] || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
+  if [[ $head_ref != "refs/heads/$trunk" ]]; then
     off="isn't on $trunk"
-  elif ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+  elif [[ $sha != "$head_at" ]] && ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
   RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../config/service-landed.ts" request \
@@ -1970,8 +2035,13 @@ mark_landed() {
 }
 # closing_items → the ids (comma-separated) of the items this landing closes: the
 # topic's items marked done (ready), read before the merge makes them landed.
+# A local landing whose merge can't hold the list (neither the main checkout nor the
+# branch's changes have it) has no line to drop: no read (RISA-3465).
 closing_items() {
-  [[ -n $(config_get paths.quarantine 2>/dev/null || true) ]] || return 0
+  local list
+  list=$(config_get paths.quarantine 2>/dev/null || true)
+  [[ -n $list ]] || return 0
+  [[ $path != local || -e $main/$list ]] || grep -qxF "$list" <<< "$changed" || return 0
   backlog_run list --all --prd "$topic" --json 2>/dev/null | node -e '
     let items = []; try { items = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {}
     console.log(items.filter((i) => i.status === "ready").map((i) => i.id).join(","));
@@ -2131,28 +2201,50 @@ next_steps() {
 journal_start() {
   render_to_test "${url:-}"
   closing=$(closing_items)
-  journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
+  journal_step "$1" "branch=$branch" "path=$path" "tip=${start_tip:-$(git -C "$main" rev-parse "$branch")}" "msg=$msg" \
     "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" "toTestStem=$to_test_stem" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
+# step_idle STEP → whether STEP has nothing to do on this landing (each step's own
+# guard: no to-test file, no notice, no flakes, no splits outside prd/ and hotfix/).
+step_idle() {
+  case $1 in
+    to-test) [[ -z $want_to_test || (-z $to_test_file && -z $to_test_stem) ]] ;;
+    notice) [[ -z $want_to_test ]] ;;
+    flakes) [[ $gate_flakes != 1 ]] ;;
+    splits) [[ $branch != "$prd_prefix"* && $branch != "$hotfix_prefix"* ]] ;;
+    *) return 1 ;;
+  esac
+}
 # finish_from STEP → the steps after the merge, from STEP on, each recorded
-# first; then the journal goes. Exits: 0, or 5 when the flakes weren't all filed.
+# first; then the journal goes. Steps with nothing to do (step_idle) in a row share
+# their first one's record, so a resume runs only those again (RISA-3465).
+# Exits: 0, or 5 when the flakes weren't all filed.
 finish_from() {
-  local steps s go="" retry
+  local steps s go="" retry idle_recorded=""
   steps="mark to-test notice flakes splits"
   [[ $path != pr ]] || steps="mark to-test notice dev-sync flakes splits"
   filed=0
   for s in $steps; do
     [[ -n $go || $s == "$1" ]] || continue
     go=1
-    journal_step "$s"
+    if ! step_idle "$s"; then
+      journal_step "$s"
+      idle_recorded=""
+    elif [[ -z $idle_recorded ]]; then
+      journal_step "$s"
+      idle_recorded=1
+    else
+      kill_seam "$s"
+      journal_at=$s
+    fi
     case $s in
       mark) mark_landed ;;
       to-test) place_to_test ;;
       notice)
         # Its step ran before a cut-off: a resume doesn't post it twice.
-        if [[ -n $noticed ]]; then echo "notice: its step ran before the cut-off"; else post_landed && journal_note noticed=1 || true; fi
+        if [[ -n $noticed ]]; then echo "notice: its step ran before the cut-off"; else post_landed && { [[ -z $want_to_test ]] || journal_note noticed=1; } || true; fi
         ;;
       dev-sync)
         retry=$(flake_retry)
@@ -2170,7 +2262,7 @@ finish_from() {
       flakes) file_flakes || filed=$? ;;
       splits)
         # Its step ran before a cut-off: a resume doesn't file twice.
-        if [[ -n $split_filed ]]; then echo "splits: its step ran before the cut-off"; else file_splits && journal_note splitsFiled=1; fi
+        if [[ -n $split_filed ]]; then echo "splits: its step ran before the cut-off"; else file_splits && { step_idle splits || journal_note splitsFiled=1; }; fi
         ;;
     esac
   done
@@ -2179,6 +2271,7 @@ finish_from() {
   mark_topic_done
   # A landing that changes dependencies brings the main checkout's install up to
   # date when that's safe, else posts a notice (install_main; B-432).
+  landed_facts
   install_main
   # Services that opt in restart on the landed code (restart_services; RISA-1298).
   restart_services
@@ -2274,9 +2367,11 @@ if [[ $path == local ]]; then
   queue_enter
   gate_to_commit
   skeptic_report
-  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch"
+  [[ $branch != "$plan_prefix"* || -n ${plan_idle:-} ]] || plan_finish --branch "$branch"
+  # The trunk's commit before the merge and the tip the journal records, in one read.
+  { read -r trunk_before; read -r start_tip; } < <(git -C "$main" rev-parse HEAD "$branch" 2>/dev/null) || true
+  [[ -n $trunk_before ]] || trunk_before=$(git -C "$main" rev-parse HEAD)
   journal_start merge
-  trunk_before=$(git -C "$main" rev-parse HEAD)
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
     refuse_cause=resume
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
@@ -2288,7 +2383,8 @@ if [[ $path == local ]]; then
   push_local_landing
   queue_leave
   echo
-  echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
+  # The main checkout is on the trunk (checked before the merge): its pushed tip is HEAD's.
+  echo "Landed $branch in $trunk as ${pushed_short:-$(git -C "$main" rev-parse --short HEAD)}: $msg"
   [[ -z $local_only ]] || echo "Landed in the local $trunk only: $local_only"
   [[ -z $queue_skipped ]] || echo "Landed without the landing queue: $queue_skipped"
   hot_line
