@@ -150,6 +150,102 @@ const STARTER = STARTERS.join("|");
 const CP = String.raw`["'](?:node:)?child_process["']`;
 const MARKER = /\/\/\s*raw-child:\s*\S/;
 const escape = (name: string): string => name.replace(/\$/g, "\\$");
+const KEEP_STRING = /^(?:node:)?child_process$/;
+const BEFORE_REGEX = new Set([
+  "return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
+  "instanceof", "yield", "await",
+]); // prettier-ignore
+
+/**
+ * TEXT with the contents of its string literals (but a bare child_process specifier), its
+ * template literals' text (not their `${}` expressions), its regex literals and its comments
+ * (but a `// raw-child:` marker) blanked to spaces, newlines kept, so a launch written as
+ * fixture text or prose isn't read as code and each line keeps its number (RISA-3667).
+ */
+export function stripLiterals(text: string): string {
+  const out = text.split("");
+  const n = text.length;
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < Math.min(to, n); k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  // Whether a `/` at I starts a regex: after an operator, a punctuator or a keyword, not a value.
+  const regexAt = (i: number): boolean => {
+    let j = i - 1;
+    while (j >= 0 && /\s/.test(out[j]!)) j--;
+    if (j < 0) return true;
+    const c = out[j]!;
+    if (/[\w$]/.test(c)) {
+      let k = j;
+      while (k >= 0 && /[\w$]/.test(out[k]!)) k--;
+      return BEFORE_REGEX.has(text.slice(k + 1, j + 1));
+    }
+    return !/[)\]"'`]/.test(c);
+  };
+  // Scans template text from I; the index after its closing backtick or its `${`, and which.
+  const template = (i: number): { at: number; expr: boolean } => {
+    const start = i;
+    while (i < n) {
+      const c = text[i];
+      if (c === "\\") i += 2;
+      else if (c === "`") return (blank(start, i), { at: i + 1, expr: false });
+      else if (c === "$" && text[i + 1] === "{") return (blank(start, i), { at: i + 2, expr: true });
+      else i++;
+    }
+    blank(start, n);
+    return { at: n, expr: false };
+  };
+  const depths: number[] = []; // open braces inside each enclosing template's `${}`
+  let i = 0;
+  const enter = (from: number) => {
+    const t = template(from);
+    i = t.at;
+    if (t.expr) depths.push(0);
+  };
+  while (i < n) {
+    const c = text[i]!;
+    const next = text[i + 1];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && text[j] !== c && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      if (!KEEP_STRING.test(text.slice(i + 1, j))) blank(i + 1, j);
+      i = j + 1;
+    } else if (c === "`") enter(i + 1);
+    else if (c === "/" && next === "/") {
+      let j = text.indexOf("\n", i);
+      if (j < 0) j = n;
+      if (!MARKER.test(text.slice(i, j))) blank(i, j);
+      i = j;
+    } else if (c === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const j = end < 0 ? n : end + 2;
+      blank(i, j);
+      i = j;
+    } else if (c === "/" && regexAt(i)) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < n && text[j] !== "\n" && (inClass || text[j] !== "/")) {
+        if (text[j] === "\\") j++;
+        else if (text[j] === "[") inClass = true;
+        else if (text[j] === "]") inClass = false;
+        j++;
+      }
+      blank(i + 1, j);
+      i = j + 1;
+    } else if (c === "{" && depths.length) {
+      depths[depths.length - 1]!++;
+      i++;
+    } else if (c === "}" && depths.length) {
+      if (depths[depths.length - 1] === 0) {
+        depths.pop();
+        enter(i + 1);
+      } else {
+        depths[depths.length - 1]!--;
+        i++;
+      }
+    } else i++;
+  }
+  return out.join("");
+}
 
 /** The names TEXT binds child_process's starters to, and the names it binds the module to. */
 const bindings = (text: string): { calls: string[]; spaces: string[] } => {
@@ -189,9 +285,11 @@ const bindings = (text: string): { calls: string[]; spaces: string[] } => {
  * How many calls in TEXT (a test file) start a process through child_process itself, whatever
  * its import binds the starters to: a named or aliased import, a destructured require, dynamic
  * import or getBuiltinModule, a namespace or default import, or a call on one of those. A line
- * marked `// raw-child: <why>` and a comment line aren't counted.
+ * marked `// raw-child: <why>` isn't counted, nor anything in a string, template text, a regex
+ * or a comment (stripLiterals).
  */
-export function rawChildCount(text: string): number {
+export function rawChildCount(source: string): number {
+  const text = stripLiterals(source);
   const { calls, spaces } = bindings(text);
   const patterns = [
     ...calls.map((name) => new RegExp(String.raw`(?<![\w$.])${escape(name)}\s*\(`, "g")),
@@ -205,7 +303,7 @@ export function rawChildCount(text: string): number {
   ];
   let count = 0;
   for (const line of text.split("\n")) {
-    if (MARKER.test(line) || /^\s*(?:\/\/|\/?\*)/.test(line)) continue;
+    if (MARKER.test(line)) continue;
     for (const pattern of patterns) count += [...line.matchAll(pattern)].length;
   }
   return count;
