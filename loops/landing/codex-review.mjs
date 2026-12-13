@@ -144,6 +144,8 @@ function stateIn(body) {
  * { commit_sha, status, has_unresolved_findings, …, updatedAt, completedSha }.
  * completedSha is the commit of the last review it finished: this state's, or
  * while a review runs, the latest completed one in the comment's edit history.
+ * cleanShas are the commits whose latest finished review (this state or an
+ * edit's) listed no findings, newest first (RISA-2003).
  */
 export function summaryState(pr) {
   const summaries = nodes(pr.comments).filter((c) => isCodex(c.author?.login) && STATE_LINE.test(c.body));
@@ -157,11 +159,17 @@ export function summaryState(pr) {
   const edits = nodes(last.userContentEdits)
     .toSorted((a, b) => String(b.editedAt).localeCompare(String(a.editedAt)))
     .map((e) => stateIn(e.diff));
-  const completed = [code, ...edits].find((c) => c?.status === "completed" && c.commit_sha);
+  const finished = [code, ...edits].filter((c) => c?.status === "completed" && c.commit_sha);
+  // A commit's latest finished review decides: one reviewed clean, then again with findings, isn't clean.
+  const latest = new Map();
+  for (const c of finished) if (!latest.has(c.commit_sha)) latest.set(c.commit_sha, c);
   return {
     ...code,
     updatedAt: last.updatedAt ?? last.createdAt ?? null,
-    completedSha: completed?.commit_sha ?? null,
+    completedSha: finished[0]?.commit_sha ?? null,
+    cleanShas: [...latest.values()]
+      .filter((c) => c.has_unresolved_findings === false)
+      .map((c) => c.commit_sha),
   };
 }
 
@@ -253,7 +261,9 @@ export function openFindings(pr) {
 
 /**
  * The verdict on the PR's current head:
- * { state, findings, headSha, reviewedSha, reviewingSha, summaryAt, number, url }.
+ * { state, findings, headSha, reviewedSha, earlierClean, reviewingSha, summaryAt, number, url }.
+ * earlierClean are the other commits Codex's summary history reviewed clean, newest
+ * first (carried tries them when the latest review doesn't carry; none without a summary).
  * reviewingSha is the commit a running review is on; summaryAt is when Codex
  * last updated its summary (landing/review.sh --again waits for it to change).
  * findings are listed for "findings", "stale" and "out-of-credits" (still open
@@ -273,6 +283,7 @@ export function verdict(json) {
   const base = {
     headSha,
     reviewedSha,
+    earlierClean: (summary?.cleanShas ?? []).filter((sha) => sha !== reviewedSha),
     reviewingSha: isRunning ? (summary?.commit_sha ?? null) : null,
     summaryAt: summary?.updatedAt ?? null,
     number: pr.number ?? null,
@@ -785,7 +796,11 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  * and carriedFrom names the reviewed commit (carriedOver: "merges", "docs" or
  * "mixed": plain dev merges and docs commits both, the PR's code diff unchanged),
  * even while Codex reviews the new head. A refused stale verdict gets
- * notCarried (why). Without repo and trunk this is verdict().
+ * notCarried (why). When the latest review doesn't carry, the earlier clean
+ * reviews of the same PR (earlierClean, newest first) are tried the same way, so a
+ * revert bringing the head's code back to one carries from it (RISA-2003); none
+ * carrying, notCarried is the latest review's refusal. Without repo and trunk
+ * this is verdict().
  */
 export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   const v = verdict(json);
@@ -796,16 +811,31 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   if (openFindings(pullRequestOf(json)).length) return v;
   const unread = unreadPages(pullRequestOf(json));
   if (unread) return { ...v, notCarried: `the review is too long to read whole (${unread})` };
-  const seen = carryCheck(repo, trunk, v.reviewedSha, v.headSha, docs);
-  let why = seen.why;
-  let over = !seen.docs ? "merges" : seen.merges ? "mixed" : "docs";
-  if (why && docs) {
-    const docsWhy = docsRefusal(repo, docs, v.reviewedSha, v.headSha);
-    if (docsWhy) why = `${why}; ${docsWhy}`;
-    else [why, over] = [null, "docs"];
+  const attempt = (from) => {
+    const seen = carryCheck(repo, trunk, from, v.headSha, docs);
+    let why = seen.why;
+    let over = !seen.docs ? "merges" : seen.merges ? "mixed" : "docs";
+    if (why && docs) {
+      const docsWhy = docsRefusal(repo, docs, from, v.headSha);
+      if (docsWhy) why = `${why}; ${docsWhy}`;
+      else [why, over] = [null, "docs"];
+    }
+    return { from, seen, why, over };
+  };
+  const latest = attempt(v.reviewedSha);
+  let got = latest;
+  // An earlier clean review whose code the head is again (a revert, RISA-2003); one the
+  // head doesn't build on is refused by carryCheck and skipped.
+  for (const from of latest.why ? (v.earlierClean ?? []) : []) {
+    const next = attempt(from);
+    if (!next.why) {
+      got = next;
+      break;
+    }
   }
+  const { seen, why, over } = got;
   if (why) return { ...v, notCarried: why };
-  const clean = { ...v, state: "clean", findings: [], carriedFrom: v.reviewedSha, carriedOver: over };
+  const clean = { ...v, state: "clean", findings: [], carriedFrom: got.from, carriedOver: over };
   // The CI lists the carry took from the trunk, named in the line (RISA-2686).
   if (!why && seen.lists.length && !seen.why) clean.carriedLists = seen.lists;
   // The context map the carry took, named too (RISA-2711).

@@ -21,6 +21,7 @@ import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
 import { processOf } from "../sessions/sessions.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { idleWait } from "../test-support/idle-wait.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
@@ -49,7 +50,7 @@ function setup() {
       JSON.stringify({ pid, kind, started: new Date().toISOString() }),
     );
   write("backlog", "backlog", PID);
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_SESSIONS_DIR: sessions,
@@ -58,7 +59,7 @@ function setup() {
     RISA_MACHINE_NAME: "test-machine",
     RISA_MESSAGES_POLL_MS: "60000",
     RISA_SESSION_NAME: "backlog",
-  };
+  });
   const send = (dir, text) => createMessage(dir, { from, to: "lighthouse", text, storeId: null });
   /** `messages ARGS` run as the backlog session, with extra node ARGS first. */
   const run = (args, pre = []) =>
@@ -220,15 +221,16 @@ describe("a wait takes only what is addressed to it", () => {
       });
     return { ...s, live, wait };
   }
-  const setupEnv = (s) => ({
-    PATH: process.env.PATH,
-    RISA_CONFIG: process.env.RISA_CONFIG,
-    RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"),
-    RISA_MESSAGES_DIR: s.box,
-    RISA_CONSOLE_DIR: join(s.root, "console"),
-    RISA_MACHINE_NAME: "test-machine",
-    RISA_MESSAGES_POLL_MS: "60000",
-  });
+  const setupEnv = (s) =>
+    childEnv({
+      PATH: process.env.PATH,
+      RISA_CONFIG: process.env.RISA_CONFIG,
+      RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"),
+      RISA_MESSAGES_DIR: s.box,
+      RISA_CONSOLE_DIR: join(s.root, "console"),
+      RISA_MACHINE_NAME: "test-machine",
+      RISA_MESSAGES_POLL_MS: "60000",
+    });
 
   it("a hotfix's wait with no session name prints and marks none of the project mailbox", () => {
     const s = coordinatorLive();
