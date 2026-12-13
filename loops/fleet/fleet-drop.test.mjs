@@ -1,6 +1,7 @@
 // The row delete (fleet-state-3-5): the hub's records.delete on PGlite, and `risa fleet
 // machines drop <machine>` and `risa fleet digest drop <project>` run as the CLI against a
-// store on a temp remote and a PGlite hub folder (a dead hub for the outage case).
+// store on a temp remote and a hub (freshHub: a test Postgres database, else a PGlite folder; a
+// dead hub for the outage case).
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../sto
 import { OPS, recordsSchema } from "../store/hub-ops.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -129,9 +131,10 @@ function checkout(/** @type {string} */ name, /** @type {string[]} */ kinds, /**
 }
 
 describe("fleet machines drop and fleet digest drop", () => {
-  const hub = join(root, "hub");
-  const url = `pglite:${hub}`;
-  /** Runs FN on the hub folder, closed after (one process opens it at a time). */
+  let url = "";
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
+  /** Runs FN on the hub, closed after (one process opens a PGlite folder at a time). */
   const onHub = async (/** @type {(db: any) => Promise<any>} */ fn) => {
     const db = await connect(url);
     try {
@@ -143,8 +146,8 @@ describe("fleet machines drop and fleet digest drop", () => {
   const keys = (/** @type {string} */ kind) => onHub(async (db) => (await list(db, kind)).map((r) => r.key));
 
   beforeAll(async () => {
+    ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
     await onHub(async (db) => {
-      await migrate(db);
       const old = ago(120);
       const fresh = ago(5);
       await put(db, "machine", "scullery", { v: 1, machine: "scullery", at: old }, old);
