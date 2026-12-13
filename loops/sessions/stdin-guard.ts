@@ -6,7 +6,9 @@
 // and, for `cat`, no file operand (`-` is stdin). `tee` reads stdin whatever its operands.
 // Heredoc bodies and quoted text are data (kill-guard.ts's parser); substitutions, groups
 // and `sh -c` text are read as commands of their own, fed when the stage holding them is
-// (`printf x | (cat)`, `(cat) < /dev/null`). The context hook (context.mjs runHook)
+// (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
+// it runs before its stage's redirects (`echo "$(cat)" < f` hangs). `--help` and
+// `--version` read nothing. The context hook (context.mjs runHook)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //
@@ -54,20 +56,26 @@ function refusal(command: string, depth: number, fed: boolean): string | null {
     for (const [index, stage] of pipeline.entries()) {
       const names = commandWords(stage);
       const name = names.at(-1) ?? "";
-      const stdin =
-        index > 0 || (fed && index === 0) || Boolean(stage.heredoc) || redirectsStdin(stage.words);
+      // A substitution runs before its stage's own redirects apply: it has only the stdin
+      // a pipe or the caller gives; a group or `sh -c` text has the stage's too.
+      const given = index > 0 || fed;
+      const stdin = given || Boolean(stage.heredoc) || redirectsStdin(stage.words);
+      const rest = stage.words.slice(stage.words.findIndex((w) => base(w) === name) + 1);
       if (
         !stdin &&
         READERS.has(name) &&
         !names.includes("xargs") &&
+        !rest.some((w) => w === "--help" || w === "--version") &&
         !(name === "cat" && hasOperand(stage, name))
       )
         return `${name} with no file reads stdin, which a session's shell never closes, so the call waits forever: give it a file, or \`< /dev/null\``;
       const inner = shellText(stage, names);
-      for (const text of [...stage.subs, ...(inner === null ? [] : [inner])]) {
-        const why = refusal(text, depth + 1, stdin);
+      for (const [at, text] of stage.subs.entries()) {
+        const why = refusal(text, depth + 1, stage.groups?.includes(at) ? stdin : given);
         if (why) return why;
       }
+      const why = inner === null ? null : refusal(inner, depth + 1, stdin);
+      if (why) return why;
     }
   }
   return null;

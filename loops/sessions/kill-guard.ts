@@ -18,6 +18,8 @@ export interface Stage {
   subs: string[];
   /** Whether a heredoc (`<<`) feeds it (stdin-guard.ts reads it; its word and body are dropped). */
   heredoc?: boolean;
+  /** The indexes in subs of its `( … )` groups, the rest being substitutions (stdin-guard.ts reads it). */
+  groups?: number[];
 }
 
 /** The commands that kill by pattern, refused wherever they stand. */
@@ -177,6 +179,7 @@ export function parse(command: string): Stage[][] {
       i = stop;
     } else if (ch === "(" && !inWord) {
       const end = closeParen(command, i + 1);
+      (stage.groups ??= []).push(stage.subs.length);
       stage.subs.push(command.slice(i + 1, end));
       i = end;
     } else if (ch === "#" && !inWord) {
