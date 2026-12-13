@@ -60,7 +60,10 @@ export function releaseOf(/** @type {string} */ root) {
   try {
     const v = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
     return typeof v === "string" && versionParts(v) ? v.replace(/^v/, "") : null;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT")
+      console.error(`release-cycle: reading ${root}'s release failed: ${err?.message}`);
     return null;
   }
 }
@@ -198,7 +201,8 @@ export function cycleSessions({
       );
       try {
         return landingUnder(pid, processTable(), pids);
-      } catch {
+      } catch (e) {
+        console.error(`release-cycle: reading the process table failed: ${String(e)}`);
         return true; // an unreadable process list: a landing may be under way
       }
     });

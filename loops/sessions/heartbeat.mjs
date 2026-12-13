@@ -450,13 +450,15 @@ export function tagClaude(input, env, record, pid) {
       let text = "";
       try {
         text = readFileSync(log, "utf8");
-      } catch {
+      } catch (e) {
+        console.error(`heartbeat: reading the run log for ${name}'s claude id failed: ${String(e)}`);
         return false;
       }
       if (!holds(text, makeEvent("session-claude", fields), ["id"])) return false;
     }
     return !!writeRecord(sessions, name, { claudeTagged: fields.id }, { ifPid: pid });
-  } catch {
+  } catch (e) {
+    console.error(`heartbeat: tagging the session's claude id failed: ${String(e)}`);
     return false;
   }
 }
@@ -502,7 +504,9 @@ function stopAgent(file, pid, now) {
   let peek;
   try {
     peek = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT") console.error(`heartbeat: reading ${file} failed: ${err?.message}`);
     return;
   }
   if (peek?.pid !== pid) return;
@@ -523,7 +527,9 @@ function sessionWaiting(file, pid, waiting, now) {
   let peek;
   try {
     peek = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT") console.error(`heartbeat: reading ${file} failed: ${err?.message}`);
     return;
   }
   if (peek?.pid !== pid || (!waiting && !peek.waitingAt)) return;
@@ -564,7 +570,9 @@ export function readHeartbeats(heartbeatDir, live = () => true) {
   let sessions;
   try {
     sessions = readdirSync(heartbeatDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT") console.error(`heartbeat: listing ${heartbeatDir} failed: ${err?.message}`);
     return out;
   }
   for (const s of sessions) {
@@ -573,6 +581,7 @@ export function readHeartbeats(heartbeatDir, live = () => true) {
     try {
       files = readdirSync(join(heartbeatDir, s.name)).filter((f) => f.endsWith(".json"));
     } catch {
+      // fallback: the session's folder went since the listing
       continue;
     }
     for (const f of files) {
@@ -580,7 +589,7 @@ export function readHeartbeats(heartbeatDir, live = () => true) {
         const r = JSON.parse(readFileSync(join(heartbeatDir, s.name, f), "utf8"));
         if (r && typeof r === "object" && live(s.name, r.pid)) out.push({ ...r, session: s.name });
       } catch {
-        /* a record being written, or not one: skipped */
+        // fallback: a record being written, or not one: skipped
       }
     }
   }
