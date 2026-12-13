@@ -66,6 +66,21 @@ const tickAt = async (
 };
 
 describe("the unblock pass", () => {
+  /** One blocked item in the backlog: the pass has something to look at. */
+  beforeEach(() => {
+    const items = join(root, "items-blocked.json");
+    writeFileSync(
+      items,
+      JSON.stringify([{ id: "RISA-7", type: "task", status: "blocked", prd: "a", waits: "SAMPLE-3" }]),
+    );
+    process.env.STUB_ITEMS = items;
+  });
+
+  it("starts no pass with no blocked item in the backlog (RISA-3725)", async () => {
+    await tickAt(0, {}, { STUB_ITEMS: "" });
+    expect(calls("unblock")).toEqual([]);
+  });
+
   it("runs once, not again inside 10 minutes, and again past them", async () => {
     await tickAt(0);
     expect(calls("unblock")).toEqual(["--tell --json"]);
