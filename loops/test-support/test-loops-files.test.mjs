@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { codeHash } from "../dispatch/base.ts";
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
@@ -381,6 +382,45 @@ describe("copyLoopsFolders", () => {
     tree(root, { "loops/top.mjs": "", "loops/plain/x.mjs": "" });
     expect(copyLoopsFolders(dest, root)).toEqual([]);
     expect(listing(dest)).toEqual([]);
+  });
+
+  it("skips a folder whose only TypeScript is a -fixture file, and copies one beside a module (RISA-1990)", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, { "loops/onlyfix/helper-fixture.ts": "export const f = 1;\n" });
+    expect(copyLoopsFolders(dest, root)).toEqual([]);
+    expect(listing(dest)).toEqual([]);
+
+    const root2 = testTempDir("clf-root-");
+    const dest2 = testTempDir("clf-dest-");
+    tree(root2, {
+      "loops/sub/a.ts": "export const a = 1;\n",
+      "loops/sub/b-fixture.ts": "export const b = 1;\n",
+    });
+    expect(copyLoopsFolders(dest2, root2)).toEqual(["sub"]);
+    expect(listing(dest2)).toEqual(["sub/a.ts", "sub/b-fixture.ts"]);
+  });
+
+  it("takes the folders codeHash reads: a file added to a skipped one leaves the hash, one added to a taken one moves it (RISA-1990)", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, {
+      "backlog/backlog.mjs": "export const b = 1;\n",
+      "loops/top.mjs": "export const t = 1;\n",
+      "loops/onlyfix/helper-fixture.ts": "export const f = 1;\n",
+      "loops/plain/x.mjs": "export const x = 1;\n",
+      "loops/sub/a.ts": "export const a = 1;\n",
+    });
+    expect(copyLoopsFolders(dest, root)).toEqual(["sub"]);
+    const before = codeHash(root);
+    expect(before).toMatch(/^[0-9a-f]{12}$/);
+    tree(root, {
+      "loops/onlyfix/more.mjs": "export const m = 1;\n",
+      "loops/plain/y.mjs": "export const y = 1;\n",
+    });
+    expect(codeHash(root)).toBe(before);
+    tree(root, { "loops/sub/c.mjs": "export const c = 1;\n" });
+    expect(codeHash(root)).not.toBe(before);
   });
 });
 

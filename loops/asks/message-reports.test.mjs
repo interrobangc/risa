@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createMessage, isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.mjs";
 import { reportMessage } from "./report.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -76,14 +77,14 @@ function setup() {
   const sessions = join(root, ".loops", ".sessions");
   const box = join(root, "box");
   mkdirSync(sessions, { recursive: true });
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_DIR: box,
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MACHINE_NAME: "test-machine",
-  };
+  });
   const write = (name, pid) =>
     writeFileSync(
       join(sessions, `${name}.json`),

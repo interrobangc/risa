@@ -116,6 +116,12 @@ export function pinWarningAt(root, env = process.env) {
 const PASS_MISSING = new Set(["ask", "asks"]);
 
 /**
+ * Commands that run from the release asked, never the pinned one: `types` reads the pin
+ * itself (types-link.mjs resolveLink), and an older pinned release may not know it (RISA-1929).
+ */
+const RUN_ASKED = new Set(["types"]);
+
+/**
  * The config this run's pin comes from: RISA_CONFIG when it is a pin (one equal to
  * RISA_CONFIG_FOUND is an inherited found mark, as lib.sh's find_repo reads it, and
  * counts as unset), else CWD's checkout's config, else its main checkout's (RISA-1161:
@@ -135,7 +141,7 @@ export function pinnedConfig(env, cwd) {
  * run, already the pinned release, or RISA_NO_PIN=1), `run` ROOT (the pinned release, installed in
  * HOME), or `missing` with the refusal line, the pinned VERSION (bare) and the ROOT it would
  * run once installed (RISA-1538: the launcher installs it). COMMAND (the first word) `ask` or `asks`
- * is never missing: none instead. Reads only the config's pin (pinIn) and whether the
+ * is never missing: none instead; `types` (RUN_ASKED) is always none. Reads only the config's pin (pinIn) and whether the
  * folder exists.
  * @param {{ toolRoot: string, env?: Record<string, string | undefined>, cwd?: string, home?: string, command?: string }} o
  * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string, version: string, root: string }}
@@ -148,7 +154,7 @@ export function pinTarget({
   command,
 }) {
   const none = /** @type {const} */ ({ kind: "none" });
-  if (env.RISA_NO_PIN === "1") return none;
+  if (env.RISA_NO_PIN === "1" || (command && RUN_ASKED.has(command))) return none;
   const running = runningRelease(toolRoot, home);
   if (!running) return none;
   let pin;

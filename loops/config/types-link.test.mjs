@@ -126,6 +126,44 @@ describe("risa types link", () => {
     expect(resolved(n.at)).toBe(resolved(join(other, "types")));
   });
 
+  it("refuses an explicit RISA_CONFIG naming a missing file; a found mark or no config is no pin (RISA-1930)", () => {
+    const p = project();
+    fakeRelease(p.home, PIN);
+    const gone = join(p.dir, "gone.json");
+    const want = { code: 1, line: `risa types: RISA_CONFIG names ${gone}, which doesn't exist` };
+    expect(link(p.run({ RISA_CONFIG: gone }))).toEqual(want);
+    expect(check(p.run({ RISA_CONFIG: gone }))).toEqual(want);
+    expect(lstatSync(p.at, { throwIfNoEntry: false })).toBeUndefined();
+    expect(existsSync(join(p.dir, ".gitignore"))).toBe(false);
+    const n = project(null);
+    rmSync(join(n.dir, "risa.json"));
+    const own = join(ROOT, "types");
+    expect(link(n.run()).code).toBe(0);
+    expect(resolved(n.at)).toBe(resolved(own));
+    rmSync(n.at);
+    const missing = join(n.dir, "found.json");
+    expect(link(n.run({ RISA_CONFIG: missing, RISA_CONFIG_FOUND: missing })).code).toBe(0);
+    expect(resolved(n.at)).toBe(resolved(own));
+  });
+
+  it("adds /.risa-types over a folder-only .risa-types/ line, keeping a line that covers the link (RISA-1931)", () => {
+    for (const line of [".risa-types/", "/.risa-types/"]) {
+      const p = project();
+      fakeRelease(p.home, PIN);
+      writeFileSync(join(p.dir, ".gitignore"), `${line}\n`);
+      expect(link(p.run()).code).toBe(0);
+      expect(readFileSync(join(p.dir, ".gitignore"), "utf8")).toBe(`${line}\n/.risa-types\n`);
+      expect(runGroup("git", ["-C", p.dir, "check-ignore", "-q", ".risa-types"]).status).toBe(0);
+    }
+    for (const line of [".risa-types", "/.risa-types"]) {
+      const p = project();
+      fakeRelease(p.home, PIN);
+      writeFileSync(join(p.dir, ".gitignore"), `${line}\n`);
+      expect(link(p.run()).code).toBe(0);
+      expect(readFileSync(join(p.dir, ".gitignore"), "utf8")).toBe(`${line}\n`);
+    }
+  });
+
   it("--check passes on the pinned link and fails on missing, dangling, real folder and other-release links", () => {
     const p = project();
     const types = fakeRelease(p.home, PIN);

@@ -305,6 +305,15 @@ describe("childEnv", () => {
     expect(() => childEnv({ PATH: "" }, { PATH: "/usr/bin" })).toThrow(/GIT_CONFIG_GLOBAL/);
   });
 
+  it("carries the tests' inbox store unless the child has a HOME of its own (RISA-2184)", () => {
+    const store = process.env.RISA_INBOX_STORE;
+    expect(store).toBeTruthy();
+    expect(storeRoot(childEnv({ PATH: "" }))).toBe(store);
+    expect(storeRoot(childEnv({ PATH: "", HOME: process.env.HOME }))).toBe(store);
+    expect(storeRoot(childEnv({ PATH: "", HOME: "/home/sam" }))).toBe("/home/sam/.risa/inbox-store");
+    expect(storeRoot(childEnv({ PATH: "", RISA_INBOX_STORE: "/s" }))).toBe("/s");
+  });
+
   it("gives a child with a HOME of its own the fixture's git identity, never that HOME's (RISA-3696)", () => {
     const home = testTempDir("child-env-home-");
     writeFileSync(join(home, ".gitconfig"), "[user]\n\temail = sam@galley.example.test\n");

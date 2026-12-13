@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import { createMessage, listMessages } from "../asks/messages.mjs";
+import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -31,13 +32,16 @@ export type Mailbox = {
   delivered: () => string[];
 };
 
-/** A temp main checkout with its sessions folder and mailbox, and the env every child runs with. */
+/**
+ * A temp main checkout with its sessions folder and mailbox, and the env every child runs with:
+ * its inbox store's clones are under the checkout's root, never ~/.risa/inbox-store (RISA-2184).
+ */
 export function setup(): Mailbox {
   const root = testTempDir("coordinator-mailbox-");
   const sessions = join(root, ".loops", ".sessions");
   const box = join(root, "box");
   mkdirSync(sessions, { recursive: true });
-  const env: Env = {
+  const env: Env = childEnv({
     PATH: process.env.PATH,
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_SESSIONS_DIR: sessions,
@@ -45,7 +49,8 @@ export function setup(): Mailbox {
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MACHINE_NAME: "test-machine",
     RISA_MESSAGES_POLL_MS: "200",
-  };
+    RISA_INBOX_STORE: join(root, "clones"),
+  });
   const record = (_name: string, kind: string, pid: number) =>
     JSON.stringify({ pid, kind, started: new Date().toISOString() });
   const write = (name: string, kind: string, pid: number) =>

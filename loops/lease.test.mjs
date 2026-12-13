@@ -406,6 +406,51 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     expect(w.out).not.toMatch(/failed \(exit|old\.test/);
   });
 
+  it("waits for a browser run's record from before its take, and prints the run's result (RISA-2000)", async () => {
+    const event = (check, result) =>
+      JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree: "wt-a" }) +
+      "\n";
+    writeFileSync(env.RISA_RUN_LOG, event("old", "pass"));
+    // A run that has marked itself and not yet taken its lease (commands/browser.sh).
+    const script =
+      'source "$1"; lease_worktree=wt-a; lease_unleased_mark browser starting "no lease yet"; echo marked; ' +
+      "read -r _; lease_unleased_drop; read -r _";
+    const run = spawnGroup("bash", ["-c", script, "starting", LEASE_SH], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    children.push(run);
+    let ran = "";
+    run.stdout.on("data", (d) => (ran += d));
+    await until(() => ran.includes("marked"));
+    expect(readdirSync(join(env[ROOT_VAR], "browser", ".unleased"))).toEqual([String(run.pid)]);
+    const w = start(["wait", "browser", "--worktree", "wt-a", "--timeout", "30"]);
+    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's browser:"));
+    await sleep(POLLS);
+    expect(w.child.exitCode).toBeNull();
+    appendFileSync(env.RISA_RUN_LOG, event("login", "fail"));
+    run.stdin.write("\n"); // the record goes; the pid lives on
+    expect(await w.exit).toBe(1);
+    expect(w.out).toContain("  login: fail\n");
+    expect(w.out).not.toContain('"check":"old"');
+    run.stdin.end();
+  });
+
+  it("lease_unleased_drop leaves the same run's lease, and lease_release still frees it (RISA-2000)", () => {
+    const leases = join(root, "drop-browser");
+    const script =
+      'source "$1"; lease_worktree=wt-a; lease_unleased_mark browser starting "no lease yet"; ' +
+      'lease_take browser "drop" || exit 9; p=$lease_path; lease_unleased_drop; ' +
+      "[[ -f $p/name && -z $lease_unleased ]] || exit 10; " +
+      '[[ -z $(ls -A "${p%/*}/.unleased" 2>/dev/null) ]] || exit 11; ' +
+      "lease_release; [[ ! -e $p ]] || exit 12";
+    const r = runGroup("bash", ["-c", script, "drop", LEASE_SH], {
+      env: { ...env, RISA_BROWSER_LEASES: leases },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
+  });
+
   it("says a check that vanished recorded no result, and exits 1 (not 75)", async () => {
     writeFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 0));
     const h = await hold("check", "pnpm check (quick)", wt);
