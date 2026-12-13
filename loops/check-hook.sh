@@ -151,6 +151,10 @@ plan_steps=0 plan_files=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
 [[ ${1:-} != --files ]] || { plan_files=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
+# The check lease `lease.sh run` holds for this check (RISA-3674): only the tooling
+# step's CI wait may give it back, so no test this check runs inherits it.
+lease_held=${RISA_LEASE_HELD:-}
+unset RISA_LEASE_HELD
 config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
@@ -918,9 +922,11 @@ elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/pro
 fi
 # A selection that may be the whole tooling tests, on a slice or quick check (RISA-3664):
 # check-tooling.mjs runs the diff's own and guard tests here and asks CI's unit tier for the
-# rest on this branch (no branch, no origin or no verdict: the whole tests here, as before).
+# rest on this branch (no branch, no origin or no verdict: the whole tests here, as before),
+# giving the check lease back for CI's wait and taking one again to run here (RISA-3674).
 if ((wide || by_diff)) && [[ $mode != full ]]; then
   only+=(--ci-ref "$(git -C "$top" branch --show-current 2>/dev/null)")
+  [[ -z $lease_held ]] || only+=(--lease "$lease_held")
 fi
 exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"

@@ -40,6 +40,10 @@
 // the diff's own tests and the guard tests here, then asks CI's unit tier for the rest
 // (`risa ci run unit --ref BRANCH --wait`), whose verdict is the step's (wideStep). CI
 // unreachable or giving no verdict: it says so, and the whole tooling tests run here.
+// With --lease "<kind> <N> <pid>" too (check-hook.sh: the lease `lease.sh run` holds for the
+// check, RISA_LEASE_HELD; RISA-3674), the step gives that lease back once its own tests
+// passed, so CI's wait holds no check slot, and takes a check lease again before the whole
+// tooling tests run here.
 //
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
@@ -72,6 +76,7 @@ import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
 import { isMain } from "./shared/is-main.mjs";
+import { LEASE_SH, takeLease } from "./checks/lease.ts";
 import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-support/test-limits.mjs";
 import { PROGRESS, streamed, unhandledError, vitestTimeouts } from "./tooling-run.mjs";
@@ -322,6 +327,30 @@ function ciWaitBeat(state, seconds) {
 }
 
 /**
+ * Give back the check's lease LEASE ("<kind> <N> <pid>", lease.sh run's RISA_LEASE_HELD) for
+ * the CI wait (RISA-3674): `lease.sh give`, which keeps the check's record for `lease wait`.
+ * True when given; none, a malformed one or a refusal (its line said why): false.
+ * @param {string} lease
+ * @param {NodeJS.ProcessEnv} env
+ */
+function giveLease(lease, env) {
+  const [kind, n, pid] = lease.trim().split(/\s+/);
+  if (!kind || !/^\d+$/.test(n ?? "") || !/^\d+$/.test(pid ?? "")) return false;
+  const r = spawnSync("bash", [LEASE_SH, "give", kind, n, "--pid", pid], {
+    env,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  if (r.status !== 0) {
+    console.log(
+      `tooling: couldn't give the ${kind} lease back (exit ${r.status ?? r.signal}), so CI's wait holds it`,
+    );
+    return false;
+  }
+  console.log(`tooling: the check gives its ${kind} lease back while CI's ${WIDE_TIER} tier runs`);
+  return true;
+}
+
+/**
  * A slice check whose tooling selection is the whole tooling tests (RISA-3664: 581 files,
  * 36 minutes at load ~31): `own` (the diff's own tests and the guard tests) run here by
  * `local`, then CI's unit tier runs the rest on the branch's tip (`risa ci run unit --ref
@@ -329,11 +358,22 @@ function ciWaitBeat(state, seconds) {
  * state's `failed` as the command's text. A local failure asks no CI run. RISA_CHECK_CI=0,
  * no branch, no origin remote, or CI giving no verdict: one line why, and null. The wait
  * beats the check's lease-wait file (ciWaitBeat), so check-run.sh's silence limit and budget
- * leave it out, and is bounded by CI_WAIT_MIN.
- * @param {{ ref: string, own: string[], local: (files: string[]) => Promise<number>, root: string, state?: string, env?: NodeJS.ProcessEnv }} opts
+ * leave it out, and is bounded by CI_WAIT_MIN. With `lease` (the check's, RISA-3674) the wait
+ * holds no check lease: given back after the local part (giveLease), and before null (the whole
+ * tooling tests run here) a check lease is taken again, its release put on `held` for the caller.
+ * @param {{ ref: string, own: string[], local: (files: string[]) => Promise<number>, root: string, state?: string, lease?: string, held?: (() => Promise<void>)[], env?: NodeJS.ProcessEnv }} opts
  * @returns {Promise<number | null>} the step's exit code, or null: the whole tooling tests run here
  */
-export async function wideStep({ ref, own, local, root, state = "", env = process.env }) {
+export async function wideStep({
+  ref,
+  own,
+  local,
+  root,
+  state = "",
+  lease = "",
+  held = [],
+  env = process.env,
+}) {
   const here = (/** @type {string} */ why) => {
     console.log(`tooling: ${why}, so the whole tooling tests run here, as before`);
     return null;
@@ -356,6 +396,7 @@ export async function wideStep({ ref, own, local, root, state = "", env = proces
       `tooling: the selection is the whole tooling tests and the diff has no test of its own: the step asks CI's ${WIDE_TIER} tier for them`,
     );
   const args = ["ci", "run", WIDE_TIER, "--ref", ref, "--wait", String(CI_WAIT_MIN)];
+  const given = Boolean(lease) && giveLease(lease, env);
   console.log(`tooling: risa ${args.join(" ")}`);
   const started = Date.now();
   const beat = () => ciWaitBeat(state, Math.round((Date.now() - started) / 1000));
@@ -372,10 +413,22 @@ export async function wideStep({ ref, own, local, root, state = "", env = proces
     beat();
   });
   const kind = typeof exit === "number" ? CI_VERDICTS[exit] : undefined;
-  if (typeof exit !== "number" || !kind)
-    return here(
-      `CI gave no verdict (risa ci run exited ${exit}: unreachable, infra, unknown, refused or past its wait)`,
-    );
+  if (typeof exit !== "number" || !kind) {
+    const why = `CI gave no verdict (risa ci run exited ${exit}: unreachable, infra, unknown, refused or past its wait)`;
+    if (given) {
+      console.log(`tooling: ${why}: the check takes a check lease again to run the whole tooling tests`);
+      try {
+        held.push(
+          (await takeLease("check", { label: `pnpm check: whole tooling tests of ${ref}`, env })).release,
+        );
+      } catch (e) {
+        console.log(
+          `tooling: no check lease again (${/** @type {Error} */ (e).message}), so they run without one`,
+        );
+      }
+    }
+    return here(why);
+  }
   if (CI_PASSES.includes(exit)) {
     console.log(`tooling: CI's ${WIDE_TIER} tier passed (${kind})`);
     return 0;
@@ -740,8 +793,9 @@ export async function toolingStep({
  * tooling tests the diff reaches (repoDiffTests, `list` its files); then a selection that
  * is the whole tooling tests (that diff unread or unplaced, or `wide`, `own` its own tests)
  * goes to CI with `ciRef` (wideStep, RISA-3664), but with `harness` (the browser harness,
- * which CI's unit tier needn't cover); else toolingStep, as the header says.
- * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, harness?: boolean, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
+ * which CI's unit tier needn't cover), giving `lease` back for CI's wait (RISA-3674); else
+ * toolingStep, as the header says.
+ * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, lease?: string, harness?: boolean, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
  * @returns {Promise<number>} the step's exit code
  */
 export async function toolingRun({
@@ -755,6 +809,7 @@ export async function toolingRun({
   wide = false,
   own = [],
   ciRef,
+  lease = "",
   harness = false,
   state = "",
   rerunMax = 20,
@@ -762,6 +817,8 @@ export async function toolingRun({
   env = process.env,
 }) {
   files = [...files];
+  /** @type {(() => Promise<void>)[]} */
+  const held = [];
   const diff = Boolean(base && !files.length);
   const picked = diff && base ? repoDiffTests(root, base, list) : null;
   if (diff) {
@@ -797,6 +854,8 @@ export async function toolingRun({
       own: wide ? own : diffOwnTests(root, base ?? "", list),
       root,
       state,
+      lease,
+      held,
       env,
       local: (mine) => toolingStep({ root, projects, files: mine, state, rerunMax, vitest }),
     });
@@ -806,16 +865,21 @@ export async function toolingRun({
     if (!picked.tests.length) return 0;
     files.push(...picked.tests);
   }
-  return toolingStep({
-    root,
-    projects,
-    files,
-    ran: files.length > 0 && ran,
-    hookRan,
-    state,
-    rerunMax,
-    vitest,
-  });
+  try {
+    return await toolingStep({
+      root,
+      projects,
+      files,
+      ran: files.length > 0 && ran,
+      hookRan,
+      state,
+      rerunMax,
+      vitest,
+    });
+  } finally {
+    // The check lease wideStep took again for this run (RISA-3674).
+    for (const release of held) await release();
+  }
 }
 
 if (isMain(import.meta.url)) {
@@ -854,6 +918,7 @@ if (isMain(import.meta.url)) {
       wide: args.includes("--wide"),
       own: args.flatMap((a, i) => (a === "--own" && args[i + 1] ? [args[i + 1]] : [])),
       ciRef: opt("--ci-ref"),
+      lease: opt("--lease"),
       harness: args.includes("--harness"),
       state,
       rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
