@@ -32,6 +32,9 @@
 //                                                          part's name and what it chose, no text)
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
+//   run --brief <file> [--out <file>]                      run the brief as the skeptic role's
+//                                                          one-shot (skeptic-run.ts) and print
+//                                                          its answer
 //   gate <topic>                                           exit 0: the design review is retired, so
 //                                                          nothing waits on it (`risa start`'s call stays)
 //
@@ -64,6 +67,7 @@ import {
   recordVerdict,
 } from "./skeptics.mjs";
 import { briefParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
+import { runSkeptic } from "./skeptic-run.ts";
 import type { Finding } from "./skeptics.mjs";
 
 const fail: (msg: string) => never = ((msg: string) => {
@@ -111,6 +115,8 @@ type Valued =
   | "round"
   | "pass"
   | "findings"
+  | "brief"
+  | "out"
   | "evidence"
   | "earlier";
 type Flag = "defaults" | "waits" | "json" | "parts";
@@ -214,6 +220,12 @@ function list(argv: string[]) {
   if (rest.length) fail(`skeptic: unexpected ${rest.join(" ")}`);
   const records = listRecords(dirOf(), { topic: opts.topic });
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
+}
+
+function run(argv: string[]) {
+  const { opts, rest } = parse(argv, ["brief", "out"]);
+  if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
+  process.stdout.write(`${runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() }).trimEnd()}\n`);
 }
 
 /** The design review is retired: every topic may start by it (`risa start` still calls this). */
@@ -414,6 +426,7 @@ const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "record") record(argv);
   else if (cmd === "brief") brief(argv);
+  else if (cmd === "run") run(argv);
   else if (cmd === "list") list(argv);
   else if (cmd === "gate") gate(argv);
   else if (cmd === "checklist") checklist(argv);
