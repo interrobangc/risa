@@ -16,7 +16,7 @@ import "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
@@ -537,35 +537,30 @@ describe("pnpm prd bye", () => {
 
   // RISA-1558: a reused pid running the same command isn't the holder whose start time the lease recorded.
   it("counts a check lease held only by its holder at its recorded start time", async () => {
-    const holder = spawn("sleep", ["30"], { stdio: "ignore" });
-    try {
-      const real = execFileSync("ps", ["-p", String(holder.pid), "-o", "lstart="], {
-        encoding: "utf8",
-        env: { ...process.env, LC_ALL: "C" },
-      })
-        .trim()
-        .split(/\s+/)
-        .slice(0, 5)
-        .join(" ");
-      const lease = (pstart) => {
-        mkdirSync(join(leaseRoot, "check/2"), { recursive: true });
-        writeFileSync(
-          join(leaseRoot, "check/2/name"),
-          `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=sleep\npstart=${pstart}\nstarted=1\n`,
-        );
-      };
-      const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_ARGS: "--dry-run" };
-      lease(real);
-      const held = await bye(session);
-      expect(held.out).toContain(`a check lease held: w: pnpm check (pid ${holder.pid})`);
-      rmSync(state, { recursive: true, force: true });
-      lease("Mon Jan  1 00:00:00 2001");
-      const reused = await bye({ ...session, STUB_ARGS: "" });
-      expect(reused.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
-      expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
-    } finally {
-      holder.kill("SIGTERM");
-    }
+    const holder = spawnGroup("sleep", ["30"], { stdio: "ignore" });
+    const real = runShort("ps", ["-p", String(holder.pid), "-o", "lstart="], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+    })
+      .stdout.trim()
+      .split(/\s+/)
+      .join(" ");
+    const lease = (pstart) => {
+      mkdirSync(join(leaseRoot, "check/2"), { recursive: true });
+      writeFileSync(
+        join(leaseRoot, "check/2/name"),
+        `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=sleep\npstart=${pstart}\nstarted=1\n`,
+      );
+    };
+    const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_ARGS: "--dry-run" };
+    lease(real);
+    const held = await bye(session);
+    expect(held.out).toContain(`a check lease held: w: pnpm check (pid ${holder.pid})`);
+    rmSync(state, { recursive: true, force: true });
+    lease("Mon Jan  1 00:00:00 2001");
+    const reused = await bye({ ...session, STUB_ARGS: "" });
+    expect(reused.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
+    expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
   });
 
   // RISA-1200: `rm` removed the orchestrator's worktree under its shell; bye reads the
