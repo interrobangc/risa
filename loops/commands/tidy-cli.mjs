@@ -461,7 +461,8 @@ function nameHeldIn(/** @type {string} */ dir, /** @type {string} */ name, /** @
   try {
     record = readRecordStrict(dir, name);
   } catch {
-    return true; // corrupt or half-written: a live session may own it (RISA-2553)
+    // fallback: a corrupt or half-written record may be a live session's, so it holds the name (RISA-2553)
+    return true;
   }
   return !!record && !!(record.rotating || recordLive(record, { now }));
 }
