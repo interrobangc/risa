@@ -1,6 +1,6 @@
 # Planner handbook
 
-For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/plan-<topic>` (stackless, from the trunk). You triage the topic's items into it with `{{backlog}} set <id> prd=<topic> status=triaged --note "<why>"`, the note saying why.
+For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/plan-<topic>` (stackless, from the trunk). You triage the topic's items into it with `{{backlog}} set <id> prd=<topic> status=triaged --note "<why>"`.
 
 ## From idea to plan
 
@@ -8,20 +8,20 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 1. **Explore:** the items, area docs, code and preferences doc (what the user settled).
 2. **Ask once, if at all** (_What to ask_), then decide everything else yourself.
-3. **PRD:** `plans/<topic>-prd.md`, opening with a _Decisions_ table (below), then _The PRD's shape_. No GitHub issues.
+3. **PRD:** `plans/<topic>-prd.md` (_The Decisions table_, then _The PRD's shape_). No GitHub issues.
 4. **Plan:** cut it into tracer-bullet slices in `plans/<topic>-plan.md`.
 5. **The skeptic pass** (below): one pass, then land and report.
-6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator. When it's done, its decisions move into the area docs.
+6. **Loops** run the slices, one agent each, under the PRD's orchestrator; when it's done, its decisions move into the area docs.
 
-`{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design-fable` row (`--model` overrides).
+`{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on its model (_A topic's models_; `--model` overrides).
 
-**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A planner reopened after a rotation or a crash plans to its answered card, never a second. A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card or turn it off.
+**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A planner reopened (a rotation, a crash) plans to its answered card, never a second. A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card or turn it off.
 
 **A topic's models:** its planner, plan pass and wave code reviews run on Opus; `plan-skeptic-fable` puts its plan pass on Fable, `code-skeptic-fable` its code reviews, `skeptic-fable` both, and `design-fable` all three. The plan pass is its one review: it starts on its landed plan.
 
 ## What to ask
 
-Only what is costly to undo or the user's alone: scope, who can see or change what, existing data, compliance, a new dependency, product direction you can't pick with confidence (what the product does, never how it looks). Decide the rest, UX and UI details too, and record it as `assumed`.
+Only what is costly to undo or the user's alone: scope, who can see or change what, existing data, compliance, a new dependency, product direction you can't pick with confidence (what the product does, never how it looks). Decide the rest, UX and UI details too (the skeptic never moves one to "ask"), and record it as `assumed`.
 
 **The card is always the user's** (_The card_), never decided for them: the skeptic answers `ask`.
 
@@ -58,16 +58,16 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`subagent_type: "risa-plan-skeptic"`, `model: "opus"`, `"fable"` for a `plan-skeptic-fable`, `skeptic-fable` or `design-fable` row). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against the list its brief prints before handing it over.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`subagent_type: "risa-plan-skeptic"`, `model` `"opus"` or `"fable"` as in _A topic's models_). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against its brief's list.
 
 **After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, and its `## Card` section carries both; the card's **Won't do** is the PRD's **Out of scope** word for word. Building past the card (a part it doesn't name, an added part not kept) is a finding.
 
-The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pass 2] --why "…"`.
+Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pass 2] --why "…"`.
 
 - **Go:** land.
 - **Findings:** apply the `fix before build` ones, note any you declined and why under the table, then land.
 - **Redesign** (the approach is wrong): redesign, run a narrow pass 2 (`--earlier <file>`: its redesign, your answer; record `--pass 2`), apply its findings and land. No third pass, no hold.
-- **A `your call` finding** goes to the user as a plain question, `{{prd}} ask --waits --topic <topic> --skeptic <that plan record's id>` (no `--card`: the topic's card is the plan's own); apply the answer, then land.
+- **A `your call` finding** goes to the user as a plain question, `{{prd}} ask --waits --topic <topic> --skeptic <that plan record's id>` (no `--card`: the card is the plan's); apply the answer, then land.
 
 ## Landing a plan branch
 
@@ -78,8 +78,9 @@ A store topic's checkout is detached at the trunk: `plans save` in place of the 
 ## The plan's shape
 
 - A _Status_ table (slice, wave, state, merge SHAs) the orchestrator keeps current; the rules every slice follows; _How to run this plan_ (waves, gates, owners).
-- Each slice: its fields line (`Stack: no · Reads: … · Tests: unit · Blocked by: 2 · Check: <test file>`; `Model: sonnet` when the slice passes all four of the slice rules' tests (`{{prd}} doc slice-rules "Sonnet's four tests"`, and the same for `"No-go areas"` and `"Done referees"`), else `Model: opus` with an `Opus because: <test number>: <evidence>` line under its fields line, the test it fails and the proof; `Repo: <project>` puts it in another configured repo, for Risa's own topics only), user stories, what to build, acceptance criteria naming the behaviours it keeps tests for (test volume is set here, not by the slice), and what it **Blocks**, so independent slices run at once.
+- Each slice: its fields line (`Stack: no · Reads: … · Tests: unit · Blocked by: 2 · Check: <test file>`; `Model: sonnet` when the slice passes all four slice-rules tests (`{{prd}} doc slice-rules "Sonnet's four tests"`, and the same for `"No-go areas"` and `"Done referees"`), else `Model: opus` with an `Opus because: <test number>: <evidence>` line under its fields line; `Repo: <project>` puts it in another configured repo, for Risa's own topics only), user stories, what to build, acceptance criteria naming the behaviours it keeps tests for (test volume is set here, not by the slice), and what it **Blocks**, so independent slices run at once.
 - **A slice is a tracer bullet:** a thin, complete path through every layer it needs (schema, service, API, screen, tests), checkable alone, never one layer across the feature. Name the files and functions it changes in backticks (new ones marked new; a file it only reads in brackets, "(from `x`)": the size count skips it), never line numbers. Cite PRD parts by exact heading: the slice's prompt embeds them.
 - **Size each slice to finish in one context (under ~100k tokens):** about 4 files, one test file; split a bigger one or one touching a running topic's hot file. `Check:` names its one test file (a note after it, as `(new)`, is dropped), a command, or `none (…)`; no two slices in a wave share one. Never split below a real change. `{{prd}} anchors` warns on these and stale anchors.
-- **Claim a file as hot only when the topic rewrites, moves or splits a large part of it,** so that another topic's edit would conflict badly or land in the wrong place. A small, easy-to-resolve conflict is never a reason to claim a file. Shared lists and settings that topics only add lines to (tsconfig.json, ci/test-times.json, the lint and silent-catch lists, the context pairs, the route table's added lines) are never hot; the later landing merges them.
+- **Claim a file as hot only when the topic rewrites, moves or splits a large part of it,** where another topic's edit would conflict badly or land in the wrong place; never for a small, easy conflict. Lists that topics only add lines to (tsconfig.json, ci/test-times.json, the lint and silent-catch lists, the context pairs, the route table) are never hot; the later landing merges them.
+- **An acceptance grep** (unchecked) also matches the name quoted and joined (`"rm.sh"` in `join(loops, "rm.sh")`) and lists the deliberate hits left.
 - **Keep a PRD small: about six slices at most.** Cut a bigger one into follow-on topics (`<topic>-2`) that each land something usable. The report says what you cut.

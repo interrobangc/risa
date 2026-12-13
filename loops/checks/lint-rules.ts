@@ -383,7 +383,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "ci/tier-data.test.mjs",
     "ci/workflow.test.mjs",
     "loops/checks/anchors.test.mjs",
-    "loops/commands/arms-logic.test.mjs",
     "loops/commands/arms-starts.test.mjs",
     "loops/asks/ask-coordinator.test.mjs",
     "loops/asks/ask-tender.test.mjs",
@@ -694,7 +693,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
   "fixed-timeout": [
     "backlog/backlog-frozen.test.mjs",
     "backlog/backlog-hub.test.mjs",
-    "backlog/backlog-to-hub.test.mjs",
     "loops/commands/arms-check.test.mjs",
     "loops/commands/arms-checkout.test.mjs",
     "loops/commands/arms-hotfix.test.mjs",

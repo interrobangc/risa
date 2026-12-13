@@ -1426,7 +1426,8 @@ function openSlices(planText, merged) {
  * before the plan starts; the line names that After fix, RISA-1376, but for a `standing`
  * topic, which never closes, the wave rule instead, RISA-1737). Each open slice
  * also names its model, and an Opus one proves it: an `Opus because: <test number>:
- * <evidence>` line under its fields line (opusMark, RISA-2894). Only `--plan` runs
+ * <evidence>` line under its fields line (opusMark, RISA-2894), and runs no
+ * `vitest … -u <file>` (vitestUpdateMark, RISA-2844). Only `--plan` runs
  * these, so plans that landed before a rule keep running. Pure.
  * @param {string} planText
  * A `context:<name>` claim counts as the context's folder and modules (`map`, hotPrefixes,
@@ -1442,6 +1443,8 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
     const mark = opusMark(f);
     if (mark) out.push({ slice: n, text: mark });
+    const update = vitestUpdateMark(body);
+    if (update) out.push({ slice: n, text: update });
     for (const file of workFiles(body))
       for (const r of running) {
         const hot = hotPrefixes(liveHot(r.hot), map).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
@@ -1455,6 +1458,27 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
       }
   }
   return out;
+}
+
+/**
+ * `vitest … -u <file>` on one line: Vitest reads the file as `-u`'s value, so the
+ * run takes the whole suite and updates its snapshots (RISA-2844). A later flag
+ * (`-u --run`), a placeholder (`-u <file>`, prose about the fault) or `--update` is fine.
+ * The match stays within one shell command: it never crosses `&&`, `||`, `;`, `|` or a
+ * line end, and never takes an operator as the file (`vitest run a.test.js -u && git diff`).
+ */
+const BARE_UPDATE = /\bvitest\b[^\n`&|;]*?[ \t]-u[ \t]+([^\s`<&|;-][^\s`&|;]*)/;
+
+/**
+ * A slice body's command that runs Vitest as `-u <file>`, wrong (planRules):
+ * the line naming the right form, else undefined. Builders copy the plan's commands.
+ * @param {string} body a slice section's body (sliceSections)
+ * @returns {string | undefined}
+ */
+export function vitestUpdateMark(body) {
+  const m = BARE_UPDATE.exec(body);
+  if (!m) return undefined;
+  return `runs \`vitest … -u ${m[1]}\`: Vitest reads ${m[1]} as -u's value and updates the whole suite; write \`vitest run ${m[1]} --update\` (or the file before -u)`;
 }
 
 /** What the slice rules' `Opus because:` line looks like (RISA-2894). */

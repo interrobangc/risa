@@ -773,16 +773,9 @@ function tickOnce(
     swap: auto?.decision ? { to: auto.decision.swap.name, from: auto.auto.current.name } : null,
   };
   const head = formatPick(choice);
-  // A dry run names each triaged item whose topic has no row: nothing picks it up (RISA-1291).
-  if (dryRun) {
-    const listed = backlog(p.main, ["list", "--json"]);
-    if (listed.ok)
-      try {
-        head.push(...noRowLines(JSON.parse(listed.out), facts.rows));
-      } catch (e) {
-        head.push(`tick: the item list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
-      }
-  }
+  // A dry run names each triaged item whose topic has no row: nothing picks it up (RISA-1291),
+  // from the gather's own backlog read (RISA-3725).
+  if (dryRun && g.items) head.push(...noRowLines(g.items, facts.rows));
   if (g.gate.busy)
     head.splice(
       1,
@@ -818,9 +811,13 @@ function tickOnce(
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
   // The unblock pass (RISA-1268): only where the digest is written, the home held here, or
-  // anywhere for a project with no inbox, so one machine a project flips and tells.
+  // anywhere for a project with no inbox, so one machine a project flips and tells. With the
+  // backlog read finding no blocked item it has nothing to flip: no child (RISA-3725).
   try {
-    if ((home && holds === true) || (holds === null && !inboxStore(loadConfig({ env }).config)))
+    if (
+      g.blocked !== 0 &&
+      ((home && holds === true) || (holds === null && !inboxStore(loadConfig({ env }).config)))
+    )
       lines.push(...unblockStep(p, g, { dryRun, env, now }));
   } catch (e) {
     out(`unblock: failed: ${e instanceof Error ? e.message : String(e)}`);

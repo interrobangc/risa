@@ -6,13 +6,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.mjs";
-import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../loops/test-support/test-temp.mjs";
 
 import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import { UNCHECKED_LINE, applyFindings, checkResult, findingKey, keyMark, refusedNote } from "./filing.mjs";
+import {
+  UNCHECKED_LINE,
+  applyFindings,
+  checkResult,
+  findingKey,
+  heldBy,
+  keyMark,
+  refusedNote,
+} from "./filing.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
@@ -91,6 +99,69 @@ describe("zone filing on a finished item", () => {
         applyFindings(b, null, f, { add: wrote, note: wrote, hasFix: () => false }),
     });
     expect(fileZoneVerdict(verdict, { url: "https://ci.example/run/7" }, io)).toBe(EXIT.green);
+  });
+});
+
+describe("a flake whose item a running topic holds (RISA-2658)", () => {
+  const LIST = "ci/quarantine.txt";
+  const topicOf = (/** @type {string} */ b) => /^(?:prd|slice)\/([^/]+)/.exec(b)?.[1] ?? "";
+  const rows = [
+    { topic: "fixes-test", hot: ["ci/"], state: "running" },
+    { topic: "other", hot: ["loops/"], state: "running" },
+    { topic: "fixes-idle", hot: ["ci/"], state: "idle" },
+    { topic: "fixes-planned", hot: ["ci/"], state: "planned" },
+  ];
+  const finding = {
+    key: findingKey({ file: "a/b.test.mjs", name: "b works" }),
+    title: "flaky",
+    prd: "fixes-test",
+    note: "flaked",
+    quarantine: { file: "a/b.test.mjs", name: "b works" },
+  };
+  /** @param {string} owner */
+  const apply = (owner) => {
+    const item = {
+      id: "X-1",
+      title: "t",
+      status: "in-progress",
+      owner,
+      notes: `${keyMark(finding.key)} first`,
+    };
+    const write = {
+      add: () => {
+        throw new Error("filed a second item");
+      },
+      note: (/** @type {any} */ it, /** @type {string} */ text) => {
+        it.notes += `\n${text}`;
+      },
+      held: (/** @type {any} */ it) => heldBy(it, rows, LIST, topicOf),
+    };
+    return { item, out: applyFindings({ items: [item] }, "# list\n", [finding], write) };
+  };
+
+  it("writes no quarantine line and notes the item instead, once", () => {
+    const { item, out } = apply("prd/fixes-test");
+    expect(out.quarantine).toBe("# list\n");
+    expect(out.held).toEqual([expect.objectContaining({ id: "X-1", topic: "fixes-test" })]);
+    expect(item.notes).toContain("fixes-test is running");
+  });
+
+  it("still quarantines a test whose item is claimed by a topic not holding the list, or by none", () => {
+    for (const owner of ["prd/other", "", "someone"])
+      expect(apply(owner).out.quarantine).toContain("a/b.test.mjs\tb works\tX-1");
+  });
+
+  it("quarantines a flake whose item an idle or planned topic claims though its row names the list hot (RISA-3735)", () => {
+    for (const owner of ["prd/fixes-idle", "slice/fixes-planned/3"]) {
+      const { item, out } = apply(owner);
+      expect(out.quarantine).toContain("a/b.test.mjs\tb works\tX-1");
+      expect(out.held ?? []).toEqual([]);
+      expect(item.notes).not.toContain("is running");
+    }
+  });
+
+  it("still holds for a running topic's slice branch", () => {
+    expect(apply("slice/fixes-test/9").out.quarantine).toBe("# list\n");
   });
 });
 
@@ -270,7 +341,7 @@ done
     writeFileSync(join(repo, "check.sh"), CHECK);
     writeFileSync(join(repo, "risa.json"), JSON.stringify(raw));
     const git = (/** @type {string[]} */ ...a) =>
-      runGroup("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.test", ...a]);
+      runShort("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.test", ...a]);
     git("init", "-q", "-b", "dev");
     git("add", ".");
     git("commit", "-q", "--no-verify", "-m", "init");

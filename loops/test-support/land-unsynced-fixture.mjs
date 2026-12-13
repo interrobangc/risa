@@ -21,12 +21,12 @@ import {
   landTemplate,
   useLandRepo,
 } from "./land-fixture.mjs";
-import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, runShort, spawnGroup } from "./test-temp.mjs";
 
-// Each git runs in a process group of its own, bounded (runGroup), so a hung git or a
+// Each git runs in a process group of its own, bounded (runShort), so a hung git or a
 // killed worker leaves nothing behind; a failure throws, naming it (RISA-3637).
 const gitIn = (/** @type {string} */ dir, /** @type {string[]} */ ...a) => {
-  const r = runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+  const r = runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
   if (r.status === 0) return String(r.stdout).trim();
   const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
   const said = String(r.stderr ?? "").trim();

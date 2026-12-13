@@ -1546,6 +1546,32 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
   });
 
+  it("flags a `vitest -u <file>` command with the right form, and passes the file-first and --update forms (RISA-2844)", () => {
+    const runs = (/** @type {string} */ cmd) =>
+      budgetPlan(
+        slice(1, " · Blocked by: none · Check: web/1.test.js").replace(
+          "**Acceptance criteria:**",
+          `Refresh its record with \`${cmd}\`.\n\n**Acceptance criteria:**`,
+        ),
+      );
+    expect(planRules(runs("pnpm exec vitest run -u web/1.test.js"))).toEqual([
+      {
+        slice: 1,
+        text: "runs `vitest … -u web/1.test.js`: Vitest reads web/1.test.js as -u's value and updates the whole suite; write `vitest run web/1.test.js --update` (or the file before -u)",
+      },
+    ]);
+    for (const ok of [
+      "pnpm exec vitest run web/1.test.js -u",
+      "pnpm exec vitest run --update web/1.test.js",
+      "pnpm exec vitest run -u --project unit web/1.test.js",
+      "vitest run -u <file>",
+      "vitest run a.test.js -u && git diff",
+      "vitest run a.test.js -u; echo",
+      "vitest run a.test.js -u || echo -u x",
+    ])
+      expect(planRules(runs(ok))).toEqual([]);
+  });
+
   it("refuses an unmarked slice and an Opus one without its proof, and keeps a proved one (RISA-2894)", () => {
     const marked = (/** @type {number} */ n, /** @type {string} */ model) =>
       slice(n, " · Blocked by: none · Check: web/" + n + ".test.js", ["`web/a.js`"], model);
