@@ -188,6 +188,27 @@ describe("the CI workflow's jobs", () => {
     expect(steps("static").some((s) => /vitest|pnpm test/.test(s))).toBe(false);
   });
 
+  // One script is the static rules: the slice check's static step, pnpm check and CI's
+  // static job all run it, so a rule CI fails on is never missing from the slice check.
+  it("runs one static script on the slice check, pnpm check and the static job", () => {
+    const risa = JSON.parse(readFileSync(new URL("risa.json", root), "utf8"));
+    expect(risa.commands.staticCheck).toBe("pnpm static");
+    expect(String(scripts.check).split(" && ")).toContain("pnpm static");
+    expect(steps("static").some((s) => /\bpnpm static\)/.test(s))).toBe(true);
+    const parts = String(scripts.static).split(" && ");
+    for (const rule of [
+      "docs:headings",
+      "lines:check",
+      "modules:check",
+      "rules:check",
+      "typecheck",
+      "contexts",
+      "format:check",
+      "lint",
+    ])
+      expect(parts).toContain(`pnpm ${rule}`);
+  });
+
   it("runs pnpm test's projects in a matrix of 1 to the shard count, never stopping the others", () => {
     expect(SHARDS).toBeGreaterThan(1);
     expect(job("test")).toMatch(/^ {6}fail-fast: false$/m);

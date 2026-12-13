@@ -62,7 +62,7 @@
   "commands": {
     "install": "pnpm install",
     "check": "pnpm check",
-    "staticCheck": "pnpm typecheck && pnpm contexts && pnpm format:check && pnpm lint",
+    "staticCheck": "pnpm static",
     "testFile": "pnpm exec vitest run",
     "affectedTests": "pnpm exec vitest related --run",
     "typecheck": "pnpm typecheck && pnpm contexts",
