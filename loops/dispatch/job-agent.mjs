@@ -763,6 +763,20 @@ export function codexResult(id, jobs, why) {
 }
 
 /**
+ * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: the main
+ * checkout's `.loops` (a review's verdict takes the lander's lock there, a planner's asks and
+ * plan worktree are there) and, for a planner alone, its `.git`: it commits and lands its
+ * plan branch. No other role gets `.git`, where a hook it wrote would run outside the sandbox.
+ * The RISA_*_DIR folders are all under `.loops` in a real run.
+ * @param {any} job
+ */
+const writableFor = (job) => {
+  const main = mainCheckout(job.cwd);
+  if (!main) return [];
+  return [join(main, ".loops"), ...(job.role === "planner" ? [join(main, ".git")] : [])];
+};
+
+/**
  * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (agent-cli.ts oneShot),
  * this process's child in a process group of its own, then its result (codexResult). A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
@@ -799,6 +813,7 @@ export async function codexRun(id, env = process.env) {
       cwd: job.cwd,
       sandbox: "workspace-write",
       lastMessage,
+      writable: writableFor(job),
       env,
       machine,
     });
