@@ -27,7 +27,7 @@
 //                   given as PIN_TIER (null when absent: a pin move proposes none)
 //   gates           optional: the time gates' data, given as GATES with every
 //                   default filled in; its shape, defaults and checks are
-//                   loops/time-gate.mjs's (its header), re-exported here
+//                   loops/time-gate.ts's (its header), re-exported here
 // A pattern's `*` matches anything, `/` and a newline too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -68,8 +68,8 @@ export {
   gatesProblems,
   measureForMode,
 };
-/** @typedef {import("../loops/time-gate.mjs").Limits} Limits */
-/** @typedef {import("../loops/time-gate.mjs").Gates} Gates */
+/** @typedef {ReturnType<typeof gatesFrom>} Gates */
+/** @typedef {Gates["measures"][string]} Limits */
 
 /** A tier data file that doesn't load: every problem, each naming its field. */
 export class TierDataError extends Error {

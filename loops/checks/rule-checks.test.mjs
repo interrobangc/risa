@@ -297,14 +297,65 @@ describe("nodeModulesTs", () => {
   });
 
   it('makes a $(cd "$here" && pwd)/ start a root, its .ts reach failing', () => {
-    const text = 'since="--x $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"\n';
-    expect(scriptStarts(text, "here")).toEqual(["./loops/changed-list.mjs"]);
+    const text = 'since="--x $(printf %q "$(cd "$here" && pwd)/vcs-list.mjs")"\n';
+    expect(scriptStarts(text, "here")).toEqual(["./loops/vcs-list.mjs"]);
     const dir = repo({
       "loops/run.sh": text,
-      "loops/changed-list.mjs": 'import "./x.ts";',
+      "loops/vcs-list.mjs": 'import "./x.ts";',
       "loops/x.ts": TS,
     });
-    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./loops/changed-list.mjs"]);
+    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./loops/vcs-list.mjs"]);
+  });
+
+  // mjs-to-ts: a door loads the ts hook under node_modules, so what it imports may be .ts.
+  it("ends the walk at a door that loads the hook, failing it without and any other .mjs", () => {
+    const hook = 'await import("./commands/ts-hook.mjs");\n';
+    const rest = 'const m = await import("./check-plan.ts");';
+    const files = (path, door) => ({
+      "package.json": `{"exports":{"./${path}":"./${path}"}}`,
+      "loops/run.sh": 'node "$here/tooling-lint.mjs"\n',
+      [path]: door,
+      "loops/check-plan.ts": 'import "./x.ts";',
+      "loops/x.ts": TS,
+    });
+    const DOOR = "loops/check-plan.mjs";
+    expect(nodeModulesTs(repo(files(DOOR, hook + rest)), RUN)).toEqual([]);
+    // a door loaded by require() holds no top-level await (tooling-record's)
+    const required = 'require("./commands/ts-hook.mjs");\nconst m = require("./check-plan.ts");';
+    expect(nodeModulesTs(repo(files(DOOR, required)), RUN)).toEqual([]);
+    const early = 'require("./check-plan.ts");\nrequire("./commands/ts-hook.mjs");';
+    expect(nodeModulesTs(repo(files(DOOR, early)), RUN).map((f) => f.path)).toContain(`./${DOOR}`);
+    expect(lines(nodeModulesTs(repo(files(DOOR, rest)), RUN))).toContain(
+      `node-modules-ts: ${DOOR}: is a door with no ts hook: Node won't strip its .ts's types under node_modules`,
+    );
+    const other = nodeModulesTs(repo(files("loops/a.mjs", hook + rest)), RUN);
+    expect(other.map((f) => f.path)).toContain("./loops/a.mjs");
+  });
+
+  // RISA-3796: Node links a door's static imports, and runs an earlier import(), with no hook yet.
+  it("walks what a door imports before its hook", () => {
+    const HOOK = 'await import("./commands/ts-hook.mjs");';
+    const LOAD = 'const m = await import("./check-plan.ts");';
+    const DOOR = "loops/check-plan.mjs";
+    const whys = (door) =>
+      nodeModulesTs(
+        repo({
+          "package.json": `{"exports":{"./${DOOR}":"./${DOOR}"}}`,
+          "loops/run.sh": 'node "$here/tooling-lint.mjs"\n',
+          [DOOR]: door,
+          "loops/check-plan.ts": TS,
+          "loops/helper.mjs": 'import "./x.ts";',
+          "loops/x.ts": TS,
+        }),
+        RUN,
+      ).map((f) => f.why);
+    const twin = [expect.stringContaining(join("loops", "check-plan.ts"))];
+    expect(whys(`${LOAD}\n${HOOK}`)).toEqual(twin);
+    expect(whys(`${HOOK}\n${LOAD}\nexport {\n  t,\n} from "./check-plan.ts";`)).toEqual(twin);
+    expect(whys(`import { h } from "./helper.mjs";\n${HOOK}\n${LOAD}`)).toEqual([
+      expect.stringContaining(join("loops", "x.ts")),
+    ]);
+    expect(whys(`/** @typedef {import("./check-plan.ts").T} T */\n${HOOK}\n${LOAD}`)).toEqual([]);
   });
 
   it("ends on a start cycle and reports no start missing on disk", () => {

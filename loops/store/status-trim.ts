@@ -67,7 +67,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../prompts/doc.mjs";
 import { docBudgetHook } from "../config/hooks.mjs";
-import { loadPrettier } from "../check-plan-format.mjs";
+import { loadPrettier } from "../check-plan-format.ts";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
 export const STATUS_WARN_BYTES = 6 * 1024;

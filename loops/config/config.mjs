@@ -46,7 +46,7 @@ export const CONFIG_NAME = "risa.json";
 export const CONFIG_DIR = ".risa";
 export const CONFIG_FILE = "config.json";
 
-/** The context map's path from a checkout's root, spelled here once; context-map.mjs re-exports it (RISA-2827). */
+/** The context map's path from a checkout's root, spelled here once; context-map.ts re-exports it (RISA-2827). */
 export const MAP_PATH = "docs/context-map.json";
 
 /**

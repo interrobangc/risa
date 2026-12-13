@@ -3,7 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadScale } from "../check-budget.mjs";
+import { loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,

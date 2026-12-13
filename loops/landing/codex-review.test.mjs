@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CI_LIST_KEYS } from "../config/config.mjs";
-import { MAP_PATH } from "../context-map.mjs";
+import { MAP_PATH } from "../context-map.ts";
 import { PAIRS_PATH } from "../checks/context-report.ts";
 import { codeGo } from "./land-skeptic.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";

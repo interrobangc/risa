@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// project-check: the project's own data, loaded through the core's readers. The
+// core's tests run on the sample and fixture projects, never on the project the
+// tool serves; this command checks that project's files instead. One line per
+// problem, each naming its file (relative to the project's root):
+//
+//   every path the config names (paths, boundary.appPaths) exists
+//   the tier data passes tierDataProblems (ci/tier-data.mjs)
+//   the check plan's rules load (check-plan.ts), on the project's tiers
+//   the quarantine and brake lists parse, the quarantine with the project's ids
+//   every role entry's file exists, and every .md beside the preferences doc but
+//     itself is a role's file (additions or replacement)
+//   the skeptic brief's rules read (skeptics.mjs's readRules: the never list found);
+//     with inbox.planning and no repo copy of the preferences doc, the planning
+//     store's last fetched copy (no fetch) is checked instead, and none there (or a
+//     store that can't be read: CI's case) skips the doc's checks
+//   each measure of the gates' data runs through the time gate (time-gate.ts)
+//   the shared names (config.mjs's sharedNames: the lock, the markers, the launchd
+//     label, the CI status context) come from a name they can carry, and lib.sh
+//     builds the same ones in bash
+//
+//   node project-check.ts    the configured project (RISA_CONFIG, else risa.json); it takes
+//                            no arguments (the prompt golden and its flags are gone, RISA-2879)
+//
+// Exit 0 with one `project-check: ok` line; 1 with the lines and a count; 2 for a
+// config that doesn't load or an unknown argument. `pnpm test:tooling` and the check's tooling step run it
+// first (tooling-tests.mjs, check-tooling.mjs).
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
+import { parseQuarantine } from "../ci/ci-lists.mjs";
+import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
+import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.mjs";
+import { DocError, roleDoc } from "./prompts/doc.mjs";
+import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.mjs";
+import { timeGate } from "./time-gate.ts";
+
+const COMMENT = /^\s*(#|$)/;
+const HERE = dirname(fileURLToPath(import.meta.url));
+// A name a file in the git dir, a launchd label and a commit status context can all carry.
+const SHARED_NAME = /^[a-z0-9][a-z0-9-]*$/;
+// The shared names lib.sh builds, in the order bashSharedNames prints them.
+const BASH_NAMES = ["checked", "unsyncedMerge", "backlogLock"] as const;
+
+type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
+
+/**
+ * The shared names lib.sh builds on the config at PATH (checked, unsyncedMerge,
+ * backlogLock), from ROOT (a git repo); null when the bash side didn't run.
+ */
+export function bashSharedNames(path: string, root: string): Record<string, string> | null {
+  const r = spawnSync(
+    "bash",
+    [
+      "-c",
+      `source "${join(HERE, "shared/lib.sh")}" && source "${join(HERE, "landing/unsynced.sh")}" && ` +
+        'basename "$(checked_file .)" && basename "$(unsynced_marker .)" && echo "$project_name-backlog.lock"',
+    ],
+    { cwd: root, encoding: "utf8", env: { ...process.env, RISA_CONFIG: path } },
+  );
+  const lines = r.stdout.trim().split("\n");
+  if (r.status !== 0 || lines.length !== BASH_NAMES.length) return null;
+  return Object.fromEntries(BASH_NAMES.map((k, i) => [k, lines[i] ?? ""]));
+}
+
+/**
+ * What is wrong with the project's shared names: a name they can't carry, or bash's
+ * (BASH, from bashSharedNames) differing from Node's.
+ */
+export function sharedNameProblems(config: Config, bash: Record<string, string> | null): string[] {
+  if (!SHARED_NAME.test(String(config.name ?? "")))
+    return [
+      `${CONFIG_NAME}: name: ${JSON.stringify(config.name)} can't carry the shared names (a-z, 0-9 and -)`,
+    ];
+  if (!bash) return [`${CONFIG_NAME}: the shared names: lib.sh didn't run on the config`];
+  const node = sharedNames(config);
+  return BASH_NAMES.filter((k) => bash[k] !== node[k]).map(
+    (k) =>
+      `${CONFIG_NAME}: the shared names: ${k} is ${JSON.stringify(bash[k])} in bash (lib.sh), ${JSON.stringify(node[k])} in Node`,
+  );
+}
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * A JSON file's value, or the line saying why it doesn't read.
+ */
+const readJson = (root: string, rel: string, what: string): { data: unknown } | { problem: string } => {
+  try {
+    return { data: JSON.parse(readFileSync(join(root, rel), "utf8")) };
+  } catch (e) {
+    return { problem: `${rel}: can't read ${what} (${message(e)})` };
+  }
+};
+
+/** A file's non-comment lines, each with its line number. */
+const listLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => !COMMENT.test(line));
+
+/**
+ * What is wrong with the project's own data: one line per problem, none when it all loads.
+ * The project is a loaded config (its path, for lib.sh's shared names: the root's config, in either
+ * form (configIn), when left out; both forms there throw its ConfigError); ENV finds the planning
+ * store's clones (RISA_INBOX_STORE).
+ */
+export function projectProblems({
+  config,
+  root,
+  path = configIn(root) ?? root,
+  env = process.env,
+}: {
+  config: Config;
+  root: string;
+  path?: string;
+  env?: Record<string, string | undefined>;
+}): string[] {
+  const problems: string[] = [];
+  const paths = config.paths ?? {};
+  const rel = (file: string) => relative(root, file) || file;
+  // The core's errors name absolute paths: the line names it from the root.
+  const fromRoot = (text: string) => text.replaceAll(`${root}/`, "");
+  const exists = (p: string) => existsSync(join(root, p));
+
+  // The preferences doc: with inbox.planning and no repo copy, the planning store's
+  // last fetched copy, read with no fetch (prefs-home.mjs). One there counts as present
+  // and gets the brief's check; none there, or a store that can't be read, skips the
+  // doc's checks (CI has no fetched copy).
+  // The store's modules: null without backlog/ beside loops/ (skeptics.mjs's optional).
+  const planning = config.inbox?.planning === true;
+  const prefsInRepo = !!paths.preferences && exists(paths.preferences);
+  const isStoreError = (e: unknown) => !!storeModule && e instanceof storeModule.StoreError;
+  let prefsInStore = false;
+  if (planning && !prefsInRepo && paths.preferences) {
+    try {
+      prefsInStore = !!prefsHomeModule?.prefsText(config, root, { fetch: false, env });
+    } catch (e) {
+      if (!isStoreError(e)) throw e;
+    }
+  }
+
+  // Every path the config names but those a store holds: the trunk inbox while a store
+  // holds the inbox (inbox.repo), the backlog and archive while it holds them
+  // (inbox.planning), and the preferences doc while it may (inbox.planning, no repo copy).
+  const inStore = (key: string) =>
+    (key === "inbox" && !!config.inbox?.repo) ||
+    ((key === "backlog" || key === "archive") && planning) ||
+    (key === "preferences" && planning && !prefsInRepo);
+  for (const [key, value] of Object.entries(paths))
+    if (!inStore(key))
+      for (const p of [value as string | string[]].flat())
+        if (!exists(p)) problems.push(`${p}: missing (paths.${key})`);
+  for (const p of config.boundary?.appPaths ?? [])
+    if (!exists(p)) problems.push(`${p}: missing (boundary.appPaths)`);
+
+  // The tier data, and the gates' data through the time gate.
+  let tiers: readonly string[] | undefined;
+  if (paths.tierData && exists(paths.tierData)) {
+    const read = readJson(root, paths.tierData, "the tier data");
+    if ("problem" in read) problems.push(read.problem);
+    else {
+      const found = tierDataProblems(read.data);
+      problems.push(...found.map((p) => `${paths.tierData}: ${p}`));
+      if (!found.length) {
+        const loaded = tiersFrom(read.data, paths.tierData);
+        tiers = loaded.TIERS;
+        const { measures, quietLoadPerCore } = loaded.GATES;
+        for (const [measure, limits] of Object.entries(measures)) {
+          const r = timeGate({
+            measure,
+            seconds: 0,
+            limits,
+            loads: { start: 0, end: 0, cores: 1, perCore: quietLoadPerCore },
+          });
+          if (r.verdict !== "ok")
+            problems.push(`${paths.tierData}: gates.measures.${measure}: the time gate says ${r.verdict}`);
+        }
+      }
+    }
+  }
+
+  // The check plan's rules, on the project's tiers when they load.
+  if (paths.checkPlanRules && exists(paths.checkPlanRules)) {
+    if (tiers) {
+      try {
+        checkPlanFor({ config, root });
+      } catch (e) {
+        if (!(e instanceof CheckPlanRulesError)) throw e;
+        problems.push(...e.problems.map(fromRoot));
+      }
+    } else {
+      const read = readJson(root, paths.checkPlanRules, "the check plan's rules");
+      if ("problem" in read) problems.push(read.problem);
+      else problems.push(...checkPlanRulesProblems(read.data).map((p) => `${paths.checkPlanRules}: ${p}`));
+    }
+  }
+
+  // The CI lists: the quarantine with the project's ids, the brake list one glob a line.
+  if (paths.quarantine && exists(paths.quarantine)) {
+    const ids = backlogIds(config);
+    for (const { line, n } of listLines(readFileSync(join(root, paths.quarantine), "utf8"))) {
+      try {
+        parseQuarantine(line, ids);
+      } catch (e) {
+        problems.push(`${paths.quarantine}:${n}: ${message(e)}`);
+      }
+    }
+  }
+  if (paths.brakeList && exists(paths.brakeList))
+    for (const { line, n } of listLines(readFileSync(join(root, paths.brakeList), "utf8")))
+      if (!/^\s*(check:[\w.-]+|[^\s:]+)\s*$/.test(line))
+        problems.push(`${paths.brakeList}:${n}: not one glob or check:<name>: ${line.trim()}`);
+
+  // The role docs: every entry's file, and every doc beside the preferences one is a role's.
+  const roleFiles: string[] = [];
+  type RoleEntry = { replacement?: string; additions?: string };
+  for (const [role, entry] of Object.entries<RoleEntry>(config.roles ?? {})) {
+    const kind = entry.replacement ? "replacement" : "additions";
+    const file = entry[kind];
+    if (!file) continue;
+    roleFiles.push(file);
+    if (!exists(file)) {
+      problems.push(`${file}: missing (roles.${role}.${kind})`);
+      continue;
+    }
+    try {
+      roleDoc(role, { config, root });
+    } catch (e) {
+      if (!(e instanceof DocError)) throw e;
+      problems.push(`${file}: ${fromRoot(e.message)} (roles.${role})`);
+    }
+  }
+  if (prefsInRepo) {
+    const folder = dirname(paths.preferences as string);
+    const docs = readdirSync(join(root, folder)).filter((f: string) => f.endsWith(".md"));
+    for (const f of docs) {
+      const file = folder === "." ? f : `${folder}/${f}`;
+      if (file !== paths.preferences && !roleFiles.includes(file))
+        problems.push(`${file}: no role names it (roles.<role>.additions or replacement)`);
+    }
+  }
+
+  // The skeptic brief's rules: the never list, the fixes rules, the planner's sections,
+  // on the doc's home as last fetched (a StoreError skips them: never thrown out).
+  if (!planning || prefsInRepo || prefsInStore) {
+    try {
+      readRules(root, config, { fetch: false, env });
+    } catch (e) {
+      if (e instanceof SkepticError)
+        problems.push(
+          `${paths.preferences ?? "paths.preferences"}: the skeptic brief: ${fromRoot(e.message)}`,
+        );
+      else if (!isStoreError(e)) throw e;
+    }
+  }
+
+  // The shared names other worktrees, the watchdog and GitHub share.
+  problems.push(...sharedNameProblems(config, bashSharedNames(path, root)));
+  return problems.map((p) => (p.startsWith("/") ? rel(p) : p));
+}
+
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+/** The command's run: it takes no arguments. */
+export function main(args: string[]): void {
+  if (args.length) {
+    console.error(
+      `project-check: unknown argument ${args[0]}; usage: project-check.mjs (the configured project)`,
+    );
+    process.exit(2);
+  }
+  const project = loadConfigOrExit("project-check");
+  const problems = projectProblems(project!);
+  if (!problems.length) console.log("project-check: ok");
+  else {
+    console.log(problems.join("\n"));
+    console.log(`project-check: ${problems.length} problem(s) in the project's data`);
+    process.exit(1);
+  }
+}
+
+if (isMain()) main(process.argv.slice(2));

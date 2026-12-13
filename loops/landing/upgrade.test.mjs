@@ -6,6 +6,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { STEP_TIMEOUT_MS } from "./install-hooks.ts";
 import { BUSY_EXIT } from "./install.mjs";
@@ -45,12 +46,13 @@ const project = (edit = () => {}) => {
 };
 
 /** An env with a Claude config dir the hook must not see. */
-const envOf = () => ({
-  PATH: process.env.PATH,
-  HOME: process.env.HOME,
-  CLAUDE_CONFIG_DIR: "/somewhere",
-  RISA_BIN_LINK: "",
-});
+const envOf = () =>
+  childEnv({
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    CLAUDE_CONFIG_DIR: "/somewhere",
+    RISA_BIN_LINK: "",
+  });
 
 /**
  * upgrade() with fakes; CALLS lists each risa call as `<cmd> <args>`, in order.

@@ -43,7 +43,7 @@
 #
 # The import-load (RISA-1797): a slice or quick check's static step, after the project's
 # static check, imports the changed modules in one Node process (load_changed,
-# tooling-run.mjs --load), so a new import cycle that throws at load fails it, though its
+# tooling-run.ts --load), so a new import cycle that throws at load fails it, though its
 # tests never import the module.
 #
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
@@ -56,7 +56,7 @@
 # the unit step runs it, as written, from the checkout's top in testFile's place,
 # and a failure goes into `failed` as the command's text; the tooling step then
 # has no Check files to narrow to and runs only the tooling tests the slice's diff
-# reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). A Check
+# reaches (RISA-1515: check-tooling.ts --diff; one it can't place, all). A Check
 # field of prose, neither files nor a command whose first word runs, counts as
 # none, with a line (hotfix check-hook-127). A Check file the unit step's Vitest
 # would run no test of (no project includes it, or it holds none; testless below)
@@ -98,7 +98,7 @@
 # only in its help lines and case arms, only those of its tests naming the commands they
 # touch, RISA-1570, and those reading its source); one that no test runs makes the tooling step's selection the whole tooling tests,
 # not just the changed test files: on a slice or quick check, the guard tests here and CI's unit
-# tier for the rest (RISA-3664: check-tooling.mjs --wide --ci-ref).
+# tier for the rest (RISA-3664: check-tooling.ts --wide --ci-ref).
 #
 # A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
 # Check field does, the static step then the affected tests under the same cap, with
@@ -110,26 +110,26 @@
 # after the doc budget, only Prettier's --check on the changed files (step
 # `static`). --files counts 0 for it, so it takes no check lease.
 #
-# The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
+# The store's plan copies (RISA-1343): before any step, check-plan-format.ts formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
 #
-# The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
+# The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.ts, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
 # seconds and slowest files in `times` and `slowest`). After the slice's own check
 # above (RISA-1015), only its Check files (after the affected tests, its changed
 # test files; none, no tooling test runs), those among the tooling tests (the
 # others run nothing more), never the whole suite; and of those, none the `unit`
-# step already ran and passed (RISA-1021: --ran, check-tooling.mjs), so a Check
+# step already ran and passed (RISA-1021: --ran, check-tooling.ts), so a Check
 # file that is also a tooling test (Risa's own repo) runs once. After the hook,
 # none of the projects it wrote to `projects` (RISA-1273: --hook-ran,
-# check-tooling.mjs), so a full check of Risa's own repo runs its tooling tests
+# check-tooling.ts), so a full check of Risa's own repo runs its tooling tests
 # once, in the hook, and the tooling step says so in one line.
 #
 # Its own steps' times (RISA-1073): `check` (the hook, whatever times it writes
 # of its own), `static` and `unit` go into the state's `times` as the tooling
 # step's do, so the check log tells which steps a run ran and the budget
-# (check-budget.mjs) learns from runs of the same steps. --steps runs nothing:
+# (check-budget.ts) learns from runs of the same steps. --steps runs nothing:
 # it prints the steps the check would run, comma-separated (`check` or
 # `static,unit`, then `,tooling` when TOOLING isn't 0), for prd.sh to hand
 # check-run.sh (RISA_CHECK_STEPS).
@@ -340,9 +340,9 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
 fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
-# check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
+# check them (check-plan-format.ts, RISA-1343). A fault there fails nothing.
 if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
-  node "$here/check-plan-format.mjs" "$top" "$plans" || true
+  node "$here/check-plan-format.ts" "$top" "$plans" || true
 fi
 # After the format, which may rewrite the plan, and before the field's first reader;
 # --budget reads none.
@@ -369,14 +369,14 @@ static_check() {
 # static_step: the static step, one time in `times`: the static check, then the import-load.
 static_step() { static_check && load_changed; }
 # load_changed: the slice's changed modules import-loaded in one Node process, running no
-# test (tooling-run.mjs --load, RISA-1797), in the static step after the project's static
+# test (tooling-run.ts --load, RISA-1797), in the static step after the project's static
 # check: a new import cycle that throws at load fails a slice or quick check though its
 # tests never import the module. Its own fault (not its exit 4) only says so.
 load_changed() {
   local f files=() code
   while IFS= read -r f; do [[ -z $f || ! -e $top/$f ]] || files+=("$f"); done <<< "$(own_diff)"
   ((${#files[@]})) || return 0
-  in_top node "$here/tooling-run.mjs" --load "${files[@]}"
+  in_top node "$here/tooling-run.ts" --load "${files[@]}"
   code=$?
   ((code != 4)) || return 1
   ((code == 0)) || echo "The import-load of the changed modules couldn't run (exit $code), so it judged none."
@@ -395,9 +395,9 @@ load_changed() {
 # copying a live changed file by its path, or still running a gone one, pinTests,
 # RISA-3241, RISA-3553, RISA-3330) go
 # into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
-# A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
+# A move's old path and its followers are left out first (importer-tests.ts --moves, RISA-2572).
 own_changed=0 moved_code=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null
-# moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
+# moves_why: importer-tests.ts's first error line from `moves_err`, as ": <reason>", or nothing.
 moves_why() {
   local why
   [[ -s $moves_err ]] && why=$(head -n 1 "$moves_err") && [[ -n $why ]] || return 0
@@ -420,7 +420,7 @@ changed_files() {
     [[ $own == "$diff" ]] || own_changed=1
     diff=$own
   fi
-  # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it
+  # A move (importer-tests.ts --moves, RISA-2572): its old path and the files that only follow it
   # leave the list, tests too but those named like a moved file (RISA-3535), so it reaches the
   # moved file's own tests and its importers', bounded as any changed file's (over_cap); the
   # wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
@@ -428,7 +428,7 @@ changed_files() {
   if [[ -n $diff ]]; then
     moves_err=$(mktemp "${TMPDIR:-/tmp}/risa-moves.XXXXXX") || moves_err=/dev/null
     moved_code=0
-    own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err") || moved_code=$?
+    own=$(node "$here/importer-tests.ts" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err") || moved_code=$?
     # 3: a follower left to CI has an import naming no file (RISA-3628), which fails the check.
     if ((moved_code == 3 && !plan_files)); then
       cat "$moves_err" >&2
@@ -436,7 +436,7 @@ changed_files() {
       exit 1
     fi
     if ((moved_code != 0 && moved_code != 3)); then
-      echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
+      echo "The slice check couldn't read the slice's moves (importer-tests.ts --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
       own_changed=1
       ((plan_files)) || echo "The slice moves files: the check leaves out the $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | awk 'NF { n++ } END { print n + 0 }') file(s) whose changes only move a file or follow a move, and runs the moved files' own tests and their importers', bounded as any changed file's (RISA_IMPORTER_BOUND)."
@@ -463,14 +463,14 @@ changed_files() {
     exit 2
   }
   [[ -z $scripts ]] || read -r -a guards <<< "$scripts"
-  # The prompt tests naming a changed prompt file (importer-tests.mjs, RISA-3617): the shell
+  # The prompt tests naming a changed prompt file (importer-tests.ts, RISA-3617): the shell
   # renders it, which no import or script cap reaches; bounded per file as importers are.
   prompts=()
   for f in "${changed[@]}"; do
     [[ ! $f =~ ^loops/prompts/[^/]+\.(sh|md)$ || ! -e $top/$f ]] || prompts+=("$f")
   done
   ((${#gone[@]} + ${#prompts[@]})) || return 0
-  importers=$(printf '%s\n' ${gone[@]+"${gone[@]}"} ${prompts[@]+"${prompts[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || {
+  importers=$(printf '%s\n' ${gone[@]+"${gone[@]}"} ${prompts[@]+"${prompts[@]}"} | node "$here/importer-tests.ts" --repo "$top") || {
     echo "The slice check can't tell which tests import the modules the slice deleted or name the prompts it changed." >&2
     exit 2
   }
@@ -607,7 +607,7 @@ no_test_run() {
 # with BASE reach, and FILE…, each once, one per line. Any other command: false.
 # A slice that merged the trunk (own_changed): those its own changes reach, the
 # `changed` list, which `vitest list` can't take as files (it has no --related):
-# --changed names a file holding it, and changed-list.mjs, as Vitest's VCS provider,
+# --changed names a file holding it, and changed-list.ts, as Vitest's VCS provider,
 # reads it (RISA-1474).
 related_tests() {
   local cmd since listed list="" code=0
@@ -616,7 +616,7 @@ related_tests() {
   if ((own_changed)); then
     list=$(mktemp "${TMPDIR:-/tmp}/risa-changed.XXXXXX") || return 1
     printf '%s\n' ${changed[@]+"${changed[@]}"} > "$list"
-    since="$(printf %q "$list") --experimental.vcsProvider $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"
+    since="$(printf %q "$list") --experimental.vcsProvider $(printf %q "$(cd "$here" && pwd)/changed-list.ts")"
   else
     since=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || return 1
   fi
@@ -630,7 +630,7 @@ related_tests() {
 # (RISA-1464): 40, or RISA_AFFECTED_CAP. A change to a widely imported module
 # reaches much of the suite, so past the cap the unit step narrows, into
 # `narrowed`, to FILE…, `named`, the changed test files and the tests importing a
-# changed module directly (one hop, importer-tests.mjs), leaving the rest to the
+# changed module directly (one hop, importer-tests.ts), leaving the rest to the
 # wave's CI run. A changed module whose own direct importers alone pass the cap too
 # (RISA-1576: a module every test imports, as test-temp.mjs, has hundreds) loses them,
 # the other modules keeping theirs (RISA-2416: their sum passing it dropped them all),
@@ -648,7 +648,7 @@ related_tests() {
 # The bound (RISA-2597): within the cap, a changed file whose direct importers' tests,
 # or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
 # its own tests and the cheapest of the rest by ci/test-times.json up to it
-# (importer-tests.mjs --bound), under the cap too: a one-line change to loops/asks/asks.mjs ran
+# (importer-tests.ts --bound), under the cap too: a one-line change to loops/asks/asks.mjs ran
 # its 33 importing tests (~590 s), loops/landing/land.sh its 39 (~1140 s). `bounded` names the
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #
@@ -656,7 +656,7 @@ related_tests() {
 # past the bound, each test left out named. The bound counts a file's whole reach
 # (RISA-3381): its direct importers' tests first, then the cheapest of those reaching it
 # through other modules; a 3-line change to loops/fleet/fleet.mjs ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
-# importer-tests.mjs says so and runs the whole list. The guard tests (`guards`) always stay
+# importer-tests.ts says so and runs the whole list. The guard tests (`guards`) always stay
 # in `narrowed`, whatever the cap or the bound drops from `named` (RISA-2131).
 over_cap() {
   local importers f kept=() out skipped named_kept named_skipped drop room
@@ -669,13 +669,13 @@ over_cap() {
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap || affected_count > bound)) || return 1
   if ! out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
-    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}"); then
-    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all $affected_count of them." >&2
+    node "$here/importer-tests.ts" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}"); then
+    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.ts failed), so it runs all $affected_count of them." >&2
     return 2
   fi
   { read -r importers; read -r importer_count; read -r skipped; read -r named_kept; read -r named_skipped; } <<< "$out"
   if ! [[ ${importer_count:-} =~ ^[0-9]+$ ]]; then
-    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs printed no count), so it runs all $affected_count of them." >&2
+    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.ts printed no count), so it runs all $affected_count of them." >&2
     return 2
   fi
   ((${#named[@]} <= cap)) || named_skipped=""
@@ -1123,12 +1123,12 @@ elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/pro
   for p in ${hook_ran[@]+"${hook_ran[@]}"}; do only+=(--hook-ran "$p"); done
 fi
 # A selection that may be the whole tooling tests, on a slice or quick check (RISA-3664):
-# check-tooling.mjs runs the diff's own and guard tests here and asks CI's unit tier for the
+# check-tooling.ts runs the diff's own and guard tests here and asks CI's unit tier for the
 # rest on this branch (no branch, no origin or no verdict: the whole tests here, as before),
 # giving the check lease back for CI's wait and taking one again to run here (RISA-3674).
 if ((wide || by_diff)) && [[ $mode != full ]]; then
   only+=(--ci-ref "$(git -C "$top" branch --show-current 2>/dev/null)")
   [[ -z $lease_held ]] || only+=(--lease "$lease_held")
 fi
-exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
+exec node "$here/check-tooling.ts" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"

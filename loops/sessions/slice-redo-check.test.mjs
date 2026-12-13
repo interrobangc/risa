@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseLog } from "../check-times.mjs";
+import { parseLog } from "../check-times.ts";
 import { isFinal } from "./slice-handoff.mjs";
 import {
   afterCheck,

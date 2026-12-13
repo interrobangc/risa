@@ -62,7 +62,8 @@ if (a[0] === "--bg") {
 `;
 
 const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-const env = {
+/** The session env the settings are built from: data, no child's env. */
+const SESSION = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "slice-T-2",
   RISA_SESSIONS_DIR: "/tmp/s",
@@ -75,7 +76,7 @@ const handoffHook = (/** @type {any} */ entry) =>
 describe("settingsFor a slice", () => {
   it("keeps the prd base's hooks and status line, adds the hand-off Stop hook beside the base's", () => {
     expect(HEADLESS_KINDS).toContain("slice");
-    const s = settingsFor("slice", base, env);
+    const s = settingsFor("slice", base, SESSION);
     expect(s.statusLine).toEqual(base.statusLine);
     for (const [event, entries] of Object.entries(base.hooks))
       if (event !== "Stop") expect(s.hooks[event]).toEqual(entries);
@@ -91,10 +92,10 @@ describe("settingsFor a slice", () => {
   });
 
   it("gives a prd neither, and still refuses a backlog", () => {
-    const s = settingsFor("prd", base, env);
+    const s = settingsFor("prd", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.mjs");
-    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
+    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });
 

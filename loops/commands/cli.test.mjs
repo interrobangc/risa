@@ -99,7 +99,7 @@ function fixture({ warn = false, board = false } = {}) {
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
   if (!board) stub("loops/asks/notice.ts", NOTICE_STUB);
-  stub("loops/check-times.mjs", NODE_STUB("loops/check-times.mjs"));
+  stub("loops/check-times.ts", NODE_STUB("loops/check-times.ts"));
   // A module that warns as it loads (config.mjs, which the setup imports).
   if (warn)
     stub(

@@ -1,4 +1,4 @@
-// context-map.mjs: the one reader of docs/context-map.json, the map of Risa's contexts
+// context-map.ts: the one reader of docs/context-map.json, the map of Risa's contexts
 // (RISA-1901). Each context has a name, a one-line purpose and its modules: a
 // repo-relative path, or a folder ending in `/` (backlog/, ci/, release/, types/) mapped whole.
 // A module in a context's own folder, `loops/<name>/`, needs no entry: only a module
@@ -8,8 +8,8 @@
 // file follows the module it is named after and is never mapped.
 //
 // Run as a script:
-//   node loops/context-map.mjs --draft   prints a map drafted from names and imports
-//   node loops/context-map.mjs --check   prints the map's problems, exit 1 on any; a
+//   node loops/context-map.ts --draft   prints a map drafted from names and imports
+//   node loops/context-map.ts --check   prints the map's problems, exit 1 on any; a
 //                                        route (loops/commands/routes.ts) naming a context the map
 //                                        doesn't define is one (RISA-2444: the map is docs
 //                                        to the test gates, so this check, not routes.test.mjs,
@@ -40,72 +40,65 @@ const NOT_MODULES = [
 
 /** A map that can't be read, or isn't a map. */
 export class ContextMapError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "ContextMapError";
   }
 }
 
-/**
- * @typedef {{ name: string, purpose: string, modules: string[] }} Context
- * @typedef {{ contexts: Context[] }} ContextMap
- */
+export type Context = { name: string; purpose: string; modules: string[] };
+export type ContextMap = { contexts: Context[] };
 
 /**
  * The map in ROOT (its MAP_PATH); throws ContextMapError when it can't be read,
  * isn't JSON or isn't the shape `{ contexts: [{ name, purpose, modules: [] }] }`.
- * @param {string} root
- * @returns {ContextMap}
  */
-export function loadMap(root) {
+export function loadMap(root: string): ContextMap {
   const path = join(root, MAP_PATH);
-  let data;
+  let data: { contexts?: unknown } | null | undefined;
   try {
     data = JSON.parse(readFileSync(path, "utf8"));
   } catch (err) {
-    throw new ContextMapError(`${MAP_PATH}: can't read it: ${/** @type {Error} */ (err).message}`);
+    throw new ContextMapError(`${MAP_PATH}: can't read it: ${(err as Error).message}`);
   }
   const contexts = data?.contexts;
   if (!Array.isArray(contexts)) throw new ContextMapError(`${MAP_PATH}: no "contexts" list`);
-  contexts.forEach((c, i) => {
+  contexts.forEach((c: { name?: unknown; purpose?: unknown; modules?: unknown } | null, i) => {
     const ok =
       c &&
       typeof c.name === "string" &&
       c.name &&
       typeof c.purpose === "string" &&
       Array.isArray(c.modules) &&
-      c.modules.every((/** @type {unknown} */ m) => typeof m === "string" && m);
+      c.modules.every((m: unknown) => typeof m === "string" && m);
     if (!ok)
       throw new ContextMapError(
         `${MAP_PATH}: context ${i + 1} needs a name, a purpose and a modules list of paths`,
       );
   });
-  return { contexts };
+  return { contexts: contexts as Context[] };
 }
 
-/** True for a test file (never a module). @param {string} path */
-const isTest = (path) => /\.test\.(mjs|ts)$/.test(path);
+/** True for a test file (never a module). */
+const isTest = (path: string) => /\.test\.(mjs|ts)$/.test(path);
 
-/** True for a declaration file, `.d.ts` or `.d.mts` (never a module). @param {string} path */
-const isDeclaration = (path) => /\.d\.m?ts$/.test(path);
+/** True for a declaration file, `.d.ts` or `.d.mts` (never a module). */
+const isDeclaration = (path: string) => /\.d\.m?ts$/.test(path);
 
 /**
  * True for a module whose imports are read: a .mjs or .ts file that is neither a test
  * nor a declaration file.
- * @param {string} path
  */
-export const isCodeModule = (path) => /\.(mjs|ts)$/.test(path) && !isTest(path) && !isDeclaration(path);
+export const isCodeModule = (path: string) =>
+  /\.(mjs|ts)$/.test(path) && !isTest(path) && !isDeclaration(path);
 
 /**
  * The module files of the checkout at ROOT, repo-relative and sorted: non-test .mjs,
  * .ts and .sh files under loops/ (loops/prompts/ too), not a declaration file, the
  * role docs or a fixture folder; tracked, or new and not ignored; a tracked file deleted from the working
  * tree is not one.
- * @param {string} root
- * @returns {string[]}
  */
-export function moduleFiles(root) {
+export function moduleFiles(root: string): string[] {
   const out = execFileSync(
     "git",
     ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "loops"],
@@ -114,30 +107,29 @@ export function moduleFiles(root) {
       maxBuffer: 16 * 1024 * 1024,
     },
   );
-  const files = new Set(
+  const files = new Set<string>(
     out
       .split("\n")
-      .filter((f) => (isCodeModule(f) || /\.sh$/.test(f)) && !NOT_MODULES.some((d) => f.startsWith(d)))
-      .filter((f) => existsSync(join(root, f))),
+      .filter(
+        (f: string) => (isCodeModule(f) || /\.sh$/.test(f)) && !NOT_MODULES.some((d) => f.startsWith(d)),
+      )
+      .filter((f: string) => existsSync(join(root, f))),
   );
   return [...files].sort();
 }
 
 /**
  * A context's own folder, `loops/<name>/`: a module there belongs to it with no entry
- * (RISA-2881). @param {string} name
+ * (RISA-2881).
  */
-export const contextFolder = (name) => `loops/${name}/`;
+export const contextFolder = (name: string) => `loops/${name}/`;
 
 /**
  * The context PATH belongs to: the context listing it exactly (an exception, even in
  * another context's folder), else the one with the longest folder entry or own folder
  * (contextFolder) it sits under, else undefined.
- * @param {ContextMap} map
- * @param {string} path
- * @returns {string | undefined}
  */
-export function contextOf(map, path) {
+export function contextOf(map: ContextMap, path: string): string | undefined {
   let best;
   let bestLength = -1;
   for (const c of map.contexts)
@@ -154,20 +146,18 @@ export function contextOf(map, path) {
 /** A hot-list entry claiming a whole context: `context:<name>` (RISA-1908). */
 const CONTEXT_CLAIM = "context:";
 
-/** The context a hot-list entry claims, or undefined for a path. @param {string} entry */
-const claimedContext = (entry) =>
+/** The context a hot-list entry claims, or undefined for a path. */
+const claimedContext = (entry: string) =>
   entry.startsWith(CONTEXT_CLAIM) ? entry.slice(CONTEXT_CLAIM.length) : undefined;
 
-/** Whether HOT claims any context, so its reader needs the map. Pure. @param {string[]} hot */
-export const hasContextClaim = (hot) => hot.some((e) => claimedContext(e) !== undefined);
+/** Whether HOT claims any context, so its reader needs the map. Pure. */
+export const hasContextClaim = (hot: string[]) => hot.some((e) => claimedContext(e) !== undefined);
 
 /**
  * The map in ROOT, or null when the repo has no map (a project other than Risa); a map
  * that's there but broken still throws ContextMapError.
- * @param {string} root
- * @returns {ContextMap | null}
  */
-export function loadMapOrNull(root) {
+export function loadMapOrNull(root: string): ContextMap | null {
   if (!existsSync(join(root, MAP_PATH))) return null;
   return loadMap(root);
 }
@@ -177,13 +167,9 @@ export function loadMapOrNull(root) {
  * becomes its own folder (contextFolder) and its listed modules, the rest kept as written.
  * An unknown name, or any claim with a null map, gives nothing. A module another context
  * lists stays under its folder's prefix too: an over-claim, the safe direction. Pure.
- * @param {string[]} hot
- * @param {ContextMap | null} map
- * @returns {string[]}
  */
-export function hotPrefixes(hot, map) {
-  /** @type {Set<string>} */
-  const out = new Set();
+export function hotPrefixes(hot: string[], map: ContextMap | null): string[] {
+  const out = new Set<string>();
   for (const entry of hot) {
     const name = claimedContext(entry);
     if (name === undefined) {
@@ -201,11 +187,8 @@ export function hotPrefixes(hot, map) {
 /**
  * The `context:<name>` entries of HOT whose name the map doesn't define: all of them
  * with a null map. Pure.
- * @param {string[]} hot
- * @param {ContextMap | null} map
- * @returns {string[]}
  */
-export function unknownAreas(hot, map) {
+export function unknownAreas(hot: string[], map: ContextMap | null): string[] {
   const defined = new Set(map?.contexts.map((c) => c.name) ?? []);
   return hot.filter((e) => {
     const name = claimedContext(e);
@@ -215,10 +198,8 @@ export function unknownAreas(hot, map) {
 
 /**
  * The routes naming a context the map doesn't define (RISA-2444), a line each.
- * @param {ContextMap} map
- * @param {{ name: string, context: string }[]} routes
  */
-export function routeContextProblems(map, routes) {
+export function routeContextProblems(map: ContextMap, routes: { name: string; context: string }[]) {
   const defined = new Set(map.contexts.map((c) => c.name));
   return routes
     .filter((r) => !defined.has(r.context))
@@ -234,16 +215,17 @@ export function routeContextProblems(map, routes) {
  * is neither a module nor (a folder entry) present in FOLDERS; `unknownContext`, a
  * context holding modules that the map doesn't define: one with no purpose line (as
  * a draft leaves it), or a name given to two contexts. Each list sorted.
- * @param {ContextMap} map
- * @param {string[]} files
- * @param {{ folders?: string[] }} [opts] the folder entries that exist
- * @returns {{ unmapped: string[], twice: string[], missing: string[], unknownContext: string[] }}
+ * @param opts the folder entries that exist
  */
-export function mapProblems(map, files, { folders = FOLDERS } = {}) {
+export function mapProblems(
+  map: ContextMap,
+  files: string[],
+  { folders = FOLDERS }: { folders?: string[] } = {},
+): { unmapped: string[]; twice: string[]; missing: string[]; unknownContext: string[] } {
   const fileSet = new Set(files);
-  const seen = new Set();
-  const twice = new Set();
-  const missing = new Set();
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  const missing = new Set<string>();
   const names = map.contexts.map((c) => c.name);
   const unknownContext = new Set(names.filter((n, i) => names.indexOf(n) !== i));
   for (const c of map.contexts) if (c.modules.length && !c.purpose.trim()) unknownContext.add(c.name);
@@ -281,7 +263,7 @@ export const CONTEXTS = [
 ];
 
 /** A name's first word that names a context. */
-export const WORDS = {
+export const WORDS: Record<string, string> = {
   ask: "asks",
   asks: "asks",
   check: "checks",
@@ -299,7 +281,7 @@ export const WORDS = {
 };
 
 /** The draft's seed for the folders mapped whole. */
-export const FOLDER_SEEDS = {
+export const FOLDER_SEEDS: Record<string, string> = {
   "backlog/": "store",
   "ci/": "checks",
   "release/": "landing",
@@ -312,35 +294,33 @@ export const FOLDER_SEEDS = {
  * goes there; then, pass after pass, an unplaced module goes to the context most of
  * its placed imports and importers have (a tie to the first name in order); the rest
  * go to shared. Pure. Purposes are left empty for the hand to write.
- * @param {string[]} files
- * @param {[string, string][]} imports
- * @param {{ words?: Record<string, string>, folders?: Record<string, string> }} [opts]
- * @returns {ContextMap}
  */
-export function draftMap(files, imports, { words = WORDS, folders = FOLDER_SEEDS } = {}) {
-  /** @type {Map<string, string>} */
-  const placed = new Map();
+export function draftMap(
+  files: string[],
+  imports: [string, string][],
+  {
+    words = WORDS,
+    folders = FOLDER_SEEDS,
+  }: { words?: Record<string, string>; folders?: Record<string, string> } = {},
+): ContextMap {
+  const placed = new Map<string, string>();
   for (const f of files) {
-    const word = posix.basename(f).split(/[-.]/)[0];
+    const word = posix.basename(f).split(/[-.]/)[0] ?? "";
     const ctx = Object.hasOwn(words, word) ? words[word] : undefined;
     if (ctx) placed.set(f, ctx);
   }
-  const folderOf = (/** @type {string} */ path) =>
-    Object.entries(folders).find(([dir]) => path.startsWith(dir))?.[1];
-  const contextFor = (/** @type {string} */ path) => placed.get(path) ?? folderOf(path);
-  /** @type {Map<string, string[]>} */
-  const neighbours = new Map(files.map((f) => [f, []]));
+  const folderOf = (path: string) => Object.entries(folders).find(([dir]) => path.startsWith(dir))?.[1];
+  const contextFor = (path: string) => placed.get(path) ?? folderOf(path);
+  const neighbours = new Map<string, string[]>(files.map((f) => [f, []]));
   for (const [from, to] of imports) {
     neighbours.get(from)?.push(to);
     neighbours.get(to)?.push(from);
   }
   for (;;) {
-    /** @type {[string, string][]} */
-    const next = [];
+    const next: [string, string][] = [];
     for (const f of files) {
       if (placed.has(f)) continue;
-      /** @type {Map<string, number>} */
-      const votes = new Map();
+      const votes = new Map<string, number>();
       for (const n of neighbours.get(f) ?? []) {
         const ctx = contextFor(n);
         if (ctx) votes.set(ctx, (votes.get(ctx) ?? 0) + 1);
@@ -352,8 +332,7 @@ export function draftMap(files, imports, { words = WORDS, folders = FOLDER_SEEDS
     for (const [f, ctx] of next) placed.set(f, ctx);
   }
   for (const f of files) if (!placed.has(f)) placed.set(f, "shared");
-  /** @type {Map<string, string[]>} */
-  const byContext = new Map();
+  const byContext = new Map<string, string[]>();
   for (const [dir, ctx] of Object.entries(folders)) byContext.set(ctx, [...(byContext.get(ctx) ?? []), dir]);
   for (const [f, ctx] of placed) byContext.set(ctx, [...(byContext.get(ctx) ?? []), f]);
   return {
@@ -366,26 +345,21 @@ export function draftMap(files, imports, { words = WORDS, folders = FOLDER_SEEDS
 /**
  * The [from, to] relative imports among ROOT's .mjs and .ts FILES (repo-relative), each
  * resolved to a repo-relative path.
- * @param {string} root
- * @param {string[]} files
- * @returns {[string, string][]}
  */
-export function importEdges(root, files) {
-  /** @type {[string, string][]} */
-  const edges = [];
+export function importEdges(root: string, files: string[]): [string, string][] {
+  const edges: [string, string][] = [];
   for (const f of files.filter((x) => /\.(mjs|ts)$/.test(x) && existsSync(join(root, x))))
     for (const spec of relativeImports(join(root, f))) edges.push([f, posix.join(posix.dirname(f), spec)]);
   return edges;
 }
 
-/** The .mjs and .ts modules in the folders mapped whole, for the draft's imports. @param {string} root */
-const folderFiles = (root) =>
+/** The .mjs and .ts modules in the folders mapped whole, for the draft's imports. */
+const folderFiles = (root: string) =>
   execFileSync("git", ["-C", root, "ls-files", ...FOLDERS], { encoding: "utf8" })
     .split("\n")
     .filter(isCodeModule);
 
-/** @param {string[]} argv @param {string} root */
-async function main(argv, root) {
+async function main(argv: string[], root: string) {
   const files = moduleFiles(root);
   if (argv[0] === "--draft") {
     const map = draftMap(files, importEdges(root, [...files, ...folderFiles(root)]));
@@ -397,7 +371,7 @@ async function main(argv, root) {
     try {
       map = loadMap(root);
     } catch (err) {
-      console.log(/** @type {Error} */ (err).message);
+      console.log((err as Error).message);
       return 1;
     }
     const folders = FOLDERS.filter((d) => existsSync(join(root, d)));
@@ -418,7 +392,7 @@ async function main(argv, root) {
     if (!lines.length) console.log(`contexts: ${files.length} modules, each in one context`);
     return lines.length ? 1 : 0;
   }
-  console.error("usage: node loops/context-map.mjs --draft | --check");
+  console.error("usage: node loops/context-map.ts --draft | --check");
   return 2;
 }
 

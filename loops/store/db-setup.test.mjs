@@ -81,7 +81,7 @@ function machine(over = {}) {
   };
   /** @type {string[]} */
   const lines = [];
-  const env = { PATH: "/nowhere", RISA_MACHINE_NAME: "galley", PGPASSWORD: "leak-me-not" };
+  const env = childEnv({ PATH: "/nowhere", RISA_MACHINE_NAME: "galley", PGPASSWORD: "leak-me-not" });
   const opts = {
     run,
     env,
@@ -255,7 +255,7 @@ describe("setup", () => {
   it("is the db verb setup, needing no hub URL, and refuses another argument", async () => {
     /** @type {string[]} */
     const errs = [];
-    const env = { RISA_HUB_URL: "", RISA_MACHINE_CONFIG: "", PATH: "/nowhere" };
+    const env = childEnv({ RISA_MACHINE_CONFIG: "", PATH: "/nowhere" });
     expect(await dbMain(["setup", "--bogus"], { env, out: () => {}, err: (l) => void errs.push(l) })).toBe(2);
     expect(errs[0]).toMatch(/unknown argument --bogus[\s\S]*risa db setup \[--dry-run\]/);
   });

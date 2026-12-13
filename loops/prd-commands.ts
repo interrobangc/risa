@@ -1,4 +1,4 @@
-// prd-commands.mjs: the commands a diff of the help-text module (loops/commands/usage.ts,
+// prd-commands.ts: the commands a diff of the help-text module (loops/commands/usage.ts,
 // ddd-command-router-1-2) touches, for the slice check to narrow the tests that start
 // a command to those naming them (RISA-1515, RISA-1570). check-tooling.mjs's tooling
 // step (diffTests) and check-plan.mjs's --script-tests (check-hook.sh's `named`)
@@ -41,18 +41,14 @@ export const USAGE_TS = "loops/commands/usage.ts";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
-/** @typedef {{ oldStart: number, oldCount: number, newStart: number, newCount: number }} Hunk */
-/**
- * What a help-text diff touched: `help`, the commands whose help lines it changed.
- * @typedef {{ help: string[] | null }} PrdChange
- */
+export type Hunk = { oldStart: number; oldCount: number; newStart: number; newCount: number };
+/** What a help-text diff touched: `help`, the commands whose help lines it changed. */
+export type PrdChange = { help: string[] | null };
 
 /**
  * The hunks of a `git diff -U0` text: each one's old and new start line and count.
- * @param {string} text
- * @returns {Hunk[]}
  */
-export function diffHunks(text) {
+export function diffHunks(text: string): Hunk[] {
   return [...text.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
     oldStart: +(m[1] ?? 0),
     oldCount: m[2] === undefined ? 1 : +m[2],
@@ -68,9 +64,8 @@ const BACKTICK = /(^|[^\\])(\\\\)*`/;
  * The 1-based line range of the help-text module's usage text: the lines after the one
  * opening its template literal (whose text starts with the prd command's name and
  * ` <command>`, as the heredoc's does) up to the line closing it, or null.
- * @param {string[]} lines
  */
-function moduleUsageRange(lines) {
+function moduleUsageRange(lines: string[]) {
   const open = lines.findIndex((l) => /`\$\{[^}]+\} <command>\s*$/.test(l));
   if (open < 0) return null;
   const close = lines.findIndex((l, i) => i > open && BACKTICK.test(l));
@@ -78,24 +73,24 @@ function moduleUsageRange(lines) {
 }
 
 /** Whether a hunk side (START, COUNT) lies within R; an empty side does. */
-const within = (
-  /** @type {number} */ start,
-  /** @type {number} */ count,
-  /** @type {{ first: number, last: number } | null} */ r,
-) => !count || (!!r && start >= r.first && start + count - 1 <= r.last);
+const within = (start: number, count: number, r: { first: number; last: number } | null) =>
+  !count || (!!r && start >= r.first && start + count - 1 <= r.last);
 
 /**
  * The commands whose help lines a diff changed, when every changed line lies in
  * its usage text (a command's own line or its continuation lines below it), each as its
  * words (`db reader`); null when any change lies outside it or the usage can't be found.
- * @param {string} before the help-text module at the base
- * @param {string} after the help-text module at the head
- * @param {Hunk[]} hunks
- * @param {(lines: string[]) => { first: number, last: number } | null} [range] where the
+ * @param before the help-text module at the base
+ * @param after the help-text module at the head
+ * @param range where the
  *   usage text lies (default: the help-text module's template literal)
- * @returns {string[] | null}
  */
-export function helpCommands(before, after, hunks, range = moduleUsageRange) {
+export function helpCommands(
+  before: string,
+  after: string,
+  hunks: Hunk[],
+  range: (lines: string[]) => { first: number; last: number } | null = moduleUsageRange,
+): string[] | null {
   const old = before.split("\n");
   const now = after.split("\n");
   const was = range(old);
@@ -104,15 +99,11 @@ export function helpCommands(before, after, hunks, range = moduleUsageRange) {
   if (!hunks.every((h) => within(h.oldStart, h.oldCount, was) && within(h.newStart, h.newCount, is)))
     return null;
   /** The command a line of LINES (1-based AT) belongs to: its own or the nearest above it. */
-  const commandAt = (
-    /** @type {string[]} */ lines,
-    /** @type {number} */ at,
-    /** @type {number} */ first,
-  ) => {
+  const commandAt = (lines: string[], at: number, first: number) => {
     for (let i = at; i >= first; i--) {
       const m = /^ {4}(\S.*)$/.exec(lines[i - 1] ?? "");
       if (!m) continue;
-      const words = [];
+      const words: string[] = [];
       for (const w of (m[1] ?? "").split(/ {2,}/)[0]?.split(" ") ?? []) {
         if (!/^[a-z][a-z0-9-]*$/.test(w) || words.length === 3) break;
         words.push(w);
@@ -121,7 +112,7 @@ export function helpCommands(before, after, hunks, range = moduleUsageRange) {
     }
     return "";
   };
-  const found = new Set();
+  const found = new Set<string>();
   for (const h of hunks) {
     for (let i = 0; i < h.newCount; i++) found.add(commandAt(now, h.newStart + i, is.first));
     for (let i = 0; i < h.oldCount; i++) found.add(commandAt(old, h.oldStart + i, was.first));
@@ -134,12 +125,10 @@ export function helpCommands(before, after, hunks, range = moduleUsageRange) {
  * What a diff of the help-text module (USAGE_TS) touched: `help` the commands whose
  * lines changed. Null when any changed line lies
  * outside its usage text (its functions, its imports) or there's no hunk.
- * @param {string} before the module at the base
- * @param {string} after the module at the head
- * @param {Hunk[]} hunks
- * @returns {PrdChange | null}
+ * @param before the module at the base
+ * @param after the module at the head
  */
-export function usageChange(before, after, hunks) {
+export function usageChange(before: string, after: string, hunks: Hunk[]): PrdChange | null {
   const help = helpCommands(before, after, hunks);
   return help ? { help } : null;
 }
@@ -147,13 +136,13 @@ export function usageChange(before, after, hunks) {
 /**
  * FILE of ROOT at the merge base with BASE and at HEAD, and the hunks between; null when
  * git can't tell (FILE new or gone).
- * @param {string} root
- * @param {string} base
- * @param {string} file
- * @returns {{ before: string, after: string, hunks: Hunk[] } | null}
  */
-function repoSides(root, base, file) {
-  const git = (/** @type {string[]} */ ...args) =>
+function repoSides(
+  root: string,
+  base: string,
+  file: string,
+): { before: string; after: string; hunks: Hunk[] } | null {
+  const git = (...args: string[]) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
   const since = git("merge-base", base, "HEAD").stdout.trim();
   if (!since) return null;
@@ -167,13 +156,13 @@ function repoSides(root, base, file) {
 /**
  * READ on FILE of ROOT between the merge base with BASE and HEAD; null when git can't
  * tell (FILE new or gone) or the change can't be narrowed.
- * @param {string} root
- * @param {string} base
- * @param {string} file
- * @param {(before: string, after: string, hunks: Hunk[]) => PrdChange | null} read
- * @returns {PrdChange | null}
  */
-function repoChange(root, base, file, read) {
+function repoChange(
+  root: string,
+  base: string,
+  file: string,
+  read: (before: string, after: string, hunks: Hunk[]) => PrdChange | null,
+): PrdChange | null {
   const sides = repoSides(root, base, file);
   return sides && read(sides.before, sides.after, sides.hunks);
 }
@@ -186,12 +175,10 @@ export const ROUTES_TS = "loops/commands/routes.ts";
  * entries' third argument), each with the command words its entries name (their first),
  * less ROUTE_FILES, whose changes select every test starting a command already
  * (RISA-3697). One pass, which commandFiles reads too.
- * @param {string} text the route table's text
- * @returns {Map<string, string[]>}
+ * @param text the route table's text
  */
-export function commandRoutes(text) {
-  /** @type {Map<string, string[]>} */
-  const routes = new Map();
+export function commandRoutes(text: string): Map<string, string[]> {
+  const routes = new Map<string, string[]>();
   for (const m of text.matchAll(/^\s*(?:front|node|script|ts)\(\s*"([^"]+)",\s*"[^"]+",\s*"([^"]+)"/gm)) {
     const [, word = "", file = ""] = m;
     if (ROUTE_FILES.includes(file)) continue;
@@ -204,10 +191,9 @@ export function commandRoutes(text) {
 
 /**
  * The command files the route table's text names (commandRoutes' files), sorted.
- * @param {string} text the route table's text
- * @returns {string[]}
+ * @param text the route table's text
  */
-export const commandFiles = (text) => [...commandRoutes(text).keys()].sort();
+export const commandFiles = (text: string) => [...commandRoutes(text).keys()].sort();
 
 /** A line of option parsing or usage text: a `--flag`, the USAGE constant, a `usage:` line. */
 const OPTION_LINE = /--[a-z][\w-]*|\bUSAGE\b|\busage:/;
@@ -218,14 +204,13 @@ const COMMENT_LINE = /^\s*(\/\/|\/?\*|#)/;
  * Whether a diff of a command file changed its option parsing or usage text (RISA-2393):
  * a changed line, on either side, not a comment, naming a `--flag`, its USAGE constant or
  * a `usage:` line. Any other change to the module (its logic, its comments) doesn't.
- * @param {string} before the file at the base
- * @param {string} after the file at the head
- * @param {Hunk[]} hunks
+ * @param before the file at the base
+ * @param after the file at the head
  */
-export function optionChange(before, after, hunks) {
+export function optionChange(before: string, after: string, hunks: Hunk[]) {
   const old = before.split("\n");
   const now = after.split("\n");
-  const lines = (/** @type {string[]} */ all, /** @type {number} */ start, /** @type {number} */ count) =>
+  const lines = (all: string[], start: number, count: number) =>
     count ? all.slice(start - 1, start - 1 + count) : [];
   return hunks.some((h) =>
     [...lines(now, h.newStart, h.newCount), ...lines(old, h.oldStart, h.oldCount)].some(
@@ -238,13 +223,9 @@ export function optionChange(before, after, hunks) {
  * The CHANGED command files (commandFiles of ROOT's route table) whose options or usage
  * lines changed since the merge base with BASE (optionChange); one git can't read (new
  * or gone) counts as changed. None when the route table can't be read.
- * @param {string} root
- * @param {string} base
- * @param {string[]} changed
- * @returns {string[]}
  */
-export function repoOptionChanges(root, base, changed) {
-  let text;
+export function repoOptionChanges(root: string, base: string, changed: string[]): string[] {
+  let text: string;
   try {
     text = readFileSync(join(root, ROUTES_TS), "utf8");
   } catch {
@@ -261,23 +242,17 @@ export function repoOptionChanges(root, base, changed) {
 /**
  * usageChange on ROOT's help-text module between the merge base with BASE and HEAD;
  * null when git can't tell or the change can't be narrowed.
- * @param {string} root
- * @param {string} base
- * @returns {PrdChange | null}
  */
-export const repoUsageChange = (root, base) => repoChange(root, base, USAGE_TS, usageChange);
+export const repoUsageChange = (root: string, base: string) => repoChange(root, base, USAGE_TS, usageChange);
 
-/** @param {string} s */
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Whether TEST names COMMAND (`db reader`): its file is named for it (the command's words
  * joined, alone or before a `-`: `db-reader-status.test.mjs`), or its text holds the command's
  * words in a row, in one string or as an argument list's (`"db", "reader"`); a one-word command, as a string of its own.
- * @param {{ file: string, text: string }} test
- * @param {string} command
  */
-export function namesCommand(test, command) {
+export function namesCommand(test: { file: string; text: string }, command: string) {
   const words = command.split(" ");
   const stem = basename(test.file).replace(TEST_FILE, "");
   const joined = words.join("-");

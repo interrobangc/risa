@@ -1,6 +1,6 @@
 // The check log (.loops/.check-times.log, written by check-run.sh) and its
 // summary: `check --times [--since <date>]`, and the check's signals
-// (checkSignals and signalRun; `node check-times.mjs signals --log <file>
+// (checkSignals and signalRun; `node check-times.ts signals --log <file>
 // --start <start> --checkout <name>`, run by check-run.sh after it writes its
 // line, judging that line even when another check's follows it). Pure
 // functions, plus a small CLI at the bottom.
@@ -19,24 +19,58 @@ import { existsSync, readFileSync } from "node:fs";
 import { branchKinds } from "./config/config.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
-/** @typedef {{ start: string, worktree: string, branch: string, mode: string, reason: string, seconds: number,
- *   loadStart: number | null, loadEnd: number | null, exit: number, filesRun: number | null, filesAll: number | null,
- *   loadWaited: number | null, failedStep: string, failedFiles: string[], flakyFiles: string[], breach: string,
- *   verdict: string, stepTimes: { step: string, seconds: number }[], timedOutFiles: string[],
- *   loadGate: string }} Run */
+export type Run = {
+  start: string;
+  worktree: string;
+  branch: string;
+  mode: string;
+  reason: string;
+  seconds: number;
+  loadStart: number | null;
+  loadEnd: number | null;
+  exit: number;
+  filesRun: number | null;
+  filesAll: number | null;
+  loadWaited: number | null;
+  failedStep: string;
+  failedFiles: string[];
+  flakyFiles: string[];
+  breach: string;
+  verdict: string;
+  stepTimes: { step: string; seconds: number }[];
+  timedOutFiles: string[];
+  loadGate: string;
+};
 
-const names = (s) => (s ? s.split(",").filter(Boolean) : []);
-const num = (s) => (s !== undefined && s !== "" && Number.isFinite(Number(s)) ? Number(s) : null);
+export type FailureKind = "test" | "budget" | "silence" | "time";
+export type FailureCounts = {
+  testFailures: number;
+  budgetStops: number;
+  silenceStops: number;
+  timeBreaches: number;
+};
+export type Group = FailureCounts & { runs: number; medianMinutes: number; totalMinutes: number };
+export type Summary = Group & {
+  skipped: number;
+  byMode: Record<string, Group>;
+  byPrd: Record<string, Group>;
+  failuresByStep: { step: string; failures: number }[];
+  topFailedFiles: { file: string; failures: number }[];
+};
+export type Signal = { key: string; kind: "fault" | "inefficiency"; what: string; evidence: string };
+
+const names = (s: string | undefined): string[] => (s ? s.split(",").filter(Boolean) : []);
+const num = (s: string | undefined): number | null =>
+  s !== undefined && s !== "" && Number.isFinite(Number(s)) ? Number(s) : null;
 /** `unit:120,tooling:90` into steps and seconds; a malformed entry is left out. */
-const stepTimes = (s) =>
+const stepTimes = (s: string | undefined) =>
   names(s).flatMap((x) => {
     const m = /^([^:]+):(\d+(?:\.\d+)?)$/.exec(x);
     return m ? [{ step: m[1], seconds: Number(m[2]) }] : [];
   });
 
-/** @param {string} text @returns {{ runs: Run[], skipped: number }} */
-export function parseLog(text) {
-  const runs = [];
+export function parseLog(text: string): { runs: Run[]; skipped: number } {
+  const runs: Run[] = [];
   let skipped = 0;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
@@ -81,11 +115,11 @@ export function parseLog(text) {
 }
 
 /** The PRD a run belongs to: slice/<topic>/<n> and prd/<topic> give the topic, else the worktree name. */
-export function prdOf(run) {
+export function prdOf(run: Pick<Run, "branch" | "worktree">): string {
   return branchKinds().topicOf(run.branch) || run.worktree || "(unknown)";
 }
 
-const median = (xs) => {
+const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
@@ -95,9 +129,8 @@ const median = (xs) => {
  * Why a run didn't pass, one kind each: `budget` or `silence` (a limit stopped
  * it), `time` (it passed its tests but its armed time gate failed), `test` (any
  * other failure: a test, lint, a type error); null for a pass.
- * @param {Run} run @returns {"test" | "budget" | "silence" | "time" | null}
  */
-export function failureKind(run) {
+export function failureKind(run: Run): FailureKind | null {
   if (run.exit === 0) return null;
   if (run.breach === "budget" || run.breach === "silence") return run.breach;
   if (run.verdict === "fail") return "time";
@@ -105,9 +138,14 @@ export function failureKind(run) {
 }
 
 /** The runs that didn't pass, counted by kind. */
-export function failureCounts(runs) {
+export function failureCounts(runs: Run[]): FailureCounts {
   const c = { testFailures: 0, budgetStops: 0, silenceStops: 0, timeBreaches: 0 };
-  const key = { test: "testFailures", budget: "budgetStops", silence: "silenceStops", time: "timeBreaches" };
+  const key = {
+    test: "testFailures",
+    budget: "budgetStops",
+    silence: "silenceStops",
+    time: "timeBreaches",
+  } as const;
   for (const r of runs) {
     const k = failureKind(r);
     if (k) c[key[k]]++;
@@ -115,25 +153,22 @@ export function failureCounts(runs) {
   return c;
 }
 
-const group = (runs) => ({
+const group = (runs: Run[]): Group => ({
   runs: runs.length,
   medianMinutes: runs.length ? median(runs.map((r) => r.seconds)) / 60 : 0,
   totalMinutes: runs.reduce((a, r) => a + r.seconds, 0) / 60,
   ...failureCounts(runs),
 });
-const by = (runs, key) => {
-  const m = new Map();
+const by = (runs: Run[], key: (r: Run) => string): Record<string, Group> => {
+  const m = new Map<string, Run[]>();
   for (const r of runs) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
   return Object.fromEntries([...m].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, group(v)]));
 };
 
-/**
- * @param {string} text the log
- * @param {{ since?: string }} [options] a date (anything Date parses); earlier runs are left out
- */
-export function summarize(text, { since } = {}) {
+/** `text`: the log; `since`: a date (anything Date parses), earlier runs are left out. */
+export function summarize(text: string, { since }: { since?: string } = {}): Summary {
   const { runs: all, skipped } = parseLog(text);
-  let cutoff = null;
+  let cutoff: number | null = null;
   if (since) {
     cutoff = Date.parse(since);
     if (Number.isNaN(cutoff)) throw new Error(`--since: can't read the date "${since}"`);
@@ -150,8 +185,8 @@ export function summarize(text, { since } = {}) {
 }
 
 /** Test-failed runs per step, most first (stops and time breaches apart); a line from before the field counts as "(not recorded)". */
-function failuresByStep(runs) {
-  const counts = new Map();
+function failuresByStep(runs: Run[]) {
+  const counts = new Map<string, number>();
   for (const r of runs) {
     if (failureKind(r) !== "test") continue;
     const step = r.failedStep || "(not recorded)";
@@ -163,8 +198,8 @@ function failuresByStep(runs) {
 }
 
 /** The ten test files in the most test-failed runs. */
-function topFailedFiles(runs) {
-  const counts = new Map();
+function topFailedFiles(runs: Run[]) {
+  const counts = new Map<string, number>();
   for (const r of runs) {
     if (failureKind(r) !== "test") continue;
     for (const f of new Set(r.failedFiles)) counts.set(f, (counts.get(f) ?? 0) + 1);
@@ -181,12 +216,12 @@ export const SLOW_LAST_RUNS = 20;
 /** How far past the like runs' median a run is slow. */
 export const SLOW_FACTOR = 2;
 
-/** Whether a run ran every test file: a full set logs no counts. @param {Run} r */
-const everyFile = (r) => r.filesRun === null || (r.filesAll !== null && r.filesRun >= r.filesAll);
-/** A passing run the time gate didn't call loaded. @param {Run} r */
-const quietPass = (r) => r.exit === 0 && !r.breach && r.verdict !== "unjudged" && r.verdict !== "fail";
-/** The run's steps as one set. @param {Run} r */
-const stepSet = (r) => [...new Set(r.stepTimes.map((s) => s.step))].sort().join(",");
+/** Whether a run ran every test file: a full set logs no counts. */
+const everyFile = (r: Run) => r.filesRun === null || (r.filesAll !== null && r.filesRun >= r.filesAll);
+/** A passing run the time gate didn't call loaded. */
+const quietPass = (r: Run) => r.exit === 0 && !r.breach && r.verdict !== "unjudged" && r.verdict !== "fail";
+/** The run's steps as one set. */
+const stepSet = (r: Run) => [...new Set(r.stepTimes.map((s) => s.step))].sort().join(",");
 
 /**
  * The signals one check run gives (signal.mjs keys, stable text): `check-limit:<mode>`
@@ -194,12 +229,14 @@ const stepSet = (r) => [...new Set(r.stepTimes.map((s) => s.step))].sort().join(
  * when it passed quietly with every file run and took over twice the median of the
  * latest 20 like runs in HISTORY (same mode, branch kind and step set, quiet passes
  * with every file run), with at least 5; `flake:<file>` for each flaky test file.
- * @param {Run} run @param {Run[]} history earlier runs, oldest first
- * @param {{ kindOf?: (branch: string) => string | null }} [opts] the branch kinds (default: the config's)
- * @returns {{ key: string, kind: "fault" | "inefficiency", what: string, evidence: string }[]}
+ * `history`: earlier runs, oldest first; `kindOf`: the branch kinds (default: the config's).
  */
-export function checkSignals(run, history, { kindOf } = {}) {
-  const out = [];
+export function checkSignals(
+  run: Run,
+  history: Run[],
+  { kindOf }: { kindOf?: (branch: string) => string | null } = {},
+): Signal[] {
+  const out: Signal[] = [];
   if (run.breach === "budget" || run.breach === "silence")
     out.push({
       key: `check-limit:${run.mode}`,
@@ -209,7 +246,7 @@ export function checkSignals(run, history, { kindOf } = {}) {
     });
   if (quietPass(run) && everyFile(run)) {
     const kind = kindOf ?? branchKinds().kindOf;
-    const like = (r) =>
+    const like = (r: Run) =>
       r.mode === run.mode &&
       kind(r.branch) === kind(run.branch) &&
       stepSet(r) === stepSet(run) &&
@@ -237,20 +274,21 @@ export function checkSignals(run, history, { kindOf } = {}) {
   return out;
 }
 
-const fmtMin = (m) => `${m.toFixed(1)}`;
+const fmtMin = (m: number) => `${m.toFixed(1)}`;
 /** The failure columns: test failures, budget stops, silence stops, time breaches. */
-export const FAILURE_COLUMNS = [
+export const FAILURE_COLUMNS: readonly (readonly [keyof FailureCounts, string])[] = [
   ["testFailures", "tests"],
   ["budgetStops", "budget"],
   ["silenceStops", "silence"],
   ["timeBreaches", "time"],
 ];
-const failureCells = (g) => FAILURE_COLUMNS.map(([k, h]) => String(g[k]).padStart(h.length + 1)).join("");
+const failureCells = (g: Group) =>
+  FAILURE_COLUMNS.map(([k, h]) => String(g[k]).padStart(h.length + 1)).join("");
 const failureHead = FAILURE_COLUMNS.map(([, h]) => h.padStart(h.length + 1)).join("");
-const row = (name, g) =>
+const row = (name: string, g: Group) =>
   `  ${name.padEnd(24)} ${String(g.runs).padStart(4)} ${fmtMin(g.medianMinutes).padStart(8)} ${fmtMin(g.totalMinutes).padStart(8)}${failureCells(g)}`;
 
-export function formatSummary(s, { since } = {}) {
+export function formatSummary(s: Summary, { since }: { since?: string } = {}): string {
   const head = `  ${"".padEnd(24)} ${"runs".padStart(4)} ${"median m".padStart(8)} ${"total m".padStart(8)}${failureHead}`;
   const lines = [`Checks${since ? ` since ${since}` : ""}: none recorded`];
   if (s.runs) {
@@ -284,11 +322,12 @@ export function formatSummary(s, { since } = {}) {
  * (its start and checkout, the line's first two fields), the last run matching
  * it and the runs before that one; with none, the log's last run. Another
  * check's line written after this one's is never judged. No match: null.
- * @param {Run[]} runs the log's runs, oldest first
- * @param {{ start?: string, checkout?: string }} [identity]
- * @returns {{ run: Run, history: Run[] } | null}
+ * `runs`: the log's runs, oldest first.
  */
-export function signalRun(runs, { start, checkout } = {}) {
+export function signalRun(
+  runs: Run[],
+  { start, checkout }: { start?: string; checkout?: string } = {},
+): { run: Run; history: Run[] } | null {
   let i = runs.length - 1;
   if (start || checkout)
     i = runs.findLastIndex((r) => (!start || r.start === start) && (!checkout || r.worktree === checkout));
@@ -299,9 +338,9 @@ export function signalRun(runs, { start, checkout } = {}) {
  * `signals --log <file> [--start <start> --checkout <name>]`: the signals of the
  * run with that identity (else the log's last), each reported (source `check`); never fails.
  */
-async function signalsCommand(args) {
+async function signalsCommand(args: string[]) {
   try {
-    const opt = (name) => {
+    const opt = (name: string) => {
       const i = args.indexOf(name);
       return i >= 0 ? args[i + 1] : undefined;
     };
@@ -312,7 +351,7 @@ async function signalsCommand(args) {
       checkout: opt("--checkout"),
     });
     if (!found) return;
-    // Loaded only here: the summary's readers (check-budget.mjs, metrics.mjs) need none of the report's modules.
+    // Loaded only here: the summary's readers (check-budget.ts, metrics.mjs) need none of the report's modules.
     const { signalReport } = await import("./asks/signal.mjs");
     for (const s of checkSignals(found.run, found.history)) signalReport({ source: "check", ...s });
   } catch {
@@ -338,14 +377,14 @@ if (isMain(import.meta.url)) {
     }
   }
   if (!file) {
-    console.error("check-times.mjs needs --log <file> (or RISA_CHECK_LOG)");
+    console.error("check-times.ts needs --log <file> (or RISA_CHECK_LOG)");
     process.exit(1);
   }
   try {
     const text = existsSync(file) ? readFileSync(file, "utf8") : "";
     console.log(formatSummary(summarize(text, { since }), { since }));
   } catch (e) {
-    console.error(e.message);
+    console.error((e as Error).message);
     process.exit(1);
   }
 }

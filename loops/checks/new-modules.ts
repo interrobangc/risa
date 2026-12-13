@@ -2,12 +2,41 @@
 // TypeScript: a non-test .mjs file a change adds there fails it. Existing .mjs files,
 // edits to them and renames of them are left alone, like the line check
 // (line-limit.ts); tests (*.test.mjs, scratch ones included) stay .mjs for now.
+// A door (DOORS) is allowed: a short .mjs left at a converted module's old path, which the
+// check reads as an existing file.
 //   node loops/checks/new-modules.ts
 //     HEAD against its merge-base with origin/main, else main (one skip line with
 //     neither). Exit 1 on a failure, 2 when git fails.
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
+
+/**
+ * The .mjs paths that stay once their module is a .ts (mjs-to-ts), each a door to it, not a
+ * module still to convert. `node_modules`: run or imported from a project's node_modules, so it
+ * loads the ts hook first. `release`: another release of Risa starts it by this path.
+ */
+export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; why: string }>> =
+  Object.freeze({
+    "loops/check-plan.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
+    "loops/tooling-lint.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
+    "loops/tooling-tests.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
+    "loops/project-check.mjs": { kind: "node_modules", why: "a module CT runs from node_modules reaches it" },
+    "loops/time-gate.mjs": { kind: "node_modules", why: "a module CT runs from node_modules reaches it" },
+    "loops/docs-budget.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
+    "loops/tooling-record.mjs": {
+      kind: "node_modules",
+      why: "ci/ci-runs.mjs, a package export CT imports, reaches it through loops/dispatch/job.mjs",
+    },
+    "loops/machine.mjs": {
+      kind: "release",
+      why: "an older release's install runs the new release's machine.mjs check",
+    },
+    "loops/dispatch.mjs": {
+      kind: "release",
+      why: "an older dispatcher restarts through <root>/loops/dispatch.mjs",
+    },
+  });
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>

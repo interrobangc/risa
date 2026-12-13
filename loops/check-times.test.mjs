@@ -10,7 +10,7 @@ import {
   prdOf,
   signalRun,
   summarize,
-} from "./check-times.mjs";
+} from "./check-times.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
@@ -340,7 +340,7 @@ describe("check signals", () => {
     const dir = testTempDir("check-times-signals");
     const file = join(dir, "check-times.log");
     writeFileSync(file, `${log}\n`);
-    const script = fileURLToPath(new URL("./check-times.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("./check-times.ts", import.meta.url));
     const r = runGroup(
       process.execPath,
       [script, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],

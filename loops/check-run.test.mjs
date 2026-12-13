@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { parseLog } from "./check-times.mjs";
+import { parseLog } from "./check-times.ts";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -401,7 +401,7 @@ describe("check-run.sh budget and silence limit", () => {
       { mode: 0o755 },
     );
     const step =
-      `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.mjs")}"); ` +
+      `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.ts")}"); ` +
       `process.exitCode = await toolingStep({ root: process.cwd(), projects: ["p"], vitest: "${stub}", ` +
       `state: process.env.RISA_CHECK_STATE, load: () => null })'`;
     for (const [success, error, code] of [

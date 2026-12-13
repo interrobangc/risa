@@ -90,8 +90,8 @@ describe("landing/land.sh on an unsynced tip", () => {
 
     // RISA-2250: raises of adjacent docs' budgets conflict only inside BUDGETS, which
     // sync's rebuild settles with each doc's higher budget: land syncs over it too.
-    it("syncs over a conflict only in docs-budget.mjs's BUDGETS, and lands", () => {
-      const FILE = "loops/docs-budget.mjs";
+    it("syncs over a conflict only in docs-budget.ts's BUDGETS, and lands", () => {
+      const FILE = "loops/docs-budget.ts";
       const budgets = readFileSync(join(repo, FILE), "utf8");
       const raise = (/** @type {string} */ doc) =>
         budgets.replace(new RegExp(`"${doc}": [^,]+,`), `"${doc}": 1 * 99999,`);

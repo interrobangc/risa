@@ -19,7 +19,7 @@
 //
 // No Prettier (neither the project's nor Risa's): nothing to do, as nothing would fail.
 //
-//   node loops/check-plan-format.mjs <worktree> <paths.plans>
+//   node loops/check-plan-format.ts <worktree> <paths.plans>
 //   → a line per copy it formatted; exit 0 (1 only on a fault it couldn't get past)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -30,24 +30,34 @@ import { PLAN_KINDS } from "../backlog/plan-home.mjs";
 import { reformat } from "../backlog/plan-copy.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
-const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
+/** Prettier's calls used here and in store/status-trim.ts. */
+type Prettier = {
+  format: (text: string, options: Record<string, unknown>) => string | Promise<string>;
+  getFileInfo: (
+    file: string,
+    options: { ignorePath: string[] },
+  ) => Promise<{ ignored: boolean; inferredParser: string | null }>;
+  resolveConfig: (file: string) => Promise<Record<string, unknown> | null>;
+};
+
+const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 /**
  * Prettier, from the project's checkout or else Risa's own install; null when
  * neither has it (a release folder has no node_modules, RISA-1023).
- * @param {string} repo
- * @param {() => Promise<any>} own
  */
-export async function loadPrettier(repo, own = () => import("prettier")) {
-  /** @type {(() => Promise<any>)[]} */
-  const tries = [
+export async function loadPrettier(
+  repo: string,
+  own: () => Promise<unknown> = () => import("prettier"),
+): Promise<Prettier | null> {
+  const tries: (() => Promise<unknown>)[] = [
     () => import(pathToFileURL(createRequire(join(repo, "package.json")).resolve("prettier")).href),
     own,
   ];
   for (const load of tries) {
     try {
-      const mod = await load();
+      const mod = (await load()) as (Prettier & { default?: Prettier }) | undefined;
       const prettier = typeof mod?.format === "function" ? mod : mod?.default;
       if (typeof prettier?.format === "function") return prettier;
     } catch {
@@ -60,11 +70,8 @@ export async function loadPrettier(repo, own = () => import("prettier")) {
 /**
  * The files under PLANS (relative to DIR) that the common git dir's info/exclude keeps
  * from git: the store's plan copies.
- * @param {string} dir
- * @param {string} plans
- * @returns {string[]}
  */
-export function excludedCopies(dir, plans) {
+export function excludedCopies(dir: string, plans: string): string[] {
   const common = resolve(dir, git(dir, ["rev-parse", "--git-common-dir"]).trim());
   const out = git(dir, [
     "ls-files",
@@ -75,17 +82,21 @@ export function excludedCopies(dir, plans) {
     "--",
     plans,
   ]);
-  return out.split("\0").filter((f) => f.endsWith(".md"));
+  return out.split("\0").filter((f: string) => f.endsWith(".md"));
 }
 
 /**
  * Formats DIR's excluded plan copies under PLANS that Prettier would check and fail.
- * @param {string} dir the worktree's top
- * @param {string} plans the config's paths.plans
- * @param {{ prettier?: any }} [opts] a Prettier (tests); default the project's, else Risa's
- * @returns {Promise<string[]>} the copies formatted, relative to DIR
+ * @param dir the worktree's top
+ * @param plans the config's paths.plans
+ * @param opts a Prettier (tests); default the project's, else Risa's
+ * @returns the copies formatted, relative to DIR
  */
-export async function formatPlanCopies(dir, plans, { prettier } = {}) {
+export async function formatPlanCopies(
+  dir: string,
+  plans: string,
+  { prettier }: { prettier?: Prettier } = {},
+): Promise<string[]> {
   let files;
   try {
     files = excludedCopies(dir, plans);
@@ -119,7 +130,7 @@ export async function formatPlanCopies(dir, plans, { prettier } = {}) {
 if (isMain(import.meta.url)) {
   const [dir, plans] = process.argv.slice(2);
   if (!dir || !plans) {
-    console.error("usage: node loops/check-plan-format.mjs <worktree> <paths.plans>");
+    console.error("usage: node loops/check-plan-format.ts <worktree> <paths.plans>");
     process.exit(2);
   }
   try {

@@ -8,13 +8,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export default {
-  /** @param {{ root: string, changedSince?: string | boolean }} options */
+type VcsProvider = {
+  findChangedFiles(options: { root: string; changedSince?: string | boolean }): string[];
+};
+
+const provider: VcsProvider = {
   findChangedFiles({ root, changedSince }) {
     if (typeof changedSince !== "string") return [];
     return readFileSync(changedSince, "utf8")
       .split("\n")
-      .filter((f) => f !== "")
-      .map((f) => resolve(root, f));
+      .filter((f: string) => f !== "")
+      .map((f: string) => resolve(root, f));
   },
 };
+
+export default provider;

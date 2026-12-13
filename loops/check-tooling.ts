@@ -1,4 +1,4 @@
-// check-tooling.mjs: the check's tooling step, which check-hook.sh runs after the
+// check-tooling.ts: the check's tooling step, which check-hook.sh runs after the
 // project's check passed and the check plan said the diff touches the tooling.
 // The Vitest projects of the config's testProjects.tooling (and its
 // browserHarness with --harness: the plan decided), under the check's rerun
@@ -6,7 +6,7 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE [--diff-files FILE]]
+//   node check-tooling.ts [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE [--diff-files FILE]]
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
@@ -23,8 +23,8 @@
 // With --diff BASE (check-hook.sh, after a slice's Check field that is a command, as
 // `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
 // tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
-// changed module's importers (one hop, importer-tests.mjs), a changed script's tests
-// (check-plan.mjs's runsScript), the
+// changed module's importers (one hop, importer-tests.ts), a changed script's tests
+// (check-plan.ts's runsScript), the
 // guard tests listing a changed file's folder (a prompt's Markdown: those alone); other Markdown none; a root config or lint-rule file
 // (CONFIG_FILES, RISA-2396) its readers (CONFIG_CAP at most, whatever else the diff picks,
 // RISA-3121), then the cheapest by ci/test-times.json up to CONFIG_CAP in all, naming the
@@ -70,15 +70,17 @@ import {
   prdTests,
   runsScript,
   startsCommand,
-} from "./check-plan.mjs";
-import { isPromptText } from "./package-diff.mjs";
+} from "./check-plan.ts";
+import { isPromptText } from "./package-diff.ts";
 import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
-import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
+import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
-import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
+import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.ts";
 import { testLoad } from "./test-support/test-limits.mjs";
-import { LEASE_SH, PROGRESS, streamed, takeLease, unhandledError, vitestTimeouts } from "./tooling-run.mjs";
+import { LEASE_SH, PROGRESS, streamed, takeLease, unhandledError, vitestTimeouts } from "./tooling-run.ts";
+import type { Moves } from "./importer-tests.ts";
+import type { PrdChange } from "./prd-commands.ts";
 
 export {
   commandFiles,
@@ -87,14 +89,19 @@ export {
   namesCommand,
   optionChange,
   usageChange,
-} from "./prd-commands.mjs";
-export { unhandledError } from "./tooling-run.mjs";
+} from "./prd-commands.ts";
+export { unhandledError } from "./tooling-run.ts";
+
+type SourceFile = { file: string; text: string };
+/** One test file's result in a Vitest JSON report. */
+type TestResult = { status?: string; name?: string; startTime?: number; endTime?: number };
+type VitestReport = { testResults?: TestResult[] } | null;
 
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A module: its tests import it. */
 const MODULE = /\.[cm]?[jt]sx?$/;
-/** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
+/** Where a script's tests are found by their text (check-plan.ts's SCRIPT_DIRS). */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
 /**
  * A data file in a folder outside SCRIPT_DIRS (not the root's package.json or tsconfig.json):
@@ -105,11 +112,8 @@ const DATA = /^(?!(?:loops|ci|bin)\/)[^/]+\/.+\.json$/;
 /**
  * A data file's tests (RISA-2405): those naming its path, and those importing a module
  * naming it.
- * @param {string} f
- * @param {{ file: string, text: string }[]} tests
- * @param {{ file: string, text: string }[]} modules
  */
-const dataTests = (f, tests, modules) => [
+const dataTests = (f: string, tests: SourceFile[], modules: SourceFile[]) => [
   ...tests.filter((t) => t.text.includes(f)).map((t) => t.file),
   ...importerTests(
     modules.filter((m) => m.text.includes(f)).map((m) => m.file),
@@ -130,38 +134,35 @@ export const CONFIG_CAP = 12;
  * A config file's readers: the tests importing it or naming its path, and those importing
  * a module naming it (dataTests), but this module, which names them to select for them:
  * its importers (loops/check-hook.test.mjs, a slow one) read no config.
- * @param {string} f
- * @param {{ file: string, text: string }[]} tests
- * @param {{ file: string, text: string }[]} modules
  */
-const configTests = (f, tests, modules) => [
+const configTests = (f: string, tests: SourceFile[], modules: SourceFile[]) => [
   ...importerTests([f], tests),
   ...dataTests(
     f,
     tests,
-    modules.filter((m) => m.file !== "loops/check-tooling.mjs"),
+    modules.filter((m) => m.file !== "loops/check-tooling.ts"),
   ),
 ];
 /**
  * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
  * files to narrow its tooling step to: each changed test file; a changed module's
- * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript); a changed route table or
+ * importers (one hop, importer-tests.ts); a changed script's tests (runsScript); a changed route table or
  * lookup (ROUTE_FILES) its importers' tests and every test starting a command by the front
- * door (check-plan.mjs's startsCommand, RISA-1940); the
+ * door (check-plan.ts's startsCommand, RISA-1940); the
  * help-text module (USAGE_TS) its importers' tests and, changed only in its usage text
- * (`usage`, prd-commands.mjs's usageChange), the tests prdTests picks for those help
+ * (`usage`, prd-commands.ts's usageChange), the tests prdTests picks for those help
  * lines, else every test starting a command; a command file in `help` (its options or usage
- * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
- * too (check-plan.mjs's helpTests, RISA-2393); the
+ * lines changed, prd-commands.ts's repoOptionChanges) the help tests reading its text
+ * too (check-plan.ts's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
- * RISA-2405); a prompt's words (package-diff.mjs's isPromptText, RISA-2659) the guard tests
+ * RISA-2405); a prompt's words (package-diff.ts's isPromptText, RISA-2659) the guard tests
  * alone; docs (other Markdown and docs/context-map.json, isDocsFile, RISA-2444) none: the
  * static step's context check reads the map. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
- * file): the whole tooling tests run. A move (`moves`, importer-tests.mjs, RISA-2572): a pure
+ * file): the whole tooling tests run. A move (`moves`, importer-tests.ts, RISA-2572): a pure
  * move's old path and the files that only follow it (not a test) place nothing, so a
  * move reaches only the moved file's own tests and its importers'. A config file
  * (CONFIG_FILES, RISA-2396): its readers (configTests; its own test, as
@@ -170,14 +171,10 @@ const configTests = (f, tests, modules) => [
  * (ci/test-times.json's files; untimed ones last) until `cap` files are picked, the
  * other changes' tests, the guard tests and the readers counted in it; `left` names the
  * tests it leaves to the wave's CI run, `unread` the readers among them.
- * @param {string[]} changed files changed against the base, deleted ones too
- * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[], moves?: import("./importer-tests.mjs").Moves | null, seconds?: Record<string, number>, cap?: number }} [opts]
- * @returns {{ mode: "narrow", tests: string[], left?: string[], unread?: string[] } | { mode: "full", unplaced: string[] }}
  */
 export function diffTests(
-  changed,
-  tests,
+  changed: string[],
+  tests: SourceFile[],
   {
     usage = null,
     help = [],
@@ -186,15 +183,22 @@ export function diffTests(
     moves = null,
     seconds = {},
     cap = CONFIG_CAP,
+  }: {
+    usage?: PrdChange | null;
+    help?: string[];
+    guards?: { test: string; reads: RegExp }[];
+    modules?: SourceFile[];
+    moves?: Moves | null;
+    seconds?: Record<string, number>;
+    cap?: number;
   } = {},
-) {
+):
+  | { mode: "narrow"; tests: string[]; left?: string[]; unread?: string[] }
+  | { mode: "full"; unplaced: string[] } {
   if (moves) changed = movedChanges(changed, moves);
-  /** @type {Set<string>} */
-  const picked = new Set();
-  /** @type {string[]} */
-  const unplaced = [];
-  /** @type {string[]} */
-  const configs = [];
+  const picked = new Set<string>();
+  const unplaced: string[] = [];
+  const configs: string[] = [];
   const have = new Set(tests.map((t) => t.file));
   for (const f of changed) {
     if (isDocsFile(f) || isPromptText(f)) continue;
@@ -202,8 +206,7 @@ export function diffTests(
       configs.push(f);
       continue;
     }
-    /** @type {string[]} */
-    let hits;
+    let hits: string[];
     if (TEST_FILE.test(f)) {
       if (have.has(f)) picked.add(f);
       continue;
@@ -226,19 +229,19 @@ export function diffTests(
   }
   if (unplaced.length) return { mode: "full", unplaced };
   for (const g of guardTests(
-    changed.filter((f) => !isDocsFile(f)),
+    changed.filter((f: string) => !isDocsFile(f)),
     [...have],
     guards,
   ))
     picked.add(g);
   if (!configs.length) return { mode: "narrow", tests: [...picked].sort() };
   const room = () => Math.max(0, cap - picked.size);
-  const readers = [...new Set(configs.flatMap((f) => configTests(f, tests, modules)))].filter(
+  const readers = [...new Set(configs.flatMap((f: string) => configTests(f, tests, modules)))].filter(
     (t) => !picked.has(t),
   );
   const { kept, skipped } = boundTests(configs, readers, cap, seconds);
   for (const t of kept) picked.add(t);
-  const cost = (/** @type {string} */ t) => seconds[t] ?? Infinity;
+  const cost = (t: string) => seconds[t] ?? Infinity;
   const rest = [...have]
     .filter((t) => !picked.has(t))
     .sort((a, b) => cost(a) - cost(b) || (a < b ? -1 : a > b ? 1 : 0));
@@ -255,13 +258,9 @@ export function diffTests(
  * The diff's own tooling tests (RISA-3664): its changed test files still tracked and the
  * guard tests its changes select, for a whole-suite selection that runs only those here.
  * The diff as repoDiffTests reads it (LIST's files, else `BASE...HEAD`); unread, none.
- * @param {string} root
- * @param {string} base
- * @param {string} [list]
- * @returns {string[]}
  */
-export function diffOwnTests(root, base, list) {
-  const git = (/** @type {string[]} */ ...args) =>
+export function diffOwnTests(root: string, base: string, list?: string): string[] {
+  const git = (...args: string[]) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
   let text;
   if (list)
@@ -278,12 +277,12 @@ export function diffOwnTests(root, base, list) {
   }
   const ls = git("ls-files", "-z");
   if (ls.status !== 0) return [];
-  const tracked = ls.stdout.split("\0").filter((f) => TEST_FILE.test(f));
+  const tracked = ls.stdout.split("\0").filter((f: string) => TEST_FILE.test(f));
   const have = new Set(tracked);
-  const changed = text.split("\n").filter(Boolean);
-  const own = changed.filter((f) => have.has(f));
+  const changed: string[] = text.split("\n").filter(Boolean);
+  const own = changed.filter((f: string) => have.has(f));
   const guards = guardTests(
-    changed.filter((f) => !isDocsFile(f)),
+    changed.filter((f: string) => !isDocsFile(f)),
     tracked,
   );
   return [...new Set([...own, ...guards])].sort();
@@ -295,9 +294,8 @@ export const WIDE_TIER = "unit";
  * `risa ci run --wait`'s exits that are a verdict (ci/ci-io.mjs's EXIT). A flake passed on
  * its rerun and a tier past its seconds ceiling only warn (AGENTS.md), so they pass; any
  * other exit (infra, unknown, a refusal, the wait's timeout) is no verdict.
- * @type {Record<number, string>}
  */
-const CI_VERDICTS = { 0: "green", 1: "brake", 2: "file", 3: "flake", 6: "time" };
+const CI_VERDICTS: Record<number, string> = { 0: "green", 1: "brake", 2: "file", 3: "flake", 6: "time" };
 const CI_PASSES = [0, 3, 6];
 
 /**
@@ -311,10 +309,8 @@ const CI_BEAT_MS = 15_000;
  * One beat of the CI wait in a check (STATE, check-run.sh's state directory), as lease.sh's
  * lease_wait_beat writes a queued take's: "<pid> ci <seconds waited>" to its lease-wait file,
  * so the wait is neither silence nor budget (RISA-1209, RISA-3066). No state, none.
- * @param {string} state
- * @param {number} seconds
  */
-function ciWaitBeat(state, seconds) {
+function ciWaitBeat(state: string, seconds: number) {
   if (!state || !existsSync(state)) return;
   const f = join(state, "lease-wait");
   try {
@@ -329,10 +325,8 @@ function ciWaitBeat(state, seconds) {
  * Give back the check's lease LEASE ("<kind> <N> <pid>", lease.sh run's RISA_LEASE_HELD) for
  * the CI wait (RISA-3674): `lease.sh give`, which keeps the check's record for `lease wait`.
  * True when given; none, a malformed one or a refusal (its line said why): false.
- * @param {string} lease
- * @param {NodeJS.ProcessEnv} env
  */
-function giveLease(lease, env) {
+function giveLease(lease: string, env: NodeJS.ProcessEnv) {
   const [kind, n, pid] = lease.trim().split(/\s+/);
   if (!kind || !/^\d+$/.test(n ?? "") || !/^\d+$/.test(pid ?? "")) return false;
   const r = spawnSync("bash", [LEASE_SH, "give", kind, n, "--pid", pid], {
@@ -360,8 +354,6 @@ function giveLease(lease, env) {
  * leave it out, and is bounded by CI_WAIT_MIN. With `lease` (the check's, RISA-3674) the wait
  * holds no check lease: given back after the local part (giveLease), and before null (the whole
  * tooling tests run here) a check lease is taken again, its release put on `held` for the caller.
- * @param {{ ref: string, own: string[], local: (files: string[]) => Promise<number>, root: string, state?: string, lease?: string, held?: (() => Promise<void>)[], env?: NodeJS.ProcessEnv }} opts
- * @returns {Promise<number | null>} the step's exit code, or null: the whole tooling tests run here
  */
 export async function wideStep({
   ref,
@@ -372,8 +364,17 @@ export async function wideStep({
   lease = "",
   held = [],
   env = process.env,
-}) {
-  const here = (/** @type {string} */ why) => {
+}: {
+  ref: string;
+  own: string[];
+  local: (files: string[]) => Promise<number>;
+  root: string;
+  state?: string;
+  lease?: string;
+  held?: (() => Promise<void>)[];
+  env?: NodeJS.ProcessEnv;
+}): Promise<number | null> {
+  const here = (why: string) => {
     console.log(`tooling: ${why}, so the whole tooling tests run here, as before`);
     return null;
   };
@@ -401,12 +402,12 @@ export async function wideStep({
   const beat = () => ciWaitBeat(state, Math.round((Date.now() - started) / 1000));
   beat();
   const beating = setInterval(beat, CI_BEAT_MS);
-  const exit = await new Promise((done) => {
+  const exit = await new Promise<string | number | null>((done) => {
     const child = spawn("risa", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout.on("data", (b) => process.stdout.write(b));
-    child.stderr.on("data", (b) => process.stdout.write(b));
-    child.on("error", (e) => done(e.message));
-    child.on("close", (code, signal) => done(code ?? signal));
+    child.stdout.on("data", (b: string | Uint8Array) => process.stdout.write(b));
+    child.stderr.on("data", (b: string | Uint8Array) => process.stdout.write(b));
+    child.on("error", (e: Error) => done(e.message));
+    child.on("close", (code: number | null, signal: string | null) => done(code ?? signal));
   }).finally(() => {
     clearInterval(beating);
     beat();
@@ -421,9 +422,7 @@ export async function wideStep({
           (await takeLease("check", { label: `pnpm check: whole tooling tests of ${ref}`, env })).release,
         );
       } catch (e) {
-        console.log(
-          `tooling: no check lease again (${/** @type {Error} */ (e).message}), so they run without one`,
-        );
+        console.log(`tooling: no check lease again (${(e as Error).message}), so they run without one`);
       }
     }
     return here(why);
@@ -442,11 +441,8 @@ export async function wideStep({
 /**
  * The line saying what a capped config change's run leaves to the wave's CI run (RISA-2396):
  * the readers it leaves out by name (RISA-3121), then the count of the rest.
- * @param {string[]} left every test left out
- * @param {string[]} [unread] the readers among them
- * @returns {string}
  */
-export function cappedLine(left, unread = []) {
+export function cappedLine(left: string[], unread: string[] = []): string {
   const named = unread.length ? `${unread.length} file(s) reading it (${unread.join(" ")}) and ` : "";
   return `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves ${named}${left.length - unread.length} other(s) to the wave's CI run`;
 }
@@ -455,13 +451,13 @@ export function cappedLine(left, unread = []) {
  * diffTests on ROOT's diff against BASE (`BASE...HEAD`, as check-hook.sh reads it) and
  * its tracked test files; null when git can't tell, so every tooling test runs. With
  * LIST (a file's path), its files, one a line, stand for the diff (RISA-1474).
- * @param {string} root
- * @param {string} base
- * @param {string} [list]
- * @returns {ReturnType<typeof diffTests> | null}
  */
-export function repoDiffTests(root, base, list) {
-  const git = (/** @type {string[]} */ ...args) =>
+export function repoDiffTests(
+  root: string,
+  base: string,
+  list?: string,
+): ReturnType<typeof diffTests> | null {
+  const git = (...args: string[]) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
   let listed;
   if (list)
@@ -474,11 +470,11 @@ export function repoDiffTests(root, base, list) {
   const diff = listed === undefined ? git("diff", "--name-only", "--no-renames", `${base}...HEAD`) : null;
   const ls = git("ls-files", "-z");
   if ((diff && diff.status !== 0) || ls.status !== 0) return null;
-  const changed = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
+  const changed: string[] = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
   const moves = repoMoves(root, base, changed);
   const usage = changed.includes(USAGE_TS) ? repoUsageChange(root, base) : null;
   const files = ls.stdout.split("\0");
-  const read = (/** @type {string[]} */ names) =>
+  const read = (names: string[]) =>
     names.flatMap((file) => {
       try {
         return [{ file, text: readFileSync(join(root, file), "utf8") }];
@@ -487,12 +483,12 @@ export function repoDiffTests(root, base, list) {
         return [];
       }
     });
-  const tests = read(files.filter((f) => TEST_FILE.test(f)));
+  const tests = read(files.filter((f: string) => TEST_FILE.test(f)));
   const config = changed.some((f) => CONFIG_FILES.includes(f));
   // The modules a changed data or config file's readers are among, read only for one.
   const modules =
     config || changed.some((f) => DATA.test(f))
-      ? read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)))
+      ? read(files.filter((f: string) => MODULE.test(f) && !TEST_FILE.test(f)))
       : [];
   return diffTests(changed, tests, {
     usage,
@@ -506,12 +502,10 @@ export function repoDiffTests(root, base, list) {
 /**
  * ROOT's ci/test-times.json files' seconds (a config change's cheapest tests, RISA-2396),
  * or none, said once: the cap then keeps the first tests by name.
- * @param {string} root
- * @returns {Record<string, number>}
  */
-function testSeconds(root) {
+function testSeconds(root: string): Record<string, number> {
   try {
-    return /** @type {Record<string, number>} */ (readTableFiles(root));
+    return readTableFiles(root) as Record<string, number>;
   } catch {
     // fallback: an unreadable table: said below, and the first tests by name
   }
@@ -523,12 +517,9 @@ function testSeconds(root) {
  * The failed test files of a Vitest JSON report, relative to cwd, sorted; none
  * from an unreadable report. The core's copy of the project's check-failed.mjs (a
  * small pure module both sides use is copied, not shared).
- * @param {string} text
- * @param {string} cwd
- * @returns {string[]}
  */
-export function failedFiles(text, cwd) {
-  let report;
+export function failedFiles(text: string, cwd: string): string[] {
+  let report: VitestReport;
   try {
     report = JSON.parse(text);
   } catch {
@@ -537,8 +528,8 @@ export function failedFiles(text, cwd) {
   }
   if (!Array.isArray(report?.testResults)) return [];
   const names = report.testResults
-    .filter((/** @type {any} */ r) => r?.status === "failed" && typeof r.name === "string")
-    .map((/** @type {any} */ r) => (isAbsolute(r.name) ? relative(cwd, r.name) : r.name));
+    .filter((r): r is TestResult & { name: string } => r?.status === "failed" && typeof r.name === "string")
+    .map((r) => (isAbsolute(r.name) ? relative(cwd, r.name) : r.name));
   return [...new Set(names)].sort();
 }
 
@@ -546,13 +537,9 @@ export function failedFiles(text, cwd) {
  * A Vitest JSON report's slowest test files, by each file's start and end time,
  * slowest first, names relative to cwd; none from an unreadable report. The core's
  * copy of the project's check-failed.mjs's.
- * @param {string} text
- * @param {string} cwd
- * @param {number} [n]
- * @returns {{ name: string, seconds: number }[]}
  */
-export function slowestFiles(text, cwd, n = 10) {
-  let report;
+export function slowestFiles(text: string, cwd: string, n = 10): { name: string; seconds: number }[] {
+  let report: VitestReport;
   try {
     report = JSON.parse(text);
   } catch {
@@ -562,13 +549,13 @@ export function slowestFiles(text, cwd, n = 10) {
   if (!Array.isArray(report?.testResults)) return [];
   return report.testResults
     .filter(
-      (/** @type {any} */ r) =>
+      (r): r is Required<TestResult> =>
         typeof r?.name === "string" &&
         Number.isFinite(r.startTime) &&
         Number.isFinite(r.endTime) &&
-        r.endTime >= r.startTime,
+        r.endTime! >= r.startTime!,
     )
-    .map((/** @type {any} */ r) => ({
+    .map((r) => ({
       name: isAbsolute(r.name) ? relative(cwd, r.name) : r.name,
       seconds: Math.round((r.endTime - r.startTime) / 100) / 10,
     }))
@@ -580,11 +567,11 @@ export function slowestFiles(text, cwd, n = 10) {
  * The projects the check's tooling step runs: the config's testProjects.tooling,
  * and its browserHarness when the check plan asked for it. Null when the config
  * names no tooling tests: the project has none, so the step has nothing to run.
- * @param {Record<string, any>} config
- * @param {boolean} harness
- * @returns {string[] | null}
  */
-export function checkProjects(config, harness) {
+export function checkProjects(
+  config: { testProjects?: { tooling?: string[]; browserHarness?: string } },
+  harness: boolean,
+): string[] | null {
   const { tooling, browserHarness } = config.testProjects ?? {};
   if (!tooling) return null;
   return harness && browserHarness ? [...tooling, browserHarness] : [...tooling];
@@ -593,26 +580,40 @@ export function checkProjects(config, harness) {
 /**
  * The files of `files` the projects hold, by Vitest's own list (`vitest list
  * --filesOnly`), as given; null when the list fails, so each file runs as before.
- * @param {{ root: string, projects: string[], files: string[], vitest?: string }} opts
- * @returns {string[] | null}
  */
-export function projectFiles({ root, projects, files, vitest }) {
+export function projectFiles({
+  root,
+  projects,
+  files,
+  vitest,
+}: {
+  root: string;
+  projects: string[];
+  files: string[];
+  vitest?: string;
+}): string[] | null {
   if (!files.length) return [];
   const work = mkdtempSync(join(tmpdir(), `tooling-list-rt${process.pid}-`));
   const out = join(work, "list.json");
   try {
     const r = spawnSync(
       vitest ?? join(root, "node_modules/.bin/vitest"),
-      ["list", "--filesOnly", `--json=${out}`, ...projects.flatMap((p) => ["--project", p]), ...files],
+      [
+        "list",
+        "--filesOnly",
+        `--json=${out}`,
+        ...projects.flatMap((p: string) => ["--project", p]),
+        ...files,
+      ],
       { cwd: root, encoding: "utf8" },
     );
     if (r.status !== 0) return null;
     const listed = new Set(
-      JSON.parse(readFileSync(out, "utf8")).map((/** @type {any} */ e) =>
+      (JSON.parse(readFileSync(out, "utf8")) as { file: string }[]).map((e) =>
         normalize(isAbsolute(e.file) ? relative(root, e.file) : e.file),
       ),
     );
-    return files.filter((f) => listed.has(normalize(f)));
+    return files.filter((f: string) => listed.has(normalize(f)));
   } catch {
     // fallback: a list that fails runs each file as before
     return null;
@@ -628,7 +629,7 @@ export function projectFiles({ root, projects, files, vitest }) {
  * file owns it) or past `rerunMax` failed files. With a state directory, writes
  * `step` (tooling) and adds to `failed` and `flaky`, as the project's check does,
  * to `timed-out` (the failed files that only timed out, in the rerun too when there
- * was one: tooling-run.mjs, RISA-3217) and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
+ * was one: tooling-run.ts, RISA-3217) and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
  * first run's ten slowest files, `<seconds> <file>` lines). With `files`, only
  * those files of the projects (none of them there: nothing runs, and it passes);
  * with `ran` too, those files already passed on their own: the projects' own
@@ -641,8 +642,6 @@ export function projectFiles({ root, projects, files, vitest }) {
  * `load` read before the first run and the load it reads before the rerun, passed
  * as RISA_TEST_LOAD (RISA-1088): a rerun of files that timed out under load never
  * gets lower limits than the run they failed in. The first run reads its own.
- * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], state?: string, rerunMax?: number, vitest?: string, load?: () => number | null }} opts
- * @returns {Promise<number>} the step's exit code
  */
 export async function toolingStep({
   root,
@@ -654,18 +653,28 @@ export async function toolingStep({
   rerunMax = 20,
   vitest,
   load = testLoad,
-}) {
+}: {
+  root: string;
+  projects: string[];
+  files?: string[];
+  ran?: boolean;
+  hookRan?: string[];
+  state?: string;
+  rerunMax?: number;
+  vitest?: string;
+  load?: () => number | null;
+}): Promise<number> {
   const bin = vitest ?? join(root, "node_modules/.bin/vitest");
   // Tagged with this pid as test-temp.mjs names its dirs, so a check killed before
   // the finally below (a stopped check) leaves one that the next test run sweeps.
   const work = mkdtempSync(join(tmpdir(), `tooling-step-rt${process.pid}-`));
-  const record = (/** @type {string} */ kind, /** @type {string[]} */ files) => {
-    if (state && files.length) appendFileSync(join(state, kind), files.map((f) => `${f}\n`).join(""));
+  const record = (kind: string, files: string[]) => {
+    if (state && files.length) appendFileSync(join(state, kind), files.map((f: string) => `${f}\n`).join(""));
   };
-  const covered = projects.filter((p) => hookRan.includes(p));
-  if (covered.length) projects = projects.filter((p) => !covered.includes(p));
-  const flags = projects.flatMap((p) => ["--project", p]);
-  const reported = (/** @type {string} */ json) => {
+  const covered = projects.filter((p: string) => hookRan.includes(p));
+  if (covered.length) projects = projects.filter((p: string) => !covered.includes(p));
+  const flags = projects.flatMap((p: string) => ["--project", p]);
+  const reported = (json: string) => {
     try {
       return failedFiles(readFileSync(json, "utf8"), root);
     } catch {
@@ -773,11 +782,11 @@ export async function toolingStep({
     const stillSlow = vitestTimeouts(rerun.out)?.timedOut ?? [];
     record(
       "timed-out",
-      still.filter((f) => slow.includes(f) && stillSlow.includes(f)),
+      still.filter((f: string) => slow.includes(f) && stillSlow.includes(f)),
     );
     record(
       "flaky",
-      failed.filter((f) => !still.includes(f)),
+      failed.filter((f: string) => !still.includes(f)),
     );
     console.log(`tooling: failed again: ${still.join(" ")}`);
     return rerun.code;
@@ -794,8 +803,6 @@ export async function toolingStep({
  * goes to CI with `ciRef` (wideStep, RISA-3664), but with `harness` (the browser harness,
  * which CI's unit tier needn't cover), giving `lease` back for CI's wait (RISA-3674); else
  * toolingStep, as the header says.
- * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, lease?: string, harness?: boolean, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
- * @returns {Promise<number>} the step's exit code
  */
 export async function toolingRun({
   root,
@@ -814,10 +821,26 @@ export async function toolingRun({
   rerunMax = 20,
   vitest,
   env = process.env,
-}) {
+}: {
+  root: string;
+  projects: string[];
+  files?: string[];
+  ran?: boolean;
+  hookRan?: string[];
+  base?: string;
+  list?: string;
+  wide?: boolean;
+  own?: string[];
+  ciRef?: string;
+  lease?: string;
+  harness?: boolean;
+  state?: string;
+  rerunMax?: number;
+  vitest?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<number> {
   files = [...files];
-  /** @type {(() => Promise<void>)[]} */
-  const held = [];
+  const held: (() => Promise<void>)[] = [];
   const diff = Boolean(base && !files.length);
   const picked = diff && base ? repoDiffTests(root, base, list) : null;
   if (diff) {
@@ -884,14 +907,14 @@ export async function toolingRun({
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const root = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim();
-  const opt = (/** @type {string} */ name) => {
+  const opt = (name: string) => {
     const i = args.indexOf(name);
     return i < 0 ? undefined : args[i + 1];
   };
   const max = Number(opt("--rerun-max") ?? 20);
   const projects = checkProjects(loadConfig().config, args.includes("--harness"));
   const state = opt("--state") ?? "";
-  const files = args.flatMap((a, i) => (a === "--file" && args[i + 1] ? [args[i + 1]] : []));
+  const files = args.flatMap((a: string, i: number) => (a === "--file" && args[i + 1] ? [args[i + 1]] : []));
   const here = dirname(fileURLToPath(import.meta.url));
   const checked = spawnSync(process.execPath, [join(here, "project-check.mjs")], {
     cwd: root || process.cwd(),
@@ -911,11 +934,13 @@ if (isMain(import.meta.url)) {
       projects,
       files,
       ran: args.includes("--ran"),
-      hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
+      hookRan: args.flatMap((a: string, i: number) =>
+        a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [],
+      ),
       base: opt("--diff"),
       list: opt("--diff-files"),
       wide: args.includes("--wide"),
-      own: args.flatMap((a, i) => (a === "--own" && args[i + 1] ? [args[i + 1]] : [])),
+      own: args.flatMap((a: string, i: number) => (a === "--own" && args[i + 1] ? [args[i + 1]] : [])),
       ciRef: opt("--ci-ref"),
       lease: opt("--lease"),
       harness: args.includes("--harness"),
