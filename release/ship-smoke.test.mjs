@@ -29,6 +29,7 @@ import { MAX_QUEUED } from "../loops/asks/messages.mjs";
 import { entries, outboxDir, put } from "../loops/asks/outbox.mjs";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
+import { unnoticed } from "../loops/test-support/hub-notice.ts";
 import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
@@ -293,9 +294,6 @@ describe("notify", () => {
   };
   // Nothing listens on port 1: every send queues in the outbox.
   const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-  /** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
-  const unnoticed = (/** @type {string} */ stderr) =>
-    stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
   /**
    * REMOTE's store (through CLONES) with `messages` on the hub and faraway's home on another
    * machine; the env a send then queues its signed envelope in HOME's outbox with.

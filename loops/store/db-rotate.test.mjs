@@ -5,7 +5,7 @@
 // in for psql: an `alter role … password` on its standard input changes which URL the hub
 // takes. The machines' tenders are simulated between polls (the injected sleep). Homes,
 // machines and passwords are fictional; no real hub, psql or tender is reached.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +27,7 @@ import { markerText } from "./live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
 import { publishFacts } from "../fleet/state-facts.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -469,7 +470,7 @@ describe("risa db rotate", () => {
 });
 
 describe("risa db rotate as a child", () => {
-  /** A child script running the command on a PGlite folder (its role taking one URL), saying `waiting` at its first poll. */
+  /** A child script running the command on a hub (freshHub; its role taking one URL), saying `waiting` at its first poll. */
   function childScript(dir) {
     const file = join(dir, "rotate-child.mjs");
     const mod = (f) => pathToFileURL(join(HERE, f)).href;
@@ -477,7 +478,7 @@ describe("risa db rotate as a child", () => {
       file,
       `import { rotate } from ${JSON.stringify(mod("db-rotate.ts"))};
 import { connect } from ${JSON.stringify(mod("./hub-db.mjs"))};
-const pg = await connect("pglite:" + process.argv[2]);
+const pg = await connect(process.argv[2]);
 const conn = { ...pg, end: async () => {} };
 let said = false;
 const code = await rotate({
@@ -508,14 +509,13 @@ process.exit(code);
 
   it("SIGINT, SIGHUP and SIGTERM while it waits each leave the row {} and a non-zero exit", async () => {
     const m = hubHome();
-    const folder = join(m.home, "hub");
-    const seed = await connect(`pglite:${folder}`);
-    await migrate(seed);
+    const { url: hub, drop } = await freshHub(join(m.home, "hub"));
+    const seed = await connect(hub);
     await OPS["records.put"](seed, { kind: TENDER_KIND, key: "ghost", record: { release: RELEASE } });
     await seed.end();
     const script = childScript(m.home);
     for (const sig of /** @type {const} */ (["SIGINT", "SIGHUP", "SIGTERM"])) {
-      const child = spawnGroup(process.execPath, [script, folder, URL1], {
+      const child = spawnGroup(process.execPath, [script, hub, URL1], {
         env: childEnv(m.env),
         limit: 60,
       });
@@ -535,12 +535,12 @@ process.exit(code);
       expect(code, errText).not.toBe(0);
       expect(code).not.toBeNull();
       expect(errText).toContain(`not rotated: stopped (${sig})`);
-      const after = await connect(`pglite:${folder}`);
+      const after = await connect(hub);
       const row = (await OPS["records.list"](after, { kind: NEXT_KIND })).find((r) => r.key === NEXT_KEY);
       await after.end();
       expect(row?.record).toEqual({});
     }
-    rmSync(folder, { recursive: true, force: true });
+    await drop();
   }, 60_000);
 });
 

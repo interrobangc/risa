@@ -81,7 +81,7 @@
     "store -> landing": 3,
     "store -> prompts": 1,
     "store -> test-support": 5,
-    "test-support -> asks": 3,
+    "test-support -> asks": 4,
     "test-support -> checks": 3,
     "test-support -> commands": 1,
     "test-support -> config": 6,
