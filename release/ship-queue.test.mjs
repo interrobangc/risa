@@ -1,15 +1,16 @@
 // The ship's merge-back through the landing queue (release/ship.ts, landing-queue slice 6):
 // ship() in this process against a throwaway repo with a bare origin, fake CI as
 // release/ship.test.mjs fakes it, the queue on a file (RISA_LAND_QUEUE_FILE) or, for the
-// migrate, on a PGlite hub. Nothing here pushes to the real origin or reaches the real hub.
+// migrate, on a hub of its own (freshHub: the test Postgres, else a PGlite folder). Nothing here pushes to the real origin or reaches the real hub.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
 import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { readHubSchema, ship } from "./ship.ts";
@@ -327,7 +328,11 @@ describe("the ship's merge-back with the queue live", () => {
 
 describe("the ship's migrate before the queue", () => {
   it("migrates a hub one short of the queue's migration from the release worktree, then merges back", async () => {
-    const url = `pglite:${join(root, "hub")}`;
+    // On the test Postgres: the hold child's hub calls (a process each) run beside this
+    // process's, and two PGlite instances on one folder lose each other's transaction ids,
+    // so the leave could miss the entry the commit wrote (RISA-3647).
+    const { url, drop } = await freshHub(join(root, "hub"), undefined, { migrate: false });
+    onTestFinished(drop);
     const db = await connect(url);
     await migrate(db, { dir: migrationsTo(QUEUE_MIGRATION - 1) });
     await db.end();
