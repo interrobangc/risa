@@ -1,9 +1,16 @@
 // rule-checks.ts: the runtime-dependency and tests-beside checks (RISA-2332), and the raw-child
-// ratchet (RISA-3662).
+// ratchet (RISA-3662), and the node_modules guard (RISA-3592).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { rawChild, rawChildCount, runtimeDeps, testsBeside } from "./rule-checks.ts";
+import {
+  nodeModulesTs,
+  rawChild,
+  rawChildCount,
+  runtimeDeps,
+  scriptStarts,
+  testsBeside,
+} from "./rule-checks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A temp folder holding FILES (path to text). */
@@ -156,6 +163,49 @@ describe("rawChild", () => {
     const marked = `${RAW}execFileSync("git", ["log"]); // raw-child: the exit code under test\n`;
     const { repo, files } = branched({ "a/x.test.mjs": RAW }, { "a/x.test.mjs": marked });
     expect(rawChild(repo, files).failures).toEqual([]);
+  });
+});
+
+describe("nodeModulesTs", () => {
+  /** A throwaway git repo holding FILES, the tooling roots present. */
+  const repo = (files) => {
+    const dir = folder({ "loops/tooling-lint.mjs": "", "loops/tooling-tests.mjs": "", ...files });
+    runGroup("git", ["init", "-q"], { cwd: dir });
+    return dir;
+  };
+  const RUN = [["loops/run.sh", "here"]];
+  const lines = (failures) => failures.map((f) => `${f.check}: ${f.path}: ${f.why}`);
+
+  it("fails an export root whose imports reach a .ts file, naming the root and the .ts", () => {
+    const dir = repo({
+      "package.json": '{"exports":{"./loops/a.mjs":"./loops/a.mjs","./x/*":"./x/*"}}',
+      "loops/run.sh": 'node "$here/tooling-lint.mjs"\n',
+      "loops/a.mjs": 'import { b } from "./b.mjs";',
+      "loops/b.mjs": 'import { c } from "../ci/c.ts";',
+      "ci/c.ts": "export const c: number = 1;",
+    });
+    const failures = nodeModulesTs(dir, RUN);
+    expect(failures.map((f) => [f.check, f.path])).toEqual([["node-modules-ts", "./loops/a.mjs"]]);
+    expect(failures[0].why).toContain(join("ci", "c.ts"));
+  });
+
+  it("fails a start through $here/../ a script names that is itself a .ts", () => {
+    const text = 'node "$here/check-plan.mjs" --x\nline=$(node "${here}/../ci/c.ts" gate)\n';
+    expect(scriptStarts(text, "here")).toEqual(["./ci/c.ts", "./loops/check-plan.mjs"]);
+    const dir = repo({
+      "loops/run.sh": text,
+      "loops/check-plan.mjs": "",
+      "ci/c.ts": "export const c: number = 1;",
+    });
+    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./ci/c.ts"]);
+  });
+
+  it("names a missing start, and fails scripts starting no module as a stale pattern", () => {
+    const missing = nodeModulesTs(repo({ "loops/run.sh": 'node "$here/gone.mjs"\n' }), RUN);
+    expect(lines(missing)).toEqual(["node-modules-ts: ./loops/gone.mjs: is missing"]);
+    const stale = nodeModulesTs(repo({ "loops/run.sh": 'node "$other/x.mjs"\necho done\n' }), RUN);
+    expect(stale.map((f) => f.path)).toEqual(["loops/run.sh"]);
+    expect(stale[0].why).toContain("stale");
   });
 });
 
