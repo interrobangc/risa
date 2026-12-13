@@ -137,23 +137,41 @@ describe("applyInMerge", () => {
   });
 });
 
+/** git ARGS in DIR, as a fictional committer, its stdout. */
+const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    },
+  });
+
+/** `sync-changelog.mjs resolves DIR main prd/x FILE`'s exit code. */
+function resolvesCli(/** @type {string} */ dir, /** @type {string} */ file) {
+  try {
+    execFileSync(
+      "node",
+      [join(import.meta.dirname, "sync-changelog.mjs"), "resolves", dir, "main", "prd/x", file],
+      {
+        stdio: "ignore",
+      },
+    );
+    return 0;
+  } catch (e) {
+    return /** @type {{ status: number }} */ (e).status;
+  }
+}
+
 // Two topics raising different docs' budgets on adjacent lines of BUDGETS conflict at
 // sync; apply keeps each doc's higher budget (RISA-2250). The budgets are fictional.
 describe("applyBudgetsInMerge", () => {
   const FILE = "loops/docs-budget.mjs";
-  const CLI = join(import.meta.dirname, "sync-changelog.mjs");
-  const run = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
-    execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "T",
-        GIT_AUTHOR_EMAIL: "t@example.com",
-        GIT_COMMITTER_NAME: "T",
-        GIT_COMMITTER_EMAIL: "t@example.com",
-      },
-    });
+  const run = git;
   const budgets = (/** @type {Record<string, string>} */ b, tail = "") =>
     `const KB = 1024;\n\nexport const BUDGETS = {\n${Object.entries(b)
       .map(([k, v]) => `  "${k}": ${v},`)
@@ -183,14 +201,7 @@ describe("applyBudgetsInMerge", () => {
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     return dir;
   };
-  const resolves = (/** @type {string} */ dir) => {
-    try {
-      execFileSync("node", [CLI, "resolves", dir, "main", "prd/x", FILE], { stdio: "ignore" });
-      return 0;
-    } catch (e) {
-      return /** @type {{ status: number }} */ (e).status;
-    }
-  };
+  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
 
   it("keeps both raises on adjacent docs, staged, so the merge commits it", () => {
     const dir = merging(
@@ -236,19 +247,7 @@ describe("applyBudgetsInMerge", () => {
 // rows and the lower ceilings (RISA-3708). The test files and seconds are fictional.
 describe("applyTimesInMerge", () => {
   const FILE = "ci/test-times.json";
-  const CLI = join(import.meta.dirname, "sync-changelog.mjs");
-  const run = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
-    execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "T",
-        GIT_AUTHOR_EMAIL: "t@example.com",
-        GIT_COMMITTER_NAME: "T",
-        GIT_COMMITTER_EMAIL: "t@example.com",
-      },
-    });
+  const run = git;
   const table = (/** @type {any} */ t) => `${JSON.stringify(t, null, 2)}\n`;
   const BASE = {
     ceiling: 120,
@@ -279,14 +278,7 @@ describe("applyTimesInMerge", () => {
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     return dir;
   };
-  const resolves = (/** @type {string} */ dir) => {
-    try {
-      execFileSync("node", [CLI, "resolves", dir, "main", "prd/x", FILE], { stdio: "ignore" });
-      return 0;
-    } catch (e) {
-      return /** @type {{ status: number }} */ (e).status;
-    }
-  };
+  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
 
   it("keeps both sides' new rows, the branch's re-measured row and the lower ceilings, staged", () => {
     const dir = merging(
