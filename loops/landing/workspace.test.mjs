@@ -208,12 +208,16 @@ describe("the blockers", () => {
       services: (dir) => (dir === f.console ? [{ name: "web", pid: 777 }] : []),
     });
     const has = (/** @type {string[]} */ ...parts) => lines.some((l) => parts.every((p) => l.includes(p)));
-    expect(has("101", "kill 101")).toBe(true);
-    expect(has("102", worktree, "kill 102")).toBe(true);
-    expect(has("103")).toBe(true);
-    expect(has("104")).toBe(true);
-    expect(has("105")).toBe(false);
-    expect(has("106")).toBe(true);
+    // A pid by its own "(pid N" token: a bare "105" also matches the temp home's path, which
+    // carries this test process's pid (RISA-2377).
+    const pid = (/** @type {number} */ n, /** @type {string[]} */ ...parts) =>
+      lines.some((l) => new RegExp(`\\(pid ${n}[,)]`).test(l) && parts.every((p) => l.includes(p)));
+    expect(pid(101, "kill 101")).toBe(true);
+    expect(pid(102, worktree, "kill 102")).toBe(true);
+    expect(pid(103)).toBe(true);
+    expect(pid(104)).toBe(true);
+    expect(pid(105)).toBe(false);
+    expect(pid(106)).toBe(true);
     expect(has(f.acme, "risa down --stay")).toBe(true);
     expect(has(f.console, "risa down --stay")).toBe(false);
     expect(has("4242", "risa dispatch --stop")).toBe(true);

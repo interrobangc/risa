@@ -86,6 +86,28 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     }
   });
 
+  it("--guard-tests prints the guards the piped files select among the repo's tracked tests, one line (RISA-2131)", () => {
+    const repo = tempDir("check-plan-guards-");
+    try {
+      for (const f of ["loops/mktemp-template.test.mjs", "loops/platform.test.mjs"]) {
+        mkdirSync(dirname(join(repo, f)), { recursive: true });
+        writeFileSync(join(repo, f), "// a guard\n");
+      }
+      runOk("git", ["-C", repo, "init", "-q"]);
+      runOk("git", ["-C", repo, "add", "."]);
+      const guards = (/** @type {string[]} */ files) =>
+        runOk("node", [CLI, "--guard-tests", "--repo", repo], { input: files.join("\n"), env });
+      expect(guards(["loops/landing/x.sh", "README.md"])).toBe(
+        "loops/mktemp-template.test.mjs loops/platform.test.mjs\n",
+      );
+      expect(guards(["bin/risa"])).toBe("loops/mktemp-template.test.mjs\n");
+      // A guard the repo doesn't track (ts-modules) selects nothing.
+      expect(guards(["loops/x.mjs", "README.md"])).toBe("\n");
+    } finally {
+      removeTemp(repo);
+    }
+  });
+
   /**
    * Runs the CLI with stdin left open (never written or closed), as a terminal's would be.
    * @param {string[]} args

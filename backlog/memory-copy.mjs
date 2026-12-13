@@ -50,7 +50,7 @@ export const FRESH_MS = 10 * 60_000;
 const sleepSync = (/** @type {number} */ ms) =>
   void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 /** A name the memory folder may hold: a `.md` file directly in it. */
-const safeName = (/** @type {string} */ name) =>
+export const safeName = (/** @type {string} */ name) =>
   /\.md$/.test(name) && !/[/\\\0]/.test(name) && name !== "." && name !== "..";
 
 /**
@@ -267,14 +267,14 @@ export function mergeMemory({ base, local, store, machine }) {
 // ---- the store --------------------------------------------------------------
 
 /** The store's repo and the project's memory file there, or null: no store. */
-function storeOf(/** @type {Record<string, any>} */ config) {
+export function storeOf(/** @type {Record<string, any>} */ config) {
   const s = inboxStore(config);
   if (!s) return null;
   return { repo: s.repo, file: `${s.file.replace(/\.md$/, "")}/memory.json` };
 }
 
 /** The store file's `files`, all of them (null text: an empty object). @param {string | null} text */
-function parseStore(text) {
+export function parseStore(text) {
   if (text === null || !text.trim()) return {};
   let raw;
   try {
@@ -300,7 +300,8 @@ const storeText = (files) =>
     2,
   )}\n`;
 /** Only the names a memory folder may hold. @param {Files} files @returns {Files} */
-const safeOnly = (files) => Object.fromEntries(Object.entries(files).filter(([name]) => safeName(name)));
+export const safeOnly = (files) =>
+  Object.fromEntries(Object.entries(files).filter(([name]) => safeName(name)));
 
 // ---- the lock ---------------------------------------------------------------
 

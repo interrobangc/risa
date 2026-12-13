@@ -4,7 +4,7 @@
 # standing rules and the catch-up's reads, with an index of each task's rules, which
 # --guide <task> prints (RISA-1321). Sourced by prompt.sh after shared.sh; it exits.
 guide=0 directives=0 guide_task=""
-guide_tasks="prd run issue handoff session directive"
+guide_tasks="prd run issue handoff session directive memory"
 if [[ ${2:-} == --guide ]]; then
   guide=1 guide_task=${3:-}
   (($# <= 3)) || die "prompt: backlog --guide takes at most one task ($guide_tasks)"
@@ -61,11 +61,13 @@ if ((guide)); then
     handoff) section guide-handoff ;;
     session) section guide-session ;;
     directive) section guide-directive ;;
+    memory) section guide-memory ;;
   esac
   print_prompt backlog-guide
   exit 0
 fi
 ((!directives)) || section from-the-user
+prefs_start_section
 # The peer rule (RISA-984): the machine config's other projects and the inbox store's
 # (peers.mjs), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
 # Its warnings (a peer left out) stay out of the prompt, like the flavor line's.
@@ -132,6 +134,16 @@ fleet_line=$(node "$(dirname "$0")/fleet/fleet.mjs" prompt-lines --main "$main" 
 [[ -z $fleet_line ]] || {
   section fleet
   fill fleet_line "$fleet_line"
+}
+# The memory notice (RISA-1957): entries of the project's Claude auto memory still to
+# move, or late ones, from the store's last fetched copy; run in the main checkout by the
+# install's backlog CLI. No line or an error adds nothing. The CLI is told the project's
+# config: from another checkout it would read its own (config.mjs's configPath).
+memory_config=${RISA_CONFIG:-$(node "$loops_lib_dir/config/config.mjs" where "$main" 2>/dev/null || true)}
+memory_line=$(cd "$main" && RISA_CONFIG=$memory_config node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/backlog.mjs" memory notice 2>/dev/null || true)
+[[ -z $memory_line ]] || {
+  section memory-notice
+  fill memory_line "$memory_line"
 }
 fill bye_checks "$(role_doc backlog)"
 section bye

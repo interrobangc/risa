@@ -143,6 +143,33 @@ describe("spawnGroup", () => {
     expect(await exit).toBe("SIGKILL");
     expect(await until(() => !alive(worker))).toBe(true);
   }, 15_000);
+
+  // Vitest's global onTestFinished names the test that started last: a concurrent case's
+  // group, spawned while another case ran, died when that case ended (RISA-2241). B's own
+  // hook is registered first, so it runs last, after any hook the spawn put on B.
+  describe.concurrent("a concurrent case's own hook", () => {
+    let bStarted, bEnded, aSpawned;
+    const started = new Promise((r) => (bStarted = r));
+    const ended = new Promise((r) => (bEnded = r));
+    const spawned = new Promise((r) => (aSpawned = r));
+    // Running, not killed: a killed child stays a zombie (alive to kill -0) until reaped.
+    const running = (pid) =>
+      /^[^Z]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
+
+    it("keeps its group past another case's end", async ({ expect, onTestFinished }) => {
+      await started;
+      const child = spawnGroup("sleep", ["30"], { limit: 30, stdio: "ignore", onFinished: onTestFinished });
+      aSpawned();
+      await ended;
+      expect(running(child.pid)).toBe(true);
+    });
+
+    it("ends while the other case's group runs", async ({ onTestFinished }) => {
+      onTestFinished(() => bEnded());
+      bStarted();
+      await spawned;
+    });
+  });
 });
 
 it("tags its dirs in the OS temp folder", () => {

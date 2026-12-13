@@ -6,7 +6,7 @@
 - Triage every item of status `inbox`, whoever ingested it (your ingest, an orchestrator's or the tender's) (`set {{id_prefix}}<n> prd=<topic> status=triaged --note "<why>"`; several ids in one write) and say so. A small fix is `prd=fixes-<cat>` (never `quick-fixes`): {{> fix-topics}}
 - Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper (`model: "sonnet"`), or Opus when the answer rests on a long chain of reasoning you must trust; only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper that returns a short summary (`{{prd}} doc orchestrator "Models"`); keep the proposals and the talk with the user yourself.
 - The next question follows only from what they picked (each task's part says which). Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
-- **Each task's rules:** before acting on one, run `{{prd}} prompt backlog --guide <task>` once and follow it: `prd` (write a PRD), `run` (what to run, the tender, the lanes), `issue` (a new issue), `handoff`, `session` (another session, by kind), `directive` (for a running topic).
+- **Each task's rules:** before acting on one, run `{{prd}} prompt backlog --guide <task>` once and follow it: `prd` (write a PRD), `run` (what to run, the tender, the lanes), `issue` (a new issue), `handoff`, `session` (another session, by kind), `directive` (for a running topic), `memory` (move the Claude auto memory into the store).
 {{/guide-index}}
 {{#guide-prd}}
 # Backlog session guide: write a PRD
@@ -44,3 +44,15 @@
 
 - **A directive for a running topic** (the user tells you what one PRD's orchestrator should do): while a coordinator is live, pass it to the coordinator (its line in your opening rules), which relays it; with none, relay it to that orchestrator with `{{prd}} message {{project}} --to prd-<topic> "<text>"`, as a _From the user_ line: the user's words quoted, dated, never paraphrased, so it records them in its _Status_ as the user's word. Tell the user you passed it on.
 {{/guide-directive}}
+{{#guide-memory}}
+# Backlog session guide: move the auto memory
+
+- **Preferences first:** they must be in the private store before anything moves (`{{backlog}} prefs show` says where they are).
+- **Read** each entry file in the memory folder (`{{backlog}} memory status` names the folder), and the index's lines that are notes of their own, not pointers to an entry file.
+- **The user's personal word or a standing order** (how to talk to them, what never to do unasked, which account is which): into the preferences, under _From memory_, with `{{backlog}} prefs pull --dir <checkout>`, an edit of the copy it pulls there, then `{{backlog}} prefs save -m "<subject>" --dir <checkout>`, in the user's words with their date.
+- **An operational rule** (how a ship, a landing or a session is run): if a role doc or the code already holds it, drop it; otherwise into the preferences as above, and file a fix item to build it into the doc or the code, naming the preference line it replaces.
+- **A pointer to an item or a topic:** a note on that item.
+- **Stale, or already recorded elsewhere:** drop it.
+- **Anything private to the user or a client** never goes into a tracked file of a public repo.
+- **Then** tell the user what moved where, and run `{{backlog}} memory retire`. An entry that arrives later gets the same treatment: `{{backlog}} memory retire` (or `{{backlog}} memory sync`) first brings it into the folder to read, and the `{{backlog}} memory retire` after the move marks it.
+{{/guide-memory}}

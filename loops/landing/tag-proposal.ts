@@ -49,8 +49,13 @@
 //                         `backlog-ship-v<x-y-z>` live, a request for it pending or opened within
 //                         START_GRACE_MS), it routes again by liveness an hour after the last
 //                         route, at most twice; an hour after the second, a signal report
-//                         (signal.mjs, key `ship-v<x>`) and `ship` cleared, so the next proposal
-//                         starts afresh. The brief file goes when `ship` clears. An open proposal
+//                         (signal.mjs, key `ship-v<x>`) and, once it is sent, a duplicate or
+//                         off, `ship` cleared, so the next proposal starts afresh (a refused or
+//                         failed report keeps `ship`, one line, and the next tick reports again).
+//                         The tag is read on origin (`git ls-remote --tags`: ship tags before it
+//                         pushes, so a local tag from a failed push isn't done), the local tags
+//                         with no `origin` remote; an origin that can't be read keeps `ship`,
+//                         one line. The brief file goes when `ship` clears. An open proposal
 //                         a hand-cut tag passed is dismissed (as `risa asks --done` does) and
 //                         cleared. A refused post or request, or a down hub, logs one line and
 //                         changes nothing: the next tick tries again.
@@ -89,6 +94,24 @@ import { signalReport } from "../asks/signal.mjs";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;
+/** How long one git call in the dispatcher's tick may run: origin's lookup must not hold the tick. */
+export const GIT_BOUND_MS = 10_000;
+
+/**
+ * The tick's git runner in CWD: killed past BOUNDMS (it throws, so a hung origin or credential
+ * helper reads as an unread origin), and never prompting for credentials.
+ */
+export const boundedGit =
+  (cwd: string, boundMs = GIT_BOUND_MS): Git =>
+  (args) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: boundMs,
+      killSignal: "SIGKILL",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
 /** A change to the dispatcher's state. */
 type StateFn = (s: Record<string, any>) => void;
 /** A backlog item as the proposal reads it. */
@@ -290,10 +313,7 @@ export function tagStep(
   const prior = g.state.tagProposal ?? null;
   if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
-    const git =
-      opts.git ??
-      ((args: string[]) =>
-        execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    const git = opts.git ?? boundedGit(p.main);
     const lastTag = newestTag(git, ref);
     if (!lastTag) return;
     const config = opts.config ?? loadConfig({ env }).config;
@@ -391,10 +411,31 @@ export function shipMessage(version: string, brief: string, answered: string | n
   );
 }
 
-/** Whether a `v*` tag at or above VERSION exists. */
-function tagged(git: Git, version: string) {
-  const newest = git(["tag", "--list", "v*"])
-    .split("\n")
+/**
+ * Whether a `v*` tag at or above VERSION is on origin (`release/ship` tags before it pushes, so
+ * a local tag alone isn't a ship), or the local tags with no `origin` remote; "unknown" when
+ * origin can't be read, a timed-out lookup included.
+ */
+function tagged(git: Git, version: string): boolean | "unknown" {
+  let refs: string[];
+  let hasOrigin = true;
+  try {
+    git(["remote", "get-url", "origin"]);
+  } catch {
+    // fallback: no origin remote, so the local tags are the record
+    hasOrigin = false;
+  }
+  if (hasOrigin) {
+    try {
+      refs = git(["ls-remote", "--tags", "origin", "refs/tags/v*"])
+        .split("\n")
+        .map((l) => (l.split("\t")[1] ?? "").replace(/^refs\/tags\//, "").replace(/\^\{\}$/, ""));
+    } catch {
+      // fallback: unread origin; the caller says so in one line and keeps the ship
+      return "unknown";
+    }
+  } else refs = git(["tag", "--list", "v*"]).split("\n");
+  const newest = refs
     .map((t) => t.trim())
     .filter((t) => versionParts(t))
     .sort(compareVersions)
@@ -448,10 +489,7 @@ export function answerStep(
     });
   const prior = g.state.tagProposal ?? null;
   if (!prior?.ask && !prior?.ship) return;
-  const git =
-    opts.git ??
-    ((args: string[]) =>
-      execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  const git = opts.git ?? boundedGit(p.main);
   /** Keeps only the "Not yet" ids (and EXTRA) in the proposal's state. */
   const keep = (extra: Record<string, any>) =>
     update((s) => {
@@ -523,7 +561,12 @@ export function answerStep(
       const { version, via = "request", request, at, ids = [], answered = null, refiles = 0 } = prior.ship;
       // A ship from before the proposal id: its answer's time stands in.
       const proposal = prior.ship.proposal ?? String(answered ?? at);
-      if (tagged(git, version)) {
+      const done = tagged(git, version);
+      if (done === "unknown") {
+        out(`tag v${version}: origin's tags couldn't be read; the ship stays`);
+        return;
+      }
+      if (done) {
         clear(version);
         out(`tag v${version}: tagged; the ship is done`);
         return;
@@ -531,7 +574,7 @@ export function answerStep(
       if (inHand(version)) return;
       if (now - Date.parse(at) < REFILE_MS) return;
       if (refiles >= MAX_REFILES) {
-        signal(
+        const { outcome } = signal(
           {
             source: "tag",
             key: `ship-v${version}`,
@@ -540,6 +583,11 @@ export function answerStep(
           },
           { env, cwd: p.main, now },
         );
+        // A refused or failed report keeps the ship: the next tick reports again (the key dedupes).
+        if (outcome !== "sent" && outcome !== "duplicate" && outcome !== "off") {
+          out(`tag v${version}: the report didn't go (${outcome}); trying again next tick`);
+          return;
+        }
         clear(version);
         out(
           `tag v${version}: no tag after ${MAX_REFILES} refiles; reported, the next proposal starts afresh`,

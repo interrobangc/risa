@@ -11,6 +11,7 @@ import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from 
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {
   STUCK_SESSION,
+  backgroundSessions,
   busyUnder,
   liveJobs,
   reopenedAtOf,
@@ -393,8 +394,10 @@ export function stuckStep(
     const own = heartbeats.find((h) => h.session === s.name && h.pid === s.pid && !h.agent);
     s.notifiedAt = transcriptNotifiedAt(own?.transcript);
   }
-  // The process table only when a session is watched; unreadable holds every one (busy).
+  // The process table only when a session is watched; unreadable holds every one (busy,
+  // and a background command running).
   const running = new Set<string>();
+  let background = new Set<string>();
   if (watched.length) {
     let table = null;
     try {
@@ -404,6 +407,8 @@ export function stuckStep(
       out(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
     for (const s of watched) if (!table || busyUnder(s.pid, table)) running.add(s.name);
+    // Its background commands, and its live slices' (RISA-1641, RISA-2261, RISA-2643).
+    background = backgroundSessions(watched, sessions, heartbeats, table);
   }
   // The jobs (job.mjs), each one's state read: a running one of a watched session's topic
   // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
@@ -430,6 +435,14 @@ export function stuckStep(
       }),
     };
   }
+  // A topic its row holds, with no slice worktree: idle by the user's word (RISA-3144).
+  const held = new Set(
+    Object.keys(watch).filter(
+      (t) =>
+        !watch[t].live.length &&
+        (g.facts.rows ?? []).some((r: any) => r?.topic === t && (r.flags ?? []).includes("hold")),
+    ),
+  );
   const entries = prev.sessions ?? {};
   // The open asks, and each entry's own (an answered or dismissed one isn't listed).
   const asks = [...g.facts.asks];
@@ -455,6 +468,8 @@ export function stuckStep(
     gates,
     // An idle standing topic's question offers a close, not a mid-wave rotation (RISA-1124).
     idleWhy: (topic) => standingIdleWhy(g.facts, topic, { main: p.main }),
+    background,
+    held,
   });
   if (dryRun) {
     for (const a of actions)

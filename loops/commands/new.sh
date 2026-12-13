@@ -275,14 +275,27 @@ case $kind in
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
     # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
-    # replan-close); an unreadable registry never refuses, and resuming an existing
-    # slice branch is never refused.
+    # replan-close: 0 flagged, 3 not); an unreadable registry never refuses, and
+    # resuming an existing slice branch is never refused. A check that crashes (any
+    # other code: a missing module, a throw) can't tell, so it refuses too, naming the
+    # failure, rather than cutting the slice as if unflagged (RISA-3565).
     # A rerun (--redo) restarts a slice in flight, as a resume does.
     if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
-      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
-      node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
-      echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
-      exit 1
+      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
+      replan_rc=0
+      replan_err=$(node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" 2>&1 >/dev/null) ||
+        replan_rc=$?
+      case $replan_rc in
+        0)
+          echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
+          exit 1
+          ;;
+        3) ;;
+        *)
+          echo "refused: can't tell whether $topic is flagged replan (sessions/rotate.ts replan-close exited $replan_rc): ${replan_err%%$'\n'*}" >&2
+          exit 1
+          ;;
+      esac
     fi
     # The plan's Stack field (`doc planner "The plan's shape"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.

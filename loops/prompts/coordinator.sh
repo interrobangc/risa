@@ -36,6 +36,7 @@ else
 fi
 # coordinator.md names the preferences (prefs-read) and asks past the skeptic.
 prefs_read_section
+prefs_start_section
 fill topic coordinator
 print_prompt coordinator
 exit 0

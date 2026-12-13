@@ -61,6 +61,8 @@
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
 //       makes the launch's UUID (launchId), writes its settings file (a slice's and a
 //       side's from the host layer's prd settings; with what its role drops, host.mjs dropsFor)
+//       and auto memory off when the main checkout of the folder it runs in retired it,
+//       host.mjs memoryOff, RISA-1957)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
 //       --session-id <launchId> --settings <file> <args…>` (no --name of its own
@@ -97,6 +99,9 @@ import {
   claudeEnv,
   claudeEnvPrefix,
   dropsFor,
+  mainOf,
+  memoryOff,
+  memoryOffSettings,
   roleOfKind,
   settingsFor as hostSettingsFor,
   withSettings,
@@ -415,8 +420,13 @@ function launch(
   const basePath = hostSettingsFor(baseKindOf(kind));
   // With what a managed session drops of Claude Code's unused load (RISA-1323).
   const base = withSettings(
-    basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null,
-    dropsFor(roleOfKind(kind), { env: process.env }),
+    withSettings(
+      basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null,
+      dropsFor(roleOfKind(kind), { env: process.env }),
+    ),
+    // Auto memory off for a project that retired it (RISA-1957): the main checkout of the
+    // folder the launch runs in (a worktree's by its main), the settings key, never the variable.
+    memoryOffSettings(memoryOff(mainOf(process.cwd()), process.env)),
   );
   const settings = settingsFor(kind, base, env);
   const refusal = liveDirRefusal(dir);

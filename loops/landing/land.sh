@@ -1019,21 +1019,6 @@ if [[ -z $resume ]]; then
   # synced tip (land_sync), else today's refusal.
   [[ -n $queue_live || -z $resync_why ]] || land_sync "$resync_why"
 fi
-# fetch_trunk → fetch origin's trunk into the main checkout. Another process fetching
-# the same ref at that moment fails it with git's "cannot lock ref": that tries
-# again, 5 tries 0.5 s apart (RISA-1586); any other failure fails at once. git's
-# stderr passes on.
-fetch_trunk() {
-  local err try
-  for try in 1 2 3 4 5; do
-    err=$(git -C "$main" fetch --quiet origin "$trunk" 2>&1 >/dev/null) && return 0
-    [[ $err == *"cannot lock ref"* ]] && ((try < 5)) || {
-      printf '%s\n' "$err" >&2
-      return 1
-    }
-    sleep 0.5
-  done
-}
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
 # drift is measured against origin.

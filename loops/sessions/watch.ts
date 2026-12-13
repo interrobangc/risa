@@ -10,8 +10,9 @@
 //
 // Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
 // readHandoff; none for a slice with no worktree), a headless slice's Stop hook's or,
-// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352; an interim stop with
-// background work out is not final, RISA-1411). A final one whose `at` is newer
+// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352). Either is final only
+// with its own `Hand-off: slice <n>` line (RISA-1484; a subagent's also with no background
+// work out, RISA-1411). A final one whose `at` is newer
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
@@ -31,7 +32,12 @@
 // final one without a hand-off line of its own (a `Hand-off: slice <n>` line, isFinal, or a
 // SubagentHandback) is the resumed agent's interim stop, inferred final from the old check
 // record or commits: it isn't raised, and the slice reads as any active one. A new hand-off
-// line is raised as before.
+// line is raised as before. Since RISA-1484 no writer infers a final so; only a file an
+// older release wrote still carries one.
+//
+// A final hand-off that replaced an earlier final with the same `head` keeps the earlier
+// ones' texts (RISA-3010); `--handoff` prints each after the current one, under an
+// `earlier hand-off (<at>)` line, newest first.
 //
 // A raise no one read (RISA-3316): `--wait` records each hand-off it raises as unread too
 // (state.json's `handoffsUnread`), and only `--handoff <slice>` clears it. A headless slice's
@@ -1189,6 +1195,9 @@ async function main(argv: string[]) {
     process.stdout.write(
       `hand-off of ${topic}-${n}${h.final === true ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`,
     );
+    // The earlier hand-offs of the same head it replaced (RISA-3010), newest first.
+    for (const e of Array.isArray(h.earlier) ? h.earlier : [])
+      process.stdout.write(`\nearlier hand-off (${e?.at ?? "?"})\n\n${String(e?.text ?? "").trimEnd()}\n`);
     // A final hand-off releases the slice's stack (RISA-3108): quiet with none.
     if (h.final === true) {
       const down = stackDownAtHandoff(mainDir, topic, String(n));

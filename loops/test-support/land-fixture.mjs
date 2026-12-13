@@ -2,7 +2,6 @@
 // copied in, a bare origin, a stubbed `gh` and backlog; the RISA_PR_THROWAWAY
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
-import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -23,7 +22,7 @@ import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -31,8 +30,21 @@ const HERE = new URL("..", import.meta.url).pathname;
 export let root, repo, config;
 /** With useLandRepo({ queue: true }), each test's landing queue file (RISA_LAND_QUEUE_FILE). */
 export let queueFile;
-export const git = (...a) =>
-  execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+// Each child runs in a process group of its own, bounded (runGroup), so a hung git or
+// a killed worker leaves nothing behind; exec throws on a failure, naming it (RISA-1687).
+const exec = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+  const r = runGroup(cmd, args, { encoding: "utf8" });
+  if (r.status === 0) return String(r.stdout);
+  const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
+  const said = String(r.stderr ?? "").trim();
+  throw Object.assign(new Error(`${cmd} ${args.join(" ")} failed (${why})${said ? `: ${said}` : ""}`), {
+    status: r.status,
+    signal: r.signal,
+    stdout: r.stdout,
+    stderr: r.stderr,
+  });
+};
+export const git = (...a) => exec("git", ["-C", repo, ...a]).trim();
 export const commit = (files, msg) => {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -177,10 +189,11 @@ export const landWith = (extra, ...args) => {
   };
   if (env.RISA_HUB_URL?.startsWith("pglite:") && !env.RISA_LAND_QUEUE_FILE)
     env.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
-  return spawnSync("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+  return runGroup("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
     cwd: repo,
     encoding: "utf8",
     env,
+    limit: 300,
   });
 };
 export const land = (...args) => landWith({}, ...args);
@@ -275,7 +288,7 @@ function pointOrigin(dir) {
 
 // REPO's objects in one pack, not one file each: every test copies the repo and
 // removes it, and a few hundred loose objects were half of that copy's files.
-const packObjects = (dir) => execFileSync("git", ["-C", dir, "repack", "-adq"], { stdio: "pipe" });
+const packObjects = (dir) => exec("git", ["-C", dir, "repack", "-adq"]);
 
 // What buildTemplate copies from this checkout, beside this file's own code:
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
@@ -366,8 +379,8 @@ function buildTemplate(dir) {
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "gh"), GH);
   chmodSync(join(dir, "bin", "gh"), 0o755);
-  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
-  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  exec("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
+  exec("git", ["init", "-q", "-b", "dev", repo]);
   for (const hooks of [join(dir, "origin.git", "hooks"), join(repo, ".git", "hooks")])
     for (const name of readdirSync(hooks)) if (name.endsWith(".sample")) rmSync(join(hooks, name));
   git("config", "user.email", "t@example.com");
