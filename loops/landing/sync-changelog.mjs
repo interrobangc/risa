@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { isMain } from "../shared/is-main.mjs";
+import { gitMissingPath } from "./git-missing-path.ts";
 
 const UNRELEASED = "## Unreleased";
 
@@ -129,7 +130,7 @@ function show(dir, rev, file) {
       String(stderr ?? "")
         .trim()
         .split("\n")[0] || message;
-    if (!/does not exist in|exists on disk, but not in/.test(why))
+    if (!gitMissingPath(String(stderr ?? "")))
       console.error(`sync-changelog: git show ${rev}:${file} failed: ${why}`);
     return "";
   }

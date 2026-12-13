@@ -43,6 +43,7 @@ import { dirname, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import { configFor } from "../config/machine.mjs";
+import { gitMissingPath } from "./git-missing-path.ts";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
 import { lastLanding, sliceStates, slicesAfter } from "./landed.mjs";
 import { planText as planOf } from "../../backlog/plan-home.mjs";
@@ -58,7 +59,7 @@ const git = (repo: string, args: string[]): string | null => {
     const { status, stderr, message } = e as { status?: number; stderr?: string; message: string };
     const said = String(stderr ?? "").trim() || message;
     // Exit 1 is git's "no"; a `show` of a config file the branch lacks exits 128.
-    if (status !== 1 && !/^fatal: path .* (does not exist|exists on disk)/.test(said))
+    if (status !== 1 && !gitMissingPath(said))
       console.error(`cross-gate: git ${args[0]} in ${repo} failed: ${said.split("\n")[0]}`);
     return null;
   }
