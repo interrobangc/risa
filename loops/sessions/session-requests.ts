@@ -419,16 +419,16 @@ export function withRequestLock<T>(dir: string, id: string, fn: () => T): T {
 /**
  * Stamps a request's openingAt (now), atomically: before the opener runs, so its session's
  * start can be told from an earlier one. Under the request's lock, it refuses (RequestError)
- * a request no longer pending or already stamped: cancelled since the dispatcher read it.
+ * a request no longer pending: cancelled since the dispatcher read it. A pending request
+ * already stamped is a stamp whose dispatcher died before the opener settled it: it is
+ * stamped again, so it can't wedge the queue.
  */
 export function stampRequest(dir: string, id: string, now = Date.now()) {
   const file = join(dir, `${id}.json`);
   return withRequestLock(dir, id, () => {
     const current = JSON.parse(readFileSync(file, "utf8"));
-    if (current.state !== "pending" || current.openingAt)
-      throw new RequestError(
-        `request ${id} is no longer pending (${current.openingAt && current.state === "pending" ? `opening since ${current.openingAt}` : current.state})`,
-      );
+    if (current.state !== "pending")
+      throw new RequestError(`request ${id} is no longer pending (${current.state})`);
     const next = { ...current, openingAt: new Date(now).toISOString() };
     writeRequest(dir, file, next);
     return next;
