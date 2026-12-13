@@ -9,7 +9,8 @@
 // and `sh -c` text are read as commands of their own, fed when the stage holding them is
 // (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
 // it runs before its stage's redirects (`echo "$(cat)" < f` hangs); an output process
-// substitution, `>(tee x)`, always (it reads a pipe). The context hook (context.mjs runHook)
+// substitution, `>(tee x)`, always (it reads a pipe). A `{ …; }` group reads as `( …; )` and a redirect
+// joined to the command word (`cat>>/dev/null`) as one apart from it (RISA-3764). The context hook (context.mjs runHook)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //
@@ -17,7 +18,17 @@
 
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { base, commandWords, parse, shellText, type Stage } from "./kill-guard.ts";
+import {
+  base,
+  closeParen,
+  closeTick,
+  commandWords,
+  heredocEnd,
+  heredocWord,
+  parse,
+  shellText,
+  type Stage,
+} from "./kill-guard.ts";
 
 /** The commands that read stdin when nothing else feeds them. */
 const READERS = new Set(["cat", "tee"]);
@@ -26,6 +37,104 @@ const REDIRECT = /^(\d*|&)(<<<|<>|<&|<|>>|>\||>&|&>>|&>|>)(.*)$/s;
 
 /** Operands naming stdin itself, for `cat`. */
 const STDIN_FILES = new Set(["-", "/dev/stdin", "/dev/fd/0"]);
+/** A leading word with a redirect joined to it (`cat>>/dev/null`): the command word and the redirect. */
+const JOINED = /^([A-Za-z0-9_./+-]+?)(&?[<>].*)$/s;
+/** Words after which a `{` still opens a command. */
+const OPENERS = new Set(["{", "!", "then", "do", "else", "elif", "if", "while", "until", "time"]);
+
+/** STAGE's words with a redirect joined to its leading word split off (`cat>>/dev/null` reads
+ * as `cat >>/dev/null`; RISA-3764). */
+function splitJoined(stage: Stage): string[] {
+  const [first, ...rest] = stage.words;
+  const m = first === undefined ? null : JOINED.exec(first);
+  if (!m || /^\d+$/.test(m[1]) || !REDIRECT.test(m[2])) return stage.words;
+  return [m[1], m[2], ...rest];
+}
+
+/** COMMAND with each `{ …; }` group outside parentheses written as `( …; )`, which parse reads
+ * as a group (RISA-3764): a `{` word opening a command and the `}` word after `;`, `&` or a
+ * newline that closes it; quoted text, substitutions and heredoc bodies skipped as parse does. */
+function braceGroups(command: string): string {
+  const pairs: [number, number][] = [];
+  const open: number[] = [];
+  let heredocs: { delim: string; dash: boolean }[] = [];
+  let quote = false;
+  let start = true;
+  let after = "\n";
+  let begin = -1;
+  const endWord = (i: number) => {
+    if (begin < 0) return;
+    const word = command.slice(begin, i);
+    if (start && word === "{") {
+      open.push(begin);
+      after = "{";
+    } else if (start && word === "}" && open.length && ";&\n".includes(after)) {
+      pairs.push([open.pop() ?? 0, begin]);
+      start = false;
+    } else if (!(start && OPENERS.has(word))) start = false;
+    begin = -1;
+  };
+  const inWord = (i: number) => {
+    if (begin < 0) begin = i;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    const next = command[i + 1];
+    if (ch === "\\") {
+      inWord(i);
+      i++;
+    } else if (!quote && ch === "<" && next === "<" && command[i + 2] !== "<") {
+      endWord(i);
+      start = false;
+      const doc = heredocWord(command, i + 2);
+      heredocs.push(doc);
+      i = doc.end - 1;
+    } else if ((ch === "$" || ch === "<" || ch === ">") && next === "(") {
+      inWord(i);
+      i = closeParen(command, i + 2);
+    } else if (ch === "`") {
+      inWord(i);
+      i = closeTick(command, i + 1);
+    } else if (quote) {
+      if (ch === '"') quote = false;
+    } else if (ch === '"') {
+      inWord(i);
+      quote = true;
+    } else if (ch === "'") {
+      inWord(i);
+      const end = command.indexOf("'", i + 1);
+      i = end < 0 ? command.length : end;
+    } else if (ch === "(" && begin < 0) {
+      i = closeParen(command, i + 1);
+      start = false;
+    } else if (ch === "#" && begin < 0) {
+      const end = command.indexOf("\n", i);
+      i = (end < 0 ? command.length : end) - 1;
+    } else if (
+      ch === ";" ||
+      ch === "\n" ||
+      ch === "|" ||
+      (ch === "&" && next !== ">" && command[i - 1] !== ">" && command[i - 1] !== "<")
+    ) {
+      endWord(i);
+      start = true;
+      after = ch;
+      if (ch === "\n") {
+        for (const doc of heredocs) i = heredocEnd(command, i + 1, doc.delim, doc.dash);
+        heredocs = [];
+      }
+    } else if (ch === " " || ch === "\t" || ch === "<" || ch === ">") {
+      endWord(i);
+      if (ch !== " " && ch !== "\t") start = false;
+    } else inWord(i);
+  }
+  endWord(command.length);
+  if (!pairs.length) return command;
+  let out = command;
+  for (const at of pairs.flat())
+    out = `${out.slice(0, at)}${command[at] === "{" ? "(" : ")"}${out.slice(at + 1)}`;
+  return out;
+}
 
 /** Whether WORDS hold a stdin redirect: a `<` file (fd 0 or none), a herestring or a dup of
  * another fd (`<&3`, or `<&-` closing it), never a dup of stdin itself (`<&0`). */
@@ -64,8 +173,9 @@ function operands(rest: string[]): { info: boolean; file: boolean; stdin: boolea
  * inherits. */
 function refusal(command: string, depth: number, fed: boolean): string | null {
   if (depth > 8) return null;
-  for (const pipeline of parse(command)) {
-    for (const [index, stage] of pipeline.entries()) {
+  for (const pipeline of parse(braceGroups(command))) {
+    for (const [index, parsed] of pipeline.entries()) {
+      const stage = { ...parsed, words: splitJoined(parsed) };
       const names = commandWords(stage);
       const name = names.at(-1) ?? "";
       // A substitution runs before its stage's own redirects apply: it has only the stdin

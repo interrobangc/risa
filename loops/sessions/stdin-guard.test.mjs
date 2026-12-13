@@ -53,4 +53,26 @@ describe("stdinRefusal", () => {
     ];
     expect(passed.filter((c) => stdinRefusal(c) !== null)).toEqual([]);
   });
+
+  it("reads a redirect joined to the command word as a redirect (RISA-3764)", () => {
+    const refused = ["cat>>/dev/null", "cat>/dev/null", "tee>>x"].filter((c) => stdinRefusal(c) === null);
+    const passed = ["cat</dev/null", "cat<file", "cat file>>out", "echo a>>b"].filter(
+      (c) => stdinRefusal(c) !== null,
+    );
+    expect({ refused, passed }).toEqual({ refused: [], passed: [] });
+  });
+
+  it("reads a brace group as its parenthesised form, fed by a pipe or a redirect after it (RISA-3764)", () => {
+    const refused = ["{ cat; cat; }", "echo hi; { cat; }", "echo '{ x'; cat; echo '}'"].filter(
+      (c) => stdinRefusal(c) === null,
+    );
+    const passed = [
+      "printf x | { cat; cat; }",
+      "printf x | { cat; }",
+      "{ cat; } < /dev/null",
+      "printf x | { echo a; cat | cat; }",
+      "printf x | { cat <<EOF\n}\nEOF\ncat; }",
+    ].filter((c) => stdinRefusal(c) !== null);
+    expect({ refused, passed }).toEqual({ refused: [], passed: [] });
+  });
 });
