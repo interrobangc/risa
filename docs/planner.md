@@ -19,4 +19,6 @@ Never ask about module layout, naming, the slice breakdown, test choices, or wor
 
 ## The plan's shape
 
+- **An acceptance grep** (nothing checks it) matches a name quoted and joined too (`"rm.sh"` in `join(loops, "rm.sh")`), not only the bare path, and lists the deliberate hits it leaves (RISA-3333).
+
 - **A follow-on topic you cut** gets its row added held, the reason naming the topic it follows and "waits for the user's pick at its checkpoint", and goes on the card under _Later_. Never release it.

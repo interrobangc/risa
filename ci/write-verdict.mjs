@@ -33,6 +33,9 @@
 //                    each such tier a warning in time.breaches (test-times.mjs's
 //                    tierBreaches; RISA-2888); no map or no table: the check doesn't
 //                    run, and the writer says so
+//   VERDICT_QUARANTINE the reports of shard 1's runs of the quarantined files (up to
+//                    three, each its own file; RISA-3608): each listed test's outcome
+//                    there (broken when it failed every run), reported, never failing
 // Each failed test keeps its first failure message (failureMessage: the error's message,
 // then its stack, capped at MAX_MESSAGE), which blame and filing quote in its note.
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
@@ -44,7 +47,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { backlogIds, loadConfig } from "../loops/config/config.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 
-import { parseQuarantine } from "./ci-lists.mjs";
+import { parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
 import { VERDICT_VERSION } from "./ci-runs.mjs";
 import { TABLE_FILE, tierBreaches, tierMap } from "./test-times.mjs";
 
@@ -152,14 +155,56 @@ function passedOf(report, root) {
 
 /**
  * Each listed test's status in vitest's JSON report (paths relative to `root`), as
- * blame reads them; a listed test the report doesn't name has none.
+ * blame reads them; a listed test the report doesn't name has none. Given the quarantine
+ * step's reports (RUNS, one per run of the quarantined files, RISA-3608), a test one of
+ * them ran takes its outcome there (quarantineOutcome: broken, flaky or passed) with its
+ * runs and failures counted; blame reads anything but passed as no pass.
  * @param {any} report
  * @param {{ file: string, name: string }[]} list
  * @param {string} root
  */
-function quarantinedOf(report, list, root) {
-  /** @type {{ file: string, name: string, status: string }[]} */ const out = [];
+function quarantinedOf(report, list, root, runs = []) {
+  /** @type {{ file: string, name: string, status: string, runs?: number, failures?: number }[]} */ const out =
+    [];
   if (!list.length) return out;
+  /** @type {Map<string, string[]>} each listed test's statuses across the quarantine's runs */
+  const ran = new Map();
+  for (const run of runs)
+    for (const t of listedResults(run, list, root)) {
+      const key = `${t.file}\0${t.name}`;
+      ran.set(key, [...(ran.get(key) ?? []), t.status]);
+    }
+  const main = listedResults(report, list, root);
+  const named = new Set(main.map((t) => `${t.file}\0${t.name}`));
+  // A test only the quarantine's runs name (its file didn't load in the shards) counts too.
+  for (const key of ran.keys())
+    if (!named.has(key)) {
+      const [file = "", name = ""] = key.split("\0");
+      main.push({ file, name, status: "skipped" });
+    }
+  for (const t of main) {
+    const statuses = ran.get(`${t.file}\0${t.name}`);
+    const outcome = statuses ? quarantineOutcome(statuses) : "skipped";
+    if (!statuses || outcome === "skipped") out.push(t);
+    else
+      out.push({
+        ...t,
+        status: outcome,
+        runs: statuses.filter((s) => s === "passed" || s === "failed").length,
+        failures: statuses.filter((s) => s === "failed").length,
+      });
+  }
+  return out;
+}
+
+/**
+ * Each listed test's result in one vitest JSON report, paths relative to `root`.
+ * @param {any} report
+ * @param {{ file: string, name: string }[]} list
+ * @param {string} root
+ */
+function listedResults(report, list, root) {
+  /** @type {{ file: string, name: string, status: string }[]} */ const out = [];
   for (const result of report?.testResults ?? []) {
     const name = String(result.name ?? "");
     const file = isAbsolute(name) ? relative(root, name) : name;
@@ -258,7 +303,8 @@ export function staticCrash(log) {
  * report, a failure whose every failed test passed there is a `flake`, those
  * tests in `flaky`; `afterRerun` names what still failed (null with no rerun).
  * Given the quarantine's text, `quarantineList` is its parse and `quarantined` each
- * listed test's status in the report; with none, both are empty.
+ * listed test's status in the report, or its outcome over `quarantineRuns` (the
+ * quarantine step's reports) when they ran it; with none, both are empty.
  * `report` and `rerun` may each be a list (one per shard), joined first. A failed
  * static job (`staticOutcome`) or fewer reports than `shards` on a failed run leaves
  * a failure the tests don't name: never a flake, the job in unnamedJobs.
@@ -271,7 +317,7 @@ export function staticCrash(log) {
  * Given `tierCheck` (the durations table with tiers and the file-to-tier map), a green
  * run with a tier over its ceiling stays green, each such tier in time.breaches.
  * `tierCheckOff`, why the tier check didn't run, is time.off ("" when it ran; RISA-2412).
- * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null, tierCheckOff?: string }} run
+ * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, quarantineRuns?: any[], ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null, tierCheckOff?: string }} run
  */
 export function buildVerdict({
   commit,
@@ -289,6 +335,7 @@ export function buildVerdict({
   narrowed,
   forcedFlake,
   quarantine,
+  quarantineRuns = [],
   ids,
   tierCheck,
   tierCheckOff = "",
@@ -341,7 +388,7 @@ export function buildVerdict({
     time: { jobs: breaches.length ? ["test"] : [], breaches, off: tierCheckOff },
     browser: null,
     secondZone: null,
-    quarantined: quarantinedOf(report, quarantineList, root),
+    quarantined: quarantinedOf(report, quarantineList, root, quarantineRuns),
     quarantineList,
   };
 }
@@ -434,6 +481,7 @@ async function main() {
     narrowed: narrowed ? { target: narrowed.target, files: narrowed.files ?? [] } : null,
     forcedFlake: readJson(tiers.FORCED_FLAKE_FILE)?.check ?? null,
     quarantine: quarantine.text,
+    quarantineRuns: readReports(env.VERDICT_QUARANTINE),
     ids: quarantine.ids,
     tierCheck: tierInput.check,
     tierCheckOff: tierInput.why,
