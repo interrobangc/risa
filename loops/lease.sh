@@ -1738,7 +1738,10 @@ lease_unleased_mark() {
 # is missing is still ours: we made the directory and nobody else has written
 # one since. Safe to call twice, from an EXIT trap, and under errexit.
 lease_release() {
-  local p=$lease_path n=$lease_n owner j=$lease_joined
+  local p=$lease_path n=$lease_n owner j=$lease_joined given=""
+  # A run whose command gave the lease back (give's record) owns it no more, and a
+  # new taker's may have no name file yet (RISA-3689): only a name naming us counts.
+  [[ -z $lease_unleased || ! -f $lease_unleased/name ]] || given=1
   lease_waiting_clear
   lease_ps_clear
   [[ -z $lease_unleased ]] || rm -rf "$lease_unleased"
@@ -1762,7 +1765,7 @@ lease_release() {
     fi
   fi
   lease_field_to owner "$p" pid
-  if [[ -d $p && (-z $owner || $owner == "${lease_pid:-$$}") ]]; then
+  if [[ -d $p && ((-z $owner && -z $given) || $owner == "${lease_pid:-$$}") ]]; then
     # A live taker that joined it gets it; the name moved aside first, so one
     # joining from now on finds no holder and takes its own way.
     # All of it, from the look for joiners through the delete, under the
