@@ -300,8 +300,8 @@ export function standingIdleWhy(
     if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
     const ids = claimed ? claimed(topic) : claimedItems(main, topic);
     return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
-  } catch (e) {
-    console.error(`land-idle: the standing close of ${topic} failed: ${(e as Error).message}`);
+  } catch {
+    // fallback: unreadable, so something may be runnable; the tick's gather reports a backlog that won't list
     return null;
   }
 }
