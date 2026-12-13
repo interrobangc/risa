@@ -644,9 +644,11 @@ describe("a relink's autostart job (RISA-1785)", () => {
     try {
       const agents = join(dir, "agents");
       mkdirSync(agents);
-      mkdirSync(join(dir, "v0.5.0", "bin"), { recursive: true });
-      writeFileSync(join(dir, "v0.5.0", "bin", "risa"), "");
+      const release = join(dir, "home", ".risa", "releases", "v0.5.0");
+      mkdirSync(join(release, "bin"), { recursive: true });
+      writeFileSync(join(release, "bin", "risa"), "");
       const env = {
+        HOME: join(dir, "home"),
         VITEST: "true",
         RISA_HOST_AUTOSTART: "launchd",
         RISA_LAUNCH_AGENTS_DIR: agents,
@@ -661,7 +663,7 @@ describe("a relink's autostart job (RISA-1785)", () => {
         return { status: 0, stdout: "", stderr: "" };
       };
       // Installed from v0.5.0, relinked to this checkout's release: it follows the pin.
-      const job = plist({ main, path: "/usr/bin", tool: join(dir, "v0.5.0", "loops") });
+      const job = plist({ main, path: "/usr/bin", tool: join(release, "loops") });
       writeFileSync(file, job);
       expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=current ${main}`);
       expect(runs).toEqual([]);
