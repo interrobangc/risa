@@ -7,8 +7,10 @@
 //   commitMet  origin's trunk tip by `git ls-remote`; only when it differs from WAIT_REF
 //              is it fetched, into WAIT_REF (never origin/<trunk>: no opportunistic
 //              remote-tracking update, no FETCH_HEAD), so it can't race a landing's or a
-//              sync's fetch. Met by a commit on WAIT_REF not in `since` whose subject
-//              holds the text as a whole word.
+//              sync's fetch. Met by a commit on WAIT_REF not in `since` whose full SHA
+//              starts with the text (7 to 40 hex characters), or whose subject or body
+//              holds the text as a whole word (RISA-2108, RISA-3253). The log is read
+//              in pages that stay under the runner's OUT_CAP, newest first.
 //   ciMet      a requested run's verdict, else the trunk's own run's, else a completed
 //              run that isn't cancelled (its conclusion).
 //   reviewMet  one plain call of the review script (no --wait, never --again): its exit
@@ -23,6 +25,10 @@ export const WAIT_REF = "refs/risa/wait-trunk";
 export const NO_REVIEW_CHECKS = 10;
 /** The commits on the trunk past `since` a commit wait reads, newest first. */
 const MAX_COMMITS = 500;
+/** The commits a commit wait reads in one `git log` call, halved while a page overflows. */
+const PAGE = 50;
+/** The output a `runner` keeps: its tail, this many characters; more is cut from the head. */
+export const OUT_CAP = 65_536;
 const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "../landing/review.sh");
 
 export type Ran = { code: number | null; out: string };
@@ -40,7 +46,9 @@ export const holdsWord = (subject: string, text: string) =>
 
 /**
  * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK, not in SINCE,
- * whose subject holds TEXT as a whole word; null when there is none or a read fails.
+ * whose full SHA starts with TEXT (7 to 40 hex characters, any case), or whose subject or
+ * body (merge branch names, trailers) holds TEXT as a whole word; null when there is none
+ * or a read fails.
  */
 export async function commitMet(
   text: string,
@@ -62,20 +70,47 @@ export async function commitMet(
     ]);
     if (f.code !== 0) return null;
   }
-  const log = await git([
-    "log",
-    `--max-count=${MAX_COMMITS}`,
-    "--format=%h%x09%s",
-    WAIT_REF,
-    ...(since ? [`^${since}`] : []),
-    "--",
-  ]);
-  if (log.code !== 0) return null;
-  for (const line of log.out.split("\n")) {
-    const tab = line.indexOf("\t");
-    if (tab < 0) continue;
-    const subject = line.slice(tab + 1);
-    if (holdsWord(subject, text)) return `${line.slice(0, tab)} ${subject}`;
+  // Paged, newest first, so a page never reaches the runner's cap, which keeps the tail and
+  // would drop the newest commits (bodies make 500 commits run past it). A page that does
+  // is read again at half the size; a single commit too long reads without its body.
+  const sha = /^[0-9a-f]{7,40}$/i.test(text) ? text.toLowerCase() : null;
+  let skip = 0;
+  let size = PAGE;
+  let withBody = true;
+  while (skip < MAX_COMMITS) {
+    const count = Math.min(size, MAX_COMMITS - skip);
+    const log = await git([
+      "log",
+      `--skip=${skip}`,
+      `--max-count=${count}`,
+      withBody ? "--format=%H%x1f%h%x1f%s%x1f%b%x1e" : "--format=%H%x1f%h%x1f%s%x1e",
+      WAIT_REF,
+      ...(since ? [`^${since}`] : []),
+      "--",
+    ]);
+    if (log.code !== 0) return null;
+    if (log.out.length >= OUT_CAP) {
+      if (size > 1) size = Math.ceil(size / 2);
+      else if (withBody) withBody = false;
+      else return null;
+      continue;
+    }
+    let read = 0;
+    for (const record of log.out.split("\x1e")) {
+      const [full, abbrev, subject, body] = record.replace(/^\n/, "").split("\x1f");
+      if (!full || abbrev === undefined || subject === undefined) continue;
+      read++;
+      if (
+        (sha && full.toLowerCase().startsWith(sha)) ||
+        holdsWord(subject, text) ||
+        holdsWord(body ?? "", text)
+      )
+        return `${abbrev} ${subject}`;
+    }
+    if (read < count) return null;
+    skip += read;
+    size = PAGE;
+    withBody = true;
   }
   return null;
 }
@@ -157,7 +192,8 @@ export async function reviewMet(
 
 /**
  * A command run in its own process group in CWD: its exit code and its stdout and stderr
- * together (the last 64 KiB). An abort of SIGNAL ends the group and reads as exit null.
+ * together (the last OUT_CAP characters). An abort of SIGNAL ends the group and reads as
+ * exit null.
  */
 export const runner = (
   bin: string,
@@ -178,7 +214,7 @@ export const runner = (
     if (signal.aborted) return kill();
     signal.addEventListener("abort", kill, { once: true });
     const take = (d: Uint8Array) => {
-      out = (out + d).slice(-65_536);
+      out = (out + d).slice(-OUT_CAP);
     };
     child.stdout?.on("data", take);
     child.stderr?.on("data", take);

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
@@ -534,6 +534,48 @@ describe("defaultDeps", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].startsWith("lander: ")).toBe(true);
     expect(lines[0]).toContain(file);
+  });
+});
+
+describe("read errors report themselves (RISA-3441, RISA-3442)", () => {
+  it("a marker that can't be read or isn't JSON logs once; a missing one is null with no line", () => {
+    const dir = testTempDir("lander-run-marker-");
+    /** @type {string[]} */
+    const lines = [];
+    const at = {
+      env: { ...process.env, RISA_LANDER_DIR: dir },
+      log: (/** @type {string} */ l) => void lines.push(l),
+    };
+    expect(readMarker("crust", at)).toBeNull();
+    expect(lines).toEqual([]);
+    mkdirSync(join(dir, "crust.json"));
+    expect(readMarker("crust", at)).toBeNull();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(join(dir, "crust.json"));
+    writeFileSync(join(dir, "rye.json"), "{ half");
+    expect(readMarker("rye", at)).toBeNull();
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(join(dir, "rye.json"));
+  });
+
+  it("naming a wave's jobs in a lander folder that can't be written logs through the deps' log, and the listing carries on", () => {
+    const blocker = join(testTempDir("lander-run-jobs-"), "a-file");
+    writeFileSync(blocker, "");
+    /** @type {string[]} */
+    const lines = [];
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const deps = defaultDeps({
+        env: { ...process.env, RISA_LANDER_DIR: join(blocker, "lander") },
+        run: () => ({ status: 0, stdout: "[]", stderr: "" }),
+        log: (/** @type {string} */ l) => void lines.push(l),
+      });
+      expect(deps.job.list(["crust-1-20261204-090000-ab1"], "crust")).toEqual([]);
+      expect(lines.filter((l) => l.includes("crust's jobs"))).toHaveLength(1);
+      expect(err).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
   });
 });
 

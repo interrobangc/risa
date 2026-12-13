@@ -192,7 +192,11 @@ export function namedJobIds(wave: any) {
  * prune keeps them while the topic's marker is there (job-tick.mjs oldJobFiles). A failed
  * write is no fault of the read.
  */
-function nameJobs(topic: string, ids: string[], at: { env?: NodeJS.ProcessEnv; cwd?: string }) {
+function nameJobs(
+  topic: string,
+  ids: string[],
+  at: { env?: NodeJS.ProcessEnv; cwd?: string; log: (line: string) => void },
+) {
   try {
     const file = join(landerDir(at), `${topic}.jobs`);
     const text = ids.map((id) => `${id}\n`).join("");
@@ -201,7 +205,7 @@ function nameJobs(topic: string, ids: string[], at: { env?: NodeJS.ProcessEnv; c
     writeFileSync(file, text);
   } catch (e) {
     // the prune then keeps nothing for this wave beyond the keep
-    console.error(`lander: naming ${topic}'s jobs failed: ${(e as Error).message}`);
+    at.log(`lander: naming ${topic}'s jobs failed: ${(e as Error).message}`);
   }
 }
 
@@ -279,7 +283,7 @@ export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
       // ids the wave names are read (`--id`, RISA-2159), and TOPIC's `<topic>.jobs` in the
       // lander folder records them first, so the job tick's prune keeps them.
       list: (ids: string[] = [], topic: string | undefined) => {
-        if (topic) nameJobs(topic, ids, { env, cwd: mainDir });
+        if (topic) nameJobs(topic, ids, { env, cwd: mainDir, log: (l: string) => d.log(l) });
         if (!ids.length) return [];
         const r = d.run(["job", "list", "--json", ...ids.flatMap((id) => ["--id", id])]);
         if (r.status !== 0)
@@ -401,7 +405,7 @@ export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back 
     );
     const status = git(["status", "--porcelain"], dir);
     const gitDir = git(["rev-parse", "--absolute-git-dir"], dir);
-    const checked = gitDir ? readFileSync_(join(gitDir, `${deps.project}-checked`)) : null;
+    const checked = gitDir ? readFileSync_(join(gitDir, `${deps.project}-checked`), deps.log) : null;
     const checkHead = checked ? checked.trim().split(/\s+/)[0] : null;
     const files = tip ? git(["diff", "--name-only", `${base}...${tip}`], topicDir) : null;
     slices[s.n] = {
@@ -436,11 +440,14 @@ export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back 
   return facts;
 }
 
-const readFileSync_ = (f: string) => {
+/** F's text; null when it isn't there, and LOG names any other read error (RISA-3441). */
+const readFileSync_ = (f: string, log: (line: string) => void) => {
   try {
     return readFileSync(f, "utf8");
-  } catch {
+  } catch (e) {
     // fallback: no check record
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      log(`lander: ${f} unreadable: ${(e as Error).message}`);
     return null;
   }
 };
@@ -762,7 +769,7 @@ const sessionsDirOf = (deps: Deps) => deps.env.RISA_SESSIONS_DIR || join(deps.ma
  * marker. Whether the wave is still to step. A dry run writes nothing and says what it would.
  */
 function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
-  const at = { env: deps.env, cwd: deps.mainDir };
+  const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
   return withLock(
     m.topic,
     () => {
@@ -816,7 +823,7 @@ function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
  */
 function lostMarks(deps: Deps) {
   const dir = sessionsDirOf(deps);
-  const at = { env: deps.env, cwd: deps.mainDir };
+  const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
   for (const { name, record } of readRecords(dir)) {
     if (!runningMark(name, record)) continue;
     const topic = name.slice(4);
@@ -851,7 +858,7 @@ function lostMarks(deps: Deps) {
  * always 0.
  */
 export async function tickAll(deps: Deps): Promise<number> {
-  const at = { env: deps.env, cwd: deps.mainDir };
+  const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
   if (!landerWork(readRecords(sessionsDirOf(deps)), at)) return 0;
   const markers = listMarkers(at);
   for (const m of markers) {

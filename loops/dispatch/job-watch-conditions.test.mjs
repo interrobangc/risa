@@ -5,7 +5,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.ts";
+import {
+  NO_REVIEW_CHECKS,
+  OUT_CAP,
+  WAIT_REF,
+  ciMet,
+  commitMet,
+  reviewMet,
+  runner,
+} from "./job-watch-conditions.ts";
 import { parseCondition } from "./job-watch.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -32,9 +40,11 @@ describe("commitMet", () => {
     sh(pusher, ["push", "-q", "origin", "main"]);
     const repo = join(root, "repo");
     sh(root, ["clone", "-q", origin, repo]);
-    const push = (/** @type {string} */ subject) => {
-      sh(pusher, ["commit", "-q", "--allow-empty", "-m", subject]);
+    /** Pushes a commit with SUBJECT (and BODY), returning its full SHA. */
+    const push = (/** @type {string} */ subject, body = "") => {
+      sh(pusher, ["commit", "-q", "--allow-empty", "-m", subject, ...(body ? ["-m", body] : [])]);
       sh(pusher, ["push", "-q", "origin", "main"]);
+      return sh(pusher, ["rev-parse", "HEAD"]);
     };
     /** @type {string[][]} */ const calls = [];
     const git = (/** @type {string[]} */ args) => {
@@ -69,6 +79,100 @@ describe("commitMet", () => {
     r.push("feat(sample): the gadget (RISA-150)");
     sh(r.repo, ["pull", "-q", "origin", "main"]);
     expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since: r.head() })).toBeNull();
+  });
+
+  it("is met by a pushed commit's short or full SHA, any case, only after the push", async () => {
+    const r = repos();
+    const since = r.head();
+    const full = r.push("feat(sample): the gadget");
+    const met = await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since });
+    expect(met).toBe(`${sh(r.repo, ["rev-parse", "--short", full])} feat(sample): the gadget`);
+    expect(await commitMet(full, { git: r.git, trunk: "main", since })).toBe(met);
+    expect(await commitMet(full.slice(0, 7).toUpperCase(), { git: r.git, trunk: "main", since })).toBe(met);
+    expect(await commitMet("0".repeat(12), { git: r.git, trunk: "main", since })).toBeNull();
+  });
+
+  it("is not met by a SHA before its push or already in since", async () => {
+    const r = repos();
+    const since = r.head();
+    const pusher = join(r.origin, "..", "pusher");
+    sh(pusher, ["commit", "-q", "--allow-empty", "-m", "feat(sample): the gadget"]);
+    const full = sh(pusher, ["rev-parse", "HEAD"]);
+    expect(await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since })).toBeNull();
+    sh(pusher, ["push", "-q", "origin", "main"]);
+    expect(await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since })).toMatch(
+      new RegExp(`^${full.slice(0, 7)}[0-9a-f]* feat\\(sample\\): the gadget$`),
+    );
+    sh(r.repo, ["pull", "-q", "origin", "main"]);
+    expect(await commitMet(full, { git: r.git, trunk: "main", since: r.head() })).toBeNull();
+  });
+
+  it("is met by a whole word in the body, not by a longer word there, naming only the subject", async () => {
+    const r = repos();
+    const since = r.head();
+    r.push(
+      "fix(sample): the dispatch commands",
+      "Merge of hotfix-contexts-dispatch-commands-2.\n\nMore lines\nhere.",
+    );
+    expect(
+      await commitMet("hotfix-contexts-dispatch-commands", { git: r.git, trunk: "main", since }),
+    ).toBeNull();
+    r.push(
+      "fix(sample): the contexts dispatch",
+      "A first line.\nFrom hotfix-contexts-dispatch-commands\n\nRefs: RISA-9",
+    );
+    expect(
+      await commitMet("hotfix-contexts-dispatch-commands", { git: r.git, trunk: "main", since }),
+    ).toMatch(/^[0-9a-f]{7,} fix\(sample\): the contexts dispatch$/);
+  });
+
+  it("is met by a subject word with a multi-line body, the result the subject alone", async () => {
+    const r = repos();
+    const since = r.head();
+    r.push("feat(sample): the gadget (RISA-150)", "Line one\nline two\n\nRISA-999 trailer");
+    expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since })).toMatch(
+      /^[0-9a-f]{7,} feat\(sample\): the gadget \(RISA-150\)$/,
+    );
+  });
+
+  it("finds the newest commit through the real runner when the whole log runs past its cap", async () => {
+    const r = repos();
+    const since = r.head();
+    const pusher = join(r.origin, "..", "pusher");
+    const filler = "x".repeat(3_000);
+    for (let n = 0; n < 40; n++)
+      sh(pusher, ["commit", "-q", "--allow-empty", "-m", `chore(sample): filler ${n}`, "-m", filler]);
+    sh(pusher, [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "feat(sample): the gadget",
+      "-m",
+      "From hotfix-sample-gadget",
+    ]);
+    // one commit whose body alone is past the cap: read without it, by its subject
+    sh(pusher, [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "chore(sample): the huge one",
+      "-m",
+      "y".repeat(OUT_CAP + 10),
+    ]);
+    sh(pusher, ["push", "-q", "origin", "main"]);
+    const full = sh(pusher, ["rev-parse", "HEAD~1"]);
+    const all = sh(pusher, ["log", "--format=%H%x1f%h%x1f%s%x1f%b%x1e"]);
+    expect(all.length).toBeGreaterThan(OUT_CAP * 2);
+    const signal = new AbortController().signal;
+    const git = (/** @type {string[]} */ args) => runner("git", args, { cwd: r.repo, signal });
+    const gadget = /^[0-9a-f]{7,} feat\(sample\): the gadget$/;
+    expect(await commitMet(full.slice(0, 8), { git, trunk: "main", since })).toMatch(gadget);
+    expect(await commitMet("hotfix-sample-gadget", { git, trunk: "main", since })).toMatch(gadget);
+    expect(await commitMet("huge", { git, trunk: "main", since })).toMatch(/ chore\(sample\): the huge one$/);
+    expect(await commitMet("filler", { git, trunk: "main", since })).toMatch(/ filler 39$/);
+    expect(await commitMet("absent-word", { git, trunk: "main", since })).toBeNull();
   });
 
   it("is not met, and doesn't throw, when the fetch fails", async () => {

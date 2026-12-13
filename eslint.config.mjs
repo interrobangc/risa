@@ -58,7 +58,7 @@ export default [
     plugins: { risa },
     rules: { "risa/run-group": "error", "risa/fixture-copy": "error", "risa/fixed-timeout": "error" },
   },
-  // Rule 7: loops/silent-catches.json caps each file's silent catches; under its count passes (RISA-2941).
+  // Rule 7: loops/silent-catches.json caps each file's silent catches; a stale entry fails (RISA-2941, RISA-3456).
   // Its files never meet TEST_FILES, so `risa` here and above never name two plugins for one file.
   {
     files: ["**/*.mjs", "**/*.ts"],
