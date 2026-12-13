@@ -1,6 +1,14 @@
 // An agent job whose role the machine config puts on Codex: the tab's line, then
 // `job-agent.mjs codex-run` against a fake `codex` first on PATH (no real Codex, no tab).
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -148,7 +156,7 @@ describe("codex-run", () => {
     return { main, tree };
   };
 
-  it("lets a review in a worktree write the main checkout's .lander alone, a planner its .loops and .git", () => {
+  it("lets a review in a worktree write the main checkout's .lander and backlog queue, a planner its .loops and .git", () => {
     const s = setup({ FAKE_LAST: `Job result: ${ID}` });
     const { main, tree } = repo(s.root);
     const added = (/** @type {string} */ role, /** @type {string} */ cwd) => {
@@ -159,11 +167,14 @@ describe("codex-run", () => {
     };
     const home = join(s.root, ".risa");
     const outbox = join(home, "outbox");
+    const queue = join(main, ".loops", ".backlog-queue");
     expect(existsSync(home)).toBe(false);
+    expect(existsSync(queue)).toBe(false);
     const review = added("review", tree);
-    expect(review).toEqual([outbox, join(main, ".loops", ".lander")]);
-    // Codex refuses a missing --add-dir: the run makes the outbox on a home that had none.
+    expect(review).toEqual([outbox, join(main, ".loops", ".lander"), queue]);
+    // Codex refuses a missing --add-dir: the run makes the outbox and the queue that had none.
     expect(existsSync(outbox)).toBe(true);
+    expect(statSync(queue).isDirectory()).toBe(true);
     const planner = added("planner", main);
     expect(planner).toEqual([outbox, join(main, ".loops"), join(main, ".git")]);
     // Nothing the sandbox writes reaches the installed releases.
@@ -173,6 +184,16 @@ describe("codex-run", () => {
       expect(join(dir, "x").startsWith(join(home, "releases", ""))).toBe(false);
       expect(join(home, "releases").startsWith(join(dir, ""))).toBe(false);
     }
+  });
+
+  it("gives a job with no main checkout no folder of a checkout, and makes no backlog queue", () => {
+    const s = setup({ FAKE_LAST: `Job result: ${ID}` });
+    expect(run(s).status).toBe(0);
+    expect(s.args().filter((_, i, all) => all[i - 1] === "--add-dir")).toEqual([
+      join(s.root, ".risa", "outbox"),
+    ]);
+    expect(String(runShort("find", [s.root, "-name", ".backlog-queue"]).stdout)).toBe("");
+    expect(readFileSync(join(s.root, "jobs", `${ID}.log`), "utf8")).toContain("no main checkout found");
   });
 
   it("refuses a planner job in a worktree, and starts it from the main checkout or on Claude", () => {
