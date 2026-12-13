@@ -1872,6 +1872,7 @@ describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
         slice(3, " · Blocked by: none · Check: web/n1.test.js (new)"),
         slice(4, " · Blocked by: none · Check: web/n2.test.js", ["`web/a.js`; adds `web/n2.test.js`"]),
         slice(5, " · Blocked by: none · Check: web/b.test.js"),
+        slice(6, " · Blocked by: none · Repo: side · Check: web/side.test.js"),
       ].join("\n"),
     );
     const untracked = (/** @type {{ text: string }[]} */ ws) =>
