@@ -284,6 +284,9 @@ cleanup() {
   # trap with neither recorded, and the check would outlive it with its output
   # filter (B-704).
   for c in $(pgrep -P $$ 2>/dev/null); do kill_tree "$c" TERM; done
+  # The start's record first: left, lease_release reads it as a lease given away and
+  # keeps one a signal caught mid-take, before its name file (RISA-2000).
+  lease_unleased_drop
   lease_release
 }
 # done_with RC → release the lease, then exit with RC.
@@ -554,7 +557,8 @@ run_check() {
 }
 
 # log_result CHECK → the run log's line for the check just run (landing/run-log.mjs): its
-# result (pass, ended, flaky, fail, timeout), seconds and whether it was retried.
+# result (pass, ended, flaky, fail, timeout; none for a --changed run that runs no check),
+# seconds and whether it was retried.
 # It never fails the run.
 log_result() {
   local result
@@ -658,12 +662,15 @@ if [[ $mode == changed ]]; then
     if resolve_check "$c" >/dev/null; then kept+=("$c"); else echo "(skipping $c: not in this tree)"; fi
   done
   suite=("${kept[@]:-}")
+  # A run that runs nothing still records an outcome, so a wait begun at its start
+  # (its .unleased record, RISA-2000) reads one: result none, no check run.
   if [[ -z ${suite[*]:-} ]]; then
     echo "No browser checks needed for these changes."
+    verdict=none; log_result "(none)"
     exit 0
   fi
   echo "Checks needed: ${suite[*]}"
-  [[ -n $list_only ]] && exit 0
+  [[ -n $list_only ]] && { verdict=none; log_result "(none)"; exit 0; }
 else
   # --suite: every check.
   read -r -a suite <<< "${RISA_BROWSER_SUITE:-$suite_default}"
