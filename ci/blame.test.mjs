@@ -758,6 +758,50 @@ describe("a verdict behind docs-only commits on the tip (RISA-1378)", () => {
   });
 });
 
+describe("a landing merge tip with no run of its own (RISA-3627)", () => {
+  const LANDED = "b".repeat(40);
+  /** The trunk tip is a merge; only its second parent has a run. */
+  const landing = (/** @type {string} */ landedTree) => {
+    const w = world({
+      dev: verdict({ commit: LANDED, ref: "ci/unit/slice-t-5", kind: "green", tier: "unit" }),
+    });
+    const { git, gh } = w.io;
+    w.io.git = (args) => {
+      if (args[0] !== "rev-parse" || args[1] !== `${DEV}^2`) return git(args);
+      return { ok: true, out: [LANDED, "1".repeat(40), landedTree].join("\n") };
+    };
+    w.io.gh = (args) => {
+      if (args[1] !== "list" || !args.includes(LANDED)) return gh(args);
+      const landed = {
+        databaseId: 3,
+        headSha: LANDED,
+        headBranch: "ci/unit/slice-t-5",
+        workflowName: "CI",
+        status: "completed",
+        conclusion: "success",
+        createdAt: "2026-11-22T09:00:00Z",
+      };
+      return { ok: true, out: JSON.stringify([landed]) };
+    };
+    return w;
+  };
+  const pushes = (/** @type {any} */ w) =>
+    w.calls.filter((/** @type {string} */ c) => c.startsWith("git push"));
+
+  it("reads the landed tip's verdict when the trees match, and pushes no run", async () => {
+    const w = landing("1".repeat(40));
+    expect(await run(w)).toBe(2);
+    expect(pushes(w)).toEqual([]);
+    expect(w.lines.some((l) => l.includes("the branch's") && l.includes(UNIT))).toBe(true);
+  });
+
+  it("still pushes a run when the merge's tree differs", async () => {
+    const w = landing("2".repeat(40));
+    await run(w);
+    expect(pushes(w).length).toBeGreaterThan(0);
+  });
+});
+
 describe("a browser check's failure", () => {
   const spec = SPEC;
   const failed = {

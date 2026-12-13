@@ -63,9 +63,10 @@
 //     naming a changed script) within the bound and past it
 //      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
 //   → the changed files less those BASE...HEAD's moves drop (test followers too), one a
-//     line, as given; exit 2 when git can't read the diff
+//     line, as given; exit 2 when git can't read the diff, 3 when a dropped test follower's
+//     relative import names no file (brokenImports, RISA-3628), each said on stderr
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isMain } from "./shared/is-main.mjs";
 
@@ -407,6 +408,49 @@ export function movedChanges(changed, { moved, followers }, tests = false) {
   return changed.filter((f) => !drop.has(f));
 }
 
+/**
+ * A comment, a relative import's specifier (static, re-export, side-effect, or a dynamic
+ * import's lone literal), or else a whole string, template or regex literal, so an import
+ * written inside one (a fixture's text) is not read as the file's.
+ */
+const RELATIVE_IMPORT =
+  /\/\/.*|\/\*[\s\S]*?\*\/|(?:\bfrom\s*|\bimport\s*(?:\(\s*(?=["'][^"'\n]*["']\s*[,)]))?)["'](\.\.?(?:\/[^"'\n]*)?)["']|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=[(=,:[!&|?{};]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//g;
+
+/** @param {string} path */
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    // fallback: a path that can't be stat'ed is no file, which brokenImports reports
+    return false;
+  }
+}
+
+/**
+ * The relative imports of FILES (repo paths under ROOT) that name no file (RISA-3628): a
+ * test a move's check leaves to CI is never run here, and no type check reads it. An
+ * extensionless specifier or a folder's resolves as importers do (EXTENSIONS), and a .js
+ * one may name its TypeScript source.
+ * @param {string} root @param {string[]} files
+ * @returns {{ file: string, spec: string, path: string }[]}
+ */
+export function brokenImports(root, files) {
+  /** @type {{ file: string, spec: string, path: string }[]} */
+  const out = [];
+  for (const file of files)
+    for (const m of readFileSync(join(root, file), "utf8").matchAll(RELATIVE_IMPORT)) {
+      const spec = m[1];
+      if (spec === undefined) continue;
+      const path = posix.join(posix.dirname(file), spec.replace(/[?#].*$/, ""));
+      const source = path.replace(/\.([cm]?)js(x?)$/, ".$1ts$2");
+      const found = [path, source].some((p) =>
+        EXTENSIONS.some((e) => isFile(join(root, p + e)) || (e && isFile(join(root, p, `index${e}`)))),
+      );
+      if (!found) out.push({ file, spec, path });
+    }
+  return out;
+}
+
 /** The files of `git diff -U0 -M --no-prefix` output. @param {string} text @returns {FileDiff[]} */
 export function parseDiff(text) {
   /** @type {FileDiff[]} */
@@ -548,6 +592,13 @@ if (isMain(import.meta.url)) {
     }
     const kept = movedChanges(changed, found, true);
     if (kept.length) console.log(kept.join("\n"));
+    const left = found.followers.filter((f) => TEST_FILE.test(f) && !kept.includes(f));
+    const broken = brokenImports(repo, left);
+    for (const b of broken)
+      console.error(
+        `importer-tests: ${b.file}, a move's follower left to CI, imports "${b.spec}", which names no file (tried ${b.path})`,
+      );
+    if (broken.length) process.exitCode = 3;
   } else if (bound !== null && cap === null) {
     console.error("importer-tests: --bound needs --cap");
     process.exit(2);

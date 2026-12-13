@@ -222,6 +222,10 @@ slice_slot_wait() {
   fi
   [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
   [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
+  # This start has waited for its slot (RISA-3527): the --continue prompt slice-session.ts runs
+  # next waits no second time. Its own reading there may differ (a claim spent by another start
+  # of the slice since this one took it), and its wait would hold the start for minutes more.
+  export RISA_SLICE_SLOT_HELD=1
 }
 
 case $kind in

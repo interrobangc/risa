@@ -21,20 +21,27 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
 fields_cli=$(dirname "$0")/prompts/slice-fields.mjs
+# One node start reads the fields (RISA-3505): stdout and stderr serve the refusals,
+# fields, warnings, stack and model below.
+fields_err=$(mktemp "${TMPDIR:-/tmp}/slice-fields.XXXXXX")
+fields_status=0
+fields_out=$(node "$fields_cli" "$n" <<<"$plan_text" 2>"$fields_err") || fields_status=$?
+fields_notes=$(<"$fields_err")
+rm -f "$fields_err"
 # A fixes plan's landed slices move to its history (status-trim, RISA-2546), and a
 # landed slice is never restarted: one a plan that was read no longer has is refused
 # (an unread plan keeps the warning and the defaults).
-if [[ $topic == fixes-* && -n $plan_text ]] && node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep -q 'no "Slice'; then
+if [[ $topic == fixes-* && -n $plan_text ]] && grep -q 'no "Slice' <<<"$fields_notes"; then
   echo "slice $n is not in $plans_dir/$topic-plan.md: a landed slice is in $plans_dir/$topic-history.md (status-trim), and is never restarted" >&2
   exit 1
 fi
-node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
-  node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
+if ((fields_status != 0)); then
+  grep '^error' <<<"$fields_notes" >&2 || true
   exit 1
-}
-fields=$(node "$fields_cli" "$n" <<<"$plan_text" 2>/dev/null | sed 's/^/  - /')
-warnings=$(node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | sed 's/^warning: slice [0-9]*: //' | paste -sd ';' - | sed 's/;/; /g')
-stack=$(node "$fields_cli" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
+fi
+fields=$(sed 's/^/  - /' <<<"$fields_out")
+warnings=$(sed 's/^warning: slice [0-9]*: //' <<<"$fields_notes" | paste -sd ';' - | sed 's/;/; /g')
+stack=$(sed -n 's/^Stack: //p' <<<"$fields_out")
 # Where the slice works: this repo's worktree and branches; for a slice whose Repo
 # names another configured project (a side, landing/cross.ts), the side's slice worktree
 # and branches, run with this worktree's own command (plain risa there runs the
@@ -73,7 +80,9 @@ fi
 # main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
 # RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
 # The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
-if [[ -n $continuing ]]; then
+# A start through commands/new.sh waited there already (RISA_SLICE_SLOT_HELD, RISA-3527): it
+# waits once, and new.sh's exit hands its claim on.
+if [[ -n $continuing && -z ${RISA_SLICE_SLOT_HELD:-} ]]; then
   budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
   if [[ ! -f $budget_cli ]]; then
     echo "slice $topic-$n: --continue can't take a slice slot: $budget_cli is missing (reinstall Risa)" >&2
@@ -109,13 +118,11 @@ if [[ -n $continuing ]]; then
   [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
     echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 fi
-# The slice's section and what it needs from the plan and PRD (prd_file, topic.sh's); empty
-# when the plan has no such slice, and then the agent reads the files.
-# Both slice-brief.ts calls read the ids with the config this prompt reads (config_at),
-# the project's whose plan it is, never the tool's own (RISA-3202).
-config_where || true
-brief_config=${config_at:-${RISA_CONFIG:-}}
-brief=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
+# One node start writes both the brief and the commit subject's end (RISA-3619).
+# The brief is the slice's section and what it needs from the plan and PRD (prd_file,
+# topic.sh's); empty when the plan has no such slice, and then the agent reads the files.
+# The ids are read with the config this prompt reads (config_at), the project's whose
+# plan it is, never the tool's own (RISA-3202).
 # How a commit subject ends: the slice's backlog ids from its heading, Item line or Build
 # label, else the topic's open item whose notes name the slice, else its one open item (the
 # main checkout's backlog, a side's slice included), else, with none open, its one finished
@@ -135,7 +142,12 @@ if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 
   topic_arg=(--topic-items-error)
 fi
 rm -f "$topic_items_err"
-commit_tail=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+config_where || true
+brief_config=${config_at:-${RISA_CONFIG:-}}
+brief_file=$(mktemp "${TMPDIR:-/tmp}/slice-brief.XXXXXX")
+commit_tail=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --brief-out "$brief_file" ${prd_file:+--prd "$prd_file"} "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+brief=$(<"$brief_file")
+rm -f "$brief_file"
 # Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
@@ -155,13 +167,15 @@ if [[ -n $side_config ]]; then test_file=$(side_get commands.testFile); else tes
 # whose log and branches are the slice's (a side's for a side slice); a failed read says so
 # on stderr and the prompt treats the slice as not rerun.
 rerun_main=${side_main:-$main}
+# The same node start reads a code-blocker rerun's brief (below): RISA-3619.
 rr_rc=0
-rerun=$(node "$(dirname "$0")/sessions/slice-redo.ts" model "$rerun_main" "$scope" "$n") || rr_rc=$?
+redo_state=$(node "$(dirname "$0")/sessions/slice-redo.ts" state "$rerun_main" "$scope" "$n") || rr_rc=$?
+rerun=$(sed -n 's/^model=//p' <<<"$redo_state")
 if ((rr_rc != 0)); then
   echo "slice $topic-$n: couldn't read whether its rerun is recorded (sessions/slice-redo.ts model exited $rr_rc): the prompt treats it as not rerun; check $topic's rerun log before starting" >&2
   rerun=""
 fi
-planned_model=$(node "$fields_cli" "$n" --get model <<<"$plan_text" 2>/dev/null)
+planned_model=$(sed -n 's/^Model: //p' <<<"$fields_out")
 # The Sonnet attempt's tag and base: the first parent of the oldest first-parent merge on the
 # topic branch that brought the attempt in (its second parent on the tag's own first-parent
 # line, so never an earlier slice's merge or a sync), else where the two branches meet.
@@ -179,11 +193,11 @@ fi
 # start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
 redo_brief=""
 if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
-  # Empty output means no brief; a failed read says so on stderr, never passing as none.
-  rb_rc=0
-  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$rerun_main" "$scope" "$n") || rb_rc=$?
-  ((rb_rc == 0)) ||
-    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rb_rc): the prompt names none; check $topic's rerun log before starting" >&2
+  # No brief= path means no brief; a read that printed no line says so on stderr, never
+  # passing as none.
+  redo_brief=$(sed -n 's/^brief=//p' <<<"$redo_state")
+  grep -q '^brief=' <<<"$redo_state" ||
+    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rr_rc): the prompt names none; check $topic's rerun log before starting" >&2
 fi
 fill n "$n"
 fill topic "$topic"
