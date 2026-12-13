@@ -62,6 +62,9 @@ export type FleetDigest = Pick<
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
 
+/** The stamp loadHome last told a failed config load at (undefined: none told). */
+let homeFailTold: string | null | undefined;
+
 /** The config file's inode, size and mtime: what refreshHome compares (RISA-1083); null: no file. */
 export function configStamp(env = process.env) {
   try {
@@ -85,10 +88,17 @@ export async function loadHome(env = process.env) {
   let gated;
   try {
     gated = Boolean(inboxStore(loadConfig({ env }).config));
-  } catch {
+  } catch (e) {
+    // fallback: keep the last gate; read again next tick, told once per stamp (RISA-3460)
+    if (homeFailTold !== seen)
+      console.error(
+        `run.ts: the config ${configPath(env)} didn't load: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    homeFailTold = seen;
     homeSeen = "";
     return homeModule;
   }
+  homeFailTold = undefined;
   homeSeen = seen;
   homeModule = gated ? await import("../fleet/home.mjs") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
@@ -97,18 +107,36 @@ export async function loadHome(env = process.env) {
   return homeModule;
 }
 
+/**
+ * LOAD's module, or null when the module NAME (its file name) isn't there (ERR_MODULE_NOT_FOUND on it, a copy
+ * of loops/ without it); any other failure (a syntax error in it, a missing import of its
+ * own) throws (RISA-3460).
+ */
+export async function optionalImport<T>(load: () => Promise<T>, name: string): Promise<T | null> {
+  try {
+    return await load();
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException & { url?: string };
+    const missing = err?.url ?? /Cannot find module '([^']+)'/.exec(String(err?.message))?.[1] ?? "";
+    if (err?.code === "ERR_MODULE_NOT_FOUND" && missing.endsWith(`/${name}`)) return null;
+    throw e;
+  }
+}
+
 /** The digest's module with the answers step beside it; null without the digest's. */
 async function loadFleet() {
-  const digest = await import("../fleet/fleet-digest.mjs").catch(() => null);
+  const digest = await optionalImport(() => import("../fleet/fleet-digest.mjs"), "fleet-digest.mjs");
   if (!digest) return null;
-  const answers = await import("../fleet/fleet-asks.mjs").catch(() => null);
-  const overlay = await import("../fleet/fleet-overlay.mjs").catch(() => null);
-  const budget = await import("../fleet/fleet-budget.mjs").catch(() => null);
-  const machine = await import("../fleet/fleet-machine.mjs").catch(() => null);
-  const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
-  const claims = await import("../fleet/fleet-claims.mjs").catch(() => null);
-  const live = claims ? await import("../store/live-backend.mjs").catch(() => null) : null;
-  const queue = await import("../fleet/fleet-queue.mjs").catch(() => null);
+  const answers = await optionalImport(() => import("../fleet/fleet-asks.mjs"), "fleet-asks.mjs");
+  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.mjs"), "fleet-overlay.mjs");
+  const budget = await optionalImport(() => import("../fleet/fleet-budget.mjs"), "fleet-budget.mjs");
+  const machine = await optionalImport(() => import("../fleet/fleet-machine.mjs"), "fleet-machine.mjs");
+  const ready = machine ? await optionalImport(() => import("./ready.mjs"), "ready.mjs") : null;
+  const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
+  const live = claims
+    ? await optionalImport(() => import("../store/live-backend.mjs"), "live-backend.mjs")
+    : null;
+  const queue = await optionalImport(() => import("../fleet/fleet-queue.mjs"), "fleet-queue.mjs");
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),

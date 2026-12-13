@@ -111,7 +111,9 @@ export const realWatcher: Watcher = {
       stdio: "ignore",
       env: rest,
     });
-    child.on("error", () => {});
+    child.on("error", (e) =>
+      console.error(`watcher.ts: the message watcher didn't start in ${main}: ${e.message}`),
+    );
     child.unref();
     return child.pid;
   },
