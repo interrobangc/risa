@@ -5,7 +5,8 @@
 // own: not fed by a pipe (not a pipeline's first stage), no `<` file, heredoc or herestring,
 // and, for `cat`, no file operand (`-` is stdin). `tee` reads stdin whatever its operands.
 // Heredoc bodies and quoted text are data (kill-guard.ts's parser); substitutions, groups
-// and `sh -c` text are read as commands of their own. The context hook (context.mjs runHook)
+// and `sh -c` text are read as commands of their own, fed when the stage holding them is
+// (`printf x | (cat)`, `(cat) < /dev/null`). The context hook (context.mjs runHook)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //
@@ -20,36 +21,51 @@ const READERS = new Set(["cat", "tee"]);
 /** A redirect word: its file descriptor, its operator and the target joined to it, if any. */
 const REDIRECT = /^(\d*|&)(<<<|<>|<&|<|>>|>\||>&|&>>|&>|>)(.*)$/s;
 
-/** Whether STAGE's command NAME (from its words after the command word) has a stdin of its own: a `<` file, a herestring or a file operand (`cat` only). */
-function fed(stage: Stage, name: string): boolean {
-  if (stage.heredoc) return true;
-  const at = stage.words.findIndex((w) => base(w) === name);
-  const rest = stage.words.slice(at + 1);
-  let operand = false;
+/** Whether WORDS hold a stdin redirect: a `<` file (fd 0 or none) or a herestring. */
+function redirectsStdin(words: string[]): boolean {
+  for (let i = 0; i < words.length; i++) {
+    const m = REDIRECT.exec(words[i]);
+    if (!m) continue;
+    const [, fd, op, target] = m;
+    if (op.startsWith("<") && (fd === "" || fd === "0")) return true;
+    if (!target) i++;
+  }
+  return false;
+}
+
+/** Whether `cat`'s words after it (STAGE's, from its word NAME) name a file to read, not `-` or a redirect's target. */
+function hasOperand(stage: Stage, name: string): boolean {
+  const rest = stage.words.slice(stage.words.findIndex((w) => base(w) === name) + 1);
   for (let i = 0; i < rest.length; i++) {
     const m = REDIRECT.exec(rest[i]);
     if (m) {
-      const [, fd, op, target] = m;
-      if (op.startsWith("<") && (fd === "" || fd === "0")) return true;
-      if (!target) i++;
-      continue;
-    }
-    if (rest[i] !== "-" && !rest[i].startsWith("-")) operand = true;
+      if (!m[3]) i++;
+    } else if (!rest[i].startsWith("-")) return true;
   }
-  return name === "cat" && operand;
+  return false;
 }
 
-function refusal(command: string, depth: number): string | null {
+/** COMMAND's refusal; FED: whether its own stdin is fed (the stage holding it, a group,
+ * substitution or `sh -c` text, is piped into or redirected), which each pipeline's first stage
+ * inherits. */
+function refusal(command: string, depth: number, fed: boolean): string | null {
   if (depth > 8) return null;
   for (const pipeline of parse(command)) {
     for (const [index, stage] of pipeline.entries()) {
       const names = commandWords(stage);
       const name = names.at(-1) ?? "";
-      if (index === 0 && READERS.has(name) && !names.includes("xargs") && !fed(stage, name))
+      const stdin =
+        index > 0 || (fed && index === 0) || Boolean(stage.heredoc) || redirectsStdin(stage.words);
+      if (
+        !stdin &&
+        READERS.has(name) &&
+        !names.includes("xargs") &&
+        !(name === "cat" && hasOperand(stage, name))
+      )
         return `${name} with no file reads stdin, which a session's shell never closes, so the call waits forever: give it a file, or \`< /dev/null\``;
       const inner = shellText(stage, names);
       for (const text of [...stage.subs, ...(inner === null ? [] : [inner])]) {
-        const why = refusal(text, depth + 1);
+        const why = refusal(text, depth + 1, stdin);
         if (why) return why;
       }
     }
@@ -59,7 +75,7 @@ function refusal(command: string, depth: number): string | null {
 
 /** Why the Bash COMMAND is refused (a stage waits on stdin), or null when it may run. */
 export function stdinRefusal(command: string): string | null {
-  return refusal(command, 0);
+  return refusal(command, 0, false);
 }
 
 if (isMain(import.meta.url)) {
