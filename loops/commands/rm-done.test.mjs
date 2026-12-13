@@ -1,7 +1,6 @@
 // The done flag `pnpm prd rm` writes for a finished PRD, against
 // test-support/rotate-fixture.mjs's throwaway repo.
 // Tests ./rm.sh (the rm command).
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -493,7 +492,7 @@ Intro.
 // RISA-1958: git deletes the worktree folder, then fails on its admin folder (a stray write
 // into `.git/worktrees/<name>`): rm prunes the dangling entry and finishes the removal.
 describe("a worktree removal git fails on a leftover admin folder", () => {
-  const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const REAL_GIT = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
   // A git that runs every call for real but `worktree remove`: that one removes the folder
   // (LEAVE unset) or not (LEAVE=1), then leaves a non-empty admin folder and fails as git does.
   const STUB_GIT = `#!/usr/bin/env bash
