@@ -213,23 +213,82 @@ export function childEnv(named, from = process.env) {
 }
 
 /**
- * The lines of SOURCE (a test file's text) where an `env:` object literal builds a child env
- * from scratch: it names PATH and starts with no spread of another env. Such an env skips
- * the hermetic keys (CHILD_KEYS); childEnv or hermeticEnv carries them.
+ * The index just past the bracket that closes the one at OPEN in SOURCE (its end when none does).
+ * @param {string} source
+ * @param {number} open
+ */
+function pastClose(source, open) {
+  const [up, down] = source[open] === "(" ? "()" : "{}";
+  let i = open + 1;
+  for (let depth = 1; i < source.length && depth; i++)
+    if (source[i] === up) depth++;
+    else if (source[i] === down) depth--;
+  return i;
+}
+
+/**
+ * Where the object literals start that the expression at AT in SOURCE gives: the literal
+ * itself, or what an arrow function there returns. Any other expression gives none.
+ * @param {string} source
+ * @param {number} at
+ * @returns {number[]}
+ */
+function literalsAt(source, at) {
+  const skip = (/** @type {number} */ i, /** @type {RegExp} */ re) =>
+    i + (re.exec(source.slice(i, i + 300))?.[0].length ?? 0);
+  let i = skip(at, /^\s*(async\b\s*)?/);
+  if (source[i] === "{") return [i];
+  const params = source[i] === "(" ? pastClose(source, i) : skip(i, /^\w+/);
+  const arrow = /^\s*(:[^={;]*)?=>\s*/.exec(source.slice(params, params + 300));
+  if (!arrow) {
+    i = skip(i, /^[\s(]*/);
+    return source[i] === "{" ? [i] : [];
+  }
+  i = params + arrow[0].length;
+  return source[i] === "{" ? returnsIn(source, i) : literalsAt(source, i);
+}
+
+/**
+ * Where the object literals start that the function body opening at OPEN in SOURCE returns.
+ * @param {string} source
+ * @param {number} open
+ */
+function returnsIn(source, open) {
+  const body = source.slice(open, pastClose(source, open));
+  return [...body.matchAll(/\breturn\s*\(*\s*\{/g)].map((m) => open + m.index + m[0].length - 1);
+}
+
+/**
+ * The lines of SOURCE (a test file's or fixture's text) where an object literal builds a
+ * child env from scratch: it names PATH and starts with no spread of another env. Such an
+ * env skips the hermetic keys (CHILD_KEYS); childEnv or hermeticEnv carries them. A literal
+ * is a child env when the file uses it as one: the value of an `env:` key, of a variable
+ * named `env`, or of a variable or function (what it returns) that an `env` takes whole or
+ * spreads first (`env: base`, `env: { ...baseEnv(), … }`, `env: f.envFor(url)`). Extras a helper merges over a full
+ * env are none of these, so name such a variable `extra`, not `env` (RISA-3799).
  * @param {string} source
  * @returns {number[]}
  */
 export function scratchEnvLines(source) {
-  const lines = [];
-  const open = /\benv:\s*\{/g;
-  for (let m = open.exec(source); m; m = open.exec(source)) {
-    let i = m.index + m[0].length;
-    for (let depth = 1; i < source.length && depth; i++)
-      if (source[i] === "{") depth++;
-      else if (source[i] === "}") depth--;
-    const body = source.slice(m.index + m[0].length, i - 1);
-    if (/^\s*\.\.\./.test(body) || !/(^|[\s,{])PATH\s*([:,]|$)/.test(body)) continue;
-    lines.push(source.slice(0, m.index).split("\n").length);
+  // Block comments (JSDoc casts among them) blanked, their lines kept.
+  const text = source.replace(/\/\*\*?\s[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const names = new Set(["env"]);
+  const takes = /\benv\s*(?::\s*[\w<>,| ]+=|[:=])\s*\(*(?:\{\s*\.\.\.)?(?:\w+\.)*([A-Za-z_]\w*)/g;
+  for (const m of text.matchAll(takes)) names.add(m[1]);
+  const name = `(?:${[...names].join("|")})`;
+  const starts = [];
+  for (const m of text.matchAll(/\benv:/g)) starts.push(...literalsAt(text, m.index + m[0].length));
+  for (const m of text.matchAll(new RegExp(`\\b${name}\\s*(?::[^=;(){}]*)?=(?![=>])`, "g")))
+    starts.push(...literalsAt(text, m.index + m[0].length));
+  for (const m of text.matchAll(new RegExp(`\\bfunction\\s+${name}\\s*\\(`, "g"))) {
+    const open = text.indexOf("{", pastClose(text, m.index + m[0].length - 1));
+    if (open >= 0) starts.push(...returnsIn(text, open));
   }
-  return lines;
+  const lines = new Set();
+  for (const start of starts) {
+    const body = text.slice(start + 1, pastClose(text, start) - 1);
+    if (/^\s*\.\.\./.test(body) || !/(^|[\s,{])PATH\s*([:,]|$)/.test(body)) continue;
+    lines.add(text.slice(0, start).split("\n").length);
+  }
+  return [...lines].sort((a, b) => a - b);
 }

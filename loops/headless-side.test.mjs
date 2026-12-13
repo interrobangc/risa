@@ -63,7 +63,8 @@ if (a[0] === "--bg") {
 `;
 
 const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-const env = {
+/** The session env the settings are built from: data, no child's env. */
+const SESSION = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "side-x-1",
   RISA_SESSIONS_DIR: "/tmp/s",
@@ -77,7 +78,7 @@ const resultHook = (/** @type {any} */ entry) =>
 describe("settingsFor a side", () => {
   it("keeps the prd base's hooks and status line, adds the job result Stop hook beside the base's", () => {
     expect(HEADLESS_KINDS).toContain("side");
-    const s = settingsFor("side", base, env);
+    const s = settingsFor("side", base, SESSION);
     expect(s.statusLine).toEqual(base.statusLine);
     for (const [event, entries] of Object.entries(base.hooks))
       if (event !== "Stop") expect(s.hooks[event]).toEqual(entries);
@@ -99,7 +100,7 @@ describe("settingsFor a side", () => {
   });
 
   it("still refuses a backlog", () => {
-    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
+    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });
 
