@@ -18,6 +18,7 @@ import { idleWait } from "../test-support/idle-wait.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const wire = vi.hoisted(() => ({
   /** The mailbox operations called, `<op> <box>`. @type {string[]} */ calls: [],
@@ -300,7 +301,7 @@ function cliEnv(/** @type {string} */ name) {
   runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
   writeFileSync(config, JSON.stringify({ ...fixture, name: project, inbox: { repo } }));
   writeFileSync(join(main, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
-  return {
+  return childEnv({
     PATH: process.env.PATH,
     HOME: join(main, "home"),
     RISA_CONFIG: config,
@@ -313,7 +314,7 @@ function cliEnv(/** @type {string} */ name) {
     RISA_MESSAGES_WATCH: "off",
     RISA_HUB_URL: hub.url,
     RISA_SESSION_NAME: name,
-  };
+  });
 }
 const run = (/** @type {any} */ env, /** @type {string[]} */ ...args) =>
   runGroup(process.execPath, [CLI, ...args, "--main", main], { env, encoding: "utf8", limit: 60 });

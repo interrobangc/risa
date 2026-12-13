@@ -330,19 +330,10 @@ describe("childEnv", () => {
  * of its own, so none reaches the account's (RISA-3799). Only shrinks: fix a file, drop its line.
  */
 const OWN_HOME_PENDING = [
-  "loops/asks/messages-wait-hub.test.mjs",
-  "loops/asks/messages-wait-own.test.mjs",
-  "loops/commands/here.test.mjs",
-  "loops/config/account-headroom.test.mjs",
-  "loops/dispatch/pause-command.test.mjs",
-  "loops/headless-hooks.test.mjs",
-  "loops/inbox-prompt.test.mjs",
   "loops/landing/install-hooks.test.mjs",
   "loops/landing/install-steps.test.mjs",
   "loops/landing/land-fence.test.mjs",
   "loops/landing/workspace-run.test.mjs",
-  "loops/lane-account.test.mjs",
-  "loops/prompt-store.test.mjs",
   "loops/sessions/context.test.mjs",
   "loops/store/db-clear.test.mjs",
   "loops/store/db-reader.test.mjs",

@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 /** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
 const gitRun = (/** @type {string[]} */ a) => {
@@ -87,14 +88,14 @@ beforeAll(() => {
   mkdirSync(join(root, "outside"), { recursive: true });
   mkdirSync(join(root, "tmp"));
   mkdirSync(home);
-  env = {
+  env = childEnv({
     PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
     HOME: home,
     TMPDIR: join(root, "tmp"),
     NVM_DIR: join(root, "nvm"),
     RISA_MACHINE_CONFIG: machine,
     SHLVL: "1",
-  };
+  });
   gitRun(["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
