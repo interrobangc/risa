@@ -4,7 +4,8 @@
 //
 //   - laterOf(text): the field read from a card's text: { row, parts }, ROW the follow-on row
 //     the field names in its parentheses (`Later, if you want it (skeptic-placement-3, held
-//     for your pick): …`) or null, PARTS its parts (bullets, else split on ";"), each
+//     for your pick): …`) or null, PARTS its parts (bullets, else split on ";" up to the first
+//     sentence end outside parentheses, what follows being a comment, RISA-3788), each
 //     { text, ids }: IDS the items it names whole, in parentheses holding only ids
 //     (`(RISA-2324)`); an id named any other way (`the model half of RISA-2325`) makes
 //     none. "none" or no field: no parts. A dashed word is the row; WORDS, the dashless
@@ -57,6 +58,30 @@ function partOf(raw: string): Part | null {
   return { text, ids: [...new Set(ids)] };
 }
 
+/** No sentence ends after these: `e.g. Foo` goes on. */
+const ABBREVIATION = /\b(?:e\.g|i\.e|vs)$/i;
+
+/**
+ * TEXT up to its first sentence end outside parentheses (a `.`, whitespace, a capital), the
+ * rest a comment, not a part (RISA-3788); TEXT whole when it has none.
+ */
+function firstSentence(text: string) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (
+      c === "." &&
+      !depth &&
+      /^\s+[A-Z]/.test(text.slice(i + 1)) &&
+      !ABBREVIATION.test(text.slice(0, i))
+    )
+      return text.slice(0, i);
+  }
+  return text;
+}
+
 /** The "Later, if you want it" field of a card's TEXT. */
 export function laterOf(text: string): Later {
   const lines = text.split("\n");
@@ -76,7 +101,7 @@ export function laterOf(text: string): Later {
     body.push(l);
   }
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
-  const raws = bullets.length ? [body[0], ...bullets] : body.join(" ").split(";");
+  const raws = bullets.length ? [body[0], ...bullets] : firstSentence(body.join(" ")).split(";");
   const parts = raws.map(partOf).filter(Boolean) as Part[];
   return { row: named, parts, words };
 }
