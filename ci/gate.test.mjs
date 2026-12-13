@@ -115,6 +115,24 @@ describe("decideGate", () => {
     expect(decide({ kind: "file" }, { blamed })).toMatchObject({ land: false, code: 5 });
   });
 
+  it("blame's setup failure (exit 4) refuses as infra, naming the job, its step and its rerun (RISA-3685)", () => {
+    const blamed = {
+      code: 4,
+      split: split(),
+      ids: new Map(),
+      failures: { setup: [{ job: "integration", step: "Start Postgres" }] },
+      runId: 4242,
+    };
+    const out = decide({ kind: "file" }, { blamed });
+    expect(out).toMatchObject({ land: false, code: 4 });
+    const text = out.lines.join("\n");
+    expect(text).toContain("integration");
+    expect(text).toContain("Start Postgres");
+    expect(text).toContain("gh run rerun 4242 --failed");
+    expect(text).toContain(retryCmd);
+    expect(text).not.toContain("can't say whose");
+  });
+
   it("no blame result refuses", () => {
     expect(decide({ kind: "file" })).toMatchObject({ land: false, code: 5 });
   });

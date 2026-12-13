@@ -265,6 +265,15 @@ export const blameExit = (
   /** @type {{ job: string, step: string }[]} */ setup = [],
 ) => (s.branch.length ? 2 : s.unknown.length || partial ? 5 : setup.length ? 4 : 0);
 
+/**
+ * The line for a job that failed in its setup step: rerun its failed jobs (RISA-3685).
+ * @param {string} job
+ * @param {string} step
+ * @param {number | string | undefined} runId
+ */
+export const setupLine = (job, step, runId) =>
+  `infra: the ${job} job failed in its setup step (${step}), before any test; rerun its failed jobs: gh run rerun ${runId ?? "<run id>"} --failed`;
+
 export const label = (/** @type {Failure} */ f) =>
   f.file ? `${f.file}${f.name ? `: ${f.name}` : ""}` : `the ${f.job} job`;
 
@@ -568,10 +577,26 @@ const importsIn = (/** @type {string} */ line) =>
   [...line.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1] ?? "");
 
 /**
+ * The repo paths a failure's message and diff name (a repo-wide guard names its
+ * culprits there, RISA-3728): tokens with a `/` and a file extension, a leading `./`
+ * and a trailing `:line[:col]` dropped, never an absolute path, nor the failure's own file.
+ * @param {Failure} f
+ */
+export function namedPaths(f) {
+  const text = [f.message, f.diff].filter((t) => typeof t === "string").join("\n");
+  const paths = new Set();
+  for (const m of text.matchAll(/(?<![\w./@-])(?:\.\/)?((?:[\w@-][\w.@-]*\/)+[\w.@-]*\.[A-Za-z0-9]+)/g))
+    if (m[1] && m[1] !== f.file) paths.add(m[1]);
+  return [...paths];
+}
+
+/**
  * The slices a branch failure is blamed on, and why. A missing module goes to the
  * slices whose merges added it or an import of it (`added`: the files a merge
- * added; `lines`: the lines it added); only when none did, as for any other
- * failure, to the slices that changed the test's directory (slicesNear).
+ * added; `lines`: the lines it added). Failing that, a failure whose message or diff
+ * names repo paths (namedPaths) goes to the slices whose merges added one, else to
+ * those that changed one (`files`). Only when none did, as for any other failure,
+ * to the slices that changed the test's directory (slicesNear).
  * @param {{ subject: string, files: string[], added?: string[], lines?: string[] }[]} merges
  * @param {Failure} f
  * @returns {{ slices: number[], why: string | null }}
@@ -595,6 +620,27 @@ export function blameSlices(merges, f) {
       return {
         slices: [...adders].sort((a, b) => a - b),
         why: `added ${importOnly ? "the import of " : ""}${missing}, which can't be found`,
+      };
+  }
+  const paths = namedPaths(f);
+  for (const [verb, of] of /** @type {const} */ ([
+    ["added", (/** @type {{ files: string[], added?: string[] }} */ m) => m.added ?? []],
+    ["changed", (/** @type {{ files: string[], added?: string[] }} */ m) => m.files],
+  ])) {
+    /** @type {Set<number>} */ const slices = new Set();
+    /** @type {Set<string>} */ const hit = new Set();
+    for (const m of merges) {
+      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
+      if (!n) continue;
+      const touched = paths.filter((p) => of(m).includes(p));
+      if (!touched.length) continue;
+      slices.add(Number(n));
+      for (const p of touched) hit.add(p);
+    }
+    if (slices.size)
+      return {
+        slices: [...slices].sort((a, b) => a - b),
+        why: `${verb} ${paths.filter((p) => hit.has(p)).join(", ")}, which the failure names`,
       };
   }
   return { slices: f.file ? slicesNear(merges, f.file) : [], why: null };
