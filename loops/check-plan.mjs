@@ -1464,8 +1464,10 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
  * `vitest … -u <file>` on one line: Vitest reads the file as `-u`'s value, so the
  * run takes the whole suite and updates its snapshots (RISA-2844). A later flag
  * (`-u --run`), a placeholder (`-u <file>`, prose about the fault) or `--update` is fine.
+ * The match stays within one shell command: it never crosses `&&`, `||`, `;`, `|` or a
+ * line end, and never takes an operator as the file (`vitest run a.test.js -u && git diff`).
  */
-const BARE_UPDATE = /\bvitest\b[^\n`]*?\s-u\s+([^\s`<-][^\s`]*)/;
+const BARE_UPDATE = /\bvitest\b[^\n`&|;]*?[ \t]-u[ \t]+([^\s`<&|;-][^\s`&|;]*)/;
 
 /**
  * A slice body's command that runs Vitest as `-u <file>`, wrong (planRules):

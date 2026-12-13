@@ -1565,6 +1565,9 @@ describe("planRules and --plan before the skeptic", () => {
       "pnpm exec vitest run --update web/1.test.js",
       "pnpm exec vitest run -u --project unit web/1.test.js",
       "vitest run -u <file>",
+      "vitest run a.test.js -u && git diff",
+      "vitest run a.test.js -u; echo",
+      "vitest run a.test.js -u || echo -u x",
     ])
       expect(planRules(runs(ok))).toEqual([]);
   });
