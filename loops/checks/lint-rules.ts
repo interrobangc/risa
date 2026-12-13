@@ -368,7 +368,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "backlog/plans-move.test.mjs",
     "backlog/prefs-copy.test.mjs",
     "backlog/prefs-home.test.mjs",
-    "backlog/registry.cli.test.mjs",
     "backlog/reopen.test.mjs",
     "backlog/set-topic-row.test.mjs",
     "backlog/signal-match.test.mjs",
