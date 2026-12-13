@@ -644,7 +644,8 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * test starting a command. A changed command file whose
  * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
  * help tests reading its text (helpTests, RISA-2393). A test importing
- * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
+ * a fixture module or record harness (FIXTURE, `recover-fixture.mjs`, `arms-record.ts`)
+ * that runs the script
  * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
@@ -799,7 +800,7 @@ export function capScriptTests(picked, cap, guards = GUARD_TESTS) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The repo paths of the fixture modules (FIXTURE) TEST imports by a relative path
+ * The repo paths of the fixture modules and record harnesses (FIXTURE) TEST imports by a relative path
  * (`./test-support/recover-fixture.mjs`): its helpers.
  * @param {{ file: string, text: string }} test
  * @returns {string[]}
@@ -812,18 +813,20 @@ export function helperImports(test) {
 }
 
 /**
- * A fixture module: a test helper that builds a throwaway repo and drives scripts in it.
+ * A fixture module: a test helper that builds a throwaway repo and drives scripts in it,
+ * or a record harness (`arms-record.ts`, `arms-logic-record.ts`) that starts commands by
+ * the front door (RISA-3269).
  * Not test-loops-files.mjs or test-backlog-files.mjs, which copy only what their caller
  * names, nor a module the code imports too, whose importers vitest related already finds.
  */
-const FIXTURE = /-fixture\.[cm]?[jt]s$/;
+const FIXTURE = /-(fixture|record)\.[cm]?[jt]s$/;
 
 /**
  * Whether a helper module runs SCRIPT for the tests importing it (RISA-1404): its text
  * runs it as a test's would (runsScript), or it copies its own folder whole into a
  * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync; HERE its own folder, or its
- * parent when set from ".."), the script's folder, and
- * names the script: a fixture that copies every file can't name the ones it drives but
+ * parent when set from ".."), the script's folder, or a subfolder of it when it also
+ * copies loops/'s subfolders (`copyLoopsFolders(`, RISA-3216), and names the script: a fixture that copies every file can't name the ones it drives but
  * by its text (`recover-fixture.mjs` runs prd.sh recover, which runs session.sh).
  * @param {{ file: string, text: string }} helper
  * @param {string} script
@@ -832,7 +835,9 @@ export function helperRuns(helper, script) {
   if (textRuns(helper.text, script, true)) return true;
   const up = /\bHERE\s*=\s*new URL\(\s*"\.\."/.test(helper.text);
   const here = up ? dirname(dirname(helper.file)) : dirname(helper.file);
-  if (here !== dirname(script)) return false;
+  const dir = dirname(script);
+  const sub = dir.startsWith(`${here}/`) && /\bcopyLoopsFolders\(/.test(helper.text);
+  if (here !== dir && !sub) return false;
   if (!/\breaddirSync\(\s*HERE\s*\)/.test(helper.text) || !/\b(copyFileSync|cpSync)\(/.test(helper.text))
     return false;
   const base = basename(script);

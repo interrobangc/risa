@@ -84,7 +84,9 @@
 //       record or one that isn't headless.
 //   node headless.mjs stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
-//       `ended` (exit 1 when the stop fails and the session is still live)
+//       `ended`; when the stop fails and the record's own process still runs (a husk
+//       the daemon dropped, RISA-3458), SIGTERM to it and its descendants first
+//       (exit 1 when that fails)
 //   node headless.mjs attach-line <name>
 //       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
@@ -119,6 +121,7 @@ import {
   liveState,
   pendingPid,
   processOf,
+  processTable,
   readRecord,
   rowFor,
   writeRecord,
@@ -485,6 +488,35 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
   };
 }
 
+/**
+ * SIGTERM to PID and its descendants, from one process table walked down the ppid chain,
+ * never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
+ * @param {number} pid @param {() => Map<number, { ppid: number }>} [table]
+ */
+export function terminateTree(pid, table = processTable) {
+  let rows;
+  try {
+    rows = table();
+  } catch (e) {
+    return `reading the process table failed: ${/** @type {Error} */ (e)?.message ?? e}`;
+  }
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  for (const [p, { ppid }] of rows) children.set(ppid, [...(children.get(ppid) ?? []), p]);
+  const tree = [pid];
+  for (let i = 0; i < tree.length; i++)
+    for (const c of children.get(tree[i]) ?? []) if (!tree.includes(c)) tree.push(c);
+  for (const p of tree)
+    try {
+      process.kill(p, "SIGTERM");
+    } catch (e) {
+      // A process gone meanwhile is stopped; any other failure is said.
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH")
+        return `signalling pid ${p} failed: ${/** @type {Error} */ (e).message}`;
+    }
+  return null;
+}
+
 /** The record of a headless session NAME, or a refusal. */
 function headlessRecord(/** @type {string} */ name) {
   const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
@@ -515,8 +547,14 @@ if (isMain(import.meta.url)) {
       const record = headlessRecord(name);
       const env = claudeEnv(process.env, choiceOf(record.configDir));
       const r = claude(["stop", record.bgId], env);
-      if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0)))
-        throw new Refusal(`couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}`);
+      // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
+      if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0))) {
+        const left = terminateTree(record.pid);
+        if (left)
+          throw new Refusal(
+            `couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}; ${left}`,
+          );
+      }
       // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
       writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
       console.log(`stopped ${name} (${record.bgId})`);

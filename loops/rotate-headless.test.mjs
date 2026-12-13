@@ -250,9 +250,14 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
     // Not run-through (the plan asks before each landing): it needs the user at its tab.
     process.kill(fresh);
     rmSync(state, { recursive: true, force: true });
+    // A tab start drops the headless fields first, as open-session.sh and rotate-into.sh do: a
+    // tab session's record left a stale bgId reads dead once the daemon has no row (RISA-3458).
+    const tab = record("prd-w");
+    for (const k of ["headless", "sessionId", "launchId", "bgId"]) delete tab[k];
+    writeFileSync(join(sessions, "prd-w.json"), JSON.stringify(tab));
     const asks = await liveSession();
     const u = run("commands/cli.ts", ["rotate", "w"], hung);
-    expect(u.status).toBe(124);
+    expect(u.status, u.stderr).toBe(124);
     expect(u.stderr).toMatch(/-1712.*nothing was ended.*dismiss the iTerm2 dialog, or restart iTerm2/is);
     expect(spawnSync("kill", ["-0", String(asks.pid)]).status).toBe(0);
     expect(record("prd-w")).not.toHaveProperty("rotating");

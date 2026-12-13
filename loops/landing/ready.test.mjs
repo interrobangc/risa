@@ -3,9 +3,10 @@
 // PR line; a branch dev has moved past isn't (exit 1), and says to sync. The
 // throwaway repo is test-support/land-fixture.mjs's, with a `gh` that knows no PR; no GitHub.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
 
@@ -24,11 +25,11 @@ esac
     chmodSync(join(root, "bin", "gh"), 0o755);
   });
 
-  const ready = () =>
+  const ready = (env = {}) =>
     spawnSync("bash", ["loops/landing/ready.sh", "throwaway-x"], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, ...env },
     });
   // The PRD's branch, checked out in its worktree (kept out of the repo's own commits).
   const prd = (files) => {
@@ -94,6 +95,105 @@ esac
       const r = ready();
       expect(r.status).toBe(1);
       expect(r.stdout).toContain("- ✗ no worktree at");
+    });
+  });
+
+  // RISA-3297: after a landing the PR is merged and the items landed, so ready names
+  // the landing's merge, its merged PR and the items whose commit it brought in.
+  describe("ready.sh after a landing", () => {
+    // A gh with no open PR; for --state merged, PR 9 merged as $MERGED_SHA (when set).
+    const GH_MERGED = `#!/usr/bin/env bash
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr list") if [[ " $* " == *" merged "* && -n $MERGED_SHA ]]; then echo '[{"number":9,"mergeCommit":{"oid":"'"$MERGED_SHA"'"}}]'; fi ;;
+  "run list") echo "[]" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`;
+    // The PRD branch with one commit, landed into dev by a --no-ff merge.
+    const landed = () => {
+      const base = git("rev-parse", "--short", "dev");
+      prd({ "web/b.ts": "2" });
+      const work = git("rev-parse", "--short", "prd/throwaway-x");
+      git("merge", "-q", "--no-ff", "-m", "land throwaway-x", "prd/throwaway-x");
+      writeFileSync(join(root, "bin", "gh"), GH_MERGED);
+      const extra = [
+        { id: "B-10", type: "bug", status: "landed", title: "Fixed by this landing", commit: work },
+        { id: "B-11", type: "bug", status: "landed", title: "Fixed long ago", commit: base },
+      ];
+      return { merge: git("rev-parse", "dev"), env: { BACKLOG_EXTRA: JSON.stringify(extra) } };
+    };
+
+    it("names the merged PR and lists the items the landing brought in", () => {
+      const { merge, env } = landed();
+      const r = ready({ ...env, MERGED_SHA: merge });
+      expect(r.stderr).toBe("");
+      expect(r.stdout).toContain("- https://github.com/o/r/pull/9");
+      expect(r.stdout).not.toContain("no PR yet");
+      expect(r.stdout).toMatch(
+        new RegExp(`Landed in \`${merge.slice(0, 7)}\`:[\\s\\S]*- B-10 Fixed by this landing`),
+      );
+      expect(r.stdout).not.toContain("B-11");
+      expect(r.stdout).not.toContain("B-3");
+      expect(r.stdout).not.toContain("marked done");
+    });
+
+    it("names no landing for a branch cut after another topic's merge", () => {
+      git("checkout", "-qb", "prd/other");
+      commit({ "web/o.ts": "o" }, "other work");
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land other", "prd/other");
+      prd({ "web/b.ts": "2" });
+      writeFileSync(join(root, "bin", "gh"), GH_MERGED);
+      const r = ready();
+      expect(r.stdout).toContain("- no PR yet");
+      expect(r.stdout).not.toContain("landed as");
+    });
+
+    it("names the landing's merge with no merged PR from GitHub", () => {
+      const { merge, env } = landed();
+      const r = ready(env);
+      expect(r.stdout).toContain(`- landed as \`${merge.slice(0, 7)}\``);
+      expect(r.stdout).not.toContain("github.com");
+      expect(r.stdout).not.toContain("no PR yet");
+    });
+  });
+
+  // RISA-3343: a server serve started, with no web_port fact from the stack hook: the
+  // port is the config's stack.portEnv file's WEB_PORT (the fixture's app/.env).
+  describe("ready.sh's Try it from stack.portEnv", () => {
+    let server;
+    afterEach(() =>
+      new Promise((done) => (server ? server.close(() => done()) : done())).then(() => (server = undefined)),
+    );
+    const withPort = (port) => {
+      prd({ "web/b.ts": "2" });
+      const env = join(repo, ".loops", "throwaway-x", "app", ".env");
+      mkdirSync(join(env, ".."), { recursive: true });
+      writeFileSync(env, `WEB_PORT=${port}\n`);
+    };
+
+    it("prints the port's server as running", async () => {
+      server = createServer();
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      const { port } = server.address();
+      withPort(port);
+      const r = ready();
+      expect(r.stdout).toContain(`**http://localhost:${port}** (running)`);
+      expect(r.stdout).not.toContain("No dev server");
+    });
+
+    it("prints the port not running, with the serve command", async () => {
+      server = createServer();
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      const { port } = server.address();
+      await new Promise((done) => server.close(done));
+      server = undefined;
+      withPort(port);
+      const r = ready();
+      expect(r.stdout).toMatch(
+        new RegExp(`- http://localhost:${port} \\(not running: \`.*serve throwaway-x\`\\)`),
+      );
     });
   });
 
