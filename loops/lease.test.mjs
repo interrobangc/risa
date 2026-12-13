@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
@@ -1947,7 +1947,10 @@ describe("a take and a release start few subshells (RISA-3616)", SLOW, () => {
     repo = join(root, "subshells", "repo");
     wt = join(repo, ".loops", "w");
     mkdirSync(repo, { recursive: true });
-    const git = (args, cwd = repo) => execFileSync("git", args, { cwd, stdio: "ignore" });
+    const git = (args, cwd = repo) => {
+      const r = runGroup("git", args, { cwd, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
     git(["init", "-q", "-b", "main"]);
     writeFileSync(join(repo, "risa.json"), "{}\n");
     git(["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "x"]);
@@ -1961,7 +1964,7 @@ describe("a take and a release start few subshells (RISA-3616)", SLOW, () => {
   // bash -x each traced line names its shell's pid, so every pid past the
   // script's own is a $(…), a pipeline's part or a ( … ).
   const subshells = (args, extra) => {
-    const r = spawnSync("bash", ["-x", LEASE_SH, ...args], {
+    const r = runGroup("bash", ["-x", LEASE_SH, ...args], {
       cwd: wt,
       env: { ...env, ...extra, PS4: "+[$BASHPID] " },
       encoding: "utf8",

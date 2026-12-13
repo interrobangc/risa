@@ -11,7 +11,7 @@
 // and keeps its output in .loops/.check-last.log; a quick one prints its output.
 // The checks run in a throwaway repo on a named branch, never this checkout, whose
 // branch is empty on a detached one (a GitHub pull_request run, RISA-1085).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { parseLog } from "./check-times.mjs";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, logFile, loadFile, repo;
@@ -601,7 +601,7 @@ describe("check-run.sh and the load gate", () => {
   // The same run, in the background, so a test can change the load meanwhile:
   // done, its end; said(re), once its output matches re (at the latest, its end).
   const start = (why, extra = {}) => {
-    const child = spawn(
+    const child = spawnGroup(
       "bash",
       [join(HERE, "check-run.sh"), "quick", why, "--", "bash", "-c", gated("echo ran")],
       {
@@ -987,7 +987,7 @@ describe("the slice's own check (check-hook.sh)", () => {
     const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
     Object.assign(cfg.commands, { staticCheck: "sh tools/static.sh", testFile: "sh tools/test-file.sh" });
     writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
-    execFileSync("git", ["-C", dir, "commit", "-qam", "testFile"]);
+    expect(runGroup("git", ["-C", dir, "commit", "-qam", "testFile"]).status).toBe(0);
     const busyLoad = join(root, "gate-load");
     writeFileSync(busyLoad, "9 9 9\n");
     const gateLog = join(root, "gate-log");

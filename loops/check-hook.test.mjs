@@ -230,7 +230,7 @@ describe("check-hook.sh", () => {
   });
 
   it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", () => {
-    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const git = (...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
     const branch = git("branch", "--show-current").stdout.trim();
     git("checkout", "-q", "-B", "part/t/9");
     const base = git("rev-parse", "HEAD").stdout.trim();
@@ -1443,7 +1443,7 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
   ].join("\n");
   let main, slice, at;
   const g = (cwd, ...a) => {
-    const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+    const r = runGroup("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
       encoding: "utf8",
     });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
