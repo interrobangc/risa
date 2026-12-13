@@ -71,6 +71,14 @@ describe("risa job --then", () => {
     expect(cli(["show", id]).out).toMatch(/then: .*followed\nthen\.exit: 0\n/);
   });
 
+  it("runs the follow-up after a failure too; the documented guard skips it (RISA-1723)", () => {
+    const ok = join(dir, "ok");
+    const id = startJob(["--then", `[ "$RISA_JOB_EXIT" = 0 ] && touch ${ok}`, "--", "bash", "-c", "exit 4"]);
+    expect(cli(["wait", id]).status).toBe(4);
+    expect(readRecord(dir, id).then.exit).toBe(1);
+    expect(existsSync(ok)).toBe(false);
+  });
+
   it("keeps a command's done when its follow-up exits 2", () => {
     const id = startJob(["--then", "exit 2", "--", "true"]);
     expect(cli(["wait", id]).status).toBe(0);
