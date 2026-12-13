@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAsk, getAsk, listAsks } from "../asks/asks.mjs";
+import { answerAsk, createAsk, getAsk, listAsks } from "../asks/asks.mjs";
 import { namesOf } from "../prompts/flavor.mjs";
 import {
   CONTEXT_OPTIONS,
@@ -499,6 +499,29 @@ const readyToAsk = (pid) =>
     nudgeAt: iso(T0 - 1800),
     nudgeDeliveredAt: iso(T0 - 900),
   });
+/** A stand-in home: BLOCKED is the project's gate. */
+const homeOf = (/** @type {string | null} */ blocked) => ({
+  homeTick: () => ({ lines: [], blocked, inboxWhy: null, state: {} }),
+});
+/** The temp repo's dispatcher, imported once (beforeAll): a tick in this process. */
+let dispatcher;
+/**
+ * One tick in this process, with HOME standing in for home.mjs; its lines. A child
+ * tick costs seconds (RISA-3644), past the test's limit under load in a few.
+ */
+const tickHere = (/** @type {any} */ home = homeOf(null)) => {
+  const saved = { ...process.env };
+  Object.assign(process.env, env);
+  const cwd = process.cwd();
+  try {
+    process.chdir(main);
+    return dispatcher.tick(dispatcher.pathsOf(main, env), { env, say: () => {}, home }).lines.join("\n");
+  } finally {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+};
 const answer = (id, text) =>
   execFileSync("node", [scripts("asks/ask.ts"), "answer", id, text], {
     env: { ...env, RISA_ASKS_DIR: asksDir },
@@ -506,7 +529,7 @@ const answer = (id, text) =>
   });
 
 describe("the tick", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
@@ -554,6 +577,7 @@ describe("the tick", () => {
       RISA_CLOCK_FILE: clock,
       STUB_STATE: stubs,
     };
+    dispatcher = await import(scripts("dispatch.mjs"));
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => {
@@ -733,14 +757,16 @@ describe("the tick", () => {
 
     it("files one report when the rotation can't open", () => {
       liveBacklog();
-      askAndAnswer();
+      // In process: three child ticks and an answer took the case past its limit under load (RISA-2263).
+      tickHere();
+      answerAsk(asksDir, listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0], { now: T0 * 1000 });
       writeFileSync(
         scripts("sessions/open-session.sh"),
         `#!/usr/bin/env bash\n[[ "$*" != *rotate-into* ]] || { echo "no tab" >&2; exit 1; }\n`,
       );
       try {
-        tick();
-        tick();
+        tickHere();
+        tickHere();
       } finally {
         writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
       }
@@ -781,39 +807,21 @@ describe("the tick", () => {
     expect(callsOf("rotate")).toEqual([]);
   });
 
-  it("doesn't rotate on a machine that lost the home, says why once, and rotates once it's back (RISA-1084)", async () => {
+  it("doesn't rotate on a machine that lost the home, says why once, and rotates once it's back (RISA-1084)", () => {
     readyToAsk(liveSession());
     tick();
     answer(listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0]);
     const AWAY = "the home is the fictional machine Galileo";
-    /** A stand-in home: BLOCKED is the project's gate. */
-    const homeOf = (/** @type {string | null} */ blocked) => ({
-      homeTick: () => ({ lines: [], blocked, inboxWhy: null, state: {} }),
-    });
-    const { pathsOf, tick: tickIn } = await import(scripts("dispatch.mjs"));
-    const saved = { ...process.env };
-    Object.assign(process.env, env);
-    /** One tick in this process, with HOME standing in for home.mjs; its lines. */
-    const inProcess = (/** @type {any} */ home) =>
-      tickIn(pathsOf(main, env), { env, say: () => {}, home }).lines.join("\n");
-    const cwd = process.cwd();
-    try {
-      process.chdir(main);
-      const first = inProcess(homeOf(AWAY));
-      expect(first).toContain(`context: prd-x isn't rotated here: ${AWAY}`);
-      expect(callsOf("rotate")).toEqual([]);
-      // Not every tick: the line comes back only with another reason.
-      expect(inProcess(homeOf(AWAY))).not.toContain("isn't rotated here");
-      expect(callsOf("rotate")).toEqual([]);
-      expect(contextState()["prd-x"]).toMatchObject({ answer: "rotate", gated: AWAY });
-      inProcess(homeOf(null));
-      expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
-      expect(contextState()["prd-x"].gated).toBeUndefined();
-    } finally {
-      process.chdir(cwd);
-      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
-      Object.assign(process.env, saved);
-    }
+    const first = tickHere(homeOf(AWAY));
+    expect(first).toContain(`context: prd-x isn't rotated here: ${AWAY}`);
+    expect(callsOf("rotate")).toEqual([]);
+    // Not every tick: the line comes back only with another reason.
+    expect(tickHere(homeOf(AWAY))).not.toContain("isn't rotated here");
+    expect(callsOf("rotate")).toEqual([]);
+    expect(contextState()["prd-x"]).toMatchObject({ answer: "rotate", gated: AWAY });
+    tickHere();
+    expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
+    expect(contextState()["prd-x"].gated).toBeUndefined();
   });
 
   it("writes nothing on a dry run", () => {
