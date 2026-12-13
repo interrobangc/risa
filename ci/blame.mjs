@@ -134,6 +134,13 @@ export function devRunPlan(failures, onDev, tiers = ciTiers()) {
 }
 
 /**
+ * Whether a trunk verdict's list can be compared with: not partial, and no job of it
+ * failed in its setup step, which ran none of that job's tests (RISA-1624).
+ * @param {ReturnType<typeof verdictFailures>} fails
+ */
+const comparable = (fails) => !fails.partial && !fails.setup.length;
+
+/**
  * Whether a dev verdict can say anything about the planned run.
  * @param {any} dev
  * @param {string} devSha
@@ -142,7 +149,7 @@ export function devRunPlan(failures, onDev, tiers = ciTiers()) {
  */
 export function devResultUsable(dev, devSha, run, causes = []) {
   if (!dev || !["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
-  if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev, causes).partial) return false;
+  if ((dev.target ?? dev.commit) !== devSha || !comparable(verdictFailures(dev, causes))) return false;
   if (run.whole) return !dev.narrowed;
   if (!dev.narrowed) return !!run.tier && devVerdictCovers(dev, devSha, run, causes);
   return run.files.every((f) => (dev.narrowedFiles ?? []).includes(f));
@@ -161,7 +168,7 @@ export function devResultUsable(dev, devSha, run, causes = []) {
 export function devVerdictCovers(dev, devSha, run, causes = []) {
   if (!dev || dev.narrowed || dev.forcedFlake || !run.tier) return false;
   if (!["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
-  if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev, causes).partial) return false;
+  if ((dev.target ?? dev.commit) !== devSha || !comparable(verdictFailures(dev, causes))) return false;
   const ran = ciTiers().TIERS.indexOf(dev.ranTier ?? dev.tier);
   const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (run.tier));
   return ran >= 0 && needed >= 0 && ran >= needed;

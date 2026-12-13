@@ -13,6 +13,7 @@ import {
   brakeNotice,
   clearsBrakeNotice,
   devFindings,
+  devResultUsable,
   devRunPlan,
   flakeTopicFor,
   noticeKey,
@@ -1896,6 +1897,19 @@ describe("a job that failed outside any test (RISA-1624)", () => {
     expect(onTrunk.dev).toMatchObject([{ file: UNIT, message: `unhandled: ${ERROR}` }]);
     const passed = splitFailures(failures, onDev(), []);
     expect(passed).toMatchObject({ dev: [], branch: [], unknown: [{ file: UNIT }] });
+  });
+
+  it("a trunk run whose unnamed job failed in setup can't clear a branch failure", () => {
+    const setupOnTrunk = onDev({
+      kind: "file",
+      jobs: ["unit-1"],
+      unnamedJobs: ["unit-1"],
+      quarantineList: [],
+    });
+    const causes = [{ job: "unit-1", setup: "Set up job" }];
+    const plan = { tier: "unit", files: [UNIT], whole: false };
+    expect(devResultUsable(setupOnTrunk, DEV, plan, causes)).toBe(false);
+    expect(devResultUsable(onDev({ quarantineList: [] }), DEV, plan)).toBe(true);
   });
 
   it("blame exits infra when every unnamed job failed in its setup step", () => {
