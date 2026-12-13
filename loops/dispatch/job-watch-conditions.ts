@@ -14,7 +14,8 @@
 //              `(fixes-perf)` is met by `feat(fixes-perf): …` (RISA-3663). The log is read
 //              in pages that stay under the runner's OUT_CAP, newest first.
 //   ciMet      a requested run's verdict, else the trunk's own run's, else a completed
-//              run that isn't cancelled (its conclusion).
+//              run that is neither cancelled nor skipped (its conclusion), only once no
+//              run on the sha is still pending (RISA-2015).
 //   reviewMet  one plain call of the review script (no --wait, never --again): its exit
 //              and line, with a count in SEEN of the same "no review under way" line.
 import { spawn } from "node:child_process";
@@ -128,8 +129,10 @@ export async function commitMet(
 /**
  * `ci:<sha>`: a finished CI run for SHA. READERS are ci-runs.mjs's lookups bound to an
  * Io: `findVerdict` (a requested run), `findTrunkVerdict` (the trunk's own) and
- * `commitRuns` (every run on the commit). The result is the verdict, or a completed,
- * not cancelled run's conclusion; null while none is, or GitHub can't be read.
+ * `commitRuns` (every run on the commit). The result is the verdict, or the newest
+ * completed run's conclusion that is neither cancelled nor skipped (a skipped run says
+ * nothing of the commit's checks), and only when no run on the sha is still pending
+ * (RISA-2015); null while none is, while one is pending, or GitHub can't be read.
  */
 export function ciMet(
   sha: string,
@@ -151,8 +154,10 @@ export function ciMet(
   const trunk = findTrunkVerdict({ sha });
   if (trunk === null) return null;
   if (trunk.verdict) return verdictOf(trunk, "trunk run");
-  const run = (commitRuns(sha) ?? [])
-    .filter((r) => r.headSha === sha && r.status === "completed" && r.conclusion !== "cancelled")
+  const runs = (commitRuns(sha) ?? []).filter((r) => r.headSha === sha);
+  if (runs.some((r) => r.status !== "completed")) return null;
+  const run = runs
+    .filter((r) => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped")
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
   if (!run) return null;
   return `run ${run.conclusion || "completed"} on ${short(sha)}, no verdict${run.url ? ` ${run.url}` : ""}`;
