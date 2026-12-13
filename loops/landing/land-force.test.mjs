@@ -271,14 +271,13 @@ describe("landing/land.sh's --force and --no-review", () => {
       git("push", "-q", "origin", "prd/throwaway-x~1:refs/heads/prd/throwaway-x");
     });
 
-    it("refuses without --no-review, pushing nothing", () => {
-      const stale = remote();
-      const r = seam(["--force", "--by-user"], {}, { PR_HEAD_REMOTE: "1" });
+    // RISA-3669: without --no-review land pushes the tip for Codex to review (land.test.mjs
+    // has the re-review); with no verdict on the PR at all it then refuses on Codex's gate.
+    it("pushes the tip without --no-review, then refuses on Codex's missing verdict", () => {
+      const r = seam(["--force", "--by-user"], {}, { PR_HEAD_REMOTE: "1", RISA_LAND_HEAD_SLEEP: "0" });
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain(
-        `PR #7's head is ${stale.slice(0, 7)}, not prd/throwaway-x's local tip ${tip.slice(0, 7)}: push it`,
-      );
-      expect(remote()).toBe(stale);
+      expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
+      expect(remote()).toBe(tip);
     });
 
     it("pushes the tip under --no-review and lands, saying so in the report", () => {
