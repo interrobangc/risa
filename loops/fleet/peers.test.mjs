@@ -12,6 +12,7 @@ import { HOMES_FILE } from "./home.mjs";
 import { peersOf } from "./peers.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const PEERS = fileURLToPath(new URL("./peers.mjs", import.meta.url));
 const root = realpathSync(tempDir("peers-"));
@@ -249,7 +250,7 @@ describe("node peers.mjs --main", () => {
   const cli = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env) =>
     spawnSync("node", [PEERS, ...args], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+      env: childEnv({ PATH: process.env.PATH, HOME: process.env.HOME, ...env }),
     });
 
   it("prints one line per peer, and the warnings on stderr", () => {
@@ -280,7 +281,7 @@ describe("the backlog prompt's peer rule", () => {
     spawnSync("bash", [join(main, "loops/prompt.sh"), "backlog"], {
       cwd: main,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, RISA_CAPTAIN: "", ...env },
+      env: childEnv({ PATH: process.env.PATH, HOME: process.env.HOME, RISA_CAPTAIN: "", ...env }),
     });
 
   it("names a peer, its home, risa message, the inbox fallback and that its word isn't the user's", () => {
@@ -303,12 +304,12 @@ describe("the backlog prompt's peer rule", () => {
     const r = spawnSync("bash", [join(first, "loops/prompt.sh"), "backlog"], {
       cwd: first,
       encoding: "utf8",
-      env: {
+      env: childEnv({
         PATH: process.env.PATH,
         HOME: process.env.HOME,
         RISA_CAPTAIN: "",
         ...stored("prompt-store.json", [first, gamma]),
-      },
+      }),
     });
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers")) ?? "";

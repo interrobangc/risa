@@ -17,6 +17,7 @@ import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { tenderFacts } from "../fleet/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const SECRET = "sea-salt-secret";
 const HUB_HOST = "100.101.102.103";
@@ -63,14 +64,14 @@ function home(/** @type {Record<string, string | undefined>} */ over = {}) {
   const dir = testTempDir("db-drill-home-");
   return {
     dir,
-    env: {
+    env: childEnv({
       HOME: dir,
       PATH: process.env.PATH,
       RISA_MACHINE_CONFIG: "",
       RISA_MACHINE_NAME: MACHINE,
       RISA_HUB_URL: HUB,
       ...over,
-    },
+    }),
   };
 }
 
@@ -550,7 +551,7 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
     };
     // The test server stands for the hub's own: its tools reach it by the test URL's parts.
     const { database: _, ...server } = urlParts(SERVER);
-    const child = { env: { PATH: process.env.PATH, ...pgEnv({ ...server, database: "" }) } };
+    const child = { env: childEnv({ PATH: process.env.PATH, ...pgEnv({ ...server, database: "" }) }) };
     const hubDb = await freshHub(testTempDir("db-drill-pg-hub-"), SERVER);
     onTestFinished(hubDb.drop);
     const hubUrl = hubDb.url;

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const root = realpathSync(tempDir("prompt-blocked-wait-"));
 afterAll(() => removeTemp(root));
@@ -22,12 +23,12 @@ describe("the orchestrator's blocked-by-another-PRD bullet", () => {
     const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "orchestrator", "sample"], {
       cwd: main,
       encoding: "utf8",
-      env: {
+      env: childEnv({
         PATH: process.env.PATH,
         HOME: process.env.HOME,
         RISA_MACHINE_CONFIG: "",
         RISA_JOBS_DIR: join(root, "jobs"),
-      },
+      }),
     });
     expect(r.status, r.stderr).toBe(0);
     const bullet = r.stdout

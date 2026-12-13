@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbName, hubDbName, hubDbPid, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
+import { childEnv } from "./test-env.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
 function rig({
@@ -58,7 +59,7 @@ function rig({
     return { status: 0, out: "" };
   };
   const deps = {
-    env: { RISA_TEST_DB_PORT: "5999", RISA_TEST_DB_DIR: dir, PATH: "" },
+    env: childEnv({ RISA_TEST_DB_PORT: "5999", RISA_TEST_DB_DIR: dir, PATH: "" }),
     client,
     bin: () => (installed ? "/fake/pg/bin" : null),
     run,

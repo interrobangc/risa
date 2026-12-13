@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { scaledWait } from "./test-limits.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, sweep, tempDir, testTempDir } from "./test-temp.mjs";
+import { childEnv } from "./test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -114,14 +115,14 @@ describe("runGroup", () => {
       // spawnSync's default stdin pipe is a Unix socket pair.
       it(`in ${name}, with stdin a socket`, () => {
         const HOME = home();
-        const r = runGroup(cmd, args, { env: { PATH, HOME }, encoding: "utf8" });
+        const r = runGroup(cmd, args, { env: childEnv({ PATH, HOME }), encoding: "utf8" });
         expect(r.stdout).toBe(`${PATH}\n`);
         expect(existsSync(join(HOME, "marker"))).toBe(false);
       });
 
     it("keeps a caller's SHLVL", () => {
       const r = runGroup("printenv", ["SHLVL"], {
-        env: { PATH, HOME: home(), SHLVL: "7" },
+        env: childEnv({ PATH, HOME: home(), SHLVL: "7" }),
         encoding: "utf8",
       });
       expect(r.stdout).toBe("7\n");

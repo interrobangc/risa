@@ -170,3 +170,51 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   else if (main) out.RISA_MAIN = main;
   return out;
 }
+
+/**
+ * The keys a child env built from scratch takes from the tests' own (hermeticEnv's `home`):
+ * without them the child's git reads HOME's gitconfig (on macOS a guessed identity, so a
+ * test passes locally and fails on CI) and a send from it reaches the real ~/.risa
+ * (RISA-3696, RISA-3607).
+ */
+export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TEST_HOME"];
+
+/**
+ * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
+ * env, test-setup.mjs) and no hub (RISA_HUB_URL empty) unless NAMED sets its own. Throws when
+ * FROM lacks a CHILD_KEYS key: the test setup never ran.
+ * @param {Record<string, string | undefined>} named
+ * @param {Record<string, string | undefined>} [from]
+ * @returns {Record<string, string | undefined>}
+ */
+export function childEnv(named, from = process.env) {
+  const missing = CHILD_KEYS.filter((name) => !from[name]);
+  if (missing.length)
+    throw new Error(`childEnv: the tests' env has no ${missing.join(", ")} (test-setup.mjs)`);
+  /** @type {Record<string, string | undefined>} */
+  const out = { RISA_HUB_URL: "" };
+  for (const name of CHILD_KEYS) out[name] = from[name];
+  return { ...out, ...named };
+}
+
+/**
+ * The lines of SOURCE (a test file's text) where an `env:` object literal builds a child env
+ * from scratch: it names PATH and starts with no spread of another env. Such an env skips
+ * the hermetic keys (CHILD_KEYS); childEnv or hermeticEnv carries them.
+ * @param {string} source
+ * @returns {number[]}
+ */
+export function scratchEnvLines(source) {
+  const lines = [];
+  const open = /\benv:\s*\{/g;
+  for (let m = open.exec(source); m; m = open.exec(source)) {
+    let i = m.index + m[0].length;
+    for (let depth = 1; i < source.length && depth; i++)
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}") depth--;
+    const body = source.slice(m.index + m[0].length, i - 1);
+    if (/^\s*\.\.\./.test(body) || !/(^|[\s,{])PATH\s*([:,]|$)/.test(body)) continue;
+    lines.push(source.slice(0, m.index).split("\n").length);
+  }
+  return lines;
+}

@@ -29,6 +29,7 @@ import {
 } from "./live-backend.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -273,7 +274,7 @@ describe("without node_modules", () => {
       console.log(JSON.stringify(got));`;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
       cwd: bare,
-      env: { PATH: process.env.PATH ?? "", HOME: bare },
+      env: childEnv({ PATH: process.env.PATH ?? "", HOME: bare }),
       encoding: "utf8",
     });
     expect(r.stderr).toBe("");

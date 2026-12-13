@@ -12,6 +12,7 @@ import { loadConfig } from "../config/config.mjs";
 import { writeMarker } from "./lander-store.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const FAKE_BACKLOG = `const [, , a, b, topic] = process.argv;
@@ -54,13 +55,13 @@ function prompt(mode) {
   const r = runGroup("bash", [join(main, "loops/prompt.sh"), "orchestrator", "T", "--auto"], {
     cwd: main,
     encoding: "utf8",
-    env: {
+    env: childEnv({
       PATH: process.env.PATH,
       HOME: home,
       RISA_MACHINE_CONFIG: "",
       RISA_TOOL_DIR: TOOL_DIR,
       FAKE_PRD_SHOW: mode,
-    },
+    }),
   });
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
