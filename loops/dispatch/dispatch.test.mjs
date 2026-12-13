@@ -45,6 +45,7 @@ import {
   T0,
   until,
 } from "./dispatch-fixture.mjs";
+import { parse } from "./main.ts";
 
 useDispatchRepo();
 
@@ -383,21 +384,32 @@ describe("the load gate and the rules through a tick", () => {
     }
   });
 
-  it("starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)", () => {
+  // The wave minimum's cases, one tick chain each: a node start per tick is slow on a
+  // CI runner, and one case holding them all passed 20 s there (RISA-2896, RISA-2897).
+  it("a fixes topic below the wave minimum doesn't hold back the next topic (RISA-1658)", () => {
     setRows([
       { topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 },
       { topic: "b", state: "planned" },
     ]);
     expect(result().pick).toMatchObject({ action: "start", topic: "b" });
     expect(calls("new")).toEqual(["prd b"]);
-    rmSync(join(state, "new.calls"));
+  });
+
+  it("the wave minimum is 3 by default, or RISA_FIXES_MIN (RISA-1658)", () => {
     setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
     const two = result(undefined, { RISA_FIXES_MIN: "2" });
     expect(two).toMatchObject({ pick: { action: "none" }, caps: { fixesMin: 2 } });
     expect(passed(two)).toEqual(["fixes-a"]);
-    expect(result()).toMatchObject({ pick: { action: "none" }, caps: { fixesMin: 3 } });
-    expect(calls("new")).toEqual([]);
-    // --wave-min, read every tick, wins over RISA_FIXES_MIN; default clears it.
+    expect(dry()).toMatchObject({ pick: { action: "none" }, caps: { fixesMin: 3 } });
+    expect(result(undefined, { RISA_FIXES_MIN: "1" }).pick).toMatchObject({
+      action: "start",
+      topic: "fixes-a",
+    });
+    expect(calls("new")).toEqual(["prd fixes-a"]);
+  });
+
+  it("--wave-min, read every tick, wins over RISA_FIXES_MIN; default clears it (RISA-1658)", () => {
+    setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
     ok(["--wave-min", "1"]);
     expect(readFileSync(join(loops, ".wave-min"), "utf8")).toBe("1\n");
     expect(dry({ RISA_FIXES_MIN: "2" })).toMatchObject({
@@ -406,12 +418,11 @@ describe("the load gate and the rules through a tick", () => {
     });
     ok(["--wave-min", "default"]);
     expect(existsSync(join(loops, ".wave-min"))).toBe(false);
-    for (const bad of ["0", "100", "two", ""]) expect(dispatch(["--wave-min", bad]).status).toBe(2);
-    expect(result(undefined, { RISA_FIXES_MIN: "1" }).pick).toMatchObject({
-      action: "start",
-      topic: "fixes-a",
-    });
-    expect(calls("new")).toEqual(["prd fixes-a"]);
+  });
+
+  it("--wave-min takes 1 to 99 or default, nothing else (RISA-1658)", () => {
+    for (const good of ["1", "99", "default"]) expect(parse(["--wave-min", good]).waveMin).toBe(good);
+    for (const bad of ["0", "100", "two", ""]) expect(() => parse(["--wave-min", bad])).toThrow();
   });
 
   it("--wave-go starts one wave below the wave minimum, logged with who and why, and is spent (RISA-1658)", () => {
