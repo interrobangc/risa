@@ -86,6 +86,15 @@ describe("loadGate", () => {
   });
 });
 
+describe("the light lane's threshold (RISA-3331)", () => {
+  it("scales with the cores: a 10-core machine at 29.7 holds a quick check that a flat 30 let start", () => {
+    const env = { RISA_LOAD_LANE: "light" };
+    expect(loadGate({ load: 29.7, cores: 10, env })).toMatchObject({ busy: true, threshold: 20 });
+    expect(loadGate({ load: 29.7, cores: 16, env })).toMatchObject({ busy: false, threshold: 32 });
+    expect(loadGate({ load: 9, cores: 4, env })).toMatchObject({ busy: true, threshold: 8 });
+  });
+});
+
 describe("a small check (RISA-2714)", () => {
   const env = { RISA_LOAD_LANE: "light" };
   it("over the threshold, a check estimated under the bound passes at once; a large one waits", () => {

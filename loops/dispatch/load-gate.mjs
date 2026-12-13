@@ -1,6 +1,7 @@
 // The load gate: is the machine too busy to start more work? Busy is the
 // 5-minute load above RISA_LOAD_BUSY (default twice the core count, or
-// LIGHT_BUSY with RISA_LOAD_LANE=light: quick and slice checks, slice starts);
+// LIGHT_BUSY_PER_CORE times it with RISA_LOAD_LANE=light: quick and slice checks,
+// slice starts);
 // RISA_LOAD_GATE=off is never busy, and a load that can't be read isn't
 // busy either. A check (check-run.sh, inside its lease) and a slice worktree's
 // creation (commands/new.sh) wait while it's busy, for at most RISA_LOAD_WAIT
@@ -41,8 +42,13 @@ import { isMain } from "../shared/is-main.mjs";
  */
 export const TABLE_FILE = "ci/test-times.json";
 
-/** The load quick and slice checks and slice starts wait above: they are short. */
-export const LIGHT_BUSY = 30;
+/**
+ * The load per core quick and slice checks and slice starts wait above (RISA-3331): once a
+ * flat 30, whatever the cores, so a 10-core machine started a check at 29.7 that ended at
+ * 51.6, and ~0.5 s tests crossed Vitest's 5 s limit. Twice the cores (20 on 10) starts it
+ * where the rise a check adds (about 22 there) ends near 42, short tests still under it.
+ */
+export const LIGHT_BUSY_PER_CORE = 2;
 
 /** A check whose test files' seconds (ci/test-times.json) sum to at most this passes at once. */
 export const SMALL_CHECK_SECS = 60;
@@ -60,7 +66,7 @@ const positive = (s) =>
 export function loadGate({ load, cores, env = {}, estimate = null }) {
   const off = env.RISA_LOAD_GATE === "off";
   const set = positive(env.RISA_LOAD_BUSY);
-  const threshold = set ?? (env.RISA_LOAD_LANE === "light" ? LIGHT_BUSY : 2 * cores);
+  const threshold = set ?? (env.RISA_LOAD_LANE === "light" ? LIGHT_BUSY_PER_CORE * cores : 2 * cores);
   const readable = typeof load === "number" && Number.isFinite(load);
   const known = typeof estimate === "number" && Number.isFinite(estimate) && estimate >= 0;
   const expect = positive(env.RISA_LOAD_CHECK_EXPECT);
@@ -427,7 +433,7 @@ export function sayGate(g, env = {}) {
   const wait = positive(env.RISA_LOAD_WAIT) ?? 600;
   const waiting = g.setting
     ? "checks and slice starts wait"
-    : `full checks wait (quick checks and slices above ${LIGHT_BUSY})`;
+    : `full checks wait (quick checks and slices above ${fmt(LIGHT_BUSY_PER_CORE * g.cores)})`;
   if (g.small && g.load !== null && g.load > g.threshold)
     return `load gate: 5-minute load ${fmt(g.load)} over ${against}, but ${g.estimate === null ? `the check takes about ${fmt(g.expect)}s` : `the check's tests take about ${fmt(g.estimate)}s`}: no wait`;
   return g.busy

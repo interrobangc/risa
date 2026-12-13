@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -348,5 +348,46 @@ describe("check signals", () => {
     );
     expect(r.status).toBe(0);
     expect(`${r.stdout}${r.stderr}`).toBe("");
+  });
+});
+
+describe("a failed full check's record (RISA-2173)", () => {
+  it("lists the files its Vitest runs name as failing, and the load at start and end", () => {
+    const dir = testTempDir("check-times-full");
+    expect(runGroup("git", ["init", "-q", "-b", "prd/alpha", dir], { limit: 30 }).status).toBe(0);
+    const log = join(dir, "check-times.log");
+    const load = join(dir, "load");
+    writeFileSync(load, "30 31.5 29\n");
+    // Two Vitest runs (the hook's tiers), so no one summary adds up: what a full check prints.
+    const printed = join(dir, "out");
+    writeFileSync(
+      printed,
+      " FAIL  |unit| loops/a.test.mjs > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
+        " FAIL  |tooling| loops/b.test.mjs > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
+    );
+    const script = fileURLToPath(new URL("./check-run.sh", import.meta.url));
+    const r = runGroup("bash", [script, "full", "wave", "--", "sh", "-c", `cat "${printed}"; exit 1`], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...process.env,
+        RISA_CHECK_LOG: log,
+        RISA_LOAD_FILE: load,
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_POLL: "0.02",
+        RISA_CHECK_BUDGET_LOAD: "1",
+        RISA_SIGNAL: "off",
+      },
+    });
+    expect(r.status).toBe(1);
+    const run = parseLog(readFileSync(log, "utf8")).runs.at(-1);
+    expect(run).toMatchObject({
+      mode: "full",
+      exit: 1,
+      failedFiles: ["loops/a.test.mjs", "loops/b.test.mjs"],
+    });
+    expect(run.loadStart).not.toBeNull();
+    expect(run.loadEnd).not.toBeNull();
   });
 });
