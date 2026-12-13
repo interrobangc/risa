@@ -312,6 +312,26 @@ describe("the hook in a moved checkout", () => {
     });
   });
 
+  it("says a job record that won't parse, and still shows the mail", async () => {
+    record("prd-tarts", "prd");
+    const jobs = join(main, ".loops", ".jobs");
+    mkdirSync(jobs);
+    writeFileSync(join(jobs, "oven.json"), "{ torn");
+    const wake = {
+      from: { project, machine: "alpha", session: null },
+      to: "prd-tarts",
+      text: "the oven is done",
+      sentAt: new Date().toISOString(),
+      storeId: "wait:oven:0a1b",
+      via: "wait",
+    };
+    await fileRecords("prd-tarts", localRecord(sessionMailbox(main, "prd-tarts", {}), wake));
+    await note();
+    const said = stderr();
+    expect(turn("prd-tarts", undefined, { RISA_JOBS_DIR: "" })).not.toBeNull();
+    expect(said()).toEqual([expect.stringMatching(/^context: the job record oven wasn't read: /)]);
+  });
+
   it("gives the coordinator a report the tender held once its window is over", async () => {
     record("coordinator", "coordinator");
     record("tender", "tender");

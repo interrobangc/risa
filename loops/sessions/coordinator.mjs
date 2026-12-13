@@ -55,7 +55,9 @@ export function lastResume(log) {
   let text;
   try {
     text = readFileSync(log, "utf8");
-  } catch {
+  } catch (e) {
+    const err = /** @type {NodeJS.ErrnoException} */ (e);
+    if (err.code !== "ENOENT") console.error(`coordinator: ${log} wasn't read: ${err.message}`);
     return null; // no log: no resume
   }
   let at = null;
@@ -105,7 +107,8 @@ function sessionsIn(/** @type {string} */ dir) {
       kind: record.kind,
       live: recordLive(record, { now }),
     }));
-  } catch {
+  } catch (e) {
+    console.error(`coordinator: the sessions in ${dir} weren't read: ${/** @type {Error} */ (e).message}`);
     return []; // an unreadable sessions folder: none live
   }
 }

@@ -181,6 +181,7 @@ const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
   try {
     return loadConfig({ env }).config;
   } catch {
+    // fallback: a config that doesn't load leaves the default limits; other commands report it
     return null;
   }
 };
@@ -226,6 +227,7 @@ export function sizeFromTranscript(text, { agent = false } = {}) {
     try {
       row = JSON.parse(lines[i]);
     } catch {
+      // fallback: a torn or foreign line of the transcript
       continue;
     }
     if (row?.type !== "assistant" || (!agent && row.isSidechain)) continue;
@@ -411,7 +413,7 @@ function planSaveStep(topic, store, what) {
   try {
     branch = branchKinds().branch("plan", topic);
   } catch {
-    /* no project config here: the default form */
+    // fallback: no project config here: the default form
   }
   return `commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan${what}`;
 }
@@ -671,7 +673,8 @@ function sizeDecision(
 const readJson = (/** @type {string} */ file) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") say(`${file} wasn't read`, e);
     return null;
   }
 };
@@ -690,7 +693,7 @@ export function updateRecord(/** @type {string} */ file, /** @type {(r: any) => 
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmdirSync(lock);
       } catch {
-        /* its holder just let go */
+        // fallback: its holder just let go
       }
       if (Date.now() > deadline) throw new Error(`${file} is locked`, { cause: e });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
@@ -817,21 +820,26 @@ function localWaitOf(main, env) {
   let rules;
   try {
     rules = require("../dispatch/job-watch-rules.mjs");
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "MODULE_NOT_FOUND")
+      say("the job watch rules weren't loaded", e);
     return noWait;
   }
   const dir = env.RISA_JOBS_DIR ? resolve(env.RISA_JOBS_DIR) : join(main, ".loops", ".jobs");
   const read = (/** @type {string} */ id) => {
     try {
       return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
-    } catch {
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+        say(`the job record ${id} wasn't read`, e);
       return null;
     }
   };
   return (m) => {
     try {
       return rules.waitMessage(m, read);
-    } catch {
+    } catch (e) {
+      say(`whether ${m?.id} is a wait's isn't known`, e);
       return false;
     }
   };
@@ -995,7 +1003,8 @@ function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */
   let mod;
   try {
     mod = require("./coordinator-live.mjs");
-  } catch {
+  } catch (e) {
+    say("whether a coordinator is live isn't known", e);
     return false;
   }
   return mod.coordinatorLiveIn(sessions, now);
@@ -1019,7 +1028,8 @@ function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now)
     return tenderLive({
       sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
     });
-  } catch {
+  } catch (e) {
+    say("whether a tender is live isn't known", e);
     return false;
   }
 }
@@ -1395,8 +1405,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   if (!pid) return quiet;
   try {
     recordHeartbeat(input, env, now, session);
-  } catch {
-    /* the heartbeat never hurts the size watch */
+  } catch (e) {
+    say("the heartbeat wasn't recorded", e); // it never hurts the size watch
   }
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
@@ -1406,8 +1416,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
       const { runSubagentHandoff } = require("./slice-handoff.mjs");
       runSubagentHandoff(input, session, name, sessions, now);
     }
-  } catch {
-    /* the hand-off never hurts the size watch */
+  } catch (e) {
+    say("the slice hand-off wasn't written", e); // it never hurts the size watch
   }
   // Only a finished call is sized; the other events are the heartbeat's alone.
   const c = claudeInput(input);
@@ -1448,6 +1458,7 @@ function killDenial(raw) {
     if (input?.hook_event_name !== "PreToolUse" || input?.tool_name !== "Bash") return "";
     command = input?.tool_input?.command;
   } catch {
+    // fallback: not this hook's payload: nothing to guard
     return "";
   }
   if (typeof command !== "string") return "";
@@ -1576,6 +1587,7 @@ export function storeTopic(topic, env = process.env) {
     );
     return home === "store";
   } catch {
+    // fallback: no setting, scripts or fetched copy: a repo topic's words
     return false;
   }
 }
@@ -1650,7 +1662,8 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
     }
     const line = handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
     return line ? { at, line } : null;
-  } catch {
+  } catch (e) {
+    say("the account swap's hand-off line wasn't made", e);
     return null;
   }
 }
@@ -1741,7 +1754,7 @@ function cli(/** @type {string[]} */ args) {
         stdio: ["ignore", "pipe", "ignore"],
       }).trim();
     } catch {
-      /* not in a repo: nothing to refuse on */
+      // fallback: not in a repo: nothing to refuse on
     }
     if (branchKinds().is(branch, "slice")) {
       console.error("context --keep is the orchestrator's: a loop hands off instead");
@@ -1769,8 +1782,8 @@ if (isMain(import.meta.url)) {
     try {
       const out = runHook(readFileSync(0, "utf8"));
       if (out) process.stdout.write(out);
-    } catch {
-      /* swallowed */
+    } catch (e) {
+      say("the hook failed", e);
     }
     process.exit(0);
   }
