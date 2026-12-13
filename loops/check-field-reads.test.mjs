@@ -16,7 +16,7 @@ const PLAN =
 const check = (/** @type {string} */ mode) => {
   const tmp = testTempDir("check-field-reads-");
   const repo = join(tmp, "repo");
-  copyBacklog(repo, { roots: ["loops/check-plan-format.mjs"] });
+  copyBacklog(repo, { roots: ["loops/check-plan-format.ts"] });
   makeRepo(repo, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN, "loops/a.test.mjs": "" } });
   const cfg = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
   Object.assign(cfg.commands, { staticCheck: "true", testFile: "echo test file:" });

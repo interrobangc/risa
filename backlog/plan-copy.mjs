@@ -5,7 +5,7 @@
 // paths to the repo's `info/exclude` (once), and records the base: one line per kind,
 // `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A line may
 // add a third field, the blob of the same text as Prettier formats it (`reformat`, which
-// the check runs: loops/check-plan-format.mjs, RISA-1343): a copy that is either is
+// the check runs: loops/check-plan-format.ts, RISA-1343): a copy that is either is
 // saved. A local copy that differs from its base and from the store's current copy is
 // unsaved (one equal to the store's copy is saved whatever its base, RISA-1371): `pull`
 // refuses over it, `status` names it, `save` writes it (one store commit, through the
