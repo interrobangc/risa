@@ -639,7 +639,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
 });
 
 describe("a relink's autostart job (RISA-1785)", () => {
-  it("reports a pin-following job current and reinstalls nothing; reinstalls an old --no-pin job on another release", async () => {
+  it("reports a pin-following job of a pinned project current and reinstalls nothing; reinstalls an old --no-pin job on another release, and a pin-following one of an unpinned project", async () => {
     const dir = tempDir("install-autostart-");
     try {
       const agents = join(dir, "agents");
@@ -655,6 +655,8 @@ describe("a relink's autostart job (RISA-1785)", () => {
         RISA_LAUNCHCTL: join(dir, "no-launchctl"),
       };
       const main = join(dir, "main");
+      mkdirSync(join(main, ".git"), { recursive: true });
+      writeFileSync(join(main, "risa.json"), JSON.stringify({ risaVersion: "0.5.0" }));
       const file = join(agents, `${LABEL}.plist`);
       /** @type {string[][]} */
       const runs = [];
@@ -672,7 +674,13 @@ describe("a relink's autostart job (RISA-1785)", () => {
         job.replace("<string>watchdog</string>", "<string>--no-pin</string>\n    <string>watchdog</string>"),
       );
       expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=reinstalled ${main}`);
-      expect(runs).toEqual([[join(HERE, "loops", "dispatch", "autostart.ts"), "install", "--main", main]]);
+      const reinstall = [join(HERE, "loops", "dispatch", "autostart.ts"), "install", "--main", main];
+      expect(runs).toEqual([reinstall]);
+      // A project with no pin: the launcher runs its own, older release, so it is reinstalled.
+      writeFileSync(file, job);
+      writeFileSync(join(main, "risa.json"), "{}");
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=reinstalled ${main}`);
+      expect(runs).toEqual([reinstall, reinstall]);
     } finally {
       removeTemp(dir);
     }
