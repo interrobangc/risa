@@ -272,8 +272,8 @@ if (a[0] === "--bg") {
       chmodSync(claude, 0o755);
       // The settings files a headless start reads (the fixture copies only scripts).
       const here = new URL("..", import.meta.url).pathname;
-      for (const f of readdirSync(here).filter((f) => f.endsWith(".json")))
-        copyFileSync(join(here, f), scripts(f));
+      const settings = readdirSync(here).filter((f) => f.endsWith(".json"));
+      for (const f of settings) copyFileSync(join(here, f), scripts(f));
       const machine = join(root, "machine-slot.json");
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
       git(main, "worktree", "add", "-q", "-b", "slice/w/2", dir, "prd/w");
