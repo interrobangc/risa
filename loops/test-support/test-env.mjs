@@ -193,8 +193,10 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
 
 /**
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
- * env, test-setup.mjs) and no hub (RISA_HUB_URL empty) unless NAMED sets its own. Throws when
- * FROM lacks a CHILD_KEYS key: the test setup never ran.
+ * env, test-setup.mjs) and no hub (RISA_HUB_URL empty) unless NAMED sets its own. With no HOME
+ * of its own in NAMED it takes FROM's inbox store too, so the child never lists or clones into
+ * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. Throws
+ * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
  * @returns {Record<string, string | undefined>}
@@ -206,6 +208,7 @@ export function childEnv(named, from = process.env) {
   /** @type {Record<string, string | undefined>} */
   const out = { RISA_HUB_URL: "" };
   for (const name of CHILD_KEYS) out[name] = from[name];
+  if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };
 }
 

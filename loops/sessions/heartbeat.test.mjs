@@ -690,14 +690,15 @@ describe("standing sessions tag their Claude ids", () => {
   afterAll(() => {
     for (const r of roots) removeTemp(r);
   });
-  const env = (name, extra = {}) => ({
-    PATH: process.env.PATH,
-    RISA_SESSIONS_DIR: sessions,
-    RISA_SESSION_NAME: name,
-    RISA_SESSION_PID: String(PID),
-    RISA_RUN_LOG: log,
-    ...extra,
-  });
+  const env = (name, extra = {}) =>
+    childEnv({
+      PATH: process.env.PATH,
+      RISA_SESSIONS_DIR: sessions,
+      RISA_SESSION_NAME: name,
+      RISA_SESSION_PID: String(PID),
+      RISA_RUN_LOG: log,
+      ...extra,
+    });
   const call = (id, extra = {}) => ({
     hook_event_name: "PreToolUse",
     session_id: id,
