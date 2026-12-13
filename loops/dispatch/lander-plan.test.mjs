@@ -761,7 +761,7 @@ describe("the markers", () => {
 
 describe("the context map", () => {
   it("passes its check with the three modules in the tree", () => {
-    const r = runGroup(process.execPath, [join(HERE, "..", "context-map.mjs"), "--check"], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "context-map.ts"), "--check"], {
       cwd: join(HERE, "..", ".."),
       encoding: "utf8",
       limit: 60,

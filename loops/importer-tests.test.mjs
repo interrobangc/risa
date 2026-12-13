@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { boundNamed, cappedImporters, importerTests } from "./importer-tests.mjs";
+import { boundNamed, cappedImporters, importerTests } from "./importer-tests.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
-const CLI = join(import.meta.dirname, "importer-tests.mjs");
+const CLI = join(import.meta.dirname, "importer-tests.ts");
 
 const TESTS = [
   { file: "loops/dispatch.test.mjs", text: 'import { tick } from "./dispatch.mjs";\n' },

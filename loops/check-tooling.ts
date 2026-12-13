@@ -23,7 +23,7 @@
 // With --diff BASE (check-hook.sh, after a slice's Check field that is a command, as
 // `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
 // tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
-// changed module's importers (one hop, importer-tests.mjs), a changed script's tests
+// changed module's importers (one hop, importer-tests.ts), a changed script's tests
 // (check-plan.ts's runsScript), the
 // guard tests listing a changed file's folder (a prompt's Markdown: those alone); other Markdown none; a root config or lint-rule file
 // (CONFIG_FILES, RISA-2396) its readers (CONFIG_CAP at most, whatever else the diff picks,
@@ -71,16 +71,16 @@ import {
   runsScript,
   startsCommand,
 } from "./check-plan.ts";
-import { isPromptText } from "./package-diff.mjs";
+import { isPromptText } from "./package-diff.ts";
 import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
-import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
+import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
-import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
+import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.ts";
 import { testLoad } from "./test-support/test-limits.mjs";
 import { LEASE_SH, PROGRESS, streamed, takeLease, unhandledError, vitestTimeouts } from "./tooling-run.ts";
-import type { Moves } from "./importer-tests.mjs";
-import type { PrdChange } from "./prd-commands.mjs";
+import type { Moves } from "./importer-tests.ts";
+import type { PrdChange } from "./prd-commands.ts";
 
 export {
   commandFiles,
@@ -89,7 +89,7 @@ export {
   namesCommand,
   optionChange,
   usageChange,
-} from "./prd-commands.mjs";
+} from "./prd-commands.ts";
 export { unhandledError } from "./tooling-run.ts";
 
 type SourceFile = { file: string; text: string };
@@ -146,23 +146,23 @@ const configTests = (f: string, tests: SourceFile[], modules: SourceFile[]) => [
 /**
  * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
  * files to narrow its tooling step to: each changed test file; a changed module's
- * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript); a changed route table or
+ * importers (one hop, importer-tests.ts); a changed script's tests (runsScript); a changed route table or
  * lookup (ROUTE_FILES) its importers' tests and every test starting a command by the front
  * door (check-plan.ts's startsCommand, RISA-1940); the
  * help-text module (USAGE_TS) its importers' tests and, changed only in its usage text
- * (`usage`, prd-commands.mjs's usageChange), the tests prdTests picks for those help
+ * (`usage`, prd-commands.ts's usageChange), the tests prdTests picks for those help
  * lines, else every test starting a command; a command file in `help` (its options or usage
- * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
+ * lines changed, prd-commands.ts's repoOptionChanges) the help tests reading its text
  * too (check-plan.ts's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
- * RISA-2405); a prompt's words (package-diff.mjs's isPromptText, RISA-2659) the guard tests
+ * RISA-2405); a prompt's words (package-diff.ts's isPromptText, RISA-2659) the guard tests
  * alone; docs (other Markdown and docs/context-map.json, isDocsFile, RISA-2444) none: the
  * static step's context check reads the map. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
- * file): the whole tooling tests run. A move (`moves`, importer-tests.mjs, RISA-2572): a pure
+ * file): the whole tooling tests run. A move (`moves`, importer-tests.ts, RISA-2572): a pure
  * move's old path and the files that only follow it (not a test) place nothing, so a
  * move reaches only the moved file's own tests and its importers'. A config file
  * (CONFIG_FILES, RISA-2396): its readers (configTests; its own test, as

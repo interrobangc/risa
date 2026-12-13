@@ -5,7 +5,7 @@
 // Help that changes changes here; loops/commands/prd-help.test.mjs holds the short list to the
 // route table (a summary per route) and every line of the text to the list or some
 // command's lines, and
-// prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
+// prd-commands.ts reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
 // `risa help` is a ts command (commands/routes.ts): the front door calls `help` here, through

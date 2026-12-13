@@ -1,5 +1,5 @@
 // context-report.ts: the imports that cross contexts (RISA-1901), read from the map
-// in docs/context-map.json (loops/context-map.mjs). Each mapped .mjs or .ts module (and
+// in docs/context-map.json (loops/context-map.ts). Each mapped .mjs or .ts module (and
 // each in a folder entry: backlog/, ci/, release/, types/) has its relative imports resolved
 // and both ends given their context; an import between two contexts is a crossing,
 // one into `shared` is not, and one leaving `shared` is listed on its own and judged
@@ -25,8 +25,8 @@ import {
   loadMap,
   mapProblems,
   moduleFiles,
-} from "../context-map.mjs";
-import type { ContextMap } from "../context-map.mjs";
+} from "../context-map.ts";
+import type { ContextMap } from "../context-map.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 

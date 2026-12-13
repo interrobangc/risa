@@ -12,7 +12,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
   // The slice changes src/wide.mjs, whose own test and four others reach it (w4 through
   // src/wmid.mjs), past a bound of 2, and src/narrow.mjs, which n1 imports and n2 reaches
   // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs, slice 3 src/mod.mjs,
-  // which its own test and 20 others import. The repo's loops/importer-tests.mjs runs the
+  // which its own test and 20 others import. The repo's loops/importer-tests.ts runs the
   // real module, made to fail on $STUB_FAIL's read: `moves` hands it a ref git can't read,
   // `bound` a cap it refuses.
   const MOVED = Array.from({ length: 20 }, (_, i) => `src/m${String(i).padStart(2, "0")}.test.mjs`);
@@ -21,7 +21,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "# T plan\n\n## Slice 1: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 2: two modules and a move\n\nStack: no · Reads: a · Tests: unit\n";
   const WRAPPER = [
-    'export * from "./importer-tests.real.mjs";',
+    'export * from "./importer-tests.real.ts";',
     'import { spawnSync } from "node:child_process";',
     'import { readFileSync } from "node:fs";',
     'import { isMain } from "./shared/is-main.mjs";',
@@ -33,7 +33,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     '    const at = args.indexOf(mode === "bound" ? "--cap" : "--moves");',
     '    args[at + 1] = mode === "bound" ? "x" : "no-such-ref";',
     "  }",
-    '  const real = new URL("./importer-tests.real.mjs", import.meta.url).pathname;',
+    '  const real = new URL("./importer-tests.real.ts", import.meta.url).pathname;',
     '  const r = spawnSync(process.execPath, [real, ...args], { input: readFileSync(0), stdio: ["pipe", "inherit", "inherit"] });',
     "  process.exit(r.status ?? 1);",
     "}",
@@ -94,8 +94,8 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
       affectedTests: "sh related.sh vitest related --run",
     });
     writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
-    const real = join(dir, "loops/importer-tests.mjs");
-    writeFileSync(join(dir, "loops/importer-tests.real.mjs"), readFileSync(real, "utf8"));
+    const real = join(dir, "loops/importer-tests.ts");
+    writeFileSync(join(dir, "loops/importer-tests.real.ts"), readFileSync(real, "utf8"));
     writeFileSync(real, WRAPPER);
     git("add", "-A");
     git("commit", "-qm", "config");
@@ -137,9 +137,9 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     )
       .filter((f) => f.includes(".test."))
       .sort();
-  // The hook's stderr lines naming importer-tests.mjs: its word on a failed read.
+  // The hook's stderr lines naming importer-tests.ts: its word on a failed read.
   const why = (/** @type {string} */ err) =>
-    err.split("\n").filter((l) => named(l).includes("importer-tests.mjs"));
+    err.split("\n").filter((l) => named(l).includes("importer-tests.ts"));
 
   // A case runs the hook once, a run being 2 s and more on a busy machine (RISA-3773).
   it.each([
