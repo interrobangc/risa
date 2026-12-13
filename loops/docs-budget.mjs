@@ -11,7 +11,7 @@
 // grows past its budget (or a doc with none) and for a doc already over it that the
 // branch didn't grow, exit 0 either way (RISA-2885); exit 2, with a line, when git
 // can't read the refs. The budgets are the
-// branch's own when its loops/docs-budget.mjs exports them (a branch may raise one).
+// branch's own when its loops/docs-budget.ts (else .mjs) exports them (a branch may raise one).
 //   node loops/docs-budget.mjs land <trunk> --head <ref> --repo <dir>
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -99,7 +99,11 @@ const sizeAt = (/** @type {string} */ repo, /** @type {string} */ ref, /** @type
   return Number(git(repo, ["cat-file", "-s", `${ref}:${path}`]));
 };
 
-/** The budgets at HEAD: its loops/docs-budget.ts's BUDGETS, else its .mjs's, else this script's. */
+/**
+ * The budgets at HEAD: its loops/docs-budget.ts's BUDGETS when it has one (there the .mjs
+ * is a door importing its neighbours, RISA-3795), else its loops/docs-budget.mjs's, else
+ * this script's. The file is imported from a lone copy, so it must import only node: modules.
+ */
 const budgetsAt = async (/** @type {string} */ repo, /** @type {string} */ head) => {
   const ext = ["ts", "mjs"].find((e) => sizeAt(repo, head, `loops/docs-budget.${e}`));
   if (!ext) return BUDGETS;

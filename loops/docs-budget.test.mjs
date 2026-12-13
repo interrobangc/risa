@@ -151,22 +151,26 @@ describe("docs-budget.mjs land", () => {
   it("takes the head's own budgets, so a branch may raise one and grow the doc", () => {
     const repo = overRepo();
     const raised = { ...BUDGETS, "hub.md": BUDGETS["hub.md"] + 100 };
-    const hub = { "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50) };
-    branch(repo, "raises-mjs", {
+    branch(repo, "raises", {
       "loops/docs-budget.mjs": `export const BUDGETS = ${JSON.stringify(raised)};\n`,
-      ...hub,
+      "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50),
     });
-    // A head whose .mjs is a door to the .ts: the door can't load from a lone copy (RISA-3771).
-    branch(repo, "raises-ts", {
+    const r = land(repo, "raises");
+    expect(r.status).toBe(0);
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
+  });
+
+  it("takes the head's docs-budget.ts when its .mjs is a door importing neighbours (RISA-3795)", () => {
+    const repo = overRepo();
+    const raised = { ...BUDGETS, "hub.md": BUDGETS["hub.md"] + 100 };
+    branch(repo, "door", {
+      "loops/docs-budget.mjs": `import { isMain } from "./shared/is-main.mjs";\nexport const BUDGETS = {};\n`,
       "loops/docs-budget.ts": `export const BUDGETS: Record<string, number> = ${JSON.stringify(raised)};\n`,
-      "loops/docs-budget.mjs": 'export const { BUDGETS } = await import("./docs-budget.ts");\n',
-      ...hub,
+      "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50),
     });
-    for (const head of ["raises-mjs", "raises-ts"]) {
-      const r = land(repo, head);
-      expect(r.status).toBe(0);
-      expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
-    }
+    const r = land(repo, "door");
+    expect(r.status).toBe(0);
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
   });
 
   it("exits 2 when git can't read the head", () => {
