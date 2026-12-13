@@ -126,6 +126,7 @@
         "loops/test-support/land-unsynced-fixture.mjs",
         "loops/test-support/list-collect.ts",
         "loops/test-support/mailbox-fixture.ts",
+        "loops/test-support/new-sh-fixture.ts",
         "loops/test-support/old-git.sh",
         "loops/test-support/quarantine-run.ts",
         "loops/test-support/recover-fixture.mjs",
