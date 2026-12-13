@@ -37,6 +37,7 @@ import {
 import { age } from "./asks.mjs";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -358,7 +359,7 @@ describe("console messages", () => {
         {
           input,
           encoding: "utf8",
-          env: { PATH: process.env.PATH, RISA_MESSAGES_DIR: mail },
+          env: childEnv({ PATH: process.env.PATH, RISA_MESSAGES_DIR: mail }),
         },
       );
       expect(r.status).toBe(1);

@@ -12,6 +12,7 @@ import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const root = realpathSync(tempDir("prompt-watches-"));
 afterAll(() => removeTemp(root));
@@ -43,13 +44,13 @@ const prompt = (/** @type {string[]} */ args) =>
   runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
-    env: {
+    env: childEnv({
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       RISA_MACHINE_CONFIG: "",
       RISA_CAPTAIN: "Janeway",
       RISA_JOBS_DIR: jobs,
-    },
+    }),
   });
 const times = (/** @type {string} */ s, /** @type {string} */ part) => s.split(part).length - 1;
 
@@ -160,14 +161,14 @@ describe("a wait's message in the hook's note", () => {
     const r = runGroup("node", [join(main, "loops/sessions/context.mjs"), "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
-      env: {
+      env: childEnv({
         PATH: process.env.PATH,
         RISA_CONFIG: process.env.RISA_CONFIG,
         RISA_SESSIONS_DIR: sessions,
         RISA_SESSION_NAME: "prd-sample",
         RISA_SESSION_PID: String(PID),
         RISA_JOBS_DIR: jobs,
-      },
+      }),
     });
     expect(r.status, r.stderr).toBe(0);
     const note = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;

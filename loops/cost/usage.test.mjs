@@ -26,7 +26,7 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
-import { NO_CLAUDE_STATE } from "../test-support/test-env.mjs";
+import { NO_CLAUDE_STATE, childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -436,7 +436,13 @@ describe("the commands", () => {
     spawnSync(process.execPath, [join(HERE, "usage.mjs"), ...args], {
       input: stdin,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG, HOME: root, TZ: "UTC", ...env },
+      env: childEnv({
+        PATH: process.env.PATH,
+        RISA_CONFIG: process.env.RISA_CONFIG,
+        HOME: root,
+        TZ: "UTC",
+        ...env,
+      }),
     });
   const prd = (args, env) =>
     spawnSync(process.execPath, [join(HERE, "..", "commands/cli.ts"), ...args], {
@@ -593,7 +599,7 @@ describe("the commands", () => {
       spawnSync("bash", ["-c", s.statusLine.command], {
         input: JSON.stringify(input({ five: [5, now + MIN] })),
         encoding: "utf8",
-        env: {
+        env: childEnv({
           PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
           HOME: root,
           RISA_CONFIG: process.env.RISA_CONFIG,
@@ -601,7 +607,7 @@ describe("the commands", () => {
           RISA_CLAUDE_CONFIG: NO_CLAUDE_STATE,
           ...env,
           ...extra,
-        },
+        }),
       });
     expect(run({}).stdout).toBe("");
     expect(files(dir)).toEqual([]);

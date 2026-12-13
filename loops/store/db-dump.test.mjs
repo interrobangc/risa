@@ -30,6 +30,7 @@ import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
 import { run as tenderRun } from "../fleet/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const TOOLS = "/opt/fictional-pg/bin";
 const SECRET = "sea-salt-secret";
@@ -68,14 +69,14 @@ function home(/** @type {Record<string, string | undefined>} */ over = {}) {
   const dir = testTempDir("db-dump-home-");
   return {
     dir,
-    env: {
+    env: childEnv({
       HOME: dir,
       PATH: process.env.PATH,
       RISA_MACHINE_CONFIG: "",
       RISA_MACHINE_NAME: "galley",
       RISA_HUB_URL: HUB,
       ...over,
-    },
+    }),
   };
 }
 
@@ -83,7 +84,14 @@ describe("dump", () => {
   it("runs pg_dump by path in custom format, the password only in its env; the file appears renamed, 0600 in a 0700 folder", () => {
     const f = fake();
     const dir = join(testTempDir("db-dump-"), "hub-dumps");
-    const got = dump({ url: HUB, dir, run: f.run, now: at(3, 5), tools: TOOLS, env: { PATH: "/usr/bin" } });
+    const got = dump({
+      url: HUB,
+      dir,
+      run: f.run,
+      now: at(3, 5),
+      tools: TOOLS,
+      env: childEnv({ PATH: "/usr/bin" }),
+    });
     expect(got.ok).toBe(true);
     const [c] = f.calls;
     expect(c.cmd).toBe(join(TOOLS, "pg_dump"));

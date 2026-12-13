@@ -14,6 +14,7 @@ import { machineFileFor, machineText } from "./fleet-machine.mjs";
 import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -375,7 +376,7 @@ writeFileSync(
 const fleet = (/** @type {string} */ main, /** @type {string[]} */ args) => {
   const r = spawnSync("node", [FLEET, "--main", main, ...args], {
     encoding: "utf8",
-    env: {
+    env: childEnv({
       PATH: process.env.PATH ?? "",
       HOME: join(root, "mac-a", "home"),
       ...IDENTITY,
@@ -384,7 +385,7 @@ const fleet = (/** @type {string} */ main, /** @type {string[]} */ args) => {
       RISA_INBOX_STORE: join(root, "mac-a", "clones"),
       RISA_LOAD_GATE: "off",
       RISA_SESSION: "backlog",
-    },
+    }),
   });
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);

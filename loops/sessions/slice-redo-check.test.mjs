@@ -17,6 +17,7 @@ import {
 } from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 /** One check log line: the twenty fields, these overriding a failed hand-off run of t-2. */
 const line = (o = {}) => {
@@ -139,7 +140,7 @@ else {
     const said = () =>
       afterCheck({
         ...{ main, worktree, log, branch: "slice/t/2", model: () => "sonnet" },
-        env: { PATH: process.env.PATH, RISA_WATCH_DIR: "" },
+        env: childEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }),
       });
     return { worktree, ran, said };
   };
