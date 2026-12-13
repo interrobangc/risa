@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -420,5 +420,29 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
     } finally {
       removeTemp(root);
     }
+  });
+});
+
+describe("check-plan.mjs --script-tests, on a throwaway repo", () => {
+  it("--script-tests picks the front-door test naming a changed command file's word from the repo's route table (RISA-3697)", () => {
+    const repo = testTempDir("check-plan-routes-");
+    const file = "loops/checks/check-run.ts";
+    mkdirSync(join(repo, "loops/commands"), { recursive: true });
+    mkdirSync(join(repo, "loops/checks"));
+    writeFileSync(join(repo, file), "export const run = () => 0;\n");
+    writeFileSync(
+      join(repo, "loops/runs-bin.test.mjs"),
+      'spawnSync(join(ROOT, "bin", "risa"), ["check"]);\n',
+    );
+    const table = join(repo, "loops/commands/routes.ts");
+    writeFileSync(table, `export const routes = [\n  ts("check", "checks", "${file}"),\n];\n`);
+    runOk("git", ["-C", repo, "init", "-q"]);
+    runOk("git", ["-C", repo, "add", "."]);
+    const run = () =>
+      runGroup("node", [CLI, "--script-tests", "--repo", repo], { input: `${file}\n`, encoding: "utf8" })
+        .stdout;
+    expect(run().split("\n")[1]).toBe("loops/runs-bin.test.mjs");
+    rmSync(table);
+    expect(run().split("\n")[1]).toBe("");
   });
 });
