@@ -211,8 +211,8 @@ import {
   readRecord,
   readRecordStrict,
   readRecords,
+  passProbe,
 } from "../sessions/sessions.mjs";
-import { passProbe } from "../sessions/live-pass.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
 

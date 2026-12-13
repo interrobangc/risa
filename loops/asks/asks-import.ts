@@ -54,8 +54,7 @@ import { inboxStore, storeNameOf, toolCmd } from "../config/config.mjs";
 import { homeOf } from "../fleet/home.mjs";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
-import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
-import { passProbe } from "../sessions/live-pass.ts";
+import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");

@@ -653,6 +653,33 @@ export function processLookup(
   return (pid) => probe(pid, now);
 }
 
+/**
+ * A liveState probe for RECORDS (readRecords' rows), read at NOW: one `ps` over the pids of
+ * the un-ended ones (liveState's default probe runs one a record, RISA-3430). A pid outside
+ * them (a moved headless session's daemon pid) is probed alone. When the one `ps` fails each
+ * pid asked is probed alone, said once on stderr, so a read that fails stays `unknown`. PS
+ * stands in for ps (tests).
+ * @param {readonly { record: any }[]} records @param {number} [now]
+ * @param {{ ps?: (args: string[]) => string, warn?: (line: string) => void }} [deps]
+ * @returns {(pid: number, at: number) => ProcessState}
+ */
+export function passProbe(records, now = Date.now(), { ps, warn = (line) => console.error(line) } = {}) {
+  const pids = new Set(
+    records.filter(({ record }) => record?.pid && !record.ended).map(({ record }) => Number(record.pid)),
+  );
+  const alone = (/** @type {number} */ pid, /** @type {number} */ at) => processProbe(pid, at, ps);
+  const procs = processesOf([...pids], now, ps);
+  if (!procs) {
+    warn(`sessions: one ps for ${pids.size} pids failed: each probed alone`);
+    return alone;
+  }
+  return (pid, at) => {
+    if (!pids.has(Number(pid))) return alone(pid, at);
+    const proc = procs.get(Number(pid));
+    return proc ? { state: "running", proc } : { state: "gone" };
+  };
+}
+
 /** The name claude's processes show (the host layer's). */
 export const claudeName = () => hostClaudeName();
 

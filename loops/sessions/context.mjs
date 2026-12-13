@@ -103,9 +103,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { passProbe } from "./live-pass.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
-import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
+import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { age, tenderLive } from "../asks/asks.mjs";
 import {
