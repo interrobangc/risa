@@ -329,7 +329,7 @@ describe("either config form, and the reader's failures", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const yes = reader("yes.mjs", "process.exit(0);\n");
     expect(memoryOff(project, env, { script: yes })).toBe(true);
-    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(1);\n") })).toBe(false);
+    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n") })).toBe(false);
     expect(memoryOff(project, env, { script: join(stubs, "gone.mjs") })).toBe(false);
     // Not retired, missing (a host layer with no backlog/) or answered: silent.
     expect(said).not.toHaveBeenCalled();

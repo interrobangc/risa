@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { inboxPending } from "./tend-inbox.ts";
@@ -134,6 +134,25 @@ describe("inboxPending", () => {
     writeFileSync(join(root, "not-a-folder"), "");
     expect(await inboxPending(sample, { fetch: true })).toBe(0);
     expect(await inboxPending(sample)).toBe(0);
+  });
+
+  it("is silent on a main with no project config, and says a broken one once across polls (RISA-3657)", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const bare = join(root, "bare");
+      mkdirSync(bare);
+      expect(await inboxPending(bare)).toBe(0);
+      expect(await inboxPending(bare)).toBe(0);
+      expect(said).not.toHaveBeenCalled();
+      const broken = project("broken");
+      writeFileSync(join(broken, "risa.json"), "{ not json");
+      expect(await inboxPending(broken)).toBe(0);
+      expect(await inboxPending(broken)).toBe(0);
+      expect(said).toHaveBeenCalledTimes(1);
+      expect(String(said.mock.calls[0]?.[0])).toContain(join(broken, "risa.json"));
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("fetches the store only with fetch: true", async () => {

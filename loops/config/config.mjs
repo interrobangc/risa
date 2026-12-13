@@ -333,6 +333,8 @@ export class ConfigError extends Error {
     super(problems.join("\n"));
     this.name = "ConfigError";
     this.problems = problems;
+    /** "ENOENT" only for a config file that isn't there (loadConfig), else undefined. @type {string | undefined} */
+    this.code = undefined;
   }
 }
 
@@ -590,10 +592,13 @@ export function loadConfig({ path, env = process.env } = {}) {
   let text;
   try {
     text = readFileSync(file, "utf8");
-  } catch {
-    throw new ConfigError([
+  } catch (e) {
+    const missing = new ConfigError([
       `${file}: no project config (${CONFIG_NAME}) there; a repo's is ${CONFIG_DIR}/${CONFIG_FILE} or ${CONFIG_NAME}`,
     ]);
+    // A file that isn't there is the one ConfigError with a code (RISA-3657).
+    if (/** @type {NodeJS.ErrnoException} */ (e)?.code === "ENOENT") missing.code = "ENOENT";
+    throw missing;
   }
   let raw;
   try {

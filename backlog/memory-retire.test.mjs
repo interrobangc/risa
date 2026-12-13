@@ -278,6 +278,27 @@ describe("memoryNotice", () => {
   });
 });
 
+describe("memoryNotice on a hand-broken memory file (RISA-3612, RISA-3615)", () => {
+  it("drops a numeric entry text and still notices the string entries", () => {
+    shared("a");
+    retireOn("alpha");
+    const stored = JSON.parse(other().read(FILE) ?? "{}");
+    storeWrite(FILE, JSON.stringify({ files: { ...stored.files, "b.md": 7, "late.md": "late\n" } }));
+    fetchOn("alpha");
+    const notice = noticeOn("alpha");
+    expect(notice).toContain("late.md");
+    expect(notice).not.toContain("b.md");
+  });
+
+  it("a memory.json that is not an object: null, said in one stderr line", () => {
+    storeWrite(FILE, "42\n");
+    fetchOn("alpha");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(noticeOn("alpha")).toBeNull();
+    expect(said).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("memoryRetired", () => {
   it("reads the last fetched marker with the remote gone", () => {
     shared("a");
@@ -301,19 +322,19 @@ describe("memoryRetired", () => {
       expect(`${r.stdout}${r.stderr}`).toBe("");
       return r.status;
     };
-    expect(ask(proj)).toBe(1);
-    expect(ask(folderForm)).toBe(1);
+    expect(ask(proj)).toBe(2);
+    expect(ask(folderForm)).toBe(2);
     shared("a");
     retireOn("alpha");
     expect(ask(proj)).toBe(0);
     expect(ask(folderForm)).toBe(0);
     undo(config, { env: envOf("alpha") });
-    expect(ask(proj)).toBe(1);
-    expect(ask(folderForm)).toBe(1);
-    expect(ask()).toBe(1);
-    expect(ask(join(root, "alpha"))).toBe(1);
+    expect(ask(proj)).toBe(2);
+    expect(ask(folderForm)).toBe(2);
+    expect(ask()).toBe(2);
+    expect(ask(join(root, "alpha"))).toBe(2);
     writeFileSync(join(proj, "risa.json"), JSON.stringify({ ...fixture, name: "acme" }));
-    expect(ask(proj)).toBe(1);
+    expect(ask(proj)).toBe(2);
   });
 });
 

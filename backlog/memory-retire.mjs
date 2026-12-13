@@ -36,8 +36,13 @@ export const GUIDE_COMMAND = "risa prompt backlog --guide memory";
 class Refusal extends Error {}
 
 const sha = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
-/** The memory file's files a folder may hold, as the memory copy reads them; throws on a file that isn't one. @param {string | null} text @returns {Files} */
-const memoryFiles = (text) => safeOnly(parseStore(text));
+/** Only FILES' entries whose text is a string: a hand-edited memory.json may hold others (RISA-3612). @param {Record<string, unknown>} files @returns {Files} */
+const textsOnly = (files) =>
+  /** @type {Files} */ (
+    Object.fromEntries(Object.entries(files).filter(([, text]) => typeof text === "string"))
+  );
+/** The memory file's files a folder may hold, as the memory copy reads them, string texts only; throws on a file that isn't one. @param {string | null} text @returns {Files} */
+const memoryFiles = (text) => textsOnly(safeOnly(parseStore(text)));
 
 /** FILES' names to the sha256 of each text, keys sorted. @param {Files} files */
 const hashes = (files) =>
@@ -219,8 +224,11 @@ export function memoryNotice(config, { env = process.env } = {}) {
     if (prefsHome(config, { env, fetch: false }) !== "store")
       return `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
     return `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
-  } catch {
-    // fallback: the prompt's line is advisory; any failure prints none
+  } catch (e) {
+    // fallback: the prompt's line is advisory; any failure prints none, said in one line
+    console.error(
+      `memory: ${e instanceof Error ? e.message : e}; the backlog prompt's memory line was skipped`,
+    );
     return null;
   }
 }

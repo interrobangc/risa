@@ -1,8 +1,10 @@
 // docs-budget.mjs: byte budgets for the generic role docs (loops/docs/). Each role's
 // doc is the generic half of a split role; a project's additions take the rest of
-// the role's budget (15 KB for most). Run as a script it prints a warning line for
-// each doc over its budget and exits 0 (RISA-2885); imported (`risa/loops/docs-budget.mjs`) it only exports BUDGETS
-// and overBudget, so a project can check its role halves add up.
+// the role's budget (15 KB for most). Run as a script it prints a line for each doc over
+// its budget: a warning (RISA-2885), except for a doc the tests enforce (ENFORCED,
+// loops/prompts/doc.test.mjs), whose line names that test and exits 1 (RISA-3694); else
+// exit 0. Imported (`risa/loops/docs-budget.mjs`) it only exports BUDGETS, ENFORCED and
+// overBudget, so a project can check its role halves add up.
 //   node loops/docs-budget.mjs
 // As Risa's own docBudget hook (RISA-1692) it checks a branch's docs, not this
 // checkout's: a warning line, naming the bytes and the budget, for each doc the branch
@@ -37,6 +39,9 @@ export const BUDGETS = {
   "ship.md": 2 * KB + 200,
   "slice-rules.md": 2 * KB + 256,
 };
+
+/** The docs whose budget loops/prompts/doc.test.mjs enforces: an overrun fails the check. */
+export const ENFORCED = ["loop.md", "orchestrator.md"];
 
 /**
  * Each role doc in a folder (`*.md`, sorted): its bytes, its budget (undefined when it
@@ -170,6 +175,10 @@ if (isMain() && process.argv[2] === "land") {
   }
 } else if (isMain()) {
   const over = overBudget(DOCS, "loops/docs");
-  for (const line of over) console.log(`${line} (a warning)`);
+  const enforced = (/** @type {string} */ line) =>
+    ENFORCED.some((name) => line.startsWith(`loops/docs/${name}:`));
+  for (const line of over)
+    console.log(`${line} (${enforced(line) ? "fails loops/prompts/doc.test.mjs" : "a warning"})`);
   if (!over.length) console.log("docs budget: every generic role doc is within its budget");
+  if (over.some(enforced)) process.exitCode = 1;
 }

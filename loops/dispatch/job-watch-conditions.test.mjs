@@ -126,6 +126,21 @@ describe("commitMet", () => {
     ).toMatch(/^[0-9a-f]{7,} fix\(sample\): the contexts dispatch$/);
   });
 
+  // RISA-3663: a boundary only at an end of the text that is a letter, digit or `-`.
+  it("is met by a text that starts or ends in punctuation, a word end still needing its boundary", async () => {
+    const r = repos();
+    const since = r.head();
+    const met = (/** @type {string} */ text) => commitMet(text, { git: r.git, trunk: "main", since });
+    r.push("feat(prefixes-perf): a wave (RISA-1500)");
+    expect(await met("fixes-perf)")).toBeNull();
+    expect(await met("RISA-150")).toBeNull();
+    r.push("feat(fixes-perf): wave 61");
+    const wave = /^[0-9a-f]{7,} feat\(fixes-perf\): wave 61$/;
+    expect(await met("(fixes-perf)")).toMatch(wave);
+    expect(await met("feat(")).toMatch(wave);
+    expect(await met("fixes-perf)")).toMatch(wave);
+  });
+
   it("is met by a subject word with a multi-line body, the result the subject alone", async () => {
     const r = repos();
     const since = r.head();
