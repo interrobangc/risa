@@ -1173,9 +1173,21 @@ deps_re='(^|/)package\.json$|^pnpm-lock\.yaml$'
 # the main checkout's git dir's risa-land-install.log, which the next run
 # overwrites. 0: installed, or no need.
 main_install() {
-  local landed=$1 changed=$2 st log
+  local landed=$1 changed=$2 st log cmd
   install_why=""
   grep -qE "$deps_re" <<< "$changed" || return 0
+  # A no-op install (`true`, `:`, `exit 0`) exits 0 having installed nothing: say so,
+  # never "installed them" (RISA-1947).
+  if cmd=$(project_command install 2>/dev/null); then
+    cmd=${cmd#"${cmd%%[![:space:]]*}"} cmd=${cmd%"${cmd##*[![:space:]]}"}
+    case $cmd in
+      true | : | "exit 0")
+        install_why="commands.install is \`$cmd\`, which installs nothing"
+        echo "dependencies changed, but the main checkout's install didn't run: $install_why. Install the new dependencies in $main by hand"
+        return 1
+        ;;
+    esac
+  fi
   if [[ $(git -C "$main" branch --show-current 2>/dev/null) != "$trunk" ]]; then
     install_why="it isn't on $trunk"
   elif ! git -C "$main" merge-base --is-ancestor "$landed" HEAD 2>/dev/null; then
