@@ -1,13 +1,15 @@
 // `risa db state` (loops/fleet/state-view.ts stateView, renderState, and loops/store/db-cli.ts state):
-// made-up facts rows, and the command as a child process on a PGlite hub.
+// made-up facts rows, and the command as a child process on a hub (freshHub: a test Postgres
+// database, else a PGlite folder; a PGlite folder for the hub migrated short of the facts table).
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.ts";
 import { renderState, stateView } from "./state-view.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -183,11 +185,15 @@ function db(/** @type {string[]} */ args, /** @type {string | undefined} */ hub)
 }
 
 describe("risa db state", () => {
-  it("prints a PGlite hub's published facts as the view with --json", async () => {
-    const url = `pglite:${join(testTempDir("state-view-hub-"), "hub")}`;
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
+
+  it("prints a hub's published facts as the view with --json", async () => {
+    const fresh = await freshHub(join(testTempDir("state-view-hub-"), "hub"));
+    dropHub = fresh.drop;
+    const { url } = fresh;
     const hub = await connect(url);
     try {
-      await migrate(hub);
       for (const [machine, facts] of [
         [
           "galley",
