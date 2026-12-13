@@ -240,7 +240,8 @@ export function checkStatus(status) {
 }
 
 /** The refusal of status blocked with no wait. @param {string} what */
-const blockedNeedsWaits = (what) => `${what}: status blocked needs what it waits on (set waits=<id> instead)`;
+const blockedNeedsWaits = (what) =>
+  `${what}: status blocked needs what it waits on: set waits=<id>, an item (PREFIX-n), an ask (a<n>) for the user's call, or a message (m<n>) for a request with no item yet`;
 
 /** @param {Backlog} b @param {{ type: string, title: string, prd?: string, status?: string, note?: string, by: string, date: string }} a */
 export function add(b, a) {
