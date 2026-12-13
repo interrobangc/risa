@@ -199,7 +199,7 @@ import {
   sessionMailbox,
   speakerOf,
 } from "./messages.mjs";
-import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
+import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
 import {
@@ -1669,8 +1669,9 @@ function endOnSignal(session, sessions, unsures) {
  * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
- * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
- *   PICKUP_SEC from the wait's start (the caller ran one just before it)
+ * @param {(() => Promise<any>) | null} [pass] the reader's pickup pass (pickupPass), run again
+ *   nextPassSec of the last pass's result later: PICKUP_SEC, or PICKUP_DOWN_SEC after one the
+ *   hub couldn't serve (RISA-3446); the caller ran one just before the wait
  * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
  *   never taken, left for their addressee (RISA-2699)
  * @param {((() => boolean) & { who?: () => { session: string, started: string } | null }) | null} [live]
@@ -1685,6 +1686,7 @@ function endOnSignal(session, sessions, unsures) {
  *   nothing (RISA-3407)
  * @param {Unsure} [unsures] what a stamp on the hub may have taken unsaid, shared with the
  *   caller for a signal's exit (lastWords)
+ * @param {{ hubDown?: boolean } | null} [first] the result of the caller's pass before the wait
  * @returns {Promise<"taken" | "ended" | "orphaned">}
  */
 export async function waitForMessages(
@@ -1699,6 +1701,7 @@ export async function waitForMessages(
   live = null,
   orphaned = null,
   unsures = noneUnsure(),
+  first = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1739,7 +1742,7 @@ export async function waitForMessages(
   } catch {
     unwatch();
   }
-  let passAt = Date.now() + PICKUP_SEC * 1000;
+  let passAt = Date.now() + nextPassSec(first) * 1000;
   const mail = mailCursor(dir);
   const ownMail = own ? mailCursor(own) : null;
   const { box: unsure, own: ownUnsure } = unsures;
@@ -1810,8 +1813,8 @@ export async function waitForMessages(
   try {
     for (;;) {
       if (pass && Date.now() >= passAt) {
-        await pass();
-        passAt = Date.now() + PICKUP_SEC * 1000;
+        const done = await pass();
+        passAt = Date.now() + nextPassSec(done) * 1000;
       }
       if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
@@ -1963,7 +1966,7 @@ async function messages(argv, main) {
   if (opts.wait) endOnSignal(name || "", sessionsDirOf(main, process.env), unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   const pass = () => pickupPass({ main });
-  await pass();
+  const first = await pass();
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
     // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
@@ -1989,6 +1992,7 @@ async function messages(argv, main) {
       live,
       orphanTest(),
       unsures,
+      first,
     );
     if (how === "orphaned") {
       console.error(
