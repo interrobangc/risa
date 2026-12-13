@@ -1,14 +1,13 @@
-// tooling-run.mjs: how check-tooling.mjs runs Vitest (RISA-2396, RISA-2407): the
+// tooling-run.ts: how check-tooling.ts runs Vitest (RISA-2396, RISA-2407): the
 // command's output passed on as it comes and kept, and a run whose files are done
 // ended whatever it leaves behind, its JSON report given time to land first.
-// Moved out of check-tooling.mjs, past its line limit, whole.
+// Moved out of check-tooling.ts, past its line limit, whole.
 // Also what a run's output says: an unhandled error, and the files that only timed out
-// (checks/timed-out.ts's parser too). A .mjs, since check-hook.sh reaches it from a
-// project's node_modules copy, where Node strips no types.
+// (checks/timed-out.ts's parser too).
 // And the Node entry to lease.sh's leases, takeLease (checks/lease.ts re-exports it), here
-// for check-tooling.mjs's lease taken again (RISA-3674), for the same reason.
-// And the quick check's import-load (loadModules, RISA-1797; `node tooling-run.mjs --load
-// FILE…`), which check-hook.sh starts, for the same reason.
+// for check-tooling.ts's lease taken again (RISA-3674).
+// And the quick check's import-load (loadModules, RISA-1797; `node tooling-run.ts --load
+// FILE…`), which check-hook.sh starts.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,10 +21,8 @@ import { isMain } from "./shared/is-main.mjs";
  * start, colours stripped, so a test's title that says "unhandled error" (a `✓`
  * line, its file and describe first) never counts. The core's copy of the
  * project's check-failed.mjs's.
- * @param {string} text
- * @returns {boolean}
  */
-export function unhandledError(text) {
+export function unhandledError(text: string): boolean {
   // eslint-disable-next-line no-control-regex -- the colour codes themselves
   const plain = text.replace(/\x1b\[[0-9;]*m/g, "");
   return /^(Vitest caught \d+ unhandled errors? during the test run|There were unhandled errors during test collection)/m.test(
@@ -44,9 +41,8 @@ const STDOUT = /^\s*(?:Test Files|Tests|Start at|Duration)\s{2}|^Vitest: \d+ of 
 
 /**
  * A FAIL line's file: `[|project| ]<file> > <test>`, or `<file> [ <file> ]` for a whole file.
- * @param {string} text
  */
-const fileOf = (text) =>
+const fileOf = (text: string) =>
   text
     .split(/ > | \[ /)[0]
     .trim()
@@ -58,28 +54,23 @@ const fileOf = (text) =>
  * from its printed output; null when `out` can't be judged: not exactly one Vitest summary,
  * an unhandled error, or failures that don't add up to the summary's count (a test printing
  * a FAIL line of its own, a file failing in two projects). Pure.
- * @param {string} out
- * @returns {{ failed: string[], timedOut: string[] } | null}
  */
-export function vitestTimeouts(out) {
+export function vitestTimeouts(out: string): { failed: string[]; timedOut: string[] } | null {
   const lines = out.replace(ANSI, "").split(/\r?\n/);
   const summaries = lines.flatMap((l) => {
     const m = SUMMARY.exec(l);
     return m ? [Number(m[1] ?? 0)] : [];
   });
   if (summaries.length !== 1 || unhandledError(out)) return null;
-  /** @type {Set<string>} */
-  const failed = new Set();
-  /** @type {Set<string>} */
-  const other = new Set();
+  const failed = new Set<string>();
+  const other = new Set<string>();
   // One error's FAIL lines come together (Vitest merges identical errors), then the error.
-  /** @type {string[]} */
-  let open = [];
+  let open: string[] = [];
   for (const l of lines) {
     if (!l.trim() || STDOUT.test(l)) continue;
     const m = FAIL.exec(l);
     if (m) {
-      const file = fileOf(m[1]);
+      const file = fileOf(m[1]!);
       failed.add(file);
       open.push(file);
     } else {
@@ -90,18 +81,16 @@ export function vitestTimeouts(out) {
   for (const f of open) other.add(f);
   if (failed.size !== summaries[0]) return null;
   const sorted = [...failed].sort();
-  return { failed: sorted, timedOut: sorted.filter((f) => !other.has(f)) };
+  return { failed: sorted, timedOut: sorted.filter((f: string) => !other.has(f)) };
 }
 
 /**
  * Every file a FAIL line names in `out`, sorted, once each, for an output vitestTimeouts
  * can't judge (a full check's several Vitest runs, an unhandled error; RISA-2173): a
  * list to triage from, not a count to trust. Pure.
- * @param {string} out
- * @returns {string[]}
  */
-export function vitestFailedFiles(out) {
-  const files = new Set();
+export function vitestFailedFiles(out: string): string[] {
+  const files = new Set<string>();
   for (const l of out.replace(ANSI, "").split(/\r?\n/)) {
     const m = FAIL.exec(l);
     const file = m && fileOf(m[1]);
@@ -130,12 +119,11 @@ const doneGrace = () => {
  */
 const REPORT_WAIT = 4;
 
-/** @param {number} pid → it and every process under it, by `pgrep -P`. */
-const processTree = (pid) => {
+const processTree = (pid: number): number[] => {
   const kids = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
     .stdout.split("\n")
-    .filter((p) => /^\d+$/.test(p))
-    .flatMap((p) => processTree(Number(p)));
+    .filter((p: string) => /^\d+$/.test(p))
+    .flatMap((p: string) => processTree(Number(p)));
   return [pid, ...kids];
 };
 
@@ -148,23 +136,22 @@ const processTree = (pid) => {
  * One whose progress line names every file but whose report isn't written yet waits
  * for it up to REPORT_WAIT graces of quiet (RISA-2407), then is stopped the same way:
  * with no report to read, it ends 1, never a pass.
- * @param {string} cmd
- * @param {string[]} args
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} [env]
- * @param {{ report?: string, grace?: number }} [opts]
- * @returns {Promise<{ code: number, out: string }>}
  */
-export const streamed = (cmd, args, cwd, env = process.env, { report = "", grace = doneGrace() } = {}) =>
-  new Promise((done) => {
+export const streamed = (
+  cmd: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { report = "", grace = doneGrace() }: { report?: string; grace?: number } = {},
+) =>
+  new Promise<{ code: number; out: string }>((done) => {
     let out = "";
     let heard = Date.now();
-    /** @type {number | null} */
-    let exited = null;
+    let exited: number | null = null;
     let exitedAt = 0;
     let ended = false;
     const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    const end = (/** @type {number} */ code) => {
+    const end = (code: number) => {
       if (ended) return;
       ended = true;
       clearInterval(watch);
@@ -172,25 +159,25 @@ export const streamed = (cmd, args, cwd, env = process.env, { report = "", grace
       child.stderr.destroy();
       done({ code, out });
     };
-    child.stdout.on("data", (b) => {
+    child.stdout.on("data", (b: string | Uint8Array) => {
       out += b;
       heard = Date.now();
       process.stdout.write(b);
     });
-    child.stderr.on("data", (b) => {
+    child.stderr.on("data", (b: string | Uint8Array) => {
       out += b;
       heard = Date.now();
       process.stderr.write(b);
     });
-    child.on("error", (e) => {
+    child.on("error", (e: Error) => {
       process.stderr.write(`${e.message}\n`);
       end(127);
     });
-    child.on("exit", (code, signal) => {
+    child.on("exit", (code: number | null, signal: string | null) => {
       exited = code ?? (signal ? 128 : 1);
       exitedAt = Date.now();
     });
-    child.on("close", (code, signal) => end(code ?? (signal ? 128 : 1)));
+    child.on("close", (code: number | null, signal: string | null) => end(code ?? (signal ? 128 : 1)));
     const ms = grace * 1000;
     const watch = setInterval(() => {
       const t = Date.now();
@@ -237,11 +224,16 @@ export const LEASE_SH = fileURLToPath(new URL("./lease.sh", import.meta.url));
  * default) or piped: read for the child's whole life and put on a rejection's error as
  * `stderr`. The env (default process.env) sets the limits and directories, as for lease.sh;
  * with RISA_LEASES=off it takes nothing and resolves at once.
- * @param {string} kind
- * @param {{ label?: string, wait?: number, env?: NodeJS.ProcessEnv, stderr?: "inherit" | "pipe" }} [options]
- * @returns {Promise<{ n: number, path: string | null, release: () => Promise<void> }>}
  */
-export function takeLease(kind, { label, wait, env = process.env, stderr = "inherit" } = {}) {
+export function takeLease(
+  kind: string,
+  {
+    label,
+    wait,
+    env = process.env,
+    stderr = "inherit",
+  }: { label?: string; wait?: number; env?: NodeJS.ProcessEnv; stderr?: "inherit" | "pipe" } = {},
+): Promise<{ n: number; path: string | null; release: () => Promise<void> }> {
   if (env.RISA_LEASES === "off") return Promise.resolve({ n: 0, path: null, release: async () => {} });
   const args = [
     LEASE_SH,
@@ -258,22 +250,21 @@ export function takeLease(kind, { label, wait, env = process.env, stderr = "inhe
   // Read for the child's whole life, so a full pipe never blocks lease.sh.
   if (child.stderr) {
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (/** @type {string} */ chunk) => (err += chunk));
+    child.stderr.on("data", (chunk: string) => (err += chunk));
   }
   let exited = false;
-  /** @type {Promise<undefined>} */
-  const gone = new Promise((resolve) => child.once("exit", () => resolve(undefined)));
+  const gone = new Promise<undefined>((resolve) => child.once("exit", () => resolve(undefined)));
   void gone.then(() => (exited = true));
   const release = async () => {
     if (exited) return;
-    child.stdin.end();
+    child.stdin!.end();
     await gone;
   };
   return new Promise((resolve, reject) => {
     let out = "";
     let done = false;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (/** @type {string} */ chunk) => {
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (chunk: string) => {
       out += chunk;
       const m = /^lease (\d+) (.+)$/m.exec(out);
       if (m && !done) {
@@ -281,7 +272,7 @@ export function takeLease(kind, { label, wait, env = process.env, stderr = "inhe
         resolve({ n: Number(m[1]), path: m[2] === "(off)" ? null : m[2], release });
       }
     });
-    child.once("close", (code, signal) => {
+    child.once("close", (code: number | null, signal: string | null) => {
       if (done) return;
       done = true;
       // Its pid goes with it: lease.sh has exited by now, leaving nothing running (RISA-1278).
@@ -292,7 +283,7 @@ export function takeLease(kind, { label, wait, env = process.env, stderr = "inhe
         }),
       );
     });
-    child.once("error", (error) => {
+    child.once("error", (error: Error) => {
       if (done) return;
       done = true;
       reject(error);
@@ -322,17 +313,16 @@ process.exit(0);
 /**
  * Whether PATH, a changed file, is a module to import-load, by its name alone: JavaScript or
  * TypeScript, not a test, a declaration or a fixture.
- * @param {string} path
  */
-export function loadKind(path) {
+export function loadKind(path: string): boolean {
   if (!/\.(?:mjs|js|mts|ts)$/.test(path) || /\.d\.m?ts$/.test(path)) return false;
   return !/\.(?:test|spec|scratch)\.|(?:^|\/)(?:node_modules|fixtures?|[^/]*-fixtures?|fixture-[^/]*)\//.test(
     path,
   );
 }
 
-/** @typedef {{ file: string, name: string, message: string }} LoadFailure */
-/** @typedef {{ cycles: string[], notes: string[] }} Loaded */
+type LoadFailure = { file: string; name: string; message: string };
+type Loaded = { cycles: string[]; notes: string[] };
 
 /**
  * The import-load's outcome judged: a TDZ ReferenceError at load is a cycle's (a binding
@@ -341,14 +331,16 @@ export function loadKind(path) {
  * else, a timeout too, only a note. A child that ended before its report's last line (a
  * module calling `process.exit`, a crash; not a timeout) with failures already reported fails
  * the load (RISA-3738); with none, only a note. Pure.
- * @param {{ status: number | null, signal: string | null, stderr: string, failed: LoadFailure[], done: boolean }} r
- * @returns {Loaded}
  */
-export function judgeLoad(r) {
-  /** @type {string[]} */
-  const cycles = [];
-  /** @type {string[]} */
-  const notes = [];
+export function judgeLoad(r: {
+  status: number | null;
+  signal: string | null;
+  stderr: string;
+  failed: LoadFailure[];
+  done: boolean;
+}): Loaded {
+  const cycles: string[] = [];
+  const notes: string[] = [];
   if (r.status === 13) {
     const at = /unsettled top-level await at (\S+)/.exec(r.stderr)?.[1];
     cycles.push(`a top-level await never settled${at ? ` (${at})` : ""}: an import cycle waiting on itself`);
@@ -375,11 +367,9 @@ export function judgeLoad(r) {
  * tests never import the module. Any other load failure (a path alias, TypeScript Node can't
  * strip, a missing package) is only noted: a project's own check judges it. The child exits
  * once the imports are done, so an open handle never holds it.
- * @param {string[]} files @param {string} top
- * @returns {Loaded}
  */
-export function loadModules(files, top) {
-  const paths = files.filter((f) => {
+export function loadModules(files: string[], top: string): Loaded {
+  const paths = files.filter((f: string) => {
     const abs = resolve(top, f);
     return loadKind(f) && existsSync(abs) && /^\s*export\b/m.test(readFileSync(abs, "utf8"));
   });
@@ -389,15 +379,13 @@ export function loadModules(files, top) {
     encoding: "utf8",
     timeout: LOAD_LIMIT * 1000,
     stdio: ["ignore", "ignore", "pipe", "pipe"],
-    env: { ...process.env, RISA_LOAD_MODULES: JSON.stringify(paths.map((f) => resolve(top, f))) },
+    env: { ...process.env, RISA_LOAD_MODULES: JSON.stringify(paths.map((f: string) => resolve(top, f))) },
   });
-  /** @type {LoadFailure[]} */
-  const failed = [];
+  const failed: LoadFailure[] = [];
   let done = false;
   for (const line of String(r.output?.[3] ?? "").split("\n")) {
     if (!line.trim()) continue;
-    /** @type {LoadFailure & { done?: boolean }} */
-    let entry;
+    let entry: LoadFailure & { done?: boolean };
     try {
       entry = JSON.parse(line);
     } catch {
@@ -410,7 +398,7 @@ export function loadModules(files, top) {
   return judgeLoad({ status: r.status, signal: r.signal, stderr: r.stderr ?? "", failed, done });
 }
 
-// CLI: node tooling-run.mjs --load FILE…   from the checkout's top (check-hook.sh's static
+// CLI: node tooling-run.ts --load FILE…   from the checkout's top (check-hook.sh's static
 // step); exit 0, or 4 when a module failed to load as a cycle does, naming it.
 if (isMain(import.meta.url) && process.argv[2] === "--load") {
   const { cycles, notes } = loadModules(process.argv.slice(3), process.cwd());

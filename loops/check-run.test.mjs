@@ -401,7 +401,7 @@ describe("check-run.sh budget and silence limit", () => {
       { mode: 0o755 },
     );
     const step =
-      `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.mjs")}"); ` +
+      `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.ts")}"); ` +
       `process.exitCode = await toolingStep({ root: process.cwd(), projects: ["p"], vitest: "${stub}", ` +
       `state: process.env.RISA_CHECK_STATE, load: () => null })'`;
     for (const [success, error, code] of [

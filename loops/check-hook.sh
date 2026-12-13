@@ -43,7 +43,7 @@
 #
 # The import-load (RISA-1797): a slice or quick check's static step, after the project's
 # static check, imports the changed modules in one Node process (load_changed,
-# tooling-run.mjs --load), so a new import cycle that throws at load fails it, though its
+# tooling-run.ts --load), so a new import cycle that throws at load fails it, though its
 # tests never import the module.
 #
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
@@ -56,7 +56,7 @@
 # the unit step runs it, as written, from the checkout's top in testFile's place,
 # and a failure goes into `failed` as the command's text; the tooling step then
 # has no Check files to narrow to and runs only the tooling tests the slice's diff
-# reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). A Check
+# reaches (RISA-1515: check-tooling.ts --diff; one it can't place, all). A Check
 # field of prose, neither files nor a command whose first word runs, counts as
 # none, with a line (hotfix check-hook-127). A Check file the unit step's Vitest
 # would run no test of (no project includes it, or it holds none; testless below)
@@ -98,7 +98,7 @@
 # only in its help lines and case arms, only those of its tests naming the commands they
 # touch, RISA-1570, and those reading its source); one that no test runs makes the tooling step's selection the whole tooling tests,
 # not just the changed test files: on a slice or quick check, the guard tests here and CI's unit
-# tier for the rest (RISA-3664: check-tooling.mjs --wide --ci-ref).
+# tier for the rest (RISA-3664: check-tooling.ts --wide --ci-ref).
 #
 # A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
 # Check field does, the static step then the affected tests under the same cap, with
@@ -114,16 +114,16 @@
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
 #
-# The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
+# The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.ts, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
 # seconds and slowest files in `times` and `slowest`). After the slice's own check
 # above (RISA-1015), only its Check files (after the affected tests, its changed
 # test files; none, no tooling test runs), those among the tooling tests (the
 # others run nothing more), never the whole suite; and of those, none the `unit`
-# step already ran and passed (RISA-1021: --ran, check-tooling.mjs), so a Check
+# step already ran and passed (RISA-1021: --ran, check-tooling.ts), so a Check
 # file that is also a tooling test (Risa's own repo) runs once. After the hook,
 # none of the projects it wrote to `projects` (RISA-1273: --hook-ran,
-# check-tooling.mjs), so a full check of Risa's own repo runs its tooling tests
+# check-tooling.ts), so a full check of Risa's own repo runs its tooling tests
 # once, in the hook, and the tooling step says so in one line.
 #
 # Its own steps' times (RISA-1073): `check` (the hook, whatever times it writes
@@ -369,14 +369,14 @@ static_check() {
 # static_step: the static step, one time in `times`: the static check, then the import-load.
 static_step() { static_check && load_changed; }
 # load_changed: the slice's changed modules import-loaded in one Node process, running no
-# test (tooling-run.mjs --load, RISA-1797), in the static step after the project's static
+# test (tooling-run.ts --load, RISA-1797), in the static step after the project's static
 # check: a new import cycle that throws at load fails a slice or quick check though its
 # tests never import the module. Its own fault (not its exit 4) only says so.
 load_changed() {
   local f files=() code
   while IFS= read -r f; do [[ -z $f || ! -e $top/$f ]] || files+=("$f"); done <<< "$(own_diff)"
   ((${#files[@]})) || return 0
-  in_top node "$here/tooling-run.mjs" --load "${files[@]}"
+  in_top node "$here/tooling-run.ts" --load "${files[@]}"
   code=$?
   ((code != 4)) || return 1
   ((code == 0)) || echo "The import-load of the changed modules couldn't run (exit $code), so it judged none."
@@ -1123,12 +1123,12 @@ elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/pro
   for p in ${hook_ran[@]+"${hook_ran[@]}"}; do only+=(--hook-ran "$p"); done
 fi
 # A selection that may be the whole tooling tests, on a slice or quick check (RISA-3664):
-# check-tooling.mjs runs the diff's own and guard tests here and asks CI's unit tier for the
+# check-tooling.ts runs the diff's own and guard tests here and asks CI's unit tier for the
 # rest on this branch (no branch, no origin or no verdict: the whole tests here, as before),
 # giving the check lease back for CI's wait and taking one again to run here (RISA-3674).
 if ((wide || by_diff)) && [[ $mode != full ]]; then
   only+=(--ci-ref "$(git -C "$top" branch --show-current 2>/dev/null)")
   [[ -z $lease_held ]] || only+=(--lease "$lease_held")
 fi
-exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
+exec node "$here/check-tooling.ts" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"

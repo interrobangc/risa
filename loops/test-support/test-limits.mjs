@@ -13,7 +13,7 @@
 // The load: the higher of the 1-minute and 5-minute loads (RISA-1088: the
 // 5-minute alone lags a second check starting beside this one, so a run at a
 // 1-minute load near 50 got the idle limits). From RISA_TEST_LOAD when set
-// (tests, one shell, or the check's tooling rerun: check-tooling.mjs), else
+// (tests, one shell, or the check's tooling rerun: check-tooling.ts), else
 // RISA_LOAD_FILE (as the load gate reads it, dispatch/load-gate.mjs), else the OS.
 //
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a

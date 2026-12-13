@@ -17,7 +17,7 @@
         "loops/check-plan.mjs",
         "loops/check-run.sh",
         "loops/check-times.ts",
-        "loops/check-tooling.mjs",
+        "loops/check-tooling.ts",
         "loops/context-map.mjs",
         "loops/docs-budget.mjs",
         "loops/importer-tests.mjs",
@@ -29,7 +29,7 @@
         "loops/time-gate.mjs",
         "loops/tooling-lint.mjs",
         "loops/tooling-record.mjs",
-        "loops/tooling-run.mjs",
+        "loops/tooling-run.ts",
         "loops/tooling-tests.mjs"
       ]
     },
