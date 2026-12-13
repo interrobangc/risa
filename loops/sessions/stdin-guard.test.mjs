@@ -73,6 +73,22 @@ describe("stdinRefusal", () => {
     expect({ refused, passed }).toEqual({ refused: [], passed: [] });
   });
 
+  it("splits a joined word only at an operator met unquoted (RISA-3772)", () => {
+    const refused = [
+      'cat>"out<in"',
+      "cat>'out<in'",
+      "cat>out\\<in",
+      'cat >"a<b"',
+      'cat>"a>b"',
+      'cat>"a&>b"',
+    ].filter((c) => stdinRefusal(c) === null);
+    const passed = ["cat>out</dev/null", "cat 2>&1 <f", 'cat>"out"</dev/null'].filter(
+      (c) => stdinRefusal(c) !== null,
+    );
+    const stillRefused = ["cat>>/dev/null", "cat>out"].filter((c) => stdinRefusal(c) === null);
+    expect({ refused, passed, stillRefused }).toEqual({ refused: [], passed: [], stillRefused: [] });
+  });
+
   it("reads a paren quoted in a group as data, both quote kinds (RISA-3764)", () => {
     const refused = [
       '{ echo ")"; cat; }',

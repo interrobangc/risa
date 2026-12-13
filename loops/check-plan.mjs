@@ -1568,7 +1568,9 @@ function checkIsNone(body) {
 
 /**
  * The budget warnings for a plan's open slices (openSlices). `errors` are the fields
- * errors sliceFields gives those slices (an unknown Model), its own messages.
+ * errors sliceFields gives those slices (an unknown Model), its own messages. With
+ * `tracked`, a new file two slices of one wave both create is a warning on the later
+ * one, as a shared Check file is: their second merge hits an add/add conflict (RISA-3722).
  * @param {string} planText
  * @param {{ merged?: Set<number>, tracked?: Set<string> }} [opts] the merged slices (default: the plan's
  *   own tables) and the repo's tracked paths (changedFiles: without them, any name counts)
@@ -1583,8 +1585,12 @@ export function planBudget(planText, { merged = mergedSlices([planText]), tracke
   for (const { n, body } of openSlices(planText, merged)) {
     const f = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
-    slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check });
     const files = changedFiles(body, { tracked });
+    // The files the slice creates: its untracked Build names (kept only in a new-file clause)
+    // and its Check files marked (new). A side repo's slice names that repo's files.
+    const creates =
+      tracked && !f.repo ? [...new Set([...files.filter((x) => !tracked.has(x)), ...f.checkNew])] : [];
+    slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check, creates });
     if (files.length > BUILD_FILES)
       warnings.push({
         slice: n,
@@ -1622,6 +1628,21 @@ export function planBudget(planText, { merged = mergedSlices([planText]), tracke
       warnings.push({
         slice: /** @type {number} */ (ns.at(-1)),
         text: `shares its Check file ${key.split("\0")[1]} with slice ${ns.slice(0, -1).join(", ")} in one wave`,
+      });
+  /** @type {Map<string, number[]>} */
+  const created = new Map();
+  for (const s of slices) {
+    if (!waves.has(s.n)) continue;
+    for (const file of s.creates) {
+      const key = `${waves.get(s.n)}\0${file}`;
+      created.set(key, [...(created.get(key) ?? []), s.n]);
+    }
+  }
+  for (const [key, ns] of created)
+    if (ns.length > 1)
+      warnings.push({
+        slice: /** @type {number} */ (ns.at(-1)),
+        text: `creates ${key.split("\0")[1]}, which slice ${ns.slice(0, -1).join(", ")} also creates in one wave: the second merge hits an add/add conflict; give the file to one slice and have the other import it, or put them in different waves`,
       });
   return { warnings, errors, wavesFrom };
 }

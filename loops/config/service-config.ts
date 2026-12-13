@@ -6,7 +6,8 @@
 // - loadServicesFile({ path, env }): { repos, problems }, never a throw on content. A
 //   missing file is no services; unreadable JSON or a wrong shape is a problem.
 // - servicesFor({ config, file, main }): { services, problems }. Each record holds
-//   name, label, command, health (or null), needs, preflight (or null), port, serve,
+//   name, label, command, health (or null), needs, preflight (or null), port (0: none,
+//   a worker that listens on no port; RISA-3421), serve,
 //   atLogin, origins, restartOnLand, worktreePorts (or null), env, envLines (the raw
 //   env lines), main and dir (where it runs and keeps state: main), sorted by name. An
 //   entry with a problem is skipped and the rest load; so is one whose worktreePorts
@@ -150,8 +151,8 @@ function entryProblems(entry: unknown, at: string) {
   const unknown = Object.keys(e).filter((k) => !ENTRY_KEYS.includes(k));
   if (unknown.length) return unknown.map((k) => `${at}.${k}: unknown key`);
   const problems: string[] = [];
-  if (e.port === undefined) problems.push(`${at}.port: missing`);
-  else if (!isPort(e.port)) problems.push(`${at}.port: must be a whole number from 1024 to 65535`);
+  if (e.port !== undefined && !isPort(e.port))
+    problems.push(`${at}.port: must be a whole number from 1024 to 65535`);
   if (e.atLogin !== undefined && typeof e.atLogin !== "boolean")
     problems.push(`${at}.atLogin: must be true or false`);
   if (e.serve !== undefined && !(Array.isArray(e.serve) && e.serve.every(oneLine)))
@@ -183,7 +184,7 @@ function rangeProblems(file: ServicesFile): Map<string, string[]> {
       const at = `${home}: services.${name}`;
       if (entryProblems(entry, at).length) continue;
       const e = entry as Record<string, any>;
-      entries.push({ key: `${home}\0${name}`, at, port: e.port, range: e.worktreePorts ?? null });
+      entries.push({ key: `${home}\0${name}`, at, port: e.port ?? 0, range: e.worktreePorts ?? null });
     }
   }
   const found = new Map<string, string[]>();
@@ -193,7 +194,7 @@ function rangeProblems(file: ServicesFile): Map<string, string[]> {
     if (!a.range) continue;
     const [from, to] = a.range;
     for (const b of entries) {
-      if (b.port >= from && b.port <= to)
+      if (b.port && b.port >= from && b.port <= to)
         add(a.key, `${a.at}.worktreePorts: ${show(a.range)} holds ${b.at}.port ${b.port}; it doesn't run`);
       if (b !== a && b.range && b.range[0] <= to && from <= b.range[1])
         add(
@@ -217,7 +218,10 @@ function expandEnv(
 ): { env: Record<string, string>; problems: string[] } {
   const env: Record<string, string> = {};
   const problems: string[] = [];
-  const values: Record<string, string | undefined> = { port: String(port), origin: origins[0], main, name };
+  // A portless service (port 0) has no {port} and no {origin}: a line reading one is a problem.
+  const values: Record<string, string | undefined> = port
+    ? { port: String(port), origin: origins[0], main, name }
+    : { main, name };
   for (const line of (lines ?? []) as string[]) {
     const at = `${CONFIG_NAME}: services.${name}.env: ${line}`;
     const eq = line.indexOf("=");
@@ -234,7 +238,12 @@ function expandEnv(
     const value = line.slice(eq + 1).replace(/\{([A-Za-z_]\w*)\}/g, (whole: string, p: string) => {
       if (!PLACEHOLDERS.includes(p))
         bad.push(`{${p}} is not a placeholder (${PLACEHOLDERS.map((x) => `{${x}}`).join(", ")})`);
-      else if (values[p] === undefined) bad.push(`{${p}} needs origins in this machine's entry`);
+      else if (values[p] === undefined)
+        bad.push(
+          port
+            ? `{${p}} needs origins in this machine's entry`
+            : `{${p}} needs services.${name}.port in this machine's entry`,
+        );
       return values[p] ?? whole;
     });
     if (bad.length) {
@@ -248,7 +257,7 @@ function expandEnv(
 
 /**
  * The env a service, its health check and its preflight run with: PORT (not for a
- * preflight, which must never bind the live port), RISA_SERVICE, RISA_PREFLIGHT=1 for
+ * preflight, which must never bind the live port, nor for a portless service), RISA_SERVICE, RISA_PREFLIGHT=1 for
  * a preflight, then the service's expanded env lines. A copy (base set) gets its base
  * name as RISA_SERVICE and RISA_WORKTREE its worktree's name. Pure.
  * @param svc
@@ -259,7 +268,7 @@ export function serviceEnv(
   { preflight = false }: { preflight?: boolean } = {},
 ): Record<string, string> {
   return {
-    ...(preflight ? {} : { PORT: String(svc.port) }),
+    ...(preflight || !svc.port ? {} : { PORT: String(svc.port) }),
     RISA_SERVICE: svc.base ?? svc.name,
     ...(svc.base && svc.dir ? { RISA_WORKTREE: worktreeName(svc.dir) } : {}),
     ...(preflight ? { RISA_PREFLIGHT: "1" } : {}),
@@ -354,7 +363,7 @@ export function servicesFor({
       }
       const e = entry as Record<string, any>;
       const origins = e.origins ?? [];
-      const expanded = expandEnv(decl.env, { name, port: e.port, origins, main: home });
+      const expanded = expandEnv(decl.env, { name, port: e.port ?? 0, origins, main: home });
       if (expanded.problems.length) {
         problems.push(...expanded.problems);
         continue;
@@ -366,7 +375,7 @@ export function servicesFor({
         health: decl.health ?? null,
         needs: decl.needs ?? [],
         preflight: decl.preflight ?? null,
-        port: e.port,
+        port: e.port ?? 0,
         serve: e.serve ?? [],
         atLogin: e.atLogin ?? false,
         origins,
@@ -379,7 +388,7 @@ export function servicesFor({
       });
     }
   const byPort = new Map<number, string[]>();
-  for (const s of wanted) byPort.set(s.port, [...(byPort.get(s.port) ?? []), s.name]);
+  for (const s of wanted) if (s.port) byPort.set(s.port, [...(byPort.get(s.port) ?? []), s.name]);
   const shared = new Set<string>();
   for (const [port, names] of byPort)
     if (names.length > 1) {

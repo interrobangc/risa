@@ -41,7 +41,10 @@ const RUN_TS = `const fs = process.getBuiltinModule("node:fs");\n${NODE_LINES}\n
  * The backlog command: show answers ID's item with STUB_ITEM's status (open: triaged; done: ready;
  * claimed, mine: in progress with hotfix-other's, or hotfix-x's, claim note; fail: exit 1), add
  * answers STUB_ADD's way (added SAM-90; queued f3; fail), list (--json --notes) answers STUB_LIST's
- * way (filed: SAM-90 with hotfix-x's claim note beside another item; none: only the other item),
+ * way, each row in progress unless named (filed: SAM-90 with hotfix-x's claim note beside another
+ * item; older: filed's after a ready SAM-5 carrying the note; past: the ready SAM-5 and a landed
+ * SAM-6 carrying it, beside the other; two: filed's and an in-progress SAM-8 carrying it; none: only
+ * the other item),
  * set succeeds.
  */
 const BACKLOG_STUB = `import * as fs from "node:fs";
@@ -54,9 +57,14 @@ if (cmd === "show") {
   const notes = { claimed: "- Hotfix hotfix-other opened by agent\\n", mine: "- Hotfix hotfix-x opened by agent\\n" }[how] ?? "- Seen on the export page\\n";
   process.stdout.write(\`\${id} · bug · Widget export drops the last row\\n  status: \${status}\\n  prd: fixes-urgent\\n\\n\${notes}\`);
 } else if (cmd === "list") {
-  const other = { id: "SAM-12", prd: "fixes-urgent", notes: "- Hotfix hotfix-other opened by agent" };
-  const filed = { id: "SAM-90", prd: "fixes-urgent", notes: "- Hotfix hotfix-x opened by agent" };
-  console.log(JSON.stringify(env.STUB_LIST === "filed" ? [other, filed] : [other]));
+  const row = (id, status, who) => ({ id, prd: "fixes-urgent", status, notes: \`- Hotfix \${who} opened by agent\` });
+  const other = row("SAM-12", "in-progress", "hotfix-other");
+  const filed = row("SAM-90", "in-progress", "hotfix-x");
+  const ready = row("SAM-5", "ready", "hotfix-x");
+  const landed = row("SAM-6", "landed", "hotfix-x");
+  const stale = row("SAM-8", "in-progress", "hotfix-x");
+  const rows = { filed: [other, filed], older: [ready, other, filed], past: [ready, landed, other], two: [stale, other, filed] }[env.STUB_LIST] ?? [other];
+  console.log(JSON.stringify(rows));
 } else if (cmd === "add") {
   const add = env.STUB_ADD ?? "added";
   if (add === "fail") { console.log("backlog stub: the backlog is locked"); process.exit(1); }

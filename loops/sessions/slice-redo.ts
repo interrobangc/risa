@@ -43,6 +43,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 
 /** The reasons a rerun is recorded for. */
 export const REDO_WHYS = ["check-failed-twice", "code-blocker", "stepped-up"] as const;
@@ -130,6 +131,13 @@ export const rerunDuePath = (main: string, topic: string, n: number | string, en
 
 type Finding = { level: string; where: string; what: string; slice?: number };
 
+/** A part of the rerun brief (loops/prompts/code-read/lines.md), read when called. */
+const part = (name: string, values: Record<string, unknown>, on: string[] = []) =>
+  fragmentText(name, codeRead("lines"), {
+    values: new Map(Object.entries(values).map(([k, v]) => [k, String(v)])),
+    on: new Set(on),
+  });
+
 /**
  * Slice N's code-blocker rerun brief: the latest blockers code review's findings for it, and
  * the review id; refuses (RedoRefusal) with no blockers recorded or none for slice N.
@@ -155,15 +163,14 @@ export async function codeBlockerBrief(
     throw new RedoRefusal(
       `code review ${review.id} (${topic}'s latest with blockers) names no finding on slice ${slice}: no code-blocker rerun`,
     );
-  const text = [
-    `## The code review's blockers (${review.id})`,
-    "",
-    `This slice reruns on opus because code review ${review.id} found blockers in the Sonnet attempt, still on this branch. Fix each.${review.why ? ` The review's why: ${review.why}` : ""}`,
-    "",
-    ...mine.map((f) => `- ${f.level} \`${f.where}\`: ${f.what}`),
-    "",
-    `Your hand-off says, for each blocker of ${review.id}, how this attempt fixes it.`,
-  ].join("\n");
+  const findingLines = mine.map((f) =>
+    part("code-blocker-finding", { level: f.level, where: f.where, what: f.what }),
+  );
+  const text = part(
+    "code-blocker",
+    { id: review.id, why: review.why, findings: findingLines.join("\n") },
+    review.why ? ["why"] : [],
+  );
   return { id: review.id, text: `${text}\n` };
 }
 

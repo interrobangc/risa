@@ -1,7 +1,7 @@
 // The blocked status and `set note=` (backlog-blocked slice 1), through the CLI on a
 // throwaway repo: `waits=<id>` blocks an item, list/show/claim/prd list/doctor read it,
 // and the file's `waits:` line round-trips (an older release's rewrites too).
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -125,6 +125,22 @@ describe("the blocked status", () => {
     expect(read.blocked).toBe(1);
     expect(read.rows.map((r) => r.topic)).toEqual(["alpha"]);
     expect(read.items.find((i) => i.id === "B-1")).toEqual({ id: "B-1", status: "blocked", prd: "alpha" });
+  });
+
+  it("prd list --json --items --digest has list --json's items and the archived ids apart (RISA-3734)", () => {
+    const archive = join(main, "plans/backlog-archive.md");
+    writeFileSync(
+      archive,
+      "# Archive\n\n## Items\n\n### B-9 · bug · Long gone\n\n- status: live\n- prd: alpha\n- owner:\n- commit:\n",
+    );
+    try {
+      const read = JSON.parse(cli(main, "prd", "list", "--json", "--items", "--digest"));
+      expect(read.items).toEqual(JSON.parse(cli(main, "list", "--json")));
+      expect(read.closed).toEqual(["B-9"]);
+      expect(JSON.parse(cli(main, "prd", "list", "--json", "--items"))).not.toHaveProperty("closed");
+    } finally {
+      rmSync(archive);
+    }
   });
 
   it("add refuses --status blocked: it has no wait to give", () => {

@@ -5,7 +5,8 @@
 //   session request backlog|researcher|task <name> [--brief <file>] [--model <m>]
 //   session requests [--json]     pending ones, then those settled in the last day
 //   session wait <rN> [--timeout s]   until the start watch confirms the request's
-//                                 session (exit 0), refused or failed (1), or the timeout (2)
+//                                 session (exit 0), refused, failed or cancelled (1), or the timeout (2)
+//   session cancel <rN> [--why <text>]   withdraws a pending request not yet being opened (RISA-3766)
 //
 // One JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR): { id, kind, name, session (backlog-<name>), remote
@@ -13,7 +14,8 @@
 // session: either role still runs as a backlog-kind session, so the cap, the
 // drain and tidy read it as one), model (sonnet for a task, else opus), brief
 // (a task's is required), from, requestedAt, state (pending, opened,
-// refused or failed: opened, but its session never started), why, noticeFailed
+// refused, failed: opened, but its session never started, or cancelled:
+// withdrawn by its requester), why, noticeFailed
 // (why the requester's notice couldn't post), doneAt, openingAt (stamped before
 // the opener runs), retried (1 once the start watch reopened it), confirmedAt
 // (when its session was seen started), tellFailed (why the coordinator's mailbox
@@ -91,7 +93,7 @@ const ID_FILE = /^r(\d+)\.json$/;
 
 export class RequestError extends Error {}
 
-const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s]`;
+const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
 export type SessionRequest = {
   id: string;
@@ -104,7 +106,7 @@ export type SessionRequest = {
   brief: string | null;
   from: string | null;
   requestedAt: string;
-  state: "pending" | "opened" | "refused" | "failed";
+  state: "pending" | "opened" | "refused" | "failed" | "cancelled";
   why?: string;
   noticeFailed?: string;
   doneAt?: string;
@@ -375,7 +377,7 @@ export function stampRequest(dir: string, id: string, now = Date.now()) {
   return next;
 }
 
-/** Settles a request as opened, refused or failed, atomically. */
+/** Settles a request as opened, refused, failed or cancelled, atomically. */
 export function settleRequest(
   dir: string,
   id: string,
@@ -384,7 +386,12 @@ export function settleRequest(
     why,
     noticeFailed,
     now = Date.now(),
-  }: { state: "opened" | "refused" | "failed"; why?: string; noticeFailed?: string; now?: number },
+  }: {
+    state: "opened" | "refused" | "failed" | "cancelled";
+    why?: string;
+    noticeFailed?: string;
+    now?: number;
+  },
 ) {
   const file = join(dir, `${id}.json`);
   const current = JSON.parse(readFileSync(file, "utf8"));
@@ -398,6 +405,33 @@ export function settleRequest(
   writeRequest(dir, file, next);
   prune(dir, now);
   return next;
+}
+
+/**
+ * Withdraws a pending request (RISA-3766): settles it cancelled with WHY, so the
+ * dispatcher never opens it and it prunes a day later like any settled one. Refuses
+ * a missing request, a settled one, and one the dispatcher has stamped (openingAt):
+ * it is being opened, so its session is stopped instead.
+ */
+export function cancelRequest(
+  dir: string,
+  id: string,
+  why: string = "withdrawn by the requester",
+  now: number = Date.now(),
+) {
+  let r: SessionRequest;
+  try {
+    r = JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new RequestError(`no request ${id}`);
+    throw e;
+  }
+  if (r.state !== "pending") throw new RequestError(`request ${id} is already ${r.state}; nothing to cancel`);
+  if (r.openingAt)
+    throw new RequestError(
+      `request ${id} is being opened (since ${r.openingAt}); it can't be withdrawn now: stop its session, ${r.session}, instead`,
+    );
+  return settleRequest(dir, id, { state: "cancelled", why, now });
 }
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
@@ -743,7 +777,7 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
 
 /**
  * What `session wait` says of a request now, or null while it waits (pending, a
- * retry, or opened and not yet confirmed). A stamped request (openingAt) is
+ * retry, or opened and not yet confirmed); refused, failed or cancelled ends it (1). A stamped request (openingAt) is
  * confirmed only by the start watch's confirmedAt. An older file is not watched:
  * its session's record started at or after its doneAt and live, or ended with
  * exit 0, confirms it; such a record that ended otherwise fails it.
@@ -755,7 +789,7 @@ export function waitOutcome(
   record: SessionRecord | null,
   live: boolean,
 ): { code: 0 | 1; line: string } | null {
-  if (r.state === "refused" || r.state === "failed")
+  if (r.state === "refused" || r.state === "failed" || r.state === "cancelled")
     return { code: 1, line: `${r.state}: ${r.why ?? "no reason given"}` };
   if (r.state !== "opened") return null;
   if (r.confirmedAt) return { code: 0, line: "confirmed" };
@@ -829,6 +863,16 @@ async function cli(argv: string[]) {
   const [cmd, ...rest] = argv;
   if (cmd === "wait") {
     process.exitCode = await waitFor(dir, rest);
+    return;
+  }
+  if (cmd === "cancel") {
+    const [id, ...opts] = rest;
+    const usage = `usage: ${toolCmd.prd} session cancel <rN> [--why <text>]`;
+    if (!id || !/^r\d+$/.test(id)) throw new RequestError(usage);
+    if (opts.length && (opts.length !== 2 || opts[0] !== "--why" || !opts[1].trim()))
+      throw new RequestError(usage);
+    cancelRequest(dir, id, opts.length ? oneLine(opts[1]) : undefined);
+    console.log(`${id} cancelled`);
     return;
   }
   if (cmd === "requests") {

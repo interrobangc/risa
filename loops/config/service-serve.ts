@@ -97,7 +97,7 @@ export function serveReport(svc: { port: number; serve?: string[] }, serveJson: 
   const found = servedLines(serveJson);
   const have = new Set(found.map((f) => f.line));
   const warnings = [];
-  const ports = new Set([svc.port]);
+  const ports = new Set(svc.port ? [svc.port] : []);
   for (const raw of svc.serve ?? []) {
     const { line, port } = parseLine(raw);
     if (port !== null) ports.add(port);
