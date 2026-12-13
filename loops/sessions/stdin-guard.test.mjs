@@ -32,6 +32,9 @@ describe("stdinRefusal", () => {
       "git log | cat",
       "cat -n a.md",
       "printf x | (cat)",
+      "cat --help",
+      "tee --version",
+      'printf x | echo "$(cat)"',
       "(cat) < /dev/null",
       "printf x | sh -c 'cat'",
     ];
