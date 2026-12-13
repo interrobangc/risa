@@ -69,8 +69,23 @@ export function closeParen(s: string, start: number): number {
     } else if (ch === "'") {
       const end = s.indexOf("'", i + 1);
       i = end < 0 ? s.length : end;
-    } else if (ch === "(") depth++;
+    } else if (ch === '"') i = closeQuote(s, i + 1);
+    else if (ch === "$" && s[i + 1] === "(") i = closeParen(s, i + 2);
+    else if (ch === "`") i = closeTick(s, i + 1);
+    else if (ch === "(") depth++;
     else if (ch === ")" && --depth === 0) return i;
+  }
+  return s.length;
+}
+
+/** The index of the double quote closing the one before START in S, or S's length: a `$( … )` or
+ * backtick substitution inside it is skipped whole, so a paren quoted there is data. */
+function closeQuote(s: string, start: number): number {
+  for (let i = start; i < s.length; i++) {
+    if (s[i] === "\\") i++;
+    else if (s[i] === '"') return i;
+    else if (s[i] === "$" && s[i + 1] === "(") i = closeParen(s, i + 2);
+    else if (s[i] === "`") i = closeTick(s, i + 1);
   }
   return s.length;
 }
