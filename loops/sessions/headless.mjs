@@ -35,7 +35,8 @@
 //       and PATH of ENV. Only plan, prd, slice, side and hotfix run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
 //       beside BASE's own (`node <loops>/sessions/slice-handoff.mjs`, the hand-off writer)
-//       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook).
+//       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook;
+//       under node_modules session.sh's NODE_OPTIONS preloads ts-hook.mjs for it, RISA-2654).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
 //       <loops>/dispatch/job-agent.mjs stop-hook`, the job's result writer).

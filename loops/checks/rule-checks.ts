@@ -14,11 +14,11 @@
 //     a skip said on its own line. Exit 1 on a failure, 2 on a config problem or a git one.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, posix, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { reachable } from "../test-support/test-backlog-files.mjs";
 import { firstRef } from "./git-refs.ts";
+import { nodeModulesTs } from "./node-modules-ts.ts";
 import { checkRepo } from "./line-limit.ts";
 import { requireAsync } from "./require-async.ts";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
@@ -390,60 +390,14 @@ export function rawChild(
   return { failures, skipped: false };
 }
 
-/** The shell scripts a project may run from node_modules, and the folder variable each starts modules through. */
-export const NODE_MODULES_SCRIPTS: readonly (readonly [string, string])[] = [
-  ["loops/shared/lib.sh", "loops_lib_dir"],
-  ["loops/lease.sh", "loops_lib_dir"],
-  ["loops/check-hook.sh", "here"],
-];
-
-/**
- * The modules TEXT starts through $VARIABLE (the loops folder), as "./"-led paths from the
- * root, a "../" resolved from loops/; sorted, each once.
- */
-export function scriptStarts(text: string, variable: string): string[] {
-  const re = new RegExp(String.raw`\$\{?${variable}\}?/([\w./-]+\.(?:mjs|ts))(?![\w.])`, "g");
-  return [...new Set([...text.matchAll(re)].map((m) => `./${posix.normalize(`loops/${m[1]}`)}`))].sort();
-}
-
-const NO_STRIP = "Node won't strip its types under node_modules";
-
-/**
- * A failure per root in REPO that a missing file or a reach into a .ts file breaks under
- * node_modules (RISA-1938, RISA-3592): package.json's exports without `*`, the tooling lint and
- * tests, and the modules SCRIPTS start, read from their text so the list can't go stale; a
- * missing script, or scripts that start nothing (a stale pattern), fail too.
- */
-export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Failure[] {
-  const fail = (path: string, why: string): Failure => ({ check: "node-modules-ts", path, why });
-  const failures: Failure[] = [];
-  const pkgPath = join(repo, "package.json");
-  const pkg = (existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, "utf8")) : {}) as Package;
-  const roots = [
-    ...Object.values(pkg.exports ?? {})
-      .map(String)
-      .filter((p) => !p.includes("*")),
-    "./loops/tooling-lint.mjs",
-    "./loops/tooling-tests.mjs",
-  ];
-  const starts = new Set<string>();
-  for (const [script, variable] of scripts) {
-    const path = join(repo, script);
-    if (!existsSync(path)) failures.push(fail(script, "is missing"));
-    else for (const s of scriptStarts(readFileSync(path, "utf8"), variable)) starts.add(s);
-  }
-  if (!starts.size && scripts.every(([script]) => existsSync(join(repo, script))))
-    failures.push(fail(scripts.map(([s]) => s).join(" "), "name no module: the pattern is stale"));
-  for (const root of new Set([...roots, ...[...starts].sort()])) {
-    if (!existsSync(join(repo, root))) {
-      failures.push(fail(root, "is missing"));
-      continue;
-    }
-    for (const file of reachable([root], repo))
-      if (file.endsWith(".ts")) failures.push(fail(root, `reaches ${relative(repo, file)}: ${NO_STRIP}`));
-  }
-  return failures;
-}
+export {
+  NODE_MODULES_SCRIPTS,
+  nodeModulesTs,
+  scriptStarts,
+  shellReached,
+  spawnedModules,
+  startReach,
+} from "./node-modules-ts.ts";
 
 /** REPO's files on disk that git tracks or could add (untracked, not ignored). */
 const projectFiles = (repo: string): string[] =>
