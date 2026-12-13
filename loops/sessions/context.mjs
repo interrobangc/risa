@@ -1405,8 +1405,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   if (!pid) return quiet;
   try {
     recordHeartbeat(input, env, now, session);
-  } catch (e) {
-    say("the heartbeat wasn't recorded", e); // it never hurts the size watch
+  } catch {
+    // fallback: the heartbeat never hurts the size watch, and the hook says nothing (an unwritable heartbeat folder)
   }
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
