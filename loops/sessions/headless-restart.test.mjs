@@ -9,13 +9,13 @@ import { liveSessions } from "../commands/status-extra.mjs";
 import {
   daemonPid,
   liveState,
+  passProbe,
   processOf,
   processProbe,
   readRecords,
   recordLive,
   writeRecord,
 } from "./sessions.mjs";
-import { sessionLive } from "./watch.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */
@@ -113,9 +113,13 @@ describe("a headless record whose pid the daemon replaced", () => {
       expect(calls()).toBe(1);
     });
 
-    it("makes one through the watch's sessionLive", () => {
+    it("makes one through recordLive with the pass's probe, as the watch reads", () => {
       const { sessions, calls } = passOver([[row(process.pid)]]);
-      expect(liveNames(sessions, (r) => sessionLive(r))).toEqual(["slice-moved"]);
+      const read = readRecords(sessions);
+      const probe = passProbe(read, Date.now());
+      expect(read.filter(({ record }) => recordLive(record, { probe })).map(({ name }) => name)).toEqual([
+        "slice-moved",
+      ]);
       expect(calls()).toBe(1);
     });
 

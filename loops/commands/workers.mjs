@@ -295,6 +295,7 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], r
             name: rec.name,
             live: Boolean(rec.live),
             ended: rec.record.ended ?? null,
+            started: rec.record.started ?? null,
             rotating: Boolean(rec.rotating),
           }
         : null;

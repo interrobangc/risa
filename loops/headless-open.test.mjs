@@ -211,9 +211,17 @@ const calls = () =>
         .filter(Boolean)
         .map((l) => JSON.parse(l))
     : [];
-/** A headless record of plan-T: live on PID, else dead (a pid that has exited, started an hour ago). */
-const headlessRecord = (/** @type {number | null} */ pid) =>
-  writeRecord(sessions, "plan-T", {
+/**
+ * A headless record of plan-T: live on PID, its daemon row listed (RISA-3458), else dead (a pid
+ * that has exited, started an hour ago).
+ */
+const headlessRecord = (/** @type {number | null} */ pid) => {
+  if (pid)
+    writeFileSync(
+      join(state, "row.json"),
+      JSON.stringify({ pid, id: "cefb5bdd", kind: "background", sessionId: SESSION_ID }),
+    );
+  return writeRecord(sessions, "plan-T", {
     kind: "plan",
     topic: "T",
     headless: "true",
@@ -227,6 +235,7 @@ const headlessRecord = (/** @type {number | null} */ pid) =>
     model: "opus",
     remote: "plan-T",
   });
+};
 
 beforeAll(() => {
   root = realpathSync(tempDir("headless-open-test-"));
@@ -306,7 +315,7 @@ describe("open-session.sh on a headless record", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`  CLAUDE_CONFIG_DIR=/acct/project ${stub} attach cefb5bdd`);
-    expect(calls()).toEqual([]);
+    expect(calls().filter((c) => c.args[0] !== "agents")).toEqual([]);
   });
 
   it("brings a dead one back with only --bg --resume <id> <prompt>, the record taking the new pid", () => {
@@ -349,7 +358,9 @@ describe("end-session.sh on a headless record", () => {
     const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(calls()).toEqual([{ args: ["stop", "cefb5bdd"], configDir: "/acct/project" }]);
+    expect(calls().filter((c) => c.args[0] !== "agents")).toEqual([
+      { args: ["stop", "cefb5bdd"], configDir: "/acct/project" },
+    ]);
     expect(record().ended).toBeTruthy();
     // The sleeper standing in for the session was never signalled.
     expect(() => process.kill(pidA, 0)).not.toThrow();

@@ -188,12 +188,13 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     expect(JSON.parse(readFileSync(join(sessions, "slice-w-9.json"), "utf8")).ended).toBeTruthy();
   });
 
-  it("removes the worktree when the stop fails, saying so in one line", () => {
-    slice(8, liveRec());
+  it("when the stop fails, ends the record's own process itself and removes the worktree (RISA-3458)", () => {
+    const rec = liveRec();
+    slice(8, rec);
     const r = rm(8, { STOP_CODE: "1" });
     expect(r.status).toBe(0);
     expect(r.stops).toEqual(["stop ab12cd34"]);
-    expect(r.stderr.split("\n").filter((l) => l.includes("slice-w-8"))).toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(sessions, "slice-w-8.json"), "utf8")).ended).toBeTruthy();
     expect(existsSync(join(loops, "w-8"))).toBe(false);
   });
 });
