@@ -1885,6 +1885,41 @@ describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
     expect(untracked(planBudget(plan).warnings)).toEqual([]);
   });
 
+  it("warns when two slices of one wave both create the same new file (RISA-3722)", () => {
+    const tracked = new Set(["web/a.js", "web/1.test.js", "web/2.test.js"]);
+    const two = (
+      /** @type {string[]} */ a,
+      /** @type {string[]} */ b,
+      blocked = "none",
+      checks = ["web/1.test.js", "web/2.test.js"],
+    ) =>
+      budgetPlan(
+        [
+          slice(1, ` · Blocked by: none · Check: ${checks[0]}`, a),
+          slice(2, ` · Blocked by: ${blocked} · Check: ${checks[1]}`, b),
+        ].join("\n"),
+      );
+    const creates = (/** @type {string} */ plan, opts = { tracked }) =>
+      planBudget(plan, opts).warnings.filter((w) => w.text.startsWith("creates "));
+    const adds = ["`web/a.js`; adds `loops/x/new-mod.ts`"];
+    const got = creates(two(adds, adds));
+    expect(got).toHaveLength(1);
+    expect(got[0].slice).toBe(2);
+    expect(got[0].text).toMatch(/^creates loops\/x\/new-mod\.ts, which slice 1 also creates/);
+    // A later wave, a tracked file edited, or two different new files: no line.
+    expect(creates(two(adds, adds, "1"))).toEqual([]);
+    expect(creates(two(["`web/a.js`"], ["`web/a.js`"]))).toEqual([]);
+    expect(creates(two(adds, ["`web/a.js`; adds `loops/x/other.ts`"]))).toEqual([]);
+    // A Check file marked (new) in both: the new-file line beside the shared-Check one.
+    const both = two(["`web/a.js`"], ["`web/a.js`"], "none", ["web/n.test.js (new)", "web/n.test.js (new)"]);
+    expect(creates(both).map((w) => [w.slice, w.text.split(",")[0]])).toEqual([[2, "creates web/n.test.js"]]);
+    expect(planBudget(both, { tracked }).warnings.some((w) => w.text.startsWith("shares its Check"))).toBe(
+      true,
+    );
+    // Without tracked, no new-file line.
+    expect(creates(two(adds, adds), {})).toEqual([]);
+  });
+
   it("flags a Check file under a running topic's hot files, whatever the model, once per file", () => {
     const running = [{ topic: "beta", hot: ["web/hot/"] }];
     const hotLines = (/** @type {string} */ s, run = running) =>

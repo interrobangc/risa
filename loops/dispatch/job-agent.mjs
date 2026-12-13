@@ -57,6 +57,7 @@ import {
   appendFileSync,
   closeSync,
   existsSync,
+  mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -113,7 +114,7 @@ const tsUrl = (path) => {
  * agent-cli.ts, only for a job with a role. This is a dispatch -> sessions import that
  * checks/context-pairs.json's count leaves out: the context check counts literal import
  * specifiers, and one for a .ts here fails the node_modules guard (tsUrl).
- * @returns {{ agentFor: (role: string, machine: import("../config/machine.mjs").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[] }}
+ * @returns {{ agentFor: (role: string, machine: import("../config/machine.mjs").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[], outboxFolder: (env?: Record<string, string | undefined>) => string }}
  */
 const agentCliMod = () => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
 
@@ -793,7 +794,8 @@ export function codexResult(id, jobs, why, said) {
  * is found. What each could get run outside the sandbox: a planner, a hook or config it
  * writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs finishJob runs
  * it with bash); a review, nothing from `.lander`, which holds locks, markers and job ids
- * only. Both also write Risa's home (agent-cli.ts oneShot), where the installed releases are.
+ * only. Both also write the outbox under Risa's home (agent-cli.ts outboxFolder), never the
+ * installed releases beside it.
  * @param {any} job @param {string} jobs
  */
 const writableFor = (job, jobs) => {
@@ -844,6 +846,8 @@ export async function codexRun(id, env = process.env) {
     const machine = machineMod().loadMachineConfig({ env });
     const lastMessage = lastMessagePath(jobs, id);
     rmSync(lastMessage, { force: true });
+    // Codex refuses a missing --add-dir, and a fresh machine has no outbox yet.
+    mkdirSync(agentCliMod().outboxFolder(env), { recursive: true });
     const [cmd, ...args] = agentCliMod().oneShot({
       ...agentCliMod().agentFor(job.role, machine),
       prompt: agentPrompt(String(job.prompt ?? ""), id),

@@ -7,6 +7,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { OUTBOX } from "../asks/outbox.mjs";
 import { CLAUDE, CODEX, claudeBin } from "../config/host.mjs";
 import {
   AGENT_ROLES,
@@ -42,6 +43,14 @@ export const codexPreface = () =>
   ].join("\n");
 
 /**
+ * The one folder under Risa's home a workspace-write Codex run may write: the outbox `risa ask`
+ * and `risa message` send through. The rest of the home (the installed releases, the machine
+ * config and key) stays outside the sandbox: code there runs outside it later.
+ */
+export const outboxFolder = (env: Record<string, string | undefined> = process.env) =>
+  join(env.HOME || homedir(), MACHINE_DIR, OUTBOX);
+
+/**
  * The argv of a one-shot run of PROMPT that leaves its final message in LASTMESSAGE.
  * Codex writes that file itself; for Claude the caller sends stdout to it.
  */
@@ -62,7 +71,7 @@ export function oneShot({
   cwd: string;
   sandbox: "read-only" | "workspace-write";
   lastMessage: string;
-  /** Folders a workspace-write Codex run may write beside CWD and Risa's home; unused otherwise. */
+  /** Folders a workspace-write Codex run may write beside CWD and the outbox under Risa's home; unused otherwise. */
   writable?: string[];
   env?: Record<string, string | undefined>;
   /** The machine config (default: loadMachineConfig's), for Claude's permission mode. */
@@ -73,13 +82,13 @@ export function oneShot({
     return [claudeBin(env), "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
-  // A workspace-write run reaches the hub and writes under Risa's home (`risa ask`, `risa message`).
+  // A workspace-write run reaches the hub and writes the outbox under Risa's home (`risa ask`, `risa message`).
   const writes =
     sandbox === "workspace-write"
       ? [
           "-c",
           "sandbox_workspace_write.network_access=true",
-          ...[join(env.HOME || homedir(), MACHINE_DIR), ...writable].flatMap((dir) => ["--add-dir", dir]),
+          ...[outboxFolder(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
         ]
       : [];
   return [

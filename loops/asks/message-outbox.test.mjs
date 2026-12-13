@@ -7,6 +7,7 @@
 // with one key file across the tests, as the hub holds one key per machine.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -304,6 +305,25 @@ describe("the signed send, messages on the hub", () => {
     const key = await keyOn("mac-c");
     expect(key).toBeTypeOf("string");
     expect(entries({ dir: s.outbox }).every((e) => verifyEnvelope(e, key))).toBe(true);
+  });
+
+  it("sends when the key's folder can't be written, writing no published marker (RISA-3759)", async () => {
+    const s = sender(markerText(["messages"]));
+    const keys = join(s.state, "sealed");
+    mkdirSync(keys, { recursive: true });
+    const env = { ...s.env, RISA_MACHINE_NAME: "mac-e", RISA_MACHINE_KEY: join(keys, "mac-e.key") };
+    send({ main: s.main, project: "faraway", text: "the first loaf", env, log: () => {} });
+    unlinkSync(`${env.RISA_MACHINE_KEY}.published`);
+    // A Codex job's sandbox: the key reads, nothing beside it writes.
+    chmodSync(keys, 0o500);
+    try {
+      send({ main: s.main, project: "faraway", text: "the sealed loaf", env, log: () => {} });
+    } finally {
+      chmodSync(keys, 0o700);
+    }
+    expect(existsSync(`${env.RISA_MACHINE_KEY}.published`)).toBe(false);
+    const key = await keyOn("mac-e");
+    expect(entries({ dir: s.outbox }).map((e) => verifyEnvelope(e, key))).toEqual([true, true]);
   });
 
   it("sends to its own project, on this machine, through the outbox and files no mailbox", () => {

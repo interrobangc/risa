@@ -41,14 +41,13 @@ const STDIN_FILES = new Set(["-", "/dev/stdin", "/dev/fd/0"]);
 const OPENERS = new Set(["{", "!", "then", "do", "else", "elif", "if", "while", "until", "time"]);
 
 /** A word's pieces at each redirect operator joined into it (`cat>out</dev/null` gives `cat`,
- * `>out`, `</dev/null`); a digit piece before one is its file descriptor (`2>&1` stays whole). */
-function redirectPieces(word: string): string[] {
+ * `>out`, `</dev/null`), cut only at CUTS, the operators parse met unquoted (`cat>"out<in"` gives
+ * `cat`, `>out<in`; RISA-3772); a digit piece before one is its file descriptor (`2>&1` stays whole). */
+function redirectPieces(word: string, cuts: number[]): string[] {
   const pieces: string[] = [];
   let begin = 0;
-  for (let i = 1; i < word.length; i++) {
-    const ch = word[i];
-    const opens = ch === "<" || ch === ">" || (ch === "&" && word[i + 1] === ">");
-    if (!opens || "<>&".includes(word[i - 1])) continue;
+  for (const i of cuts) {
+    if (i < 1 || "<>&".includes(word[i - 1])) continue;
     pieces.push(word.slice(begin, i));
     begin = i;
   }
@@ -64,9 +63,11 @@ function redirectPieces(word: string): string[] {
 
 /** STAGE's words with each redirect joined to its leading word or to a redirect word split off
  * (`cat>>/dev/null` reads as `cat >>/dev/null`, `>out</dev/null` as `>out </dev/null`; RISA-3764).
- * Other words stay whole: a quoted `<` there is data. */
+ * Other words stay whole, and a quoted or escaped operator is data. */
 function splitJoined(stage: Stage): string[] {
-  return stage.words.flatMap((word, i) => (i === 0 || REDIRECT.test(word) ? redirectPieces(word) : [word]));
+  return stage.words.flatMap((word, i) =>
+    i === 0 || REDIRECT.test(word) ? redirectPieces(word, stage.cuts?.[i] ?? []) : [word],
+  );
 }
 
 /** COMMAND with each `{ …; }` group outside parentheses written as `( …; )`, which parse reads
