@@ -3,6 +3,15 @@
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
 #   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
+#
+# --plain: the args after -- are the whole command, run as given. The start claim, the record
+# (with plain true, which `end` reads: sessions.mjs endTarget), the trace, the temp folder and
+# the exec as the recorded pid are the same; it adds no flag, reads none of the command's
+# args (no model, conversation id or Remote Control name), asks no version, permission mode or
+# skeptic agents, and skips the host's claude-session (so the account and settings are left as
+# inherited) and the memory sync, which needs that account's folder. The command gets
+# RISA_SESSION_NAME, never RISA_CONTEXT_HOOK. Not with --headless, which is claude's own launch.
 #
 # --alone (a slice's launcher, RISA-3511): exit 3, starting nothing, while the name has a live
 # session, another start or (but for the rotation's own start) a rotation under way, whenever
@@ -242,8 +251,8 @@ if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS
   unset _l
 fi
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>"
-kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
+kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false plain=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
@@ -265,9 +274,10 @@ while (($#)); do
     --managed) managed=true ;;
     --headless) headless=true ;;
     --resume) resume=true ;;
+    --plain) plain=true ;;
     --alone) alone=${2:?--alone start|rotation}; shift ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, --alone, then -- and claude's args)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
   esac
   shift
 done
@@ -281,12 +291,20 @@ case $role in
 esac
 [[ -z $role || $kind == backlog ]] || die "session.sh: --role goes with a backlog session, not $kind"
 role_field="role=$role"
+if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
   case $kind in prd | plan | slice | side | hotfix) ;; *) die "session.sh: only plan, prd, slice, side and hotfix sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
+# A plain command is set aside whole, so nothing below that reads or adds claude's args sees it.
+plain_cmd=()
+if $plain; then
+  (($#)) || die "session.sh: --plain needs a command after --"
+  plain_cmd=("$@")
+  set --
+fi
 
 # What the start asks Node (sessions/session-start.ts), from claude's args first: whether
 # they give their own --permission-mode or --agents; a hotfix's conversation id (below); and
@@ -308,7 +326,7 @@ done
 # --resume <id> keeps that; --continue leaves the record's.
 claude_session="" want_session_id=false prev=""
 # Headless, --bg picks the id and the record keeps the row's (headless.mjs launch, RISA-3012).
-if [[ $kind == hotfix ]] && ! $headless; then
+if [[ $kind == hotfix ]] && ! $headless && ! $plain; then
   want_session_id=true
   for a in "$@"; do
     if [[ $prev == --session-id || $prev == --resume || $prev == -r ]] && [[ $a != -* ]]; then claude_session=$a; want_session_id=false; break; fi
@@ -344,9 +362,9 @@ host_kind=$kind
 # loops/ (a test's fixture) may sit under a package.json naming no type, and the warning
 # would reach the session's stderr.
 answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: couldn't make a folder for $name's start answers"
-ask=(--out "$answers" --claim "$name" $$ ${alone:+--alone "$alone"} --release "$bin/../package.json"
-  --claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
-if ! $resume; then
+ask=(--out "$answers" --claim "$name" $$ ${alone:+--alone "$alone"} --release "$bin/../package.json")
+$plain || ask+=(--claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
+if ! $resume && ! $plain; then
   # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
   # the machine config's sessions.permissionMode (machine.mjs, default auto), so a session
   # never takes whatever mode its tab inherits. Risa's skeptic agents (asks/skeptic-agents.ts,
@@ -431,7 +449,7 @@ case $ans_code in
   *) die "session.sh: couldn't claim $name's start: $ans_out" ;;
 esac
 
-if ! $resume; then
+if ! $resume && ! $plain; then
   if ! $given_mode; then
     answer permission-mode "not starting"
     ((ans_code != 124)) || exit 1
@@ -447,7 +465,7 @@ if ! $resume; then
   fi
 fi
 agents_json=""
-if ! $resume && ! $given_agents; then
+if ! $resume && ! $plain && ! $given_agents; then
   answer agents "not starting"
   ((ans_code != 124)) || exit 1
   ((ans_code == 0)) || die "session.sh: Risa's skeptic agents didn't load"
@@ -455,14 +473,18 @@ if ! $resume && ! $given_agents; then
 fi
 # Claude Code's side (host.mjs claude-session; its uses below), read before the names: it ran
 # before them, so a names step that never answered left it answered.
-answer claude-session "not starting: its account and settings are unknown"
-((ans_code == 0)) || exit 2
-claude_lines=$ans_out
+claude_lines=""
+if ! $plain; then
+  answer claude-session "not starting: its account and settings are unknown"
+  ((ans_code == 0)) || exit 2
+  claude_lines=$ans_out
+fi
 
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
+if $plain; then command=${plain_cmd[0]}; fi
 if $headless; then command+=" --bg"; fi
-for a in "$@"; do
+for a in "$@" ${plain_cmd[@]+"${plain_cmd[@]:1}"}; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
 done
@@ -602,7 +624,10 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 # A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
 # context watch, usage hooks and job result Stop hook (host.mjs sessionSettings) read these too.
-if [[ -n $hooks || $kind == side ]] && ! $headless; then
+if $plain; then
+  # Who it is, for risa's own commands; the hooks' variables are claude's.
+  export RISA_SESSION_NAME=$name
+elif [[ -n $hooks || $kind == side ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.mjs
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
@@ -621,7 +646,7 @@ if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; f
 # and read-only git, which stopped it on permission prompts. A launch flag, one word
 # (--allowedTools=, comma-separated, so the list never takes the prompt after it); no
 # settings file of the user's is written (RISA-1385: Risa adds no allow rule).
-if [[ $kind == backlog ]]; then
+if [[ $kind == backlog ]] && ! $plain; then
   backlog_allowed=("Bash(risa *)" "Bash(git status *)" "Bash(git log *)" "Bash(git diff *)"
     "Bash(git show *)" "Bash(git rev-parse *)" "Bash(git ls-files *)" "Bash(git merge-base *)"
     "Bash(git worktree list *)")
@@ -666,8 +691,10 @@ memory_sync() {
   fi
   return 0
 }
-memory_sync start
-start_step memory
+if ! $plain; then
+  memory_sync start
+  start_step memory
+fi
 
 # The session's temp folder (RISA-2522), RISA_SESSION_TMP: <root>/<name>, the root
 # RISA_TMP_ROOT else ~/.risa/tmp, the one path the Claude settings allow (README,
@@ -700,7 +727,7 @@ if $headless; then
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
   node "$bin/sessions/sessions.mjs" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
-    dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= plain= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
 fi
@@ -727,14 +754,15 @@ trap 'rc=$?; [[ -s $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_c
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
+if $plain; then plain_field=plain=true; set -- "${plain_cmd[@]}"; else plain_field=plain=; set -- "$claude_bin" "$@"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" &&
   echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 17 && export RISA_SESSION_PID=$$ &&
+  shift 18 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$claude_bin" "$@" || code=$?
+  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
@@ -748,5 +776,5 @@ else
     echo "session.sh: couldn't record the end of $name" >&2
   fi
 fi
-memory_sync end
+$plain || memory_sync end
 exit "$code"

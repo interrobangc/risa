@@ -17,7 +17,8 @@
 //     may end (B-810): the record's pid only while it is a claude process of
 //     that session (under `session.sh <name>`, or running in the record's dir),
 //     else the one live claude under `session.sh <name>` in that dir (a reopen
-//     the record doesn't name), else a refusal: never another process.
+//     the record doesn't name), else a refusal: never another process. A plain
+//     record's (session.sh --plain, any command) is its pid alone, tied the same way.
 //   - adoptRecord(pid, records, { cwd, live }): the record a claude with no live
 //     record adopts (`caller`, B-1319: a session reopened by hand after its
 //     record ended): the one ended or dead record whose dir is its cwd, the
@@ -34,8 +35,8 @@
 // the main checkout):
 //   node sessions.mjs set <name> key=value…   merge fields into the record (made
 //                                             if missing); pid and exit are
-//                                             numbers, auto, managed and
-//                                             rotating booleans; key= removes
+//                                             numbers, auto, managed,
+//                                             plain and rotating booleans; key= removes
 //                                             the key; --if-pid <pid> (before
 //                                             the fields) writes only while the
 //                                             record's pid is PID, else exit 3
@@ -129,7 +130,7 @@ export function parseEtime(/** @type {string} */ s) {
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
  *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, rotatingAt?: string, ended?: string, exit?: number,
  *   bye?: string, removing?: string, persona?: string, role?: string, session?: string, release?: string, by?: string,
- *   lander?: string, landerBack?: number, bgId?: string }} SessionRecord
+ *   lander?: string, landerBack?: number, bgId?: string, plain?: boolean }} SessionRecord
  */
 
 /**
@@ -216,6 +217,10 @@ export function wrappedAs(pid, table, claude) {
  * still names the old pid. Two such sessions, or a pid that isn't the
  * session's, are refused: it never ends a process it can't tie to the session.
  *
+ * A plain session's record (session.sh --plain) names any command, not a claude: its
+ * live pid is the session's under `session.sh <name>` or in the record's dir, and a
+ * claude the command itself runs is never taken for the session.
+ *
  * @param {string} name
  * @param {SessionRecord | null} record
  * @param {{ live: boolean, table: Map<number, { ppid: number, args: string }>, claude: string,
@@ -229,6 +234,13 @@ export function endTarget(name, record, { live, table, claude, cwdOf, caller = n
   const ofSession = (/** @type {number} */ pid) =>
     isClaude(pid) && (pid === caller || wrappedAs(pid, table, claude) === name || inDir(pid));
   const pid = record?.pid ?? 0;
+  if (record?.plain) {
+    if (!live) return { ended: true };
+    if (wrappedAs(pid, table, claude) === name || inDir(pid)) return { pid, how: "record" };
+    return {
+      refuse: `pid ${pid} in ${name}'s record is neither under session.sh ${name} nor in ${dir ?? "its record's dir"}: refusing to end it`,
+    };
+  }
   const recordOk = live && pid > 0 && ofSession(pid);
   const wrapped = [...table.keys()].filter(
     (p) => isClaude(p) && wrappedAs(p, table, claude) === name && (!dir || inDir(p)),
@@ -1009,7 +1021,7 @@ export function readRecords(/** @type {string} */ dir) {
   return found;
 }
 
-/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, rotating: booleans; key=: removed). */
+/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, plain, rotating: booleans; key=: removed). */
 export function parseFields(/** @type {string[]} */ words) {
   /** @type {Record<string, unknown>} */
   const fields = {};
@@ -1020,7 +1032,7 @@ export function parseFields(/** @type {string[]} */ words) {
     const value = w.slice(i + 1);
     if (value === "") fields[key] = undefined;
     else if (key === "pid" || key === "exit") fields[key] = Number(value);
-    else if (key === "auto" || key === "managed" || key === "rotating")
+    else if (key === "auto" || key === "managed" || key === "plain" || key === "rotating")
       fields[key] = value === "true" || value === "1";
     else fields[key] = value;
   }
