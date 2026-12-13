@@ -273,6 +273,15 @@ describe("a re-sent hand-off (RISA-1443)", () => {
     expect(w).not.toHaveProperty("handoffAt");
   });
 
+  it("a never raised one whose branch merged since it, its tip moved by a fix round's merge, gets none (RISA-3688)", () => {
+    const moved = { handoff, handoffMerged: true, branchMerged: false };
+    const w = one(worker(4, { ...moved, mergedAt: at(0) }));
+    expect(w).toMatchObject({ action: "none" });
+    expect(w.reason).toMatch(/already merged/);
+    // No merge since its fork: a no-op slice's hand-off is still raised (RISA-2532).
+    expect(one(worker(4, moved))).toMatchObject({ action: "handoff", handoffAt: handoff.at });
+  });
+
   it("one whose head is past the merge (a fix's new commit) is raised", () => {
     const w = one(worker(4, { handoff, handoffMerged: false }));
     expect(w).toMatchObject({ action: "handoff", handoffAt: handoff.at });
