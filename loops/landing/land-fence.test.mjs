@@ -9,10 +9,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -202,6 +203,13 @@ describe("land.sh's landing check", () => {
 
   const HUB_OPS = fileURLToPath(new URL("../store/hub-ops.mjs", import.meta.url));
   const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
+  // The hub client packages at their real folders (pnpm's versioned .pnpm/ copies), read once:
+  // the copy links these, never the checkout's live top-level links, which an install
+  // relinks under a run beside this one (RISA-3238).
+  const HUB_CLIENTS = ["postgres", "@electric-sql/pglite"].map((name) => [
+    name,
+    realpathSync(join(NODE_MODULES, name)),
+  ]);
   const hubRoot = tempDir("land-fence-hub-");
   let hubUrl = "";
   let dropHub = async () => {};
@@ -233,8 +241,13 @@ describe("land.sh's landing check", () => {
 
   beforeEach(async () => {
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-    // The hub client package, where the copied loops/ resolve it (above the repo).
-    symlinkSync(NODE_MODULES, join(root, "node_modules"));
+    // The hub client packages, where the copied loops/ resolve them (above the repo): this
+    // test's own node_modules, holding only them.
+    for (const [name, dir] of HUB_CLIENTS) {
+      const link = join(root, "node_modules", name);
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(dir, link);
+    }
     // The inbox store, its marker listing claims, fetched into the clones land reads.
     const store = join(root, "store.git");
     spawnSync("git", ["init", "-q", "--bare", store]);
