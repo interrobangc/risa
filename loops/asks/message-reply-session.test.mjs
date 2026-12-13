@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
+import { callerSession } from "./message.mjs";
 import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
@@ -167,5 +168,28 @@ describe("a hotfix session's message and its reply", () => {
     expect(r.stderr).toMatch(/--to <session>/);
     expect(p.sent()).toEqual([]);
     expect(listMessages(own, { done: true })).toMatchObject([{ id: m.id, doneAt: null }]);
+  });
+});
+
+describe("callerSession and a process that is no session (RISA-3760)", () => {
+  it("takes the checkout's one live session unmarked, none with RISA_NO_SESSION, the name either way", () => {
+    const dir = testTempDir("caller-no-session-");
+    const main = join(dir, "sample");
+    mkdirSync(main, { recursive: true });
+    const r = runGroup("git", ["init", "-q", "-b", "main", main], { encoding: "utf8" });
+    expect(r.status, String(r.stderr)).toBe(0);
+    const sessions = join(dir, "sessions");
+    mkdirSync(sessions, { recursive: true });
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    writeFileSync(
+      join(sessions, "prd-demo.json"),
+      JSON.stringify({ pid: process.pid, started, kind: "prd", dir: main }),
+    );
+    const env = { RISA_SESSIONS_DIR: sessions };
+    expect(callerSession(main, env, main)).toBe("prd-demo");
+    expect(callerSession(main, { ...env, RISA_NO_SESSION: "1" }, main)).toBeNull();
+    expect(callerSession(main, { ...env, RISA_NO_SESSION: "1", RISA_SESSION_NAME: "slice-7" }, main)).toBe(
+      "slice-7",
+    );
   });
 });

@@ -22,6 +22,36 @@ const PARENT_SESSION = [
   "RISA_JOB_ID",
   "RISA_CONTEXT_HOOK",
 ];
+// The child also gets RISA_NO_SESSION=1: it runs in the parent's checkout, and without the
+// marker message.mjs callerSession would take it for the session whose record names that dir.
+
+/**
+ * The Claude Code session the parent runs in: a claude started with these takes itself for
+ * that session's subprocess, and its messaging socket and token are the parent's. The list
+ * is session.sh's `unset` before it starts a claude (RISA-1187); CLAUDE_CONFIG_DIR and
+ * Claude Code's settings variables stay.
+ */
+const PARENT_CLAUDE = [
+  "CLAUDECODE",
+  "CLAUDE_PID",
+  "CLAUDE_EFFORT",
+  "AI_AGENT",
+  "TRACEPARENT",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_CHILD_NOTES_DIR",
+  "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS",
+  "CLAUDE_CODE_BRIDGE_SESSION_ID",
+  "CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE",
+  "CLAUDE_CODE_CHROME_MCP_ORG_DENIED",
+  "CLAUDE_CODE_EVAL_INTERVIEW_SESSION",
+  "CLAUDE_CODE_HOST_WORKTREE",
+  "CLAUDE_CODE_HOST_WORKTREE_FENCE",
+];
 
 const machineHere = () => {
   try {
@@ -67,8 +97,8 @@ export function runSkeptic({
       machine,
     });
     // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
-    const env = { ...process.env };
-    for (const name of PARENT_SESSION) delete env[name];
+    const env: NodeJS.ProcessEnv = { ...process.env, RISA_NO_SESSION: "1" };
+    for (const name of [...PARENT_SESSION, ...PARENT_CLAUDE]) delete env[name];
     const r = spawnSync(bin!, args, {
       cwd,
       env,
