@@ -247,14 +247,22 @@ md_only() {
 # counts 0 and it takes no check lease.
 docs_alone() { ! slice_check > /dev/null && md_only; }
 # docs_guards: the format guard of a docs-only diff, the checkout's Prettier
-# `--check` on its changed files still there (none installed, or no such file:
-# nothing). The Markdown guard is the doc budget, the step before.
+# `--check` on its changed files still there (no such file: nothing). None
+# installed: one line saying the guard was skipped, into the state's `notes` too, which
+# check-run.sh prints though a passing slice check's output is not shown (RISA-3690).
+# The Markdown guard is the doc budget, the step before.
 docs_guards() {
-  local f files=()
+  local f files=() skipped
   while IFS= read -r f; do
     [[ -z $f || ! -e $top/$f ]] || files+=("$f")
   done <<< "$(own_diff)"
-  [[ -x $top/node_modules/.bin/prettier ]] && ((${#files[@]})) || return 0
+  ((${#files[@]})) || return 0
+  if [[ ! -x $top/node_modules/.bin/prettier ]]; then
+    skipped="Format guard skipped: no Prettier installed (node_modules/.bin/prettier), so the changed docs' format is unchecked."
+    echo "$skipped"
+    [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$skipped" >> "$RISA_CHECK_STATE/notes"
+    return 0
+  fi
   in_top node_modules/.bin/prettier --check --ignore-unknown "${files[@]}"
 }
 # prd_quick: whether this is a quick check on a branch under the prd prefix

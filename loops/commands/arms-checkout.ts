@@ -162,7 +162,8 @@ export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
  * doc budget (check-hook.sh --budget, a quiet child) before the lease (RISA-3445): a breach or
  * a budget hook that didn't run runs the check without the lease, where it fails at its first
  * step and logs its line, never after a lease queue; a pass skips the step inside the lease
- * (RISA_CHECK_BUDGET_DONE). Then the check hook's steps and test files and the budget's
+ * (RISA_CHECK_BUDGET_DONE), so a passing run's lines, its warnings, are printed here (RISA-3690).
+ * Then the check hook's steps and test files and the budget's
  * expected time as quiet children, then the lease script's `run check` with stdio inherited;
  * its exit code.
  */
@@ -183,7 +184,8 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   const budget = spawnSync(hook, ["--budget", ...hookArgs], {
     cwd: dir,
     env: unstated,
-    stdio: ["inherit", "ignore", "ignore"],
+    stdio: ["inherit", "pipe", "ignore"],
+    encoding: "utf8",
   });
   if (budget.status !== 0) {
     const bare: Env = { ...sub };
@@ -192,6 +194,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     const [file, ...args] = runner;
     return codeOf(spawnSync(file, args, { cwd: dir, env: bare, stdio: "inherit" }));
   }
+  process.stdout.write(budget.stdout);
   const steps = quiet(hook, ["--steps", ...hookArgs]);
   // The counted test files' paths, for check-run.sh to print after the count (RISA-2688).
   return withFilesList(env, sub, () => {
