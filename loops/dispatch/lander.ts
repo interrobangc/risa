@@ -8,7 +8,7 @@
 //   doJob(topic, kind, deps)       a job step's parts, each under the lock (a minute's wait)
 //   tickAll(deps)                  stepWave for each marker on the machine, and the session mark
 //                                  (PRD _The switch_); no marker and no mark: nothing at all
-//   dispatcherRunning(env, now)    { running, why }: a live, unpaused, ticking dispatcher here
+//   dispatcherRunning(env, now)    { running, why }: a live, ticking dispatcher here (paused or not)
 //
 // The seams: loops/dispatch/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
 // in the tick, by step kind), `jobSteps` (kinds run as a job: a list of `{ name, run }` parts)
@@ -878,8 +878,8 @@ function tickLine(topic: string, e: unknown) {
 
 /**
  * Whether a dispatcher runs on this machine: a live pid in .loops/.dispatch.lock, .dispatch.json
- * neither stopped nor paused, its ticks not stuck. The folder is RISA_SESSIONS_DIR's parent,
- * else the main checkout's .loops.
+ * not stopped, its ticks not stuck. A paused one still steps waves (RISA-2305). The folder is
+ * RISA_SESSIONS_DIR's parent, else the main checkout's .loops.
  */
 export function dispatcherRunning(
   env: NodeJS.ProcessEnv = process.env,
@@ -900,11 +900,6 @@ export function dispatcherRunning(
     return {
       running: false,
       why: `the dispatcher is stopped${state.stopped.why ? ` (${state.stopped.why})` : ""}`,
-    };
-  if (state.paused)
-    return {
-      running: false,
-      why: `the dispatcher is paused${state.paused.why ? ` (${state.paused.why})` : ""}`,
     };
   if (isStuck(true, tickAgeS(state, now), staleLimitS(env)))
     return { running: false, why: `the dispatcher (pid ${holder.pid}) is alive but not ticking` };

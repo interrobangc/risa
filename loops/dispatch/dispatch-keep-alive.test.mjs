@@ -249,13 +249,15 @@ describe("the keep-alive tick", () => {
     }
   });
 
-  it("paused or switched off opens nothing; --dry-run says what it would do and writes nothing", () => {
+  it("a pause keeps the kept sessions: a paused tick opens a dead tender (RISA-2867)", () => {
+    ok(["--pause", "t"]);
+    expect(ok(["--once"], on)).toContain("keep-alive tender: open (no live tender session)");
+    expect(openCalls().filter((c) => c[0] === "tender")).toHaveLength(1);
+  });
+
+  it("switched off opens nothing; --dry-run says what it would do and writes nothing", () => {
     ok(["--once"]);
     expect(keptOpens()).toEqual([]);
-    ok(["--pause", "t"]);
-    ok(["--once"], on);
-    expect(keptOpens()).toEqual([]);
-    ok(["--resume"]);
     expect(ok(["--dry-run"], on)).toContain("keep-alive backlog: open");
     expect(keptOpens()).toEqual([]);
     expect(existsSync(join(sessions, "backlog.json"))).toBe(false);
