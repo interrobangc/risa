@@ -2596,10 +2596,10 @@ rereview_synced() {
     75) why="no review of it within $wait min" ;;
     *) why="review.sh exited $rc" ;;
   esac
+  local step="the re-review land asked for after $after"
+  [[ ${1:-} != running ]] || step="Codex's review of ${tip:0:7}, after waiting for Codex's running review,"
   refuse_cause=codex
-  [[ ${1:-} != running ]] ||
-    die "Codex's review of ${tip:0:7} isn't clean after waiting for Codex's running review ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
-  die "the re-review land asked for after $after isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
+  die "$step isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
 }
 pr_ready
 code_gate
