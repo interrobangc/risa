@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
-import { isLandCommand, machineBusy } from "./machine-busy.mjs";
+import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.mjs";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
@@ -221,6 +221,12 @@ describe("machineBusy", () => {
       expect(isLandCommand(l), l).toBe(false);
   });
 
+  // procps pgrep -l prints only the name, so isLandCommand dropped a real landing.
+  it("asks pgrep for full command lines on Linux and macOS", () => {
+    expect(pgrepFullLineFlags("linux")).toBe("-fa");
+    expect(pgrepFullLineFlags("darwin")).toBe("-fl");
+  });
+
   it("reads no landing from a live process that only names land.sh", () => {
     const r = runGroup(
       "bash",
@@ -232,7 +238,9 @@ describe("machineBusy", () => {
     );
     try {
       const pid = String(r.stdout).trim();
-      const listed = runShort("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], { encoding: "utf8" }).stdout;
+      const listed = runShort("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
+        encoding: "utf8",
+      }).stdout;
       expect(listed.split("\n").some((l) => l.trim().split(/\s+/)[0] === pid)).toBe(true);
       // A real landing elsewhere on this machine may still read busy; the child never does.
       const busy = machineBusy({ env: {}, holders: idleHolders });
