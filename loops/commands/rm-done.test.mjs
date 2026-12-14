@@ -72,7 +72,7 @@ The registry.
 
 ### B-2 · bug · Still open
 
-- status: triaged
+- status: inbox
 - prd: itm
 
 ### B-3 · bug · Waits on another project
