@@ -226,6 +226,8 @@ bounded() {
 # project's main checkout; prd.sh inbox passes it) wins, and lib.sh is sourced
 # from it, so the project's machine entry, config and .loops are the session's.
 # Inside a repo the current directory decides, as for every command.
+# With RISA_CLAUDE_BIN (a stand-in claude) it exits 1, writing nothing, when the records
+# folder is a `.loops/.sessions` outside the temp dir: a real checkout's (RISA-2310).
 here=$PWD
 if [[ -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$here" rev-parse --git-dir > /dev/null 2>&1; then
   cd "$RISA_MAIN" > /dev/null || exit 2
@@ -243,6 +245,28 @@ die() {
 }
 cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
+# A stand-in claude never writes into a real checkout's records folder (RISA-2310): checked
+# before the log is opened, so the refusal leaves neither log nor record there.
+if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
+  # P's real path, through its nearest existing ancestor when P doesn't exist yet.
+  realish_dir() {
+    local cur=$1 rest="" up
+    [[ $cur == /* ]] || cur=$PWD/$cur
+    while [[ ! -d $cur ]]; do
+      up=${cur%/*} up=${up:-/}
+      [[ $up != "$cur" ]] || break
+      rest=/${cur##*/}$rest cur=$up
+    done
+    printf '%s%s\n' "$(cd -P "$cur" 2> /dev/null && pwd -P)" "$rest"
+  }
+  _real=$(realish_dir "$RISA_SESSIONS_DIR")
+  _tmp=$(realish_dir "${RISA_TEST_TEMP:-${TMPDIR:-/tmp}}")
+  _tmp=${_tmp%/}
+  if [[ $_real == */.loops/.sessions && $_real != "$_tmp"/* ]]; then
+    die "session.sh: RISA_CLAUDE_BIN names a stand-in claude, and $_real is a real checkout's records folder; point RISA_SESSIONS_DIR at a temp folder (RISA-2310)"
+  fi
+  unset _real _tmp
+fi
 start_step lib.sh
 # The trace's log, now the sessions folder is known; the lines so far go first.
 if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null; then

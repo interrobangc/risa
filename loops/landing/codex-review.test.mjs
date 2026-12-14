@@ -640,6 +640,52 @@ describe("a clean verdict carried over dev merges", () => {
     expect(check(pr(head, [reviewed, "completed"], [], [{ ...open, isResolved: true }])).state).toBe("clean");
   });
 
+  // RISA-3894: Codex's "create an environment" reply on the new head kept an earlier clean review from carrying.
+  describe("when Codex says it has no environment", () => {
+    const noEnv = (json) => {
+      json.comments.nodes.push({
+        author: { login: "chatgpt-codex-connector" },
+        body: "To use Codex here, create an environment for this repo.",
+        createdAt: "2026-01-01T01:00:00Z",
+      });
+      return json;
+    };
+
+    it("carries a clean review over a plain dev merge", () => {
+      const head = mergeDev({ "other.txt": "dev\n" });
+      const json = noEnv(pr(head, [reviewed, "completed"]));
+      expect(verdict(json).state).toBe("no-environment");
+      expect(check(json)).toMatchObject({ state: "clean", carriedFrom: reviewed });
+    });
+
+    it("stays no-environment over new work, an open finding or no review", () => {
+      mergeDev({ "other.txt": "dev\n" });
+      const work = commit({ "mine.txt": lines(1, 5) }, "more work");
+      expect(check(noEnv(pr(work, [reviewed, "completed"])))).toMatchObject({
+        state: "no-environment",
+        notCarried: `${work.slice(0, 7)} isn't a merge of dev`,
+      });
+
+      const open = {
+        id: "T1",
+        isResolved: false,
+        path: "mine.txt",
+        line: 2,
+        comments: {
+          nodes: [
+            { author: { login: "chatgpt-codex-connector" }, body: "![P2 Badge](x) A finding", url: "u" },
+          ],
+        },
+      };
+      const head = mergeDev({ "new.txt": "n\n" });
+      expect(check(noEnv(pr(head, [reviewed, "completed"], [], [open]))).state).toBe("no-environment");
+
+      const never = noEnv(pr(head, [reviewed, "completed"]));
+      never.comments.nodes.shift();
+      expect(check(never).state).toBe("no-environment");
+    });
+  });
+
   it("doesn't carry when the reviewed commit isn't in the checkout", () => {
     const head = mergeDev({ "other.txt": "dev\n" });
     const v = check(pr(head, ["1".repeat(40), "completed"]));
