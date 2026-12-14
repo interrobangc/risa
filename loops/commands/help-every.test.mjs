@@ -18,6 +18,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { DEFAULT_NAMES, commandUsage, shortList } from "./usage.ts";
 
@@ -167,47 +168,59 @@ const FLAGS = ["--help", "-h"];
 describe("every route answers --help and -h", () => {
   const lineWords = LINES.flatMap(wordsOf);
 
-  it(`help from the help text, starting nothing: ${lineWords.join(", ")}`, () => {
-    const f = fixture({ stub: true });
-    const runs = lineWords.flatMap((word) => FLAGS.map((flag) => [word, flag]));
-    for (const res of runAll(f, runs)) {
-      const word = res.args[0];
-      const what = `${word} ${res.args[1]}`;
-      expect(res.status, `${what}: ${res.err}`).toBe(0);
-      expect(res.out, what).toBe(commandUsage(NAMES, word));
-    }
-    expect(logOf(f)).toEqual([]);
-  }, 120_000);
+  it(
+    `help from the help text, starting nothing: ${lineWords.join(", ")}`,
+    () => {
+      const f = fixture({ stub: true });
+      const runs = lineWords.flatMap((word) => FLAGS.map((flag) => [word, flag]));
+      for (const res of runAll(f, runs)) {
+        const word = res.args[0];
+        const what = `${word} ${res.args[1]}`;
+        expect(res.status, `${what}: ${res.err}`).toBe(0);
+        expect(res.out, what).toBe(commandUsage(NAMES, word));
+      }
+      expect(logOf(f)).toEqual([]);
+    },
+    scaledWait(120_000),
+  );
 
-  it("install --help and db migrate --help, by name, start nothing", () => {
-    const f = fixture({ stub: true });
-    const [install, installH, db, dbH] = runAll(f, [
-      ["install", "--help"],
-      ["install", "-h"],
-      ["db", "migrate", "--help"],
-      ["db", "migrate", "-h"],
-    ]);
-    for (const r of [install, installH]) {
-      expect(r.status, r.err).toBe(0);
-      expect(r.out).toMatch(/^risa install <version>/);
-    }
-    for (const r of [db, dbH]) {
-      expect(r.status, r.err).toBe(0);
-      expect(r.out).toBe(commandUsage(NAMES, "db", "migrate"));
-    }
-    expect(logOf(f)).toEqual([]);
-  }, 60_000);
+  it(
+    "install --help and db migrate --help, by name, start nothing",
+    () => {
+      const f = fixture({ stub: true });
+      const [install, installH, db, dbH] = runAll(f, [
+        ["install", "--help"],
+        ["install", "-h"],
+        ["db", "migrate", "--help"],
+        ["db", "migrate", "-h"],
+      ]);
+      for (const r of [install, installH]) {
+        expect(r.status, r.err).toBe(0);
+        expect(r.out).toMatch(/^risa install <version>/);
+      }
+      for (const r of [db, dbH]) {
+        expect(r.status, r.err).toBe(0);
+        expect(r.out).toBe(commandUsage(NAMES, "db", "migrate"));
+      }
+      expect(logOf(f)).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
   const selfCases = SELF.flatMap((r) => wordsOf(r));
-  it(`own help, from the real file: ${selfCases.join(", ")}`, () => {
-    const f = fixture();
-    const runs = selfCases.flatMap((word) => FLAGS.map((flag) => [word, flag]));
-    for (const res of runAll(f, runs)) {
-      const what = res.args.join(" ");
-      expect(res.status, `${what}: ${res.err}`).toBe(0);
-      expect(res.out.trim(), `${what}: no usage on stdout`).not.toBe("");
-    }
-  }, 120_000);
+  it(
+    `own help, from the real file: ${selfCases.join(", ")}`,
+    () => {
+      const f = fixture();
+      const runs = selfCases.flatMap((word) => FLAGS.map((flag) => [word, flag]));
+      for (const res of runAll(f, runs)) {
+        const what = res.args.join(" ");
+        expect(res.status, `${what}: ${res.err}`).toBe(0);
+        expect(res.out.trim(), `${what}: no usage on stdout`).not.toBe("");
+      }
+    },
+    scaledWait(120_000),
+  );
 });
 
 describe("help needs no working config", () => {
@@ -225,17 +238,29 @@ describe("help needs no working config", () => {
     expect(logOf(f)).toEqual([]);
   };
 
-  it("a project config the loader refuses", () => {
-    expectDefaults(fixture({ stub: true, config: JSON.stringify({ ...sample, unknownKey: 1 }) }));
-  }, 60_000);
+  it(
+    "a project config the loader refuses",
+    () => {
+      expectDefaults(fixture({ stub: true, config: JSON.stringify({ ...sample, unknownKey: 1 }) }));
+    },
+    scaledWait(60_000),
+  );
 
-  it("a machine config that doesn't load", () => {
-    const f = fixture({ stub: true });
-    writeFileSync(f.machine, "{ not json");
-    expectDefaults(f);
-  }, 60_000);
+  it(
+    "a machine config that doesn't load",
+    () => {
+      const f = fixture({ stub: true });
+      writeFileSync(f.machine, "{ not json");
+      expectDefaults(f);
+    },
+    scaledWait(60_000),
+  );
 
-  it("no project config", () => {
-    expectDefaults(fixture({ stub: true, config: null }));
-  }, 60_000);
+  it(
+    "no project config",
+    () => {
+      expectDefaults(fixture({ stub: true, config: null }));
+    },
+    scaledWait(60_000),
+  );
 });

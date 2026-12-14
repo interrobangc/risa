@@ -19,6 +19,7 @@ import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import {
   removeTemp,
   runGroup,
@@ -1078,7 +1079,7 @@ describe("status --short (RISA-1322)", () => {
         RISA_RUN_LOG: join(base, "none.jsonl"),
         RISA_CHECK_LOG: join(base, "none.log"),
       };
-    }, 60_000);
+    });
     const status = (/** @type {string[]} */ args) =>
       runGroup("bash", [join(repo, "loops", "commands", "ls.sh"), ...args], {
         cwd: repo,
@@ -1088,38 +1089,46 @@ describe("status --short (RISA-1322)", () => {
         limit: 60,
       });
 
-    it("prints the counts, the hold, the dispatcher's line and the stuck session, and no worktree list", () => {
-      const r = status(["--short"]);
-      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-      expect(r.stdout).toMatch(
-        new RegExp(
-          [
-            "^PRD worktrees: 1 of \\d+ · slices in flight: 1 · sessions live: 0",
-            "Holds",
-            "  beta: on hold since 2026-11-21: waits on the user",
-            "DISPATCHER: stopped: start it in a tab of its own with .+ dispatch",
-            "stuck: prd-alpha for 45m \\(ask a7\\)",
-            "$",
-          ].join("\n"),
-        ),
-      );
-      expect(r.stdout).not.toMatch(/^NAME /m);
-      expect(r.stdout).not.toContain("slice/alpha/1");
-      expect(r.stdout).not.toMatch(/^(load|disk|last): /m);
-    }, 60_000);
+    it(
+      "prints the counts, the hold, the dispatcher's line and the stuck session, and no worktree list",
+      () => {
+        const r = status(["--short"]);
+        expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+        expect(r.stdout).toMatch(
+          new RegExp(
+            [
+              "^PRD worktrees: 1 of \\d+ · slices in flight: 1 · sessions live: 0",
+              "Holds",
+              "  beta: on hold since 2026-11-21: waits on the user",
+              "DISPATCHER: stopped: start it in a tab of its own with .+ dispatch",
+              "stuck: prd-alpha for 45m \\(ask a7\\)",
+              "$",
+            ].join("\n"),
+          ),
+        );
+        expect(r.stdout).not.toMatch(/^NAME /m);
+        expect(r.stdout).not.toContain("slice/alpha/1");
+        expect(r.stdout).not.toMatch(/^(load|disk|last): /m);
+      },
+      scaledWait(60_000),
+    );
 
-    it("leaves plain status as it was: the worktree list, and no short lines", () => {
-      const r = status([]);
-      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-      expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
-      expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
-      expect(r.stdout).toMatch(
-        /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
-      );
-      expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
-      expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
-      expect(r.stdout).not.toContain("slices in flight");
-    }, 60_000);
+    it(
+      "leaves plain status as it was: the worktree list, and no short lines",
+      () => {
+        const r = status([]);
+        expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+        expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
+        expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
+        expect(r.stdout).toMatch(
+          /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
+        );
+        expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
+        expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
+        expect(r.stdout).not.toContain("slices in flight");
+      },
+      scaledWait(60_000),
+    );
   });
 });
 
@@ -1212,67 +1221,81 @@ describe("the services part (services PRD, slice 5)", () => {
     expect(shortStatus({ full, short: "sessions live: 0\n" })).not.toMatch(/Services|web/);
   });
 
-  it("shares its health checks' 8 s: two slow ones still print, unhealthy", async () => {
-    const slow = { health: "exec sleep 30" };
-    const { main, head, env, state } = setup({
-      services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
-      entries: { web: { port: 5175 }, beta: { port: 5176 } },
-      up: ["web", "beta"],
-    });
-    state("web", { startedAt: new Date(T0).toISOString(), sha: head });
-    state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
-    const t = Date.now();
-    const out = await boundedParts({
-      bound: NO_BOUND_S,
-      names: ["services"],
-      env: { ...env, RISA_DISPATCH_MAIN: main, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: asks },
-    });
-    const ms = Date.now() - t;
-    expect(out).not.toContain("skipped");
-    expect(out).toMatch(
-      /^Services:\nbeta {2}:5176 {2}up \S+ {2}unhealthy {2}current\nweb {2}:5175 {2}up \S+ {2}unhealthy {2}current\n\n$/,
-    );
-    // Each check ran out its half of the 8 s. No ceiling on the seconds: they hold the
-    // part's own start, slow on a busy machine (RISA-2021).
-    expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
-    // That and the serve lines' 5 s fit the bound status gives the part.
-    expect(SERVICES_HEALTH_MS + 5000).toBeLessThan(PART_BOUND_S * 1000);
-  }, 30_000);
+  it(
+    "shares its health checks' 8 s: two slow ones still print, unhealthy",
+    async () => {
+      const slow = { health: "exec sleep 30" };
+      const { main, head, env, state } = setup({
+        services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
+        entries: { web: { port: 5175 }, beta: { port: 5176 } },
+        up: ["web", "beta"],
+      });
+      state("web", { startedAt: new Date(T0).toISOString(), sha: head });
+      state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
+      const t = Date.now();
+      const out = await boundedParts({
+        bound: NO_BOUND_S,
+        names: ["services"],
+        env: { ...env, RISA_DISPATCH_MAIN: main, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: asks },
+      });
+      const ms = Date.now() - t;
+      expect(out).not.toContain("skipped");
+      expect(out).toMatch(
+        /^Services:\nbeta {2}:5176 {2}up \S+ {2}unhealthy {2}current\nweb {2}:5175 {2}up \S+ {2}unhealthy {2}current\n\n$/,
+      );
+      // Each check ran out its half of the 8 s. No ceiling on the seconds: they hold the
+      // part's own start, slow on a busy machine (RISA-2021).
+      expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
+      // That and the serve lines' 5 s fit the bound status gives the part.
+      expect(SERVICES_HEALTH_MS + 5000).toBeLessThan(PART_BOUND_S * 1000);
+    },
+    scaledWait(30_000),
+  );
 });
 
 describe("status --json (RISA-2904)", () => {
-  it("lists the live sessions with kind, topic and slice number, and leaves the text part as it was", async () => {
-    const dir = join(root, "json-sessions");
-    mkdirSync(dir);
-    // Live: this test's own process, started when ps says it did.
-    const started = new Date(processOf(process.pid).startedMs).toISOString();
-    const write = (name, fields) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(fields));
-    write("slice-fixes-x-12", { pid: process.pid, kind: "slice", topic: "fixes-x", started });
-    write("prd-fixes-x", { pid: process.pid, kind: "prd", topic: "fixes-x", started });
-    write("slice-fixes-x-11", { pid: process.pid, kind: "slice", topic: "fixes-x", started, ended: started });
-    const env = { ...process.env, RISA_SESSIONS_DIR: dir, RISA_ASKS_DIR: join(root, "missing") };
-    const r = runGroup(process.execPath, [join(HERE, "status-extra.ts"), "--json"], {
-      encoding: "utf8",
-      env,
-      limit: 60,
-    });
-    expect(r.status, r.stderr).toBe(0);
-    const out = JSON.parse(r.stdout);
-    expect(out.skipped).toEqual([]);
-    expect(Array.isArray(out.workers)).toBe(true);
-    const byName = Object.fromEntries(out.sessions.map((s) => [s.name, s]));
-    expect(Object.keys(byName).sort()).toEqual(["prd-fixes-x", "slice-fixes-x-12"]);
-    expect(byName["slice-fixes-x-12"]).toMatchObject({ kind: "slice", topic: "fixes-x", slice: 12 });
-    expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
-    expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
-    // The text part: the same live rows in its table, no JSON.
-    const text = await boundedParts({ bound: NO_BOUND_S, names: ["sessions"], env });
-    const rows = text.split("\n").slice(1).filter(Boolean);
-    expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
-      "prd-fixes-x",
-      "slice-fixes-x-11",
-      "slice-fixes-x-12",
-    ]);
-    expect(() => JSON.parse(text)).toThrow();
-  }, 60_000);
+  it(
+    "lists the live sessions with kind, topic and slice number, and leaves the text part as it was",
+    async () => {
+      const dir = join(root, "json-sessions");
+      mkdirSync(dir);
+      // Live: this test's own process, started when ps says it did.
+      const started = new Date(processOf(process.pid).startedMs).toISOString();
+      const write = (name, fields) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(fields));
+      write("slice-fixes-x-12", { pid: process.pid, kind: "slice", topic: "fixes-x", started });
+      write("prd-fixes-x", { pid: process.pid, kind: "prd", topic: "fixes-x", started });
+      write("slice-fixes-x-11", {
+        pid: process.pid,
+        kind: "slice",
+        topic: "fixes-x",
+        started,
+        ended: started,
+      });
+      const env = { ...process.env, RISA_SESSIONS_DIR: dir, RISA_ASKS_DIR: join(root, "missing") };
+      const r = runGroup(process.execPath, [join(HERE, "status-extra.ts"), "--json"], {
+        encoding: "utf8",
+        env,
+        limit: 60,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const out = JSON.parse(r.stdout);
+      expect(out.skipped).toEqual([]);
+      expect(Array.isArray(out.workers)).toBe(true);
+      const byName = Object.fromEntries(out.sessions.map((s) => [s.name, s]));
+      expect(Object.keys(byName).sort()).toEqual(["prd-fixes-x", "slice-fixes-x-12"]);
+      expect(byName["slice-fixes-x-12"]).toMatchObject({ kind: "slice", topic: "fixes-x", slice: 12 });
+      expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
+      expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
+      // The text part: the same live rows in its table, no JSON.
+      const text = await boundedParts({ bound: NO_BOUND_S, names: ["sessions"], env });
+      const rows = text.split("\n").slice(1).filter(Boolean);
+      expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
+        "prd-fixes-x",
+        "slice-fixes-x-11",
+        "slice-fixes-x-12",
+      ]);
+      expect(() => JSON.parse(text)).toThrow();
+    },
+    scaledWait(60_000),
+  );
 });

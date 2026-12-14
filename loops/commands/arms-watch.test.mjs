@@ -30,7 +30,7 @@ describe("status-watch's loop", () => {
       });
     });
     expect(code).toBe(141);
-  }, 20_000);
+  });
 
   it("waits out an interval past setTimeout's limit instead of polling", async () => {
     const dir = testTempDir("arms-watch-");
@@ -49,5 +49,5 @@ describe("status-watch's loop", () => {
     child.kill("SIGINT");
     await new Promise((resolve) => child.on("close", resolve));
     expect(readFileSync(runs, "utf8")).toBe("run\n");
-  }, 20_000);
+  });
 });
