@@ -62,7 +62,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.mjs";
+import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.ts";
 
@@ -237,7 +237,7 @@ export function render(kind: Kind, o: JobOpts): string[] {
   return [service, timer];
 }
 
-/** Whether a launcher (a bin/risa) is an installed release's, under HOME/.risa/releases: only that one follows the pin (pin.mjs's pinTarget). */
+/** Whether a launcher (a bin/risa) is an installed release's, under HOME/.risa/releases: only that one follows the pin (pin.ts's pinTarget). */
 const followsPin = (entry: string, home: string) => runningRelease(dirname(dirname(entry)), home) !== null;
 
 /** Whether the project at MAIN (the job's WorkingDirectory) pins a release: with none, the launcher runs its own (pinTarget's none). */

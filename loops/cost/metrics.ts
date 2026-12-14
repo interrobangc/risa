@@ -1,6 +1,6 @@
 // metrics [--since <date>] [--json]: how runs are going, from three logs
 // in the main checkout's .loops/:
-//   the run log      .run-log.jsonl (landing/run-log.mjs): slices, landings, browser
+//   the run log      .run-log.jsonl (landing/run-log.ts): slices, landings, browser
 //                    results, Codex verdicts
 //   the check log    .check-times.log (check-times.ts): every check
 //   the flake log    .browser-flakes.log (commands/browser.sh): each browser check that

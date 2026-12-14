@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
-import { pinTarget } from "../landing/pin.mjs";
+import { pinTarget } from "../landing/pin.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
@@ -211,7 +211,7 @@ export const OWN_ROOT = join(HERE, "..");
 /**
  * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
  * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
- * the project at MAIN pins now (landing/pin.mjs pinTarget, bin/risa's reading of the pin) when
+ * the project at MAIN pins now (landing/pin.ts pinTarget, bin/risa's reading of the pin) when
  * this dispatcher runs from another release and the pinned one is installed, else its
  * own (OWN's). The staleness check re-execs only between ticks, and only when the code
  * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs

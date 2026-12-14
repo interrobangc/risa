@@ -143,7 +143,7 @@
 # The PR path also refuses unless the PR is open, its head is the branch's
 # local tip, and Codex's verdict on it is clean (the review command): a clean
 # verdict on an older head carries over plain dev merges that leave the PR's
-# diff alone (landing/codex-review.mjs), or over commits that change only Markdown
+# diff alone (landing/codex-review.ts), or over commits that change only Markdown
 # (docs_re: a Status commit after the approval), and the report names the
 # approved commit; the merge is still pinned to the tip.
 # --no-review skips only the verdict. A prd/ branch
@@ -191,7 +191,7 @@
 # dev-sync, pushed (drop_quarantine; RISA-1416): in the landing queue at the head,
 # else at the dev-sync step. Lines naming other items stay.
 #
-# The landing journal (landing/land-journal.mjs): from just before its first step that
+# The landing journal (landing/land-journal.ts): from just before its first step that
 # changes anything (the PR path's push, the local merge), a landing records each
 # step in .loops/.landing/<branch>.json (RISA_LANDING_DIR) before running it,
 # and removes the record at the end; the to-test file's body is written there
@@ -344,7 +344,7 @@ if [[ -n $hot ]]; then
 fi
 [[ -z $tier$why$fixes || $branch != "$plan_prefix"* ]] || die "a $plan_prefix branch has no check gate: drop --tier, --why and --fixes"
 pr_seam "$branch"
-# The run log (landing/run-log.mjs): this landing's start, and on every exit its end:
+# The run log (landing/run-log.ts): this landing's start, and on every exit its end:
 # the exit code, whether it merged, and its seconds. It never fails or stops a landing.
 # The unsynced typecheck's own EXIT trap (unsynced.sh's restore) runs in its own
 # process (lease.sh run … unsynced.sh typecheck), so it never clears this one;
@@ -380,14 +380,14 @@ land_log_end() {
     "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
-# The landing journal (landing/land-journal.mjs; the header says what it holds). Its
+# The landing journal (landing/land-journal.ts; the header says what it holds). Its
 # writes never fail a landing: a failure only warns.
 journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
 journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 # A kept place in the landing queue (queue_keep; RISA-2274), beside the journal.
 queue_keep_file=$journal_dir/${branch//\//-}.keep.json
-journal_bin="$(dirname "$0")/land-journal.mjs"
+journal_bin="$(dirname "$0")/land-journal.ts"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
 # branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
 kill_seam() {
@@ -644,7 +644,7 @@ taken_why() {
 # but the typecheck's merge and the landing's would still stop on it: it sets
 # merge_taken, and callers sync first (sync takes the trunk's copy). So with a
 # CHANGELOG.md conflict only in Unreleased lines, which sync's rebuild settles
-# (landing/sync-changelog.mjs, RISA-1765): it joins merge_taken, and land syncs over it.
+# (landing/sync-changelog.ts, RISA-1765): it joins merge_taken, and land syncs over it.
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch" changelog
 }
@@ -961,7 +961,7 @@ if [[ -z $resume ]]; then
   # brings it in). A merge that stops on a conflict no sync of land's settles refuses at
   # once, naming the files and the sync to run, and, for a topic wave, the code review
   # round the synced tip will need: a merge that resolves a conflict carries no go
-  # (landing/codex-review.mjs's carry). Not after the queue's wait and a sync that stops (RISA-2723).
+  # (landing/codex-review.ts's carry). Not after the queue's wait and a sync that stops (RISA-2723).
   # A live dev brake whose fix isn't on the trunk refuses first (brake_refusal, skipped
   # on --force and --fixes as elsewhere): the `sync --force` the conflict line asks for
   # would hit it next (RISA-2842).
@@ -2369,7 +2369,7 @@ resume_push() {
   push_local_landing
 }
 # resume_landing → --resume: the journal's record and what git and GitHub say
-# now (landing/land-journal.mjs decide), then finish, undo, done or ask (exit 3).
+# now (landing/land-journal.ts decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
   if [[ ! -e $journal ]]; then
@@ -2505,7 +2505,7 @@ pr_read_head() {
   local tries=0 fields
   while :; do
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
-    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    v=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
     # The three fields in one node start, a line each.
     fields=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); for (const k of process.argv.slice(1)) console.log(String(v[k] ?? ""))' headSha state url <<< "$v")
     { read -r head; read -r state; read -r url; } <<< "$fields" || true
@@ -2549,7 +2549,7 @@ pr_ready() {
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
-  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   # A clean verdict that only land's own sync staled (RISA-2245), or a verdict on the
   # stale head land just pushed over (RISA-3669): ask Codex again and wait here, the
   # queue's place held, rather than refuse and rejoin at the back. A review still running
@@ -2645,7 +2645,7 @@ rereview_synced() {
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's tip ${tip:0:7}: nothing landed; find out why, then land again"
-  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
   case $rc in
     1) why="Codex found findings on it" ;;

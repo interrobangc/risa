@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "./drain-core.mjs";
-import { listRecords as listLandings } from "../landing/land-journal.mjs";
+import { listRecords as listLandings } from "../landing/land-journal.ts";
 import {
   applyFinish,
   failedKey,

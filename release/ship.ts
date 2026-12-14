@@ -162,7 +162,7 @@ import { autostartScript, optionalPeers } from "../loops/landing/install.mjs";
 import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
-import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.mjs";
+import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
 import { codeRead, fragmentText } from "../loops/prompts/prompt-text.ts";
 
 export { compareVersions };

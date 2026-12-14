@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { startLines } from "../dispatch.mjs";
-import { pinWarning, pinWarningAt, runningRelease } from "./pin.mjs";
+import { pinWarning, pinWarningAt, runningRelease } from "./pin.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const WARNING = "risa version: this project pins v0.1.8 (risaVersion) but release v0.2.0 is running";

@@ -1,4 +1,4 @@
-// The landing journal's resume decision (land-journal.mjs), for every step on
+// The landing journal's resume decision (land-journal.ts), for every step on
 // the PR and local paths, and its record writes. land.test.mjs runs land.sh
 // itself, killed after each step and resumed.
 import { readFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { decide, listRecords, LOCAL_STEPS, PR_STEPS, readRecord, recordStep } from "./land-journal.mjs";
+import { decide, listRecords, LOCAL_STEPS, PR_STEPS, readRecord, recordStep } from "./land-journal.ts";
 
 const TIP = "a".repeat(40);
 const OTHER = "b".repeat(40);

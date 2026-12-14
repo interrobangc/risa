@@ -19,7 +19,7 @@ import { parentOf } from "./commands/inventory-facts.ts";
 import { classify } from "./commands/inventory.ts";
 import { branchKind } from "./cost/metrics.ts";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
-import { topicOfBranch } from "./landing/run-log.mjs";
+import { topicOfBranch } from "./landing/run-log.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { protectedBranches } from "./commands/tidy.ts";
 import { tempDir } from "./test-support/test-temp.mjs";

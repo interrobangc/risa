@@ -2,7 +2,7 @@
 // line merge put a branch's Unreleased lines under the trunk's newly released section
 // and swapped that section's lines for the branch's; `docs:headings` then failed. When
 // the trunk changed CHANGELOG.md since the merge base, prd.sh's sync_merge runs
-// `node sync-changelog.mjs apply <dir>` mid-merge, which writes and stages:
+// `node sync-changelog.ts apply <dir>` mid-merge, which writes and stages:
 //
 // - the trunk's text before `## Unreleased`, and its released sections, byte for byte;
 // - `## Unreleased`: the trunk's Unreleased, then the branch's own Unreleased lines
@@ -11,7 +11,7 @@
 //
 // A file on either side without a `## Unreleased` heading is left to git's merge.
 //
-// `node sync-changelog.mjs resolves <repo> <trunk> <branch>` exits 0 when that rebuild
+// `node sync-changelog.ts resolves <repo> <trunk> <branch>` exits 0 when that rebuild
 // would settle a merge of TRUNK into BRANCH losslessly: the trunk changed the file, both
 // sides have `## Unreleased`, and the branch changed nothing outside it since the merge
 // base. land.sh's drift check then syncs (`sync --force`) over a CHANGELOG conflict
@@ -42,10 +42,8 @@ const UNRELEASED = "## Unreleased";
 /**
  * Split TEXT at its `## Unreleased` heading: the text before it, the Unreleased body,
  * and the rest from the next `## ` heading on (empty when there is none).
- * @param {string} text
- * @returns {{ head: string, body: string[], rest: string } | null}
  */
-export function splitChangelog(text) {
+export function splitChangelog(text: string): { head: string; body: string[]; rest: string } | null {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => l.trimEnd() === UNRELEASED);
   if (at < 0) return null;
@@ -64,11 +62,9 @@ export function splitChangelog(text) {
 /**
  * Unreleased BODY lines as subsections: [{ title, lines }], title "" for lines before
  * any `###`. Blank lines are dropped.
- * @param {string[]} body
  */
-function subsections(body) {
-  /** @type {{ title: string, lines: string[] }[]} */
-  const out = [{ title: "", lines: [] }];
+function subsections(body: string[]) {
+  const out: { title: string; lines: string[] }[] = [{ title: "", lines: [] }];
   for (const l of body) {
     if (l.startsWith("### ")) out.push({ title: l.trimEnd(), lines: [] });
     else if (l.trim()) out.at(-1)?.lines.push(l.trimEnd());
@@ -77,7 +73,7 @@ function subsections(body) {
 }
 
 /** The trimmed non-blank lines of TEXT. */
-const lineSet = (/** @type {string} */ text) =>
+const lineSet = (text: string) =>
   new Set(
     text
       .split("\n")
@@ -90,10 +86,16 @@ const lineSet = (/** @type {string} */ text) =>
  * before Unreleased as they are, Unreleased as TRUNK's plus BRANCH's own lines
  * (not in BASE, the merge base's file) that TRUNK lacks. Null when either side has no
  * `## Unreleased` heading.
- * @param {{ branch: string, trunk: string, base?: string }} sides
- * @returns {string | null}
  */
-export function rebuildChangelog({ branch, trunk, base = "" }) {
+export function rebuildChangelog({
+  branch,
+  trunk,
+  base = "",
+}: {
+  branch: string;
+  trunk: string;
+  base?: string;
+}): string | null {
   const t = splitChangelog(trunk);
   const b = splitChangelog(branch);
   if (!t || !b) return null;
@@ -118,11 +120,8 @@ export function rebuildChangelog({ branch, trunk, base = "" }) {
   return `${t.head}${unreleased}\n\n${t.rest}`;
 }
 
-/**
- * Git's copy of FILE at REV in DIR, or "" when it has none.
- * @param {string} dir @param {string} rev @param {string} file
- */
-function show(dir, rev, file) {
+/** Git's copy of FILE at REV in DIR, or "" when it has none. */
+function show(dir: string, rev: string, file: string) {
   try {
     return execFileSync("git", ["-C", dir, "show", `${rev}:${file}`], {
       encoding: "utf8",
@@ -131,7 +130,7 @@ function show(dir, rev, file) {
     });
   } catch (e) {
     // A file the rev doesn't have is normal; any other failure is said.
-    const { stderr, message } = /** @type {Error & { stderr?: string }} */ (e);
+    const { stderr, message } = e as Error & { stderr?: string };
     const why =
       String(stderr ?? "")
         .trim()
@@ -145,10 +144,9 @@ function show(dir, rev, file) {
 /**
  * Mid-merge in DIR (MERGE_HEAD set): when the merged-in side changed FILE since the
  * merge base, write the rebuilt CHANGELOG and stage it. Returns whether it did.
- * @param {string} dir @param {string} [file]
  */
-export function applyInMerge(dir, file = "CHANGELOG.md") {
-  const git = (/** @type {string[]} */ ...args) =>
+export function applyInMerge(dir: string, file: string = "CHANGELOG.md") {
+  const git = (...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -158,10 +156,8 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
     baseRev = git("merge-base", "HEAD", "MERGE_HEAD");
   } catch (e) {
     // git's exit 1 is no common history: every branch line is its own.
-    if (/** @type {{ status?: number }} */ (e).status !== 1)
-      console.error(
-        `sync-changelog: git merge-base HEAD MERGE_HEAD failed: ${/** @type {Error} */ (e).message}`,
-      );
+    if ((e as { status?: number }).status !== 1)
+      console.error(`sync-changelog: git merge-base HEAD MERGE_HEAD failed: ${(e as Error).message}`);
   }
   const trunk = show(dir, "MERGE_HEAD", file);
   const branch = show(dir, "HEAD", file);
@@ -179,9 +175,8 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
  * without losing a branch change: the trunk changed it since the merge base, both sides
  * have `## Unreleased`, the branch's text outside Unreleased is the base's, and the branch
  * only added Unreleased lines (the rebuild keeps the trunk's lines, so it can't drop or edit one).
- * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
  */
-export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
+export function resolvesInMerge(repo: string, trunk: string, branch: string, file: string = "CHANGELOG.md") {
   let baseRev;
   try {
     baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
@@ -189,10 +184,8 @@ export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch (e) {
-    if (/** @type {{ status?: number }} */ (e).status !== 1)
-      console.error(
-        `sync-changelog: git merge-base ${branch} ${trunk} failed: ${/** @type {Error} */ (e).message}`,
-      );
+    if ((e as { status?: number }).status !== 1)
+      console.error(`sync-changelog: git merge-base ${branch} ${trunk} failed: ${(e as Error).message}`);
     return false;
   }
   const trunkText = show(repo, trunk, file);
@@ -214,17 +207,14 @@ const HOLE = "// risa: BUDGETS here";
  * TEXT's BUDGETS block cut out: the text with one placeholder line in its place, and
  * the entries as [key, expr, bytes]. Null when there is no block or a line in it isn't
  * a plain budget (a number, KB, + and *).
- * @param {string} text
- * @returns {{ outside: string, entries: [string, string, number][] } | null}
  */
-function cutBudgets(text) {
+function cutBudgets(text: string): { outside: string; entries: [string, string, number][] } | null {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => BUDGETS_OPEN.test(l));
   if (at < 0) return null;
   const end = lines.findIndex((l, i) => i > at && l.trimEnd() === "};");
   if (end < 0) return null;
-  /** @type {[string, string, number][]} */
-  const entries = [];
+  const entries: [string, string, number][] = [];
   for (const l of lines.slice(at + 1, end)) {
     if (!l.trim()) continue;
     const m = BUDGET_LINE.exec(l);
@@ -235,11 +225,8 @@ function cutBudgets(text) {
   return { outside: [...lines.slice(0, at + 1), HOLE, ...lines.slice(end)].join("\n"), entries };
 }
 
-/**
- * The bytes a budget expression names (`3 * KB + 512`), or null for anything else.
- * @param {string} expr
- */
-function budgetBytes(expr) {
+/** The bytes a budget expression names (`3 * KB + 512`), or null for anything else. */
+function budgetBytes(expr: string) {
   let sum = 0;
   for (const term of expr.split("+")) {
     let product = 1;
@@ -257,9 +244,8 @@ function budgetBytes(expr) {
 /**
  * Git's three-way merge of OURS and THEIRS from BASE (git merge-file), or null when
  * it conflicts or can't run.
- * @param {string} ours @param {string} base @param {string} theirs
  */
-function mergeText(ours, base, theirs) {
+function mergeText(ours: string, base: string, theirs: string) {
   const dir = mkdtempSync(join(tmpdir(), "risa-budgets-"));
   try {
     const paths = [
@@ -277,9 +263,9 @@ function mergeText(ours, base, theirs) {
     });
   } catch (e) {
     // merge-file exits with its conflict count (under 128): a conflict is an answer.
-    const { status } = /** @type {{ status?: number | null }} */ (e);
+    const { status } = e as { status?: number | null };
     if (!status || status > 127)
-      console.error(`sync-changelog: git merge-file failed: ${/** @type {Error} */ (e).message}`);
+      console.error(`sync-changelog: git merge-file failed: ${(e as Error).message}`);
     return null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -291,18 +277,23 @@ function mergeText(ours, base, theirs) {
  * merge outside BUDGETS, which must be clean, and in BUDGETS each doc's higher budget
  * from the two sides, every key from either side kept, sorted. Null when the file
  * outside BUDGETS conflicts or a side's BUDGETS can't be read.
- * @param {{ branch: string, trunk: string, base: string }} sides
- * @returns {string | null}
  */
-export function rebuildBudgets({ branch, trunk, base }) {
+export function rebuildBudgets({
+  branch,
+  trunk,
+  base,
+}: {
+  branch: string;
+  trunk: string;
+  base: string;
+}): string | null {
   const b = cutBudgets(branch);
   const t = cutBudgets(trunk);
   const o = cutBudgets(base);
   if (!b || !t || !o) return null;
   const outside = mergeText(b.outside, o.outside, t.outside);
-  if (outside === null || outside.split("\n").filter((l) => l === HOLE).length !== 1) return null;
-  /** @type {Map<string, [string, number]>} */
-  const best = new Map();
+  if (outside === null || outside.split("\n").filter((l: string) => l === HOLE).length !== 1) return null;
+  const best: Map<string, [string, number]> = new Map();
   for (const [key, expr, bytes] of [...b.entries, ...t.entries]) {
     const had = best.get(key);
     if (!had || bytes > had[1]) best.set(key, [expr, bytes]);
@@ -317,10 +308,9 @@ export function rebuildBudgets({ branch, trunk, base }) {
 /**
  * Mid-merge in DIR: when docs-budget.ts is conflicted and rebuildBudgets settles it,
  * write it and stage it. Returns whether it did.
- * @param {string} dir @param {string} [file]
  */
-export function applyBudgetsInMerge(dir, file = BUDGETS_FILE) {
-  const git = (/** @type {string[]} */ ...args) =>
+export function applyBudgetsInMerge(dir: string, file: string = BUDGETS_FILE) {
+  const git = (...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -338,16 +328,13 @@ export function applyBudgetsInMerge(dir, file = BUDGETS_FILE) {
     git("add", "--", file);
     return true;
   } catch (e) {
-    console.error(`sync-changelog: settling ${file} failed: ${/** @type {Error} */ (e).message}`);
+    console.error(`sync-changelog: settling ${file} failed: ${(e as Error).message}`);
     return false;
   }
 }
 
-/**
- * FILE at BRANCH, TRUNK and their merge base in REPO, or null when there is no merge base.
- * @param {string} repo @param {string} trunk @param {string} branch @param {string} file
- */
-function sidesAt(repo, trunk, branch, file) {
+/** FILE at BRANCH, TRUNK and their merge base in REPO, or null when there is no merge base. */
+function sidesAt(repo: string, trunk: string, branch: string, file: string) {
   let baseRev;
   try {
     baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
@@ -355,10 +342,8 @@ function sidesAt(repo, trunk, branch, file) {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch (e) {
-    if (/** @type {{ status?: number }} */ (e).status !== 1)
-      console.error(
-        `sync-changelog: git merge-base ${branch} ${trunk} failed: ${/** @type {Error} */ (e).message}`,
-      );
+    if ((e as { status?: number }).status !== 1)
+      console.error(`sync-changelog: git merge-base ${branch} ${trunk} failed: ${(e as Error).message}`);
     return null;
   }
   return {
@@ -371,9 +356,13 @@ function sidesAt(repo, trunk, branch, file) {
 /**
  * Whether applyBudgetsInMerge would settle FILE in a merge of TRUNK into BRANCH (revs
  * in REPO).
- * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
  */
-export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) {
+export function budgetsResolveInMerge(
+  repo: string,
+  trunk: string,
+  branch: string,
+  file: string = BUDGETS_FILE,
+) {
   const sides = sidesAt(repo, trunk, branch, file);
   return !!sides && rebuildBudgets(sides) !== null;
 }
@@ -383,10 +372,11 @@ export const TIMES_FILE = "ci/test-times.json";
 /**
  * A durations table's text parsed, or null when it isn't one (a finite ceiling and a
  * files object). "" is an empty table only when EMPTY is set (a base without the file).
- * @param {string} text @param {boolean} [empty]
- * @returns {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> } | null}
  */
-function parseTable(text, empty = false) {
+function parseTable(
+  text: string,
+  empty: boolean = false,
+): { ceiling: number; files: Record<string, number>; tiers?: Record<string, { ceiling?: number }> } | null {
   if (!text && empty) return { ceiling: Infinity, files: {} };
   try {
     const t = JSON.parse(text);
@@ -400,7 +390,7 @@ function parseTable(text, empty = false) {
 }
 
 /** The lower of two optional ceilings. */
-const lower = (/** @type {number | undefined} */ a, /** @type {number | undefined} */ b) =>
+const lower = (a: number | undefined, b: number | undefined) =>
   a === undefined ? b : b === undefined ? a : Math.min(a, b);
 
 /**
@@ -409,28 +399,31 @@ const lower = (/** @type {number | undefined} */ a, /** @type {number | undefine
  * trunk's; a key either side added kept; a base key a side dropped dropped; the per-file
  * ceiling and each tier's the lower of the two sides; written as `test-times.mjs refresh`
  * writes it. Null when the branch's or trunk's table can't be read.
- * @param {{ branch: string, trunk: string, base?: string }} sides
- * @returns {string | null}
  */
-export function rebuildTimes({ branch, trunk, base = "" }) {
+export function rebuildTimes({
+  branch,
+  trunk,
+  base = "",
+}: {
+  branch: string;
+  trunk: string;
+  base?: string;
+}): string | null {
   const b = parseTable(branch);
   const t = parseTable(trunk);
   const o = parseTable(base, true);
   if (!b || !t || !o) return null;
-  /** @type {Record<string, number>} */
-  const files = {};
+  const files: Record<string, number> = {};
   for (const key of [...new Set([...Object.keys(b.files), ...Object.keys(t.files)])].sort()) {
     const inB = key in b.files;
     const inT = key in t.files;
     if (key in o.files && !(inB && inT)) continue;
     const branchChanged = inB && (!(key in o.files) || b.files[key] !== o.files[key]);
-    files[key] = /** @type {number} */ (branchChanged || !inT ? b.files[key] : t.files[key]);
+    files[key] = /** @type {number} */ branchChanged || !inT ? b.files[key] : t.files[key];
   }
-  /** @type {Record<string, any>} */
-  const next = { ...t, ...b, ceiling: Math.min(b.ceiling, t.ceiling) };
+  const next: Record<string, any> = { ...t, ...b, ceiling: Math.min(b.ceiling, t.ceiling) };
   if (b.tiers || t.tiers) {
-    /** @type {Record<string, { ceiling?: number }>} */
-    const tiers = {};
+    const tiers: Record<string, { ceiling?: number }> = {};
     const bt = b.tiers ?? {};
     const tt = t.tiers ?? {};
     for (const tier of [...new Set([...Object.keys(tt), ...Object.keys(bt)])].sort()) {
@@ -446,10 +439,9 @@ export function rebuildTimes({ branch, trunk, base = "" }) {
 /**
  * Mid-merge in DIR: when ci/test-times.json is conflicted and rebuildTimes settles it,
  * write it and stage it. Returns whether it did.
- * @param {string} dir @param {string} [file]
  */
-export function applyTimesInMerge(dir, file = TIMES_FILE) {
-  const git = (/** @type {string[]} */ ...args) =>
+export function applyTimesInMerge(dir: string, file: string = TIMES_FILE) {
+  const git = (...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -463,16 +455,13 @@ export function applyTimesInMerge(dir, file = TIMES_FILE) {
     git("add", "--", file);
     return true;
   } catch (e) {
-    console.error(`sync-changelog: settling ${file} failed: ${/** @type {Error} */ (e).message}`);
+    console.error(`sync-changelog: settling ${file} failed: ${(e as Error).message}`);
     return false;
   }
 }
 
-/**
- * Whether applyTimesInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO).
- * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
- */
-export function timesResolveInMerge(repo, trunk, branch, file = TIMES_FILE) {
+/** Whether applyTimesInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO). */
+export function timesResolveInMerge(repo: string, trunk: string, branch: string, file: string = TIMES_FILE) {
   const sides = sidesAt(repo, trunk, branch, file);
   return !!sides && rebuildTimes(sides) !== null;
 }
@@ -490,7 +479,7 @@ if (isMain(import.meta.url)) {
   }
   if (cmd !== "apply" || !dir) {
     console.error(
-      `usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}]`,
+      `usage: sync-changelog.ts apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}]`,
     );
     process.exit(2);
   }

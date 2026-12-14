@@ -831,12 +831,12 @@ end_pid() {
 }
 
 # run_log [--once <field,…>] KIND [key=value|key:=json]… → one event in the run log
-# (landing/run-log.mjs; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
+# (landing/run-log.ts; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
 # checkout). It never prints and never fails: watching never hurts the work.
 run_log() {
   local once=()
   if [[ ${1:-} == --once ]]; then once=(--once "${2:-}"); shift 2; fi
-  node "$loops_lib_dir/landing/run-log.mjs" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+  ts_node "$loops_lib_dir/landing/run-log.ts" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
     ${once[@]+"${once[@]}"} "$@" </dev/null >/dev/null 2>&1 || true
 }
 
@@ -1205,7 +1205,7 @@ unset _p
 
 # docs_re → the files a Codex review needs no look at: Markdown (`*.md`
 # anywhere, plans included). Tooling scripts are code: they keep the review.
-# landing/codex-review.mjs takes it too (--docs), for commits after Codex's approval.
+# landing/codex-review.ts takes it too (--docs), for commits after Codex's approval.
 docs_re='\.md$'
 # docs_only BASE TIP → succeeds when BASE...TIP changes something and every
 # file it changes is docs (docs_re). An empty diff is not docs only.
@@ -1656,12 +1656,12 @@ pr_for() {
   host_cli gh pr list -R "$repo" --head "$1" --base "$trunk" --state open --json number -q '.[0].number // empty'
 }
 
-# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-review.mjs's PR_QUERY):
+# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-review.ts's PR_QUERY):
 # head, reviews, review threads, comments and reactions.
 pr_state() {
   local repo query
   repo=$(gh_repo) || return 1
-  query=$(node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-review.mjs'; process.stdout.write(PR_QUERY)")
+  query=$(ts_node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-review.ts'; process.stdout.write(PR_QUERY)")
   host_cli gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$1" -f query="$query"
 }
 
@@ -1671,7 +1671,7 @@ pr_state() {
 pr_verdict() {
   local state
   state=$(pr_state "$1") || return 1
-  node "$loops_lib_dir/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
+  ts_node "$loops_lib_dir/landing/codex-review.ts" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
 }
 
 # The PR path (landing/pr.sh, landing/land.sh): landing subjects, pushing dev, and dev-sync.

@@ -517,7 +517,7 @@ const real = (path: string): string => {
 /**
  * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
  * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
- * No landing/pin.mjs here: it imports this module.
+ * No landing/pin.ts here: it imports this module.
  */
 const installed = (toolRoot: string, home: string | undefined): boolean =>
   resolve(toolRoot).split(sep).includes("node_modules") ||

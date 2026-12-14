@@ -144,7 +144,7 @@ echo "$?" > "$STUB_STATE/code"
       "commands/cli.ts",
       "prompts/slice-fields.ts",
       "config/config.ts",
-      "landing/run-log.mjs",
+      "landing/run-log.ts",
       "shared/is-main.mjs",
       "sessions/sessions.mjs",
       "config/host.ts",
