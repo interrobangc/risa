@@ -1,6 +1,6 @@
 // The throwaway repo the dispatcher's tests share (dispatch*.test.mjs): the
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
-// command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.mjs),
+// command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.ts),
 // the pickup (commands/cli.ts) and the backlog command (backlog.mjs, its registry rows a
 // JSON file), a stub claude (RISA_CLAUDE_BIN), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
@@ -262,7 +262,7 @@ export function useDispatchRepo() {
     // here: a test that starts it copies the real one over.
     writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
-    writeFileSync(scripts("commands/tidy-cli.mjs"), TIDY);
+    writeFileSync(scripts("commands/tidy-cli.ts"), TIDY);
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });

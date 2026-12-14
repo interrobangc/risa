@@ -35,6 +35,15 @@ describe("releaseCommand", () => {
     const dir = loopsWith(...files);
     expect(releaseCommand(dir, "tidy-cli.mjs")).toBe(join(dir, expected));
   });
+
+  it.each([
+    ["the commands/ .ts one", ["commands/tidy-cli.ts"], "commands/tidy-cli.ts"],
+    ["the commands/ .mjs one in an older release", ["commands/tidy-cli.mjs"], "commands/tidy-cli.mjs"],
+    ["the flat .mjs one in a still older release", ["tidy-cli.mjs"], "tidy-cli.mjs"],
+  ])("gives %s for a .ts name", (_, files, expected) => {
+    const dir = loopsWith(...files);
+    expect(releaseCommand(dir, "tidy-cli.ts")).toBe(join(dir, expected));
+  });
 });
 
 describe("releaseAsk", () => {

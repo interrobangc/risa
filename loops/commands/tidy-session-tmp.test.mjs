@@ -1,11 +1,11 @@
-// tidy's sessions' temp folders (RISA-2538): collectSessionTmp (tidy-cli.mjs) on a temp
-// root, sessions folder and machine config, sorted by tidy() (tidy.mjs). The live
+// tidy's sessions' temp folders (RISA-2538): collectSessionTmp (tidy-cli.ts) on a temp
+// root, sessions folder and machine config, sorted by tidy() (tidy.ts). The live
 // sessions are records naming this test's own process.
 import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { act, collectSessionTmp, sessionNameHeld } from "./tidy-cli.mjs";
-import { tidy } from "./tidy.mjs";
+import { act, collectSessionTmp, sessionNameHeld } from "./tidy-cli.ts";
+import { tidy } from "./tidy.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
