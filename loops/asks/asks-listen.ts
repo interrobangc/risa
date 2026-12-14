@@ -354,6 +354,7 @@ function lastSeen(dir: string): Set<string> | null {
     if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return null;
     return new Set(ids);
   } catch {
+    // fallback: no record, or an unreadable one, is a watch as before (seed and wait)
     return null;
   }
 }
