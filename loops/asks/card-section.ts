@@ -1,7 +1,7 @@
 // The `## Card` section's text (card-gate): rendered, found, read back and replaced (the
 // skeptic's brief reads it); asks/card.ts, which owns the card, re-exports it. It is also the
 // one source of the skeptic records' folder rule (skepticDir, RISA-3128): no heavy imports, so
-// the route lookup, the arms, skeptics.mjs and landing/land.sh (a one-line node call) all read it.
+// the route lookup, the arms, skeptics.ts and landing/land.sh (a one-line node call) all read it.
 import { join } from "node:path";
 
 /** The variable that names the skeptic records' folder, and its folder under `.loops` when unset. */

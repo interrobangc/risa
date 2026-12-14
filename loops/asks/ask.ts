@@ -233,7 +233,8 @@ import {
 } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
-import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
+import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.ts";
+import type { Wanted } from "./skeptics.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -565,7 +566,7 @@ function spendVerdict(
   const dir =
     process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
   const hash = questionHash(input.text, input.options);
-  const wanted = opts.decided
+  const wanted: Wanted = opts.decided
     ? {
         use: "decided",
         topic: input.topic,

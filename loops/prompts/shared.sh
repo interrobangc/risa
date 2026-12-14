@@ -192,7 +192,7 @@ fill topic "${2:-<topic>}"
 #   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
 # report and temp-files: every kind's prompt but the backlog's (the receiver) and the
 # skeptic's (a fresh read) says how to report a fault or inefficiency to the backlog (risa
-# report, report.mjs; RISA-1289), then the temp files line; the backlog's carries the latter
+# report, report.ts; RISA-1289), then the temp files line; the backlog's carries the latter
 # too. Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.

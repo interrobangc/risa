@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.ts";
 import { projectProblems } from "../project-check.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
-import { readRules } from "../asks/skeptics.mjs";
+import { readRules } from "../asks/skeptics.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

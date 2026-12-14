@@ -32,7 +32,7 @@
 // of the dispatcher's stall session (STUCK_SESSION), the session records (RISA_SESSIONS_DIR)
 // and the tender's own state (.loops/.tender.json: { marks: { <key>: { mark, at } },
 // restarts: [<ISO>…] }), whether a coordinator is live (the same records), the project's
-// name as `message` takes it (the config's store name, as report.mjs reportTarget finds it),
+// name as `message` takes it (the config's store name, as report.ts reportTarget finds it),
 // the report messages left to the tender (the project's own mailbox, messages.mjs
 // ownMailbox: each undone message leftToTender holds with a coordinator live, under
 // REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past

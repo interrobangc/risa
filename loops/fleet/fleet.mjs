@@ -124,7 +124,7 @@ import {
   storeRepoFor,
   unserved,
 } from "./peers.mjs";
-import { checkFable, getRecord } from "../asks/skeptics.mjs";
+import { checkFable, getRecord } from "../asks/skeptics.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;
