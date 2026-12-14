@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   HUNG_MESSAGE,
@@ -1831,7 +1831,7 @@ describe("a trunk brake notice cleared by its fix", () => {
 
   describe("the sweep, on a throwaway repo", () => {
     /** A repo with base → fix → tip on main, and a side commit off base. */
-    function repo() {
+    const repo = () => {
       const dir = tempDir("risa-sweep-");
       const git = (/** @type {string[]} */ ...args) =>
         execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -1848,7 +1848,11 @@ describe("a trunk brake notice cleared by its fix", () => {
       git("checkout", "--quiet", "-b", "side", base);
       const side = commit("side");
       return { dir, fix, tip, side };
-    }
+    };
+    // Built once: a sweep only reads it.
+    /** @type {ReturnType<typeof repo>} */ let r;
+    beforeAll(() => void (r = repo()));
+    afterAll(() => removeTemp(r.dir));
     /** @param {{ dir: string }} r @param {any} o */
     function sweepWorld(
       r,
@@ -1883,55 +1887,45 @@ describe("a trunk brake notice cleared by its fix", () => {
     }
 
     it("withdraws a notice whose fix is on the tip, and keeps the rest", () => {
-      const r = repo();
-      try {
-        const test3 = { ...test1, name: "three" };
-        const T3 = { ...test3, key: findingKey(test3), brake: true };
-        const other = { id: "x", text: "someone else's notice" };
-        const notices = [notice(1, T1), notice(2, T2), notice(3, T3), { ...notice(4, job, "dev") }, other];
-        const items = [
-          { id: backlogIds().id(1), commit: r.fix },
-          { id: backlogIds().id(2), commit: r.side },
-          { id: backlogIds().id(3), commit: "" },
-          { id: backlogIds().id(4), commit: r.fix },
-        ];
-        const w = sweepWorld(r, { notices, items });
-        const gone = clearFixedNotices(w.io, green({ commit: r.tip }), "main");
-        expect(gone).toEqual(["n1", "n4"]);
-        expect(w.board.map((n) => n.id)).toEqual(["n2", "n3", "x"]);
-        expect(w.lines.filter((l) => l.startsWith("withdrew "))).toHaveLength(2);
+      const test3 = { ...test1, name: "three" };
+      const T3 = { ...test3, key: findingKey(test3), brake: true };
+      const other = { id: "x", text: "someone else's notice" };
+      const notices = [notice(1, T1), notice(2, T2), notice(3, T3), { ...notice(4, job, "dev") }, other];
+      const items = [
+        { id: backlogIds().id(1), commit: r.fix },
+        { id: backlogIds().id(2), commit: r.side },
+        { id: backlogIds().id(3), commit: "" },
+        { id: backlogIds().id(4), commit: r.fix },
+      ];
+      const w = sweepWorld(r, { notices, items });
+      const gone = clearFixedNotices(w.io, green({ commit: r.tip }), "main");
+      expect(gone).toEqual(["n1", "n4"]);
+      expect(w.board.map((n) => n.id)).toEqual(["n2", "n3", "x"]);
+      expect(w.lines.filter((l) => l.startsWith("withdrew "))).toHaveLength(2);
 
-        const narrowed = sweepWorld(r, { notices, items });
-        const other3 = green({ commit: NARROWED, target: r.tip, narrowed: true, narrowedFiles: [INT] });
-        expect(clearFixedNotices(narrowed.io, other3, "main")).toEqual([]);
-        expect(narrowed.board).toHaveLength(notices.length);
-      } finally {
-        removeTemp(r.dir);
-      }
+      const narrowed = sweepWorld(r, { notices, items });
+      const other3 = green({ commit: NARROWED, target: r.tip, narrowed: true, narrowedFiles: [INT] });
+      expect(clearFixedNotices(narrowed.io, other3, "main")).toEqual([]);
+      expect(narrowed.board).toHaveLength(notices.length);
     });
 
     it("a failing board or backlog read withdraws nothing and warns", () => {
-      const r = repo();
-      try {
-        const items = [{ id: backlogIds().id(1), commit: r.fix }];
-        const broken = sweepWorld(r, {
-          items,
-          list: () => {
-            throw new Error("board unreadable");
-          },
-        });
-        expect(clearFixedNotices(broken.io, green({ commit: r.tip }), "main")).toEqual([]);
-        expect(broken.lines).toEqual(["warning: the notice board: board unreadable"]);
+      const items = [{ id: backlogIds().id(1), commit: r.fix }];
+      const broken = sweepWorld(r, {
+        items,
+        list: () => {
+          throw new Error("board unreadable");
+        },
+      });
+      expect(clearFixedNotices(broken.io, green({ commit: r.tip }), "main")).toEqual([]);
+      expect(broken.lines).toEqual(["warning: the notice board: board unreadable"]);
 
-        const noBacklog = sweepWorld(r, { notices: [notice(1, T1)], items: null });
-        expect(clearFixedNotices(noBacklog.io, green({ commit: r.tip }), "main")).toEqual([]);
-        expect(noBacklog.board).toHaveLength(1);
-        expect(noBacklog.lines).toEqual([
-          "warning: could not read the backlog, so no main brake notice is cleared",
-        ]);
-      } finally {
-        removeTemp(r.dir);
-      }
+      const noBacklog = sweepWorld(r, { notices: [notice(1, T1)], items: null });
+      expect(clearFixedNotices(noBacklog.io, green({ commit: r.tip }), "main")).toEqual([]);
+      expect(noBacklog.board).toHaveLength(1);
+      expect(noBacklog.lines).toEqual([
+        "warning: could not read the backlog, so no main brake notice is cleared",
+      ]);
     });
   });
 

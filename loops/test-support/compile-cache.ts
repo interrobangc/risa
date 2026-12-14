@@ -1,0 +1,27 @@
+// Node's compile cache for the scripts a test file spawns: a landing is about twenty node
+// starts, most of each one's CPU spent compiling the same modules (RISA-3869). The cache keys
+// a module by its path relative to the cache folder (NODE_COMPILE_CACHE_PORTABLE), so each
+// case's root holds a link, `compile-cache`, to one folder the whole file shares: a module at
+// the same place in every copy is compiled once. An entry also carries the source's hash, so a
+// case that rewrites a script never runs another's code.
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll } from "vitest";
+import { removeTemp, tempDir } from "./test-temp.mjs";
+
+/**
+ * Call once at the top of a test file; the returned function links a case's ROOT to the
+ * file's cache and gives the env its node starts need.
+ */
+export function useCompileCache(): (root: string) => {
+  NODE_COMPILE_CACHE: string;
+  NODE_COMPILE_CACHE_PORTABLE: string;
+} {
+  const shared = tempDir("compile-cache-");
+  afterAll(() => removeTemp(shared));
+  return (root) => {
+    const link = join(root, "compile-cache");
+    symlinkSync(shared, link);
+    return { NODE_COMPILE_CACHE: link, NODE_COMPILE_CACHE_PORTABLE: "1" };
+  };
+}
