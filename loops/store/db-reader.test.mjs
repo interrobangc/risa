@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import { READ_URL_FILE, readFacts, reader, readerSteps } from "./db-reader.ts";
 import { HBA_LINE, readerHbaLine, staleReaderLines } from "./db-setup.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
@@ -73,7 +74,13 @@ function hub(over = {}) {
   const lines = [];
   /** @type {string[]} */
   const errs = [];
-  const env = { HOME: home, RISA_HUB_URL: s.url, RISA_MACHINE_CONFIG: "", PATH: "/nowhere", PGPASSWORD: "x" };
+  const env = childEnv({
+    HOME: home,
+    RISA_HUB_URL: s.url,
+    RISA_MACHINE_CONFIG: "",
+    PATH: "/nowhere",
+    PGPASSWORD: "x",
+  });
   const opts = {
     run,
     env,
@@ -329,7 +336,7 @@ describe("reader", () => {
 describe("risa db reader", () => {
   it("is the db verb reader, taking prd.sh's --main and refusing another argument", async () => {
     const home = testTempDir("db-reader-cli-");
-    const env = { HOME: home, RISA_HUB_URL: HUB, RISA_MACHINE_CONFIG: "", PATH: "/nowhere" };
+    const env = childEnv({ HOME: home, RISA_HUB_URL: HUB, RISA_MACHINE_CONFIG: "", PATH: "/nowhere" });
     /** @type {string[]} */
     const errs = [];
     const io = { env, out: () => {}, err: (/** @type {string} */ l) => void errs.push(l) };

@@ -18,6 +18,7 @@ import { parse } from "./main.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { logEntry, pathsOf } from "./state.ts";
 import { syncHubPause } from "./watchdog.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-12-01T09:00:00Z");
 const AT = new Date(NOW).toISOString();
@@ -85,15 +86,14 @@ beforeEach(() => {
   down = false;
   const here = [checkout("bakery", "BAK"), checkout("cellar", "CEL")];
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: here.map((path) => ({ path })) }));
-  env = {
+  env = childEnv({
     PATH: process.env.PATH,
     HOME: root,
     RISA_CONFIG: join(root, "bakery", "risa.json"),
     RISA_MACHINE_CONFIG: join(root, "machine.json"),
     RISA_MACHINE_NAME: "galley",
-    RISA_HUB_URL: "",
     RISA_SESSION_NAME: "baker",
-  };
+  });
   // bakery and cellar run here; orchard only on the machine pantry.
   for (const [project, prefix, machine] of [
     ["bakery", "BAK", "galley"],

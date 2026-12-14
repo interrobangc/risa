@@ -14,6 +14,7 @@ import { cacheNote, claimsListed } from "./fleet.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -120,7 +121,7 @@ describe("risa fleet claims after the cutover", () => {
     const cache = cacheDir({ HOME: home });
     mkdirSync(cache, { recursive: true });
     writeFileSync(join(cache, CLAIMS_CACHE), JSON.stringify(LIVE));
-    const env = {
+    const env = childEnv({
       PATH: process.env.PATH ?? "",
       HOME: home,
       ...IDENTITY,
@@ -128,7 +129,7 @@ describe("risa fleet claims after the cutover", () => {
       RISA_MACHINE_NAME: "galley",
       RISA_INBOX_STORE: join(root, "checkout", "clones"),
       RISA_HUB_URL: DEAD,
-    };
+    });
     const fleet = (/** @type {string[]} */ args) =>
       spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
 

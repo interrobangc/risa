@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vit
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
 import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { childEnv } from "../loops/test-support/test-env.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
@@ -71,8 +72,7 @@ const entries = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8"))
 
 /** The queue's env: no hub unless HUB, the queue on FILE unless NOFILE. */
 const envOf = (/** @type {{ hub?: string, nofile?: boolean }} */ o = {}) => {
-  /** @type {Record<string, string | undefined>} */
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     HOME: join(root, "home"),
     RISA_MACHINE_CONFIG: join(root, "machine.json"),
@@ -80,7 +80,7 @@ const envOf = (/** @type {{ hub?: string, nofile?: boolean }} */ o = {}) => {
     RISA_HUB_URL: o.hub ?? "",
     RISA_INBOX_STORE: join(root, "store"),
     RISA_LAND_QUEUE_POLL: "0.02",
-  };
+  });
   if (!o.nofile) env.RISA_LAND_QUEUE_FILE = file;
   return env;
 };

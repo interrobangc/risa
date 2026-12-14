@@ -13,6 +13,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
@@ -81,7 +82,7 @@ writeFileSync(
 );
 const machineConfig = join(root, "mac-a", "machine.json");
 writeFileSync(machineConfig, JSON.stringify({ repos: [{ path: dir }] }));
-const ENV = {
+const ENV = childEnv({
   PATH: process.env.PATH ?? "",
   HOME: join(root, "mac-a", "home"),
   // The store's commits need a git identity: the temp HOME hides the user's.
@@ -94,7 +95,7 @@ const ENV = {
   RISA_INBOX_STORE: join(root, "mac-a", "clones"),
   RISA_SESSION: "backlog",
   RISA_SKEPTIC_DIR: skepticDir,
-};
+});
 const fleet = (/** @type {string[]} */ args, env = ENV) =>
   spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
 const ok = (/** @type {string[]} */ args) => {
