@@ -21,7 +21,7 @@ import { backlogIds, loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
-import { starterProblem } from "./ship-starter.ts";
+import { STARTER_RULE, starterProblem } from "./ship-starter.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -84,6 +84,20 @@ describe("starterProblem", () => {
     for (const [name, change] of Object.entries(refused))
       expect(starterProblem({ ...ok, ...change }), name).toMatch(RULE);
     for (const by of ["agent", "orchestrator"]) expect(starterProblem({ ...ok, by })).toMatch(RULE);
+  });
+
+  it("refuses a backlog session's --by user while a coordinator is live, and passes every other caller (RISA-1779)", () => {
+    const user = { by: "user", version: "0.4.2" };
+    for (const session of ["backlog", "backlog-20261202-174140-10db"]) {
+      const why = starterProblem({ ...user, session, coordinatorLive: true });
+      expect(why).toMatch(/coordinator/);
+      expect(why?.endsWith(STARTER_RULE)).toBe(true);
+      expect(starterProblem({ ...user, session, coordinatorLive: false })).toBeNull();
+    }
+    for (const session of ["coordinator", "hotfix-x", null, undefined])
+      expect(starterProblem({ ...user, session, coordinatorLive: true }), String(session)).toBeNull();
+    // The coordinator's own patch is judged as before, whatever the session.
+    expect(starterProblem({ ...ok, session: "backlog", coordinatorLive: true })).toBeNull();
   });
 });
 

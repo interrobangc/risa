@@ -2,6 +2,7 @@
 // process on one in-memory PGlite hub (its connect injected, as message-pickup-hub.test.mjs
 // does) and on fakes for the failures; the two loops on a temp files folder with an injected
 // waiter, store form and clock. The projects (sample, other) are fictional.
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
@@ -290,5 +291,96 @@ describe("watchAsks", () => {
     expect(out).toEqual([made]);
     expect(w.calls).toEqual([SAFETY_SEC * 1000, SAFETY_SEC * 1000]);
     expect(w.closed).toBe(true);
+  });
+
+  // The gap between one watch's exit and the next watch's start (RISA-1787).
+  describe("a question filed between two watches", () => {
+    const file = (/** @type {string} */ dir) => join(dir, ".watch-seen.json");
+    const ask = (/** @type {string} */ dir, /** @type {any} */ extra = {}) =>
+      createAsk(dir, {
+        kind: "question",
+        topic: "sample-topic",
+        text: "Ship the proofer today?",
+        options: ["yes", "no"],
+        ...extra,
+      }).id;
+    /** A waiter that must not be slept on. */
+    const never = () => ({
+      next: async () => {
+        throw new Error("the watch waited");
+      },
+      close: async () => {},
+    });
+    /** Run a watch on DIR with WAITER; its printed lines. */
+    const watch = async (/** @type {string} */ dir, /** @type {any} */ waiter, sessions = () => []) => {
+      /** @type {string[]} */ const out = [];
+      const code = await watchAsks(dir, { print: (l) => out.push(l), sessions, waiter, store: onHubForm });
+      return { code, out };
+    };
+    /** A first watch that prints a question filed while it waits; that question's id. */
+    const firstWatch = async (/** @type {string} */ dir) => {
+      /** @type {string} */ let made = "";
+      const r = await watch(dir, scripted(["listening", () => ((made = ask(dir)), "notified")]));
+      expect(r).toEqual({ code: 0, out: [made] });
+      return made;
+    };
+
+    it("prints a question filed after the last watch exited at once, without waiting", async () => {
+      const { dir } = folder();
+      await firstWatch(dir);
+      const gap = ask(dir);
+      expect(await watch(dir, never())).toEqual({ code: 0, out: [gap] });
+    });
+
+    it("does not print again what the last watch printed and the session left unrelayed", async () => {
+      const { dir, id: before } = folder();
+      const printed = await firstWatch(dir);
+      /** @type {string} */ let later = "";
+      const w = scripted(["listening", () => ((later = ask(dir)), "notified")]);
+      const r = await watch(dir, w);
+      expect(r).toEqual({ code: 0, out: [later] });
+      expect([before, printed]).not.toContain(later);
+      expect(w.calls.length).toBe(2);
+      // The record now holds the one it printed too: the next watch still waits.
+      await expect(watch(dir, never())).rejects.toThrow("the watch waited");
+    });
+
+    for (const [name, prep] of /** @type {const} */ ([
+      ["no record", () => {}],
+      ["a corrupt record", (/** @type {string} */ dir) => writeFileSync(file(dir), "{not json")],
+    ])) {
+      it(`with ${name}, waits as before: what is there at the start is not printed`, async () => {
+        const { dir } = folder();
+        ask(dir);
+        prep(dir);
+        /** @type {string} */ let later = "";
+        const w = scripted(["listening", () => ((later = ask(dir)), "notified")]);
+        expect(await watch(dir, w)).toEqual({ code: 0, out: [later] });
+        expect(w.calls.length).toBe(2);
+      });
+    }
+
+    it("does not print at the start a question held for the tender", async () => {
+      const { dir } = folder();
+      await firstWatch(dir);
+      ask(dir, { for: "tender", push: "go-between" });
+      const tender = () => [{ name: "tender", kind: "tender", live: true }];
+      await expect(watch(dir, never(), tender)).rejects.toThrow("the watch waited");
+    });
+
+    it("a watch that ends any other way (killed, the hub down) leaves the record as it was", async () => {
+      const { dir } = folder();
+      await firstWatch(dir);
+      const was = readFileSync(file(dir), "utf8");
+      const down = {
+        next: async () => {
+          ask(dir);
+          throw new HubDown("the hub at pglite:nowhere doesn't answer");
+        },
+        close: async () => {},
+      };
+      await expect(watch(dir, down)).rejects.toThrow(HubDown);
+      expect(readFileSync(file(dir), "utf8")).toBe(was);
+    });
   });
 });

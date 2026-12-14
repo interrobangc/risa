@@ -107,7 +107,8 @@
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
-//                                     on a timer
+//                                     on a timer. One filed since the last watch exited 0 (in the
+//                                     gap before this one started) is printed at once (RISA-1787)
 //   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user

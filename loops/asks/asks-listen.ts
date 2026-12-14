@@ -25,6 +25,8 @@
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
 //   and waits on the hub id; an unanswered question with no push field (an attended asker's)
 //   prints the push and --wait lines for the hub id and returns 76.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
@@ -342,10 +344,36 @@ export async function waitAsk(
   }
 }
 
+/** Where a watch that exits 0 leaves the ids it had seen, for the next watch (RISA-1787). */
+const seenFile = (dir: string) => join(dir, ".watch-seen.json");
+
+/** The ids the last watch to exit 0 had seen; null with no file, or a corrupt or unreadable one. */
+function lastSeen(dir: string): Set<string> | null {
+  try {
+    const ids = JSON.parse(readFileSync(seenFile(dir), "utf8"))?.ids;
+    if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return null;
+    return new Set(ids);
+  } catch {
+    // fallback: no record, or an unreadable one, is a watch as before (seed and wait)
+    return null;
+  }
+}
+
+/** Record IDS as the ones this watch had seen, atomically (a temp file renamed over it). */
+function recordSeen(dir: string, ids: Iterable<string>) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  writeFileSync(tmp, JSON.stringify({ ids: [...new Set(ids)] }) + "\n");
+  renameSync(tmp, seenFile(dir));
+}
+
 /**
  * `asks --watch`: wait until an awaiting, unrelayed question appears that wasn't there at the
  * start (a held one counts once it no longer is), or one there turns overdue; print their ids
- * and return 0. The start is the first read the hub answers.
+ * and return 0. The start is the first read the hub answers. A watch that returns 0 records the
+ * ids it had seen (`.watch-seen.json` in DIR); the next watch's start counts any question there
+ * not in that record (filed in the gap between the two) as woken at once (RISA-1787). No record,
+ * or a corrupt one: it waits as before. A watch that ends any other way records nothing.
  */
 export async function watchAsks(
   dir: string,
@@ -383,17 +411,26 @@ export async function watchAsks(
   let seen: Set<string> | null = null;
   let overdue = new Set<string>();
   let last: { asks: any[]; facts: any } | null = null;
+  const before = lastSeen(dir);
+  const done = (ids: string[]) => {
+    print(ids.join(" "));
+    recordSeen(dir, [...(seen ?? []), ...ids]);
+    return 0;
+  };
   const nap = sleeper(dir, { env, poll, waiter, store });
   try {
-    const first = (t0: number) => {
+    // The start; the ids filed since the last watch exited (none with no record of it).
+    const first = (t0: number): string[] => {
       const r = orDown(read, null);
-      if (!r) return;
+      if (!r) return [];
       const start = r.asks.filter((a: any) => !held(a, r.facts, t0));
       seen = new Set(start.map((a: any) => a.id));
       overdue = new Set(start.filter((a: any) => due(a, t0)).map((a: any) => a.id));
       last = r;
+      return before ? start.map((a: any) => a.id).filter((id: string) => !before.has(id)) : [];
     };
-    first(now());
+    const gap = first(now());
+    if (gap.length) return done(gap);
     for (;;) {
       const t = now();
       const ahead = t + SOON_MS;
@@ -407,7 +444,8 @@ export async function watchAsks(
       await nap.sleep(Infinity, soon);
       const at = now();
       if (!seen) {
-        first(at);
+        const missed = first(at);
+        if (missed.length) return done(missed);
         continue;
       }
       const r = orDown(read, null);
@@ -417,10 +455,7 @@ export async function watchAsks(
       const woke = r.asks
         .filter((a: any) => !held(a, r.facts, at))
         .filter((a: any) => !s.has(a.id) || (!overdue.has(a.id) && due(a, at)));
-      if (woke.length) {
-        print(woke.map((a: any) => a.id).join(" "));
-        return 0;
-      }
+      if (woke.length) return done(woke.map((a: any) => a.id));
     }
   } finally {
     await nap.close();
