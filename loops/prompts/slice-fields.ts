@@ -26,10 +26,10 @@
 // slice rules' test an Opus slice fails and the proof (opusReason; check-plan.mjs
 // planRules refuses an Opus slice without it, RISA-2894).
 //
-//   node slice-fields.mjs <n> [plan-file]   (the plan on stdin when no file)
+//   node slice-fields.ts <n> [plan-file]   (the plan on stdin when no file)
 //     prints "Stack: …", "Reads: …", "Tests: …" and "Model: …" (and "Repo: …"
 //     when the slice gives one), warnings on stderr
-//   node slice-fields.mjs <n> [plan-file] --get stack|reads|tests|check|model|repo|build
+//   node slice-fields.ts <n> [plan-file] --get stack|reads|tests|check|model|repo|build
 //     prints one field's value only (stack: yes or no; model: opus or sonnet;
 //     repo: the name, or an empty line; build: the body's **Build** paragraph,
 //     sliceBuild, or an empty line)
@@ -37,7 +37,7 @@
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (checks/anchors.ts) warns on each.
 import { readFileSync } from "node:fs";
-import { headingsOf } from "./doc.mjs";
+import { headingsOf } from "./doc.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];
@@ -46,13 +46,13 @@ export const OPTIONAL_FIELDS = ["blocked by", "check", "model", "repo"];
 /** The models a slice may run on, the default first (haiku is a helper's, never a slice's). */
 export const MODELS = ["opus", "sonnet"];
 /** What `--get` prints. */
-const GETS = [...FIELDS, "check", "model", "repo", "build"];
+const GETS: string[] = [...FIELDS, "check", "model", "repo", "build"];
 /** A Repo value: a project config's `name`, a lowercase slug. */
 export const REPO_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
 const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
-const fieldName = (raw) => raw.toLowerCase().replace(/\s+/g, " ");
+const fieldName = (raw: string) => raw.toLowerCase().replace(/\s+/g, " ");
 /** The line under the fields line(s) giving an Opus slice's reason (RISA-2894). */
 const OPUS_BECAUSE = /^\**Opus because:\**\s*(.*)$/i;
 
@@ -60,20 +60,18 @@ const OPUS_BECAUSE = /^\**Opus because:\**\s*(.*)$/i;
  * An `Opus because:` value read as the slice rules' tests it fails (1-4, one or a
  * comma list) and its evidence: "4: touches `loops/land.mjs`, a hot file" →
  * { tests: [4], evidence: "touches …" }; null when it isn't in that shape.
- * @param {string} value
- * @returns {{ tests: number[], evidence: string } | null}
  */
-export function opusReason(value) {
+export function opusReason(value: string): { tests: number[]; evidence: string } | null {
   const m = /^((?:[1-4]\s*,\s*)*[1-4])\s*:\s*(\S.*)$/s.exec(value.trim());
   if (!m) return null;
-  return { tests: m[1].split(",").map((t) => Number(t.trim())), evidence: m[2].trim() };
+  return { tests: m[1]!.split(",").map((t) => Number(t.trim())), evidence: m[2]!.trim() };
 }
 /** A Check of `none`, alone or with a parenthesised note: no check (RISA-1176). */
 export const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
 
 /** Split on commas outside parentheses: "a (b, c), d" → ["a (b, c)", "d"]. */
-export function splitList(text) {
-  const out = [];
+export function splitList(text: string) {
+  const out: string[] = [];
   let depth = 0;
   let cur = "";
   for (const ch of text) {
@@ -94,7 +92,7 @@ export function splitList(text) {
  * "a.test.mjs", "`pnpm x` (fixture)" → "`pnpm x`" (RISA-1987); a command, as
  * "pnpm x && (pnpm y)", stays whole, its subshell runs (RISA-1176).
  */
-export function stripNote(/** @type {string} */ entry) {
+export function stripNote(entry: string) {
   const whole = entry.trim();
   let s = whole;
   while (s.endsWith(")")) {
@@ -104,7 +102,7 @@ export function stripNote(/** @type {string} */ entry) {
       if (s[i] === ")") depth++;
       if (s[i] === "(" && --depth === 0) break;
     }
-    if (i <= 0 || !/\s/.test(s[i - 1])) break;
+    if (i <= 0 || !/\s/.test(s[i - 1]!)) break;
     s = s.slice(0, i).trim();
   }
   return /^\S+$/.test(s) || /^`[^`]+`$/.test(s) ? s : whole;
@@ -115,54 +113,69 @@ export function stripNote(/** @type {string} */ entry) {
  * only ones: "`pnpm x`" → "pnpm x"; inner backticks stay. check-hook.sh evals a
  * command Check, and bash would run a backticked one's output (RISA-1987).
  */
-export function unquote(/** @type {string} */ value) {
+export function unquote(value: string) {
   const s = value.trim();
   return /^`[^`]+`$/.test(s) ? s.slice(1, -1).trim() : s;
 }
 
 /** Is this line a fields line (it starts with a known field name and a colon)? */
-export function isFieldsLine(line) {
+export function isFieldsLine(line: string) {
   const m = FIELD.exec(line.trim());
-  return !!m && KNOWN.includes(fieldName(m[1]));
+  return !!m && KNOWN.includes(fieldName(m[1]!));
 }
 
 /**
  * Parse one fields line. Returns the raw values found (lowercased names) and
  * warnings for unknown names and repeats.
  */
-export function parseFieldsLine(line) {
-  const values = {};
-  const warnings = [];
+export function parseFieldsLine(line: string) {
+  const values: Record<string, string> = {};
+  const warnings: string[] = [];
   // Parts alternate with their separators: [part, sep, part, sep, …].
   const pieces = line.trim().split(/\s*([·;|])\s*/);
   /** The field the last part set, which a part after ";" may continue. */
-  let last = null;
+  let last: string | null = null;
   for (let i = 0; i < pieces.length; i += 2) {
     const part = pieces[i];
     if (!part) continue;
     const m = FIELD.exec(part);
-    const name = m ? fieldName(m[1]) : null;
+    const name = m ? fieldName(m[1]!) : null;
     if ((!name || !KNOWN.includes(name)) && pieces[i - 1] === ";" && last) {
       values[last] += `; ${part}`;
       continue;
     }
     last = null;
-    if (!m) warnings.push(`can't read "${part}" (expected Name: value)`);
+    if (!m || name === null) warnings.push(`can't read "${part}" (expected Name: value)`);
     else if (!KNOWN.includes(name)) warnings.push(`unknown field "${m[1]}"`);
     else if (name in values) warnings.push(`${m[1]} is given twice; using the first`);
     else {
-      values[name] = m[2].trim();
+      values[name] = m[2]!.trim();
       last = name;
     }
   }
   return { values, warnings };
 }
 
+export type SliceFields = {
+  found: boolean;
+  stack: boolean;
+  reads: string[];
+  readsText: string;
+  tests: string[];
+  blockedBy: number[];
+  check: string[];
+  checkNew: string[];
+  model: "opus" | "sonnet";
+  repo: string | null;
+  opusBecause: string | null;
+  given: string[];
+  missing: string[];
+  warnings: string[];
+  errors: string[];
+};
+
 /**
  * The fields of slice `n` in a plan's text.
- * → { found, stack: boolean, reads: string[], readsText, tests: string[], blockedBy: number[],
- *     check: string[], model: "opus"|"sonnet", repo: string | null, opusBecause: string | null,
- *     given: string[], missing: string[], warnings: string[], errors: string[] }
  * `opusBecause` is the `Opus because:` line's value (the first line after the fields
  * line(s)), null when there is none.
  * `given` names the fields the slice's fields line gives (lowercased).
@@ -171,9 +184,9 @@ export function parseFieldsLine(line) {
  * unknown Model, or a Repo that isn't a lowercase slug, is an error instead
  * (the model stays opus; the repo null).
  */
-export function sliceFields(planText, n) {
+export function sliceFields(planText: string, n: string | number): SliceFields {
   const lines = planText.split(/\r?\n/);
-  const result = {
+  const result: SliceFields = {
     found: false,
     stack: false,
     reads: [],
@@ -181,10 +194,10 @@ export function sliceFields(planText, n) {
     tests: [],
     blockedBy: [],
     check: [],
-    checkNew: /** @type {string[]} */ ([]),
-    model: MODELS[0],
-    repo: /** @type {string | null} */ (null),
-    opusBecause: /** @type {string | null} */ (null),
+    checkNew: [],
+    model: MODELS[0] as SliceFields["model"],
+    repo: null,
+    opusBecause: null,
     given: [],
     missing: [],
     warnings: [],
@@ -204,13 +217,13 @@ export function sliceFields(planText, n) {
 
   // The fields line(s): the first non-blank lines under the heading that start
   // with a field name. Anything else ends the search.
-  const values = {};
+  const values: Record<string, string> = {};
   for (let i = at + 1; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i]!;
     if (!line.trim()) continue;
     if (!isFieldsLine(line)) {
       const because = OPUS_BECAUSE.exec(line.trim());
-      if (because) result.opusBecause = because[1].trim();
+      if (because) result.opusBecause = because[1]!.trim();
       break;
     }
     const parsed = parseFieldsLine(line);
@@ -220,21 +233,21 @@ export function sliceFields(planText, n) {
 
   if ("stack" in values) {
     // "yes (needs the hub)": the note dropped, as Check and Blocked by do (RISA-3451).
-    const v = stripNote(values.stack).toLowerCase();
+    const v = stripNote(values.stack!).toLowerCase();
     if (v === "yes" || v === "no") result.stack = v === "yes";
     else result.warnings.push(`Stack must be yes or no, not "${values.stack}"; using no`);
   }
   if ("reads" in values) {
-    result.readsText = values.reads;
-    result.reads = splitList(values.reads);
+    result.readsText = values.reads!;
+    result.reads = splitList(values.reads!);
   }
   if ("tests" in values) {
-    result.tests = splitList(values.tests);
+    result.tests = splitList(values.tests!);
     // "Tests: none" reads as no tests, as written; only a blank value warns (RISA-1952).
-    if (!values.tests.trim()) result.warnings.push("Tests is empty");
+    if (!values.tests!.trim()) result.warnings.push("Tests is empty");
   }
   if ("blocked by" in values) {
-    for (const item of splitList(values["blocked by"])) {
+    for (const item of splitList(values["blocked by"]!)) {
       const m = /^(?:slices?\s+)?(\d+)$/i.exec(item);
       if (m) result.blockedBy.push(Number(m[1]));
       // "none (slice 3 landed another way)": no blocker, as a Check of none (RISA-3311).
@@ -242,8 +255,8 @@ export function sliceFields(planText, n) {
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
-  if ("check" in values && !NO_CHECK.test(values.check.trim())) {
-    const entries = splitList(unquote(values.check))
+  if ("check" in values && !NO_CHECK.test(values.check!.trim())) {
+    const entries = splitList(unquote(values.check!))
       .map((s) => ({ file: unquote(stripNote(s)), isNew: /\(new\)\s*$/i.test(s.trim()) }))
       .filter((e) => e.file && e.file.toLowerCase() !== "none");
     result.check = entries.map((e) => e.file);
@@ -251,12 +264,12 @@ export function sliceFields(planText, n) {
     result.checkNew = entries.filter((e) => e.isNew).map((e) => e.file);
   }
   if ("model" in values) {
-    const v = values.model.toLowerCase();
-    if (MODELS.includes(v)) result.model = /** @type {"opus"|"sonnet"} */ (v);
+    const v = values.model!.toLowerCase();
+    if (MODELS.includes(v)) result.model = v as SliceFields["model"];
     else result.errors.push(`Model must be ${MODELS.join(" or ")}, not "${values.model}"`);
   }
   if ("repo" in values) {
-    if (REPO_NAME.test(values.repo)) result.repo = values.repo;
+    if (REPO_NAME.test(values.repo!)) result.repo = values.repo!;
     else
       result.errors.push(
         `Repo must be a project's name (lowercase letters, digits and -), not "${values.repo}"`,
@@ -285,8 +298,8 @@ const ANCHOR_SPAN = /`(?:~\s*\d+|:\d+(?:-\d+)?|L\d+|lines?\s+\d+)`/g;
  * `file.mjs line 40`), as written. A plain number in prose (`~120k`, `3 files`)
  * is not one.
  */
-export function lineAnchors(/** @type {string} */ text) {
-  const found = [];
+export function lineAnchors(text: string) {
+  const found: { at: number; text: string }[] = [];
   for (const re of [ANCHOR_AFTER_FILE, ANCHOR_SPAN])
     for (const m of text.matchAll(re)) found.push({ at: m.index, text: m[0] });
   return found.sort((a, b) => a.at - b.at).map((f) => f.text);
@@ -296,17 +309,17 @@ export function lineAnchors(/** @type {string} */ text) {
  * Each slice's heading number and body (the heading to the next heading of its
  * level or above), in plan order. A fenced line is no heading (RISA-2754).
  */
-export function sliceSections(/** @type {string} */ planText) {
+export function sliceSections(planText: string) {
   const lines = planText.split(/\r?\n/);
   const heads = headingsOf(lines);
-  const out = [];
+  const out: { n: number; heading: string; body: string }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const head = heads[i];
-    const m = head && HEADING.exec(lines[i]);
+    const m = head && HEADING.exec(lines[i]!);
     if (!m) continue;
     let j = i + 1;
-    while (j < lines.length && !(heads[j] && heads[j].level <= head.level)) j++;
-    out.push({ n: Number(m[1]), heading: lines[i], body: lines.slice(i + 1, j).join("\n") });
+    while (j < lines.length && !(heads[j] && heads[j]!.level <= head!.level)) j++;
+    out.push({ n: Number(m[1]), heading: lines[i]!, body: lines.slice(i + 1, j).join("\n") });
     i = j - 1;
   }
   return out;
@@ -316,17 +329,15 @@ export function sliceSections(/** @type {string} */ planText) {
  * Slice N's Build text: its body from the line opening `**Build` to the next line
  * opening another bold label (`**Acceptance criteria:**`), or empty when it has none.
  * check-hook.sh reads it for the quarantine ids the slice fixes (RISA-3054).
- * @param {string} planText
- * @param {string | number} n
  */
-export function sliceBuild(planText, n) {
+export function sliceBuild(planText: string, n: string | number) {
   const section = sliceSections(planText).find((s) => s.n === Number(n));
   if (!section) return "";
   const lines = section.body.split("\n");
   const start = lines.findIndex((l) => /^\*\*Build\b/.test(l));
   if (start < 0) return "";
   let end = start + 1;
-  while (end < lines.length && !/^\*\*[^*]+:\*\*/.test(lines[end])) end++;
+  while (end < lines.length && !/^\*\*[^*]+:\*\*/.test(lines[end]!)) end++;
   return lines.slice(start, end).join("\n").trim();
 }
 
@@ -337,9 +348,9 @@ const DONE_STATE = /^\s*(?:merged|landed|done)\b/i;
  * The rows of a plan's (or its history's) tables that have a Slice column, each
  * as { slice, cells } with cells keyed by the lowercased column name.
  */
-export function sliceRows(/** @type {string} */ text) {
-  const rows = [];
-  let cols = null;
+export function sliceRows(text: string) {
+  const rows: { slice: number; cells: Record<string, string> }[] = [];
+  let cols: string[] | null = null;
   for (const line of text.split(/\r?\n/)) {
     if (!/^\s*\|/.test(line)) {
       cols = null;
@@ -366,7 +377,7 @@ export function sliceRows(/** @type {string} */ text) {
 }
 
 /** The numbers of the backlog ids a text names (`RISA-9`, a former `B-9`: both 9). */
-const itemNumbers = (/** @type {string} */ text) =>
+const itemNumbers = (text: string) =>
   [...text.matchAll(/\b[A-Z][A-Z0-9]*-(\d+)\b/g)].map((m) => Number(m[1]));
 
 /** A Conventional Commits subject's scope: `feat(<scope>)!: …`. */
@@ -383,10 +394,10 @@ const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
  * for a slice whose row or body names one of them, or none (numbers restart).
  */
 export function mergedSlices(
-  /** @type {string[]} */ texts,
-  { subjects = "", topic = "" } = /** @type {{ subjects?: string, topic?: string }} */ ({}),
+  texts: string[],
+  { subjects = "", topic = "" }: { subjects?: string; topic?: string } = {},
 ) {
-  const merged = new Set();
+  const merged = new Set<number>();
   for (const text of texts)
     for (const { slice, cells } of sliceRows(text)) {
       const merge = Object.keys(cells).find((c) => c.startsWith("merge"));
@@ -396,9 +407,9 @@ export function mergedSlices(
   // A topic's slice numbers restart with a new plan (the old run's subjects
   // stay in history), so a subject that names items counts only for a slice
   // whose row or body names one of them, or names none.
-  const ids = new Map();
-  const addIds = (/** @type {number} */ n, /** @type {string} */ text) => {
-    const set = ids.get(n) ?? new Set();
+  const ids = new Map<number, Set<number>>();
+  const addIds = (n: number, text: string) => {
+    const set = ids.get(n) ?? new Set<number>();
     for (const id of itemNumbers(text)) set.add(id);
     ids.set(n, set);
   };
@@ -419,7 +430,7 @@ export function mergedSlices(
 }
 
 /** The four lines prompt.sh prints, and a fifth, Repo, only when the slice gives one. */
-export function formatFields(f) {
+export function formatFields(f: SliceFields) {
   return [
     `Stack: ${f.stack ? "yes" : "no"}`,
     `Reads: ${f.readsText || "nothing besides AGENTS.md"}`,
@@ -429,12 +440,12 @@ export function formatFields(f) {
   ].join("\n");
 }
 
-function main(argv) {
+function main(argv: string[]) {
   const args = [...argv];
-  let get = null;
+  let get: string | undefined;
   const gi = args.indexOf("--get");
   if (gi >= 0) {
-    get = args[gi + 1];
+    get = args[gi + 1] ?? "";
     args.splice(gi, 2);
     if (!GETS.includes(get)) {
       process.stderr.write(`--get takes ${GETS.join(", ")}\n`);
@@ -443,7 +454,7 @@ function main(argv) {
   }
   const [n, file] = args;
   if (!n || !/^\d+$/.test(n)) {
-    process.stderr.write(`usage: slice-fields.mjs <n> [plan-file] [--get ${GETS.join("|")}]\n`);
+    process.stderr.write(`usage: slice-fields.ts <n> [plan-file] [--get ${GETS.join("|")}]\n`);
     return 2;
   }
   const text = readFileSync(file ?? 0, "utf8");

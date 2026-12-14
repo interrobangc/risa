@@ -58,7 +58,7 @@ const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 /** The CLI's exit code for a card refusal (land.sh records it under the cause `card`). */
 export const CARD_EXIT = 3;
 
-/** A thrown hub failure (hub-db.mjs's HubDown or HubOld), by name: the card couldn't be read. */
+/** A thrown hub failure (hub-db.ts's HubDown or HubOld), by name: the card couldn't be read. */
 const hubFailed = (e: unknown) => e instanceof Error && (e.name === "HubDown" || e.name === "HubOld");
 
 /** Run the backlog in REPO; its stdout, or throws with its stderr. */

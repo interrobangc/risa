@@ -1,6 +1,6 @@
 // The run log: one append-only JSON-lines file, .loops/.run-log.jsonl in the
 // main checkout (RISA_RUN_LOG moves it; tests always do). Each line is an
-// event: { time, kind, topic, …its own fields }. metrics.mjs reads it.
+// event: { time, kind, topic, …its own fields }. metrics.ts reads it.
 //
 // Kinds and who writes them:
 //   slice-start  commands/new.sh, creating a slice worktree: name, branch, slice, base

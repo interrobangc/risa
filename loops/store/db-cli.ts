@@ -1,7 +1,7 @@
 // `risa db` (fleet-state, RISA-1325): the hub's schema, from this machine.
 //
 //   node db-cli.ts migrate [--dry-run] [--main <main>]   applies the release's pending
-//       migrations (hub-db.mjs migrate), one line each, or says nothing is pending;
+//       migrations (hub-db.ts migrate), one line each, or says nothing is pending;
 //       --dry-run lists them and applies nothing; after a real run, the reader's missing
 //       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
@@ -48,7 +48,7 @@
 //       runs another release's watchdog (RISA-1436). A hub down: status's lines, exit 1; a
 //       hub without the facts table: a line naming `risa db migrate`, exit 1.
 //   node db-cli.ts keys --replace <machine> --key <public key>   sets MACHINE's published
-//       public key on the hub (hub-ops.mjs keys.replace; replacing one takes the user's word);
+//       public key on the hub (hub-ops.ts keys.replace; replacing one takes the user's word);
 //       one line, exit 0; a hub that refuses or can't serve: its line, exit 1; usage: 2.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
@@ -69,10 +69,10 @@ import {
   migrationFiles,
   redact,
   schemaOf,
-} from "./hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+} from "./hub-db.ts";
+import { hubCall } from "./hub.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
+import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.ts";
 import {
   HUB_VAR,
   MachineConfigError,

@@ -32,7 +32,7 @@ import {
   loadMachineConfig,
   machineConfigPath,
 } from "../config/machine.mjs";
-import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
+import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import type { Run, RunResult } from "./db-setup.ts";
 
 /** The reader's URL file, under HOME: read by risa-console on this machine. */

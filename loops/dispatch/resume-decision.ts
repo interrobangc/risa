@@ -1,5 +1,5 @@
 // The resume after a limit: once a stall's reset has passed, the dispatcher's tick brings back
-// each managed orchestrator or planner marked stalled (usage.mjs: the drain's own `limited`
+// each managed orchestrator or planner marked stalled (usage.ts: the drain's own `limited`
 // marks, or a StopFailure's `rate_limit`), with `--continue` and the carry-on prompt
 // (open-session.sh --carry-on), one per tick. A resume never counts toward the reopen limit.
 //
@@ -26,7 +26,7 @@
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { stallHolds, timeOf } from "../cost/usage.mjs";
+import { stallHolds, timeOf } from "../cost/usage.ts";
 import { branchKinds, toolCmd } from "../config/config.mjs";
 
 /** a landing journal: the session its branch belongs to, its start, whether its pid runs */

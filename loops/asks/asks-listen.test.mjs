@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.ts";
 import { answerAsk, createAsk } from "./asks.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

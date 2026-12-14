@@ -29,7 +29,7 @@
 // <main>/.loops/<topic>-<n>):
 //   node slice-session.ts start <topic> <n> [--continue] [--brief <file>] [--rotation]
 //       the prompt from `prompt.sh slice <topic> <n>` (with --continue), the model
-//       from the worktree's plan (slice-fields.mjs; opus with no plan), then
+//       from the worktree's plan (slice-fields.ts; opus with no plan), then
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
 //       configDirFor's folder, or the stamped account's (stampAccount). A fresh start (no --continue) first removes the
@@ -282,7 +282,7 @@ function planModel(worktree: string, topic: string, n: string) {
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
 function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
-  const r = spawnSync("node", [join(HERE, "..", "prompts", "slice-fields.mjs"), n, plan, "--get", "model"], {
+  const r = spawnSync("node", [join(HERE, "..", "prompts", "slice-fields.ts"), n, plan, "--get", "model"], {
     encoding: "utf8",
   });
   if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);

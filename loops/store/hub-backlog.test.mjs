@@ -1,12 +1,12 @@
 // The backlog operations (fleet-backlog slice 1): backlog.state, read, write, import and
-// confirm (loops/store/hub-ops.mjs) called directly on one PGlite hub migrated from the real
+// confirm (loops/store/hub-ops.ts) called directly on one PGlite hub migrated from the real
 // folder, and through runOp on a hub migrated only below the backlog migration. All projects
 // and items are fictional.
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS, backlogSchema, runOp } from "./hub-ops.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
+import { OPS, backlogSchema, runOp } from "./hub-ops.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const root = tempDir("hub-backlog-");

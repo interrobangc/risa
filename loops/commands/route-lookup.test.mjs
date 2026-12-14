@@ -161,7 +161,7 @@ describe("bin/risa's route lookup", () => {
     const extra = { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, true) };
     const doc = risa(f, ["doc", "planner"], extra);
     expect(doc.status, doc.err).toBe(0);
-    expect(ran(doc.out)).toEqual(["file loops/prompts/doc.mjs", "arg planner"]);
+    expect(ran(doc.out)).toEqual(["file loops/prompts/doc.ts", "arg planner"]);
     const research = risa(f, ["research", "alpha"], extra);
     expect(research.status, research.err).toBe(0);
     expect(ran(research.out)).toEqual(["file loops/sessions/research.ts", "arg alpha"]);
@@ -205,7 +205,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
       `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(name)} + " " + process.argv.slice(2).join(" ") + "\\n");\n`;
     const f = fixture({
       "loops/asks/notice.ts": logNode("notice"),
-      "loops/prompts/doc.mjs": logNode("doc"),
+      "loops/prompts/doc.ts": logNode("doc"),
       "loops/landing/ready.sh": `#!/usr/bin/env bash\nprintf 'ready %s\\n' "$*" >>"$STUB_LOG"\n`,
     });
     const logs = ["ready", "doc"].map((word) => {

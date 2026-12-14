@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { HubDown, HubOld } from "../loops/store/hub-db.mjs";
+import { HubDown, HubOld } from "../loops/store/hub-db.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.mjs";

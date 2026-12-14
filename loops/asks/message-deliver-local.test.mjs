@@ -19,8 +19,8 @@ import {
   verifyConsole,
 } from "./messages.mjs";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
-import { connect } from "../store/hub-db.mjs";
-import { OPS } from "../store/hub-ops.mjs";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

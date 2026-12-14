@@ -12,10 +12,10 @@
 //   coordinator note <text…>    files one note (at most 500 characters) and prints its id
 //   coordinator done <id>…      removes those notes; says how many
 //
-// The notes are the hub's rows only (loops/store/hub-ops.mjs notes.*, through loops/store/hub.mjs
+// The notes are the hub's rows only (loops/store/hub-ops.ts notes.*, through loops/store/hub.ts
 // hubCall): no local file, no cache, no fallback. The project is the name this checkout's
 // messages are addressed by (loops/asks/message.mjs gather's `self`: peers.mjs storeNameOf). With
-// no hub URL (live-backend.mjs hubEnv) the bare command prints its first line and `notes: no
+// no hub URL (live-backend.ts hubEnv) the bare command prints its first line and `notes: no
 // hub configured`, and `note` and `done` exit 1 saying the coordinator needs the hub. A hub
 // that can't serve (HubDown, HubOld: one below the notes migration names the migrate
 // command) prints its error and exits 1, nothing written.
@@ -26,10 +26,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../asks/asks.mjs";
 import { loadConfigOrExit, toolCmd } from "../config/config.mjs";
-import { HubDown, HubOld, redact } from "../store/hub-db.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { HubDown, HubOld, redact } from "../store/hub-db.ts";
+import { hubCall } from "../store/hub.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { hubEnv } from "../store/live-backend.mjs";
+import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { readRecords, recordLive } from "./sessions.mjs";

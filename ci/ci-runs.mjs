@@ -8,18 +8,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  EXIT,
-  RUN_FIELDS,
-  VERDICT_ARTIFACT,
-  VERDICT_FILE,
-  WORKFLOW_NAME,
-  exitFor,
-  kindOf,
-} from "./ci-io.mjs";
-import { ciTiers } from "./tier-data.mjs";
-import { branchKinds, sharedNames, toolCmd } from "../loops/config/config.mjs";
-import { topicOfBranch } from "../loops/landing/run-log.mjs";
+// A door (mjs-to-ts-folders-1): CT imports this path from node_modules, where Node strips no
+// types; it loads Risa's ts hook there before its other imports, which load by import().
+if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
+const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, kindOf } =
+  await import("./ci-io.mjs");
+const { ciTiers } = await import("./tier-data.mjs");
+const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.mjs");
+const { topicOfBranch } = await import("../loops/landing/run-log.mjs");
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io

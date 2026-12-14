@@ -37,7 +37,7 @@
 //     refusedAt?, gated? }, keyed by the landing's (or the start's) time: a new
 //     landing or session starts a new entry; a later rotate, a session started
 //     after the landing, or the session's end drops it.
-//   - gatherLandIdle(opts): the facts, from the run log (metrics.mjs parseRunLog;
+//   - gatherLandIdle(opts): the facts, from the run log (metrics.ts parseRunLog;
 //     $RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl), the session
 //     records and their heartbeats, the rows, the worktrees and the asks the
 //     tick already has. The standing-close reason is read only for a topic past
@@ -53,7 +53,7 @@ import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { parseRunLog } from "../cost/metrics.mjs";
+import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.mjs";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";

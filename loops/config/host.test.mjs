@@ -30,7 +30,7 @@ import {
 } from "./host.mjs";
 import { writerArgs } from "../fleet/fleet-brief.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { readUsage, runStatusLine } from "../cost/usage.mjs";
+import { readUsage, runStatusLine } from "../cost/usage.ts";
 import {
   CLAUDE,
   CODEX,

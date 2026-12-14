@@ -16,7 +16,7 @@ import { checkoutHere } from "../asks/outbox.mjs";
 import { COORDINATOR, lastResume } from "../sessions/coordinator.mjs";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { BY_HAND, byWhom, followers, liftPause, pauseText, projectOf, setPause } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";

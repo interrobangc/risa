@@ -1,5 +1,5 @@
 // The outbox (fleet-state-2, RISA-1329): messages this machine sent through the hub, kept
-// until the receiver has taken them. With `messages` on the hub (loops/store/live-backend.mjs),
+// until the receiver has taken them. With `messages` on the hub (loops/store/live-backend.ts),
 // a store-routed send puts its record here and drains; so does the watcher (slice 5).
 //
 //   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file,
@@ -17,7 +17,7 @@
 // else a line saying it can't (direct-messaging slice 9): with the hub down,
 // as dropped unsent (EXPIRY.dropped); with the hub's answer in hand, as unconfirmed
 // (EXPIRY.unconfirmed): a row taken after a lost sync ack is deleted after 7 days
-// (hub-ops.mjs messages.taken), so it may have been delivered (RISA-2479). With no entries it calls
+// (hub-ops.ts messages.taken), so it may have been delivered (RISA-2479). With no entries it calls
 // nothing. The sync goes through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
@@ -31,7 +31,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.mjs";
-import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import {

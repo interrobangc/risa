@@ -1,4 +1,4 @@
-// The cost ledger on the hub (loops/cost/hub-cost.ts, the cost.* operations in hub-ops.mjs):
+// The cost ledger on the hub (loops/cost/hub-cost.ts, the cost.* operations in hub-ops.ts):
 // the operations on one migrated in-memory PGlite, hubs below the cost-rows and cost-kinds migrations,
 // and the module through hubCall against one hub (freshHub: a test Postgres database, else a
 // `pglite:` folder, each call a child opening it, about 2 s) and a dead port. Projects, topics and message ids are fictional.
@@ -6,9 +6,9 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.ts";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
-import { OPS } from "../store/hub-ops.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

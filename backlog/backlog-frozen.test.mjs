@@ -7,9 +7,9 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { connect } from "../loops/store/hub-db.mjs";
-import { OPS } from "../loops/store/hub-ops.mjs";
-import { hubCall } from "../loops/store/hub.mjs";
+import { connect } from "../loops/store/hub-db.ts";
+import { OPS } from "../loops/store/hub-ops.ts";
+import { hubCall } from "../loops/store/hub.ts";
 import { MAX_TEXT } from "../loops/asks/messages.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";

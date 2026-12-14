@@ -22,7 +22,7 @@ import {
 } from "../asks/asks.mjs";
 import { storeHooks } from "../asks/asks-store.mjs";
 import { cardSection } from "../asks/card-section.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";

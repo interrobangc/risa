@@ -26,7 +26,7 @@ import {
   pinName,
 } from "../landing/pin-bump.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
-import { clearStalled, readReadings } from "../cost/usage.mjs";
+import { clearStalled, readReadings } from "../cost/usage.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { HERE, launchBin } from "./base.ts";
 import { alive, projectName, readState, updateState } from "./state.ts";
@@ -245,7 +245,7 @@ export function resumePrep(
   const claimed = Object.fromEntries(Object.entries(allClaimed).filter(([s]) => mine(s)));
   const marks = readReadings(p.usage)
     .filter((r) => r?.stalled && typeof r.stalled === "object" && mine(String(r.session)))
-    .map((r) => ({ session: String(r.session), stalled: r.stalled }));
+    .map((r) => ({ session: String(r.session), stalled: r.stalled! }));
   if (!marks.length && !Object.keys(claimed).length)
     return Object.keys(allClaimed).length
       ? {

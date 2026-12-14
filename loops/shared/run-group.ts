@@ -1,4 +1,4 @@
-// node run-group.mjs MS CAP CMD [ARGS...]: dispatch.mjs's run() (RISA-1098). CMD runs in a
+// node run-group.ts MS CAP CMD [ARGS...]: dispatch.mjs's run() (RISA-1098). CMD runs in a
 // process group of its own (a new session: node's `detached`); this process passes its stdout
 // and stderr on, after a first stderr line naming the group (PGID_LINE), so run() can kill
 // the group itself when this process dies without doing so (killed from outside).
@@ -33,18 +33,18 @@ export const GATE =
 /** The longest the wait for a killed group to be gone may take. */
 const GONE_WAIT_MS = 2000;
 
-/** Whether any process of group PGID is left. @param {number} pgid */
-export const groupAlive = (pgid) => {
+/** Whether any process of group PGID is left. */
+export const groupAlive = (pgid: number) => {
   try {
     process.kill(-pgid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
-/** Sends group PGID a SIGKILL, if any of it is left. @param {number} pgid */
-export const killGroupNow = (pgid) => {
+/** Sends group PGID a SIGKILL, if any of it is left. */
+export const killGroupNow = (pgid: number) => {
   try {
     process.kill(-pgid, "SIGKILL");
   } catch {
@@ -53,7 +53,7 @@ export const killGroupNow = (pgid) => {
 };
 
 /** Kills group PGID, then calls DONE once it is gone (or the wait's cap is reached). */
-const killGroup = (/** @type {number} */ pgid, /** @type {() => void} */ done) => {
+const killGroup = (pgid: number, done: () => void) => {
   killGroupNow(pgid);
   const until = Date.now() + GONE_WAIT_MS;
   const poll = () => (!groupAlive(pgid) || Date.now() > until ? done() : setTimeout(poll, 10));
@@ -61,25 +61,25 @@ const killGroup = (/** @type {number} */ pgid, /** @type {() => void} */ done) =
 };
 
 /** Writes all of BUF to FD, synchronously (a full pipe is waited on). */
-const writeAll = (/** @type {number} */ fd, /** @type {Buffer} */ buf) => {
+const writeAll = (fd: number, buf: Uint8Array) => {
   let off = 0;
   while (off < buf.length)
     try {
       off += writeSync(fd, buf, off);
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EAGAIN") return;
+      if ((e as NodeJS.ErrnoException).code !== "EAGAIN") return;
     }
 };
 
 // Run as a script (its path may come through a link), never when imported for its names.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
-  const [ms, cap, cmd, ...args] = process.argv.slice(2);
+  const [ms, cap, cmd = "", ...args] = process.argv.slice(2);
   const child = spawn("/bin/sh", ["-c", GATE, "run-group", cmd, ...args], {
     stdio: ["ignore", "pipe", "pipe", "pipe"],
     detached: true,
   });
   /** Lets the gate exec CMD: only once run() can find its group. */
-  const gate = /** @type {import("node:stream").Writable} */ (child.stdio[3]);
+  const gate: { on(event: "error", fn: () => void): void; end(data: string): void } = child.stdio[3];
   gate.on("error", () => {}); // the gate gone already (killed): nothing left to release
   const release = () => gate.end("go\n");
   // RISA_RUN_GROUP_REPORT_DELAY_MS (tests only) holds the report back, widening the race.
@@ -91,14 +91,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   };
   if (child.pid) setTimeout(report, delay);
   let ending = false;
-  const end = (/** @type {() => void} */ fn) => {
+  const end = (fn: () => void) => {
     if (ending) return;
     ending = true;
     clearTimeout(timer);
     fn();
   };
   /** Kills the group, then ends stderr with LINE and exits CODE. */
-  const killed = (/** @type {string} */ line, /** @type {number} */ code) =>
+  const killed = (line: string, code: number) =>
     end(() => {
       const exit = () => {
         writeSync(2, `\n${line}\n`);
@@ -109,12 +109,12 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
     });
   const timer = setTimeout(() => killed(TIMED_OUT, 124), Number(ms));
   // Each stream passed on up to the cap; past it the command goes, so run() never overflows.
-  for (const [stream, fd] of /** @type {const} */ ([
+  for (const [stream, fd] of [
     [child.stdout, 1],
     [child.stderr, 2],
-  ])) {
+  ] as const) {
     let seen = 0;
-    stream.on("data", (/** @type {Buffer} */ chunk) => {
+    stream.on("data", (chunk: Uint8Array) => {
       if (ending) return;
       const room = Number(cap) - seen;
       seen += chunk.length;
@@ -122,14 +122,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
       if (seen > Number(cap)) killed(OVERFLOW, 125);
     });
   }
-  child.on("error", (e) =>
+  child.on("error", (e: Error) =>
     end(() => {
       writeSync(2, `${cmd}: ${e.message}\n`);
       process.exit(127);
     }),
   );
   // Close, not exit: all its output is passed on first.
-  child.on("close", (code, signal) =>
+  child.on("close", (code: number | null, signal: string | null) =>
     end(() => {
       if (signal) {
         // Die of the same signal, so the caller reads it as before; one node ignores falls through.
@@ -140,7 +140,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
       process.exit(code ?? 1);
     }),
   );
-  for (const s of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"]))
+  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
     process.on(s, () =>
       end(() =>
         child.pid ? killGroup(child.pid, () => process.exit(128 + constants.signals[s])) : process.exit(1),
