@@ -72,7 +72,7 @@ const SESSION = {
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
 };
 const handoffHook = (/** @type {any} */ entry) =>
-  entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.mjs/.test(h.command));
+  entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.ts/.test(h.command));
 
 describe("settingsFor a slice", () => {
   it("keeps the prd base's hooks and status line, adds the hand-off Stop hook beside the base's", () => {
@@ -85,7 +85,7 @@ describe("settingsFor a slice", () => {
     expect(s.hooks.Stop.slice(0, -1)).toEqual(base.hooks.Stop);
     const added = s.hooks.Stop.at(-1);
     expect(handoffHook(added)).toBe(true);
-    expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.mjs" .*\|\| true$/);
+    expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.ts" .*\|\| true$/);
     expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "sessions", "slice-context.ts"));
     expect(s.env).toMatchObject({ RISA_SESSION_NAME: "slice-T-2", RISA_SESSION_PID: "" });
     // The base itself is left as it was.
