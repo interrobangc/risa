@@ -370,7 +370,7 @@ describe("git_push_retry", () => {
     writeFileSync(join(bin, "git"), `#!/usr/bin/env bash\necho "ssh=$GIT_SSH_COMMAND"\n`);
     chmodSync(join(bin, "git"), 0o755);
     const { GIT_SSH_COMMAND: _operator, ...rest } = process.env;
-    const r = spawnSync("bash", ["-c", `source "${LIB}" && git_push_retry push origin x`], {
+    const r = runGroup("bash", ["-c", `source "${LIB}" && git_push_retry push origin x`], {
       encoding: "utf8",
       env: { ...rest, PATH: `${bin}:${process.env.PATH}`, ...env },
     });
