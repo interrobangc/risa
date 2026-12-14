@@ -79,7 +79,10 @@
 # their tests (loops/test-support/test-quarantine.mjs; a file runs whole, so an entry beside
 # one the slice fixes runs too). Every other quarantined test of a Check file
 # stays skipped, with one line naming its entries and why; a quarantined test the
-# Check field doesn't name stays skipped.
+# Check field doesn't name stays skipped. The rule holds on the affected-tests path
+# below too (RISA-1856), for the changed test files and the tests naming changed
+# scripts it runs; a prd quick check has no Build there, only its changes since its
+# last merge. A quarantined test it runs only through an import stays skipped.
 #
 # The affected tests (RISA-1254): on a slice branch, a slice check whose plan
 # slice has no Check field, in a config that sets commands.affectedTests, runs
@@ -525,6 +528,47 @@ fixes_id() {
     done
   fi
   grep -qiE "(^|[^[:alnum:]-])($pat)([^[:alnum:]]|\$)" <<< "$2"
+}
+# hold_quarantined FILE…: of the quarantined tests among FILE… (the files the unit
+# step runs), those the slice fixes run (RISA-1409, RISA-3054, RISA-1856): its Build
+# names the entry's id, or its changes against BASE change the test file. It exports
+# RISA_QUARANTINE_RUN, those files, which the projects' quarantine setups
+# (loops/test-support/test-quarantine.mjs here) honour by skipping none of their
+# tests, and says which stay skipped. A failed read of the Build or the changes
+# holds them all: a failed read never skips a test. A prd quick check has no slice:
+# its Build is empty and its changes are those since BASE, its last merge.
+# q_names: what names FILE… in its lines (the Check field, or the unit step).
+q_names="the slice's Check field names"
+hold_quarantined() {
+  local q_entries q_failed="" q_build="" q_changed f id kept_list
+  held=() kept=()
+  q_entries=$(quarantined "$@")
+  [[ -n $q_entries ]] || return 0
+  if ! prd_quick; then
+    q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.mjs --get build)"
+  fi
+  if ! q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") ||
+    { [[ $mode == slice ]] && ! q_changed=$(slice_own_changes "$top" "$base" <<< "$q_changed"); }; then
+    q_failed+="${q_failed:+ and }the slice's changes against $base"
+  fi
+  if [[ -n $q_failed ]]; then
+    echo "The check can't read $q_failed, so it can't tell which quarantined tests the slice fixes: every quarantined test of the files it runs runs, and their failure fails the check."
+  fi
+  while IFS=$'\t' read -r f _ id; do
+    [[ -n $f && " ${held[*]} " != *" $f "* ]] || continue
+    if [[ -n $q_failed ]] || grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
+  done <<< "$q_entries"
+  while IFS=$'\t' read -r f _ id; do
+    [[ -z $f || " ${held[*]} " == *" $f "* ]] || kept+=("$f ($id)")
+  done <<< "$q_entries"
+  if ((${#held[@]})); then
+    export RISA_QUARANTINE_RUN="${held[*]}"
+    echo "The quarantine list names ${held[*]}, which $q_names, and the slice is its fix (its Build names the entry's id, or it changes the file): its quarantined tests run, and their failure fails the check."
+  fi
+  if ((${#kept[@]})); then
+    kept_list=$(printf '%s, ' "${kept[@]}")
+    echo "Quarantined tests $q_names that the slice doesn't fix (its Build names no entry's id and it changes no such test file) stay skipped: ${kept_list%, }."
+  fi
 }
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
@@ -1047,39 +1091,8 @@ if own=$(slice_check); then
   elif names_files "${entries[@]}"; then
     narrow=1 own_files=("${entries[@]}")
     # A quarantined test the Check field names runs only when the slice is its
-    # fix (RISA-1409, RISA-3054): its Build names the entry's id, or the slice
-    # changes the test file. The projects' quarantine setups (loops/test-support/test-quarantine.mjs
-    # here) skip none of RISA_QUARANTINE_RUN's files' tests. A failed read of
-    # the Build or the slice's changes runs them all, as before RISA-3054: a
-    # failed read never skips a test.
-    held=() kept=()
-    q_entries=$(quarantined "${own_files[@]}")
-    if [[ -n $q_entries ]]; then
-      q_failed=""
-      q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.mjs --get build)"
-      if ! q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") ||
-        ! q_changed=$(slice_own_changes "$top" "$base" <<< "$q_changed"); then
-        q_failed+="${q_failed:+ and }the slice's changes against $base"
-      fi
-      if [[ -n $q_failed ]]; then
-        echo "The check can't read $q_failed, so it can't tell which quarantined tests the slice fixes: every quarantined test of its Check files runs, and their failure fails the check."
-      fi
-      while IFS=$'\t' read -r f _ id; do
-        [[ -n $f && " ${held[*]} " != *" $f "* ]] || continue
-        if [[ -n $q_failed ]] || grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
-      done <<< "$q_entries"
-      while IFS=$'\t' read -r f _ id; do
-        [[ -z $f || " ${held[*]} " == *" $f "* ]] || kept+=("$f ($id)")
-      done <<< "$q_entries"
-    fi
-    if ((${#held[@]})); then
-      export RISA_QUARANTINE_RUN="${held[*]}"
-      echo "The quarantine list names ${held[*]}, which the slice's Check field names, and the slice is its fix (its Build names the entry's id, or it changes the file): its quarantined tests run, and their failure fails the check."
-    fi
-    if ((${#kept[@]})); then
-      kept_list=$(printf '%s, ' "${kept[@]}")
-      echo "The slice's Check field names quarantined tests it doesn't fix (its Build names no entry's id and it changes no such test file), so they stay skipped: ${kept_list%, }."
-    fi
+    # fix (hold_quarantined; RISA-1409, RISA-3054).
+    hold_quarantined "${own_files[@]}"
     if config_get commands.affectedTests > /dev/null 2>&1; then
       # The Check files and the affected tests of the changed files (RISA-1404):
       # a changed module's own test runs though the Check field names another.
@@ -1132,6 +1145,9 @@ elif affected_check; then
       echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")
     fi
+    # Its quarantined changed or named tests run when the slice is their fix (RISA-1856).
+    q_names="the unit step runs"
+    hold_quarantined ${own_files[@]+"${own_files[@]}"}
     if [[ $script_mode == full ]]; then
       narrow=0 wide=1
       echo "No test names $unnamed, so the tooling step's selection is the whole tooling tests."

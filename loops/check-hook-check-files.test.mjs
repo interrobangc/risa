@@ -9,11 +9,26 @@ import { runShort } from "./test-support/test-temp.mjs";
 
 const { hook, root } = hookBox("check-hook.sh");
 
+// The affectedTests stub, standing in for vitest related and the quarantine setup: a
+// module's test is its .test.mjs beside it; a test file the list names is skipped
+// unless RISA_QUARANTINE_RUN names it; a test run in $STUB_FAILING fails.
+const TESTS = [
+  "#!/bin/sh",
+  'for f in "$@"; do',
+  '  case $f in *.test.mjs) t=$f ;; *) t=${f%.mjs}.test.mjs; [ -f "$t" ] || continue ;; esac',
+  '  if cut -f1 work/quarantine.txt | grep -qxF "$t" && ! echo " $RISA_QUARANTINE_RUN " | grep -qF " $t "; then',
+  '    echo "skipped: $t"; continue',
+  "  fi",
+  '  echo "ran: $t"',
+  '  case ",$STUB_FAILING," in *",$t,"*) code=1 ;; esac',
+  "done",
+  "exit ${code:-0}",
+  "",
+].join("\n");
+
 describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409, RISA-3054)", () => {
   // A sample repo setting commands.testFile and affectedTests and a quarantine list.
-  // The affectedTests stub stands in for vitest related and the quarantine setup: a
-  // module's test is its .test.mjs beside it; a test file the list names is skipped
-  // unless RISA_QUARANTINE_RUN names it; a test run in $STUB_FAILING fails.
+  // The affectedTests stub is TESTS, above.
   const PLAN =
     "# T plan\n\n## Slice 7: names another test\n\nStack: no · Reads: a · Tests: unit · Check: src/other.test.mjs\n\n" +
     "## Slice 8: names a quarantined test\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
@@ -22,19 +37,6 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     "**Build (SAM-9):** change p (SAM-12).\n\n" +
     "## Slice 10: changes a quarantined test file\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
     "**Build (SAM-10):** rewrite q's test.\n";
-  const TESTS = [
-    "#!/bin/sh",
-    'for f in "$@"; do',
-    '  case $f in *.test.mjs) t=$f ;; *) t=${f%.mjs}.test.mjs; [ -f "$t" ] || continue ;; esac',
-    '  if cut -f1 work/quarantine.txt | grep -qxF "$t" && ! echo " $RISA_QUARANTINE_RUN " | grep -qF " $t "; then',
-    '    echo "skipped: $t"; continue',
-    "  fi",
-    '  echo "ran: $t"',
-    '  case ",$STUB_FAILING," in *",$t,"*) code=1 ;; esac',
-    "done",
-    "exit ${code:-0}",
-    "",
-  ].join("\n");
   let q, base;
   const git = (...a) => runShort("git", ["-C", q, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -172,6 +174,89 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     } finally {
       writeFileSync(join(q, "risa.json"), JSON.stringify(cfg));
     }
+  });
+});
+
+// RISA-1856: with commands.affectedTests and no testFile, a check with no Check field
+// (a slice's, or a prd branch's quick check) skipped every quarantined test, a fix's too.
+describe("the quarantined tests of a check with no Check field, with no testFile (RISA-1856)", () => {
+  const PLAN =
+    "# T plan\n\n## Slice 1: rewrites q's test\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "**Build (SAM-10):** rewrite q's test.\n\n" +
+    "## Slice 2: changes p\n\nStack: no · Reads: a · Tests: unit\n\n**Build (SAM-11):** change p.\n";
+  let dir, base;
+  const git = (/** @type {string[]} */ ...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const change = (/** @type {string} */ file) => {
+    writeFileSync(join(dir, file), "export const changed = 2;\n");
+    git("commit", "-qam", `change ${file}`);
+  };
+  beforeAll(() => {
+    dir = join(root, "affected-quarantine");
+    const test = "// a test\n";
+    makeRepo(dir, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "work/quarantine.txt": "src/q.test.mjs\tq breaks\tSAM-1\nsrc/p.test.mjs\tp breaks\tSAM-2\n",
+        "stub-tests.sh": TESTS,
+        "src/p.mjs": "export const p = 1;\n",
+        "src/q.mjs": "export const q = 1;\n",
+        "src/p.test.mjs": test,
+        "src/q.test.mjs": test,
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    const { testFile: _t, ...commands } = cfg.commands;
+    cfg.commands = { ...commands, staticCheck: "true", affectedTests: "sh stub-tests.sh" };
+    cfg.paths.quarantine = "work/quarantine.txt";
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/1", base);
+    change("src/q.test.mjs");
+    git("checkout", "-q", "-B", "part/t/2", base);
+    change("src/p.mjs");
+  });
+  const on = (/** @type {string} */ branch, /** @type {string} */ mode, extra = {}) => {
+    git("checkout", "-q", branch);
+    return hook([mode, base, "0"], extra, dir, dir);
+  };
+  const told = (/** @type {string} */ out) =>
+    out.split("\n").filter((l) => !/^(ran|skipped):/.test(l) && named(l).includes("src/q.test.mjs"));
+
+  it("runs a quarantined test file the slice changes, says the slice is its fix, and fails on its failure", () => {
+    const r = on("part/t/1", "slice");
+    expect(r.status, r.err).toBe(0);
+    expect(r.tested).toEqual(["src/q.test.mjs"]);
+    expect(r.skipped).toEqual([]);
+    expect(told(r.out)).toHaveLength(1);
+    const failing = on("part/t/1", "slice", { STUB_FAILING: "src/q.test.mjs" });
+    expect(failing.status).toBe(1);
+    expect(failing.failed).toEqual(["sh stub-tests.sh"]);
+  });
+
+  it("keeps a changed module's quarantined test skipped when the slice neither changes nor names it", () => {
+    const r = on("part/t/2", "slice", { STUB_FAILING: "src/p.test.mjs" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.skipped).toEqual(["src/p.test.mjs"]);
+    expect(r.tested).toEqual([]);
+  });
+
+  it("on a prd branch's quick check, runs a quarantined test file changed since its last merge, and no other", () => {
+    git("checkout", "-q", "-B", "topic/a", base);
+    change("src/q.test.mjs");
+    const r = on("topic/a", "quick", { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.tested).toEqual(["src/q.test.mjs"]);
+    // the test file changed before the last merge, a module after it: the test stays skipped
+    git("checkout", "-q", "-B", "topic/b", base);
+    git("merge", "-q", "--no-ff", "-m", "merge part/t/1", "part/t/1");
+    change("src/q.mjs");
+    const later = on("topic/b", "quick", { STUB_FAILING: "src/q.test.mjs" });
+    expect(later.status, later.err).toBe(0);
+    expect(later.skipped).toEqual(["src/q.test.mjs"]);
+    expect(later.tested).toEqual([]);
   });
 });
 

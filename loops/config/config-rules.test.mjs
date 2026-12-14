@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkPlanFor } from "../check-plan.mjs";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES, loadConfig } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES, configProblems, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tierData } from "../../ci/tier-data.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -136,5 +136,32 @@ describe("the folder form's rule files by name", () => {
     const lists = run(main, "bash", ["-c", 'source loops/shared/lib.sh && printf "%s\\n" "${ci_lists[@]}"']);
     expect(lists.status, lists.stderr).toBe(0);
     expect(lists.stdout).toBe(`${DEFAULTS.brakeList}\n${DEFAULTS.quarantine}\n`);
+  });
+});
+
+// A planning project's landing reports go to the store folder to-test-<its folder>,
+// so no planning folder may start with to-test- (RISA-1855).
+describe("a planning folder named to-test-<x>", () => {
+  const STORE = "git@github.com:someone/ideas.git";
+  /** The sample config with the inbox group INBOX and, if given, the name NAME. */
+  const sample = (/** @type {Record<string, unknown>} */ inbox, /** @type {string} */ name = "") => {
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    raw.inbox = { repo: STORE, ...inbox };
+    if (name) raw.name = name;
+    return configProblems(raw);
+  };
+  const clash = (/** @type {string[]} */ problems) =>
+    problems.filter((p) => p.startsWith("inbox.planning:") && p.includes("to-test-"));
+
+  it("is refused with inbox.planning, by the store file or by the project's name", () => {
+    expect(clash(sample({ planning: true, file: "to-test-web.md" }))).toHaveLength(1);
+    expect(clash(sample({ planning: true }, "to-test-web"))).toHaveLength(1);
+  });
+
+  it("leaves ordinary names valid, and to-test- names without inbox.planning", () => {
+    expect(sample({ planning: true })).toEqual([]);
+    expect(sample({ planning: true }, "test-web")).toEqual([]);
+    expect(sample({ planning: true, file: "web-to-test-x.md" })).toEqual([]);
+    expect(sample({ file: "to-test-web.md" })).toEqual([]);
   });
 });
