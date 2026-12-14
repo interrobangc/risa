@@ -19,15 +19,15 @@
 //
 // CLI (the machine's flavor, from the machine config; one that doesn't load reads
 // as the default):
-//   node session-names.mjs display <name> <kind> <remote> <project>
-//   node session-names.mjs start <name> <kind> <remote> <project> [<role>]
+//   node session-names.ts display <name> <kind> <remote> <project>
+//   node session-names.ts start <name> <kind> <remote> <project> [<role>]
 //     the display name, then the persona the session's first record keeps (a
 //     blank line for none; startName): session.sh's, at a session's start, with a
 //     backlog session's role (researcher or task); a hotfix's starter is read from
 //     its record
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.mjs";
+import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.ts";
 import {
   DEFAULT_FLAVOR,
   ROLES,
@@ -36,21 +36,22 @@ import {
   sessionPersona,
   shortLabel,
 } from "../prompts/flavor.ts";
+import type { Persona } from "../prompts/flavor.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
-const isMainBacklog = (/** @type {string} */ name, /** @type {string} */ kind) =>
-  name === CAPTAIN_SESSION && kind === "backlog";
+const isMainBacklog = (name: string, kind: string) => name === CAPTAIN_SESSION && kind === "backlog";
 
 /**
  * A display name read back, in either order (`Adm Morrow · backlog (caretook)`, or
  * the old `backlog (caretook) · Admiral Morrow`): the bare name, the project, and
  * the persona (null without one, or a label FLAVOR doesn't know); null for a name
  * that isn't qualified.
- * @param {string} display
- * @returns {{ name: string, project: string, persona: import("../prompts/flavor.ts").Persona | null } | null}
  */
-export function readDisplayName(display, flavor = DEFAULT_FLAVOR) {
+export function readDisplayName(
+  display: string,
+  flavor: string = DEFAULT_FLAVOR,
+): { name: string; project: string; persona: Persona | null } | null {
   const old = /^(.+) \(([^()]+)\) · (.+)$/.exec(display);
   if (old) return { name: old[1], project: old[2], persona: personaOfLabel(old[3], flavor) };
   const m = /^(?:(.+?) · )?(.+) \(([^()]+)\)$/.exec(display);
@@ -65,16 +66,16 @@ export function readDisplayName(display, flavor = DEFAULT_FLAVOR) {
  * (by user, or none recorded).
  */
 export const userFacing = (
-  /** @type {string} */ kind,
-  /** @type {string | null | undefined} */ by,
-  /** @type {string | null | undefined} */ role = null,
+  kind: string,
+  by: string | null | undefined,
+  role: string | null | undefined = null,
 ) =>
   (kind === "backlog" && role !== "task") ||
   kind === "inbox" ||
   (kind === "hotfix" && (!by || by === "user"));
 
 /** The flavor role whose persona the session of KIND with ROLE wears: a researcher's is its role's. */
-const personaRole = (/** @type {string} */ kind, /** @type {string | null | undefined} */ role) =>
+const personaRole = (kind: string, role: string | null | undefined) =>
   kind === "backlog" && role === "researcher" ? "researcher" : kind;
 
 /**
@@ -82,12 +83,19 @@ const personaRole = (/** @type {string} */ kind, /** @type {string | null | unde
  * the main backlog's given admiral (one word of letters, worn with the backlog
  * pool's rank, or the persona a qualified REMOTE carries), none for any other
  * backlog session or a session the user doesn't talk to (userFacing, on BY and
- * ROLE), else the role's hashed one (captain.mjs's machinePersona): a researcher's
+ * ROLE), else the role's hashed one (captain.ts's machinePersona): a researcher's
  * (a backlog session with role researcher) the researcher role's.
- * @param {{ name: string, kind: string, remote?: string | null, by?: string | null, role?: string | null }} session
- * @returns {import("../prompts/flavor.ts").Persona | null}
  */
-export function personaOf({ name, kind, remote, by, role }, flavor = DEFAULT_FLAVOR) {
+export function personaOf(
+  {
+    name,
+    kind,
+    remote,
+    by,
+    role,
+  }: { name: string; kind: string; remote?: string | null; by?: string | null; role?: string | null },
+  flavor: string = DEFAULT_FLAVOR,
+): Persona | null {
   if (!userFacing(kind, by, role)) return null;
   if (role === "researcher" && kind === "backlog") return machinePersona("researcher", name, flavor);
   if (kind === "backlog") {
@@ -100,31 +108,46 @@ export function personaOf({ name, kind, remote, by, role }, flavor = DEFAULT_FLA
   return ROLES.includes(kind) ? machinePersona(kind, name, flavor) : null;
 }
 
-/** The session's label (`Captain Sisko`), or "". @param {Parameters<typeof personaOf>[0]} session */
-export const sessionLabel = (session, flavor = DEFAULT_FLAVOR) => label(personaOf(session, flavor));
+/** The session's label (`Captain Sisko`), or "". */
+export const sessionLabel = (session: Parameters<typeof personaOf>[0], flavor: string = DEFAULT_FLAVOR) =>
+  label(personaOf(session, flavor));
 
 /**
  * The display name for the session NAME of KIND given the Remote Control name
  * REMOTE, in PROJECT: REMOTE itself when it is already qualified.
- * @param {{ name: string, kind: string, remote: string, project: string }} session
  */
 export const displayName = (
-  /** @type {{ name: string, kind: string, remote: string, project: string }} */ session,
-  flavor = DEFAULT_FLAVOR,
-) => startName(session, flavor).display;
+  session: { name: string; kind: string; remote: string; project: string },
+  flavor: string = DEFAULT_FLAVOR,
+): string => startName(session, flavor).display;
 
 /**
  * A starting session's names from one persona draw: its display name
- * (displayName) and the persona its first record keeps (captain.mjs's
+ * (displayName) and the persona its first record keeps (captain.ts's
  * keptPersona: one stepped off its hash, else ""), so the record carries the
  * persona the outside sees from the start (RISA-1064).
- * @param {{ name: string, kind: string, remote: string, project: string, by?: string | null, role?: string | null }} session
- * @returns {{ display: string, persona: string }}
  */
-export function startName({ name, kind, remote, project, by, role }, flavor = DEFAULT_FLAVOR) {
+export function startName(
+  {
+    name,
+    kind,
+    remote,
+    project,
+    by,
+    role,
+  }: {
+    name: string;
+    kind: string;
+    remote: string;
+    project: string;
+    by?: string | null;
+    role?: string | null;
+  },
+  flavor: string = DEFAULT_FLAVOR,
+): { display: string; persona: string } {
   const tag = ` (${project})`;
   const worn = personaRole(kind, role);
-  const keep = (/** @type {import("../prompts/flavor.ts").Persona | null | undefined} */ p) =>
+  const keep = (p: Persona | null | undefined) =>
     ROLES.includes(worn) ? (keptPersona(worn, name, p, flavor) ?? "") : "";
   // The new order ends with the project; the old one carries it before ` · `.
   if (remote.endsWith(tag) || remote.includes(`${tag} · `))
@@ -139,16 +162,27 @@ export function startName({ name, kind, remote, project, by, role }, flavor = DE
  * session.sh's start answer (the CLI's start; sessions/session-start.ts): the display name and
  * the persona its first record keeps, a hotfix's starter read from its record (prd.sh hotfix
  * writes it before the session starts), in the machine's flavor.
- * @param {{ name: string, kind: string, remote: string, project: string, role?: string | null }} session
  */
-export function startNamed({ name, kind, remote, project, role }) {
-  let by = null;
+export function startNamed({
+  name,
+  kind,
+  remote,
+  project,
+  role,
+}: {
+  name: string;
+  kind: string;
+  remote: string;
+  project: string;
+  role?: string | null;
+}): { display: string; persona: string } {
+  let by: string | null = null;
   if (kind === "hotfix") {
     try {
       by = readRecord(defaultDir(), name)?.by ?? null;
     } catch (e) {
       // No records folder: read as the user's.
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
         console.error(
           `session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`,
         );
@@ -169,7 +203,7 @@ const isMain = () => {
 if (isMain()) {
   const [verb, name, kind, remote, project, role = ""] = process.argv.slice(2);
   if ((verb !== "display" && verb !== "start") || !name || !kind || !remote || !project) {
-    console.error("usage: session-names.mjs display|start <name> <kind> <remote> <project> [<role>]");
+    console.error("usage: session-names.ts display|start <name> <kind> <remote> <project> [<role>]");
     process.exit(2);
   }
   const named = startNamed({ name, kind, remote, project, role });

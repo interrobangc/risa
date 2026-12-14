@@ -71,7 +71,7 @@
 # --self rotates the calling session, found by its ancestor claude pid among the
 # live records. A backlog session reopens fresh in the main checkout under the
 # same name, model and Remote Control (the main one, backlog, under a new
-# captain's name: captain.mjs); --brief puts the file at the top of the
+# captain's name: captain.ts); --brief puts the file at the top of the
 # new prompt (a file it can't use is refused before anything ends, and the file
 # is deleted once read). --brief-path prints where to write one. A backlog-<name>
 # whose record has role researcher reopens the same way, as a researcher (rotate-into.sh
@@ -93,7 +93,7 @@
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
 # headless (sessions/slice-session.ts live), and its own by the hooks' rule for an empty
-# pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
+# pid (heartbeat.ts sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
 # Its rotate-into.sh runs detached, with no tab (no one watches a headless
 # slice's), and it reopens through sessions/slice-session.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
@@ -121,15 +121,15 @@ refuse() {
 }
 
 # shown NAME KIND REMOTE → the name the fresh session NAME will wear on Remote Control, as
-# session.sh qualifies it (session-names.mjs display; REMOTE as rotate-into.sh passes it), quoted
+# session.sh qualifies it (session-names.ts display; REMOTE as rotate-into.sh passes it), quoted
 # for a line: ` as "<name>" on Remote Control`; "" when it can't be worked out, and the lines keep
 # their old wording: the rotation never fails over it (RISA-1131). The old session, still running,
 # never steps the fresh one's persona off its hash: the draw skips the record of NAME itself
-# (captain.mjs machineHeld), so this names the hash's one (or the one that record keeps), as
+# (captain.ts machineHeld), so this names the hash's one (or the one that record keeps), as
 # session.sh's draw will; the draw itself is session.sh's, unchanged.
 shown() {
   local d
-  d=$(node "$bin/sessions/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  d=$(node "$bin/sessions/session-names.ts" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
   [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
 }
 # record_remote NAME → the Remote Control name NAME's record keeps, or "".
@@ -273,14 +273,14 @@ open_tab() {
 # slice_caller <topic>/<n> → the calling session as `sessions.mjs caller` prints it
 # ("<name>\tslice\t<pid>\t<topic>"), when it is that branch's headless slice: RISA_SESSION_NAME
 # is slice-<topic>-<n>, its record live and headless, and the session its own by the hooks'
-# rule (heartbeat.mjs sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
+# rule (heartbeat.ts sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
 slice_caller() {
   local t=${1%/*} n=${1##*/}
   [[ -n $t && $n =~ ^[0-9]+$ && ${RISA_SESSION_NAME:-} == "slice-$t-$n" ]] || return 1
   (cd "$main" && node "$bin/sessions/slice-session.ts" live "$t" "$n") >/dev/null 2>&1 || return 1
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
-    const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.mjs`);
+    const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.ts`);
     const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.mjs`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
@@ -358,8 +358,8 @@ if [[ -n $self ]]; then
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       title=""
       if [[ $self_name == backlog ]]; then
-        # The main backlog session's next one is a new captain (captain.mjs): its Remote Control name and tab title.
-        title=$(node "$bin/sessions/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
+        # The main backlog session's next one is a new captain (captain.ts): its Remote Control name and tab title.
+        title=$(node "$bin/sessions/captain.ts" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
       # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.

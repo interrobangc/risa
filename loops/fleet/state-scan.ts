@@ -35,7 +35,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "../sessions/activity.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import {

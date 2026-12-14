@@ -1,6 +1,6 @@
 // The standing sweep (cost-measure-3, RISA-1546): the backlog, inbox, coordinator and
 // tender sessions' spend into the hub's cost rows. Their Claude ids are tagged in the run
-// log by their hooks (heartbeat.mjs: `session-claude` { sessionKind, name, id,
+// log by their hooks (heartbeat.ts: `session-claude` { sessionKind, name, id,
 // transcript }); the sweep reads the tagged transcripts, and each one's
 // subagents/agent-*.jsonl, changed since its last run, and puts their rows under topic =
 // the session kind, each with `kind` (the same) and `subagent`, line `orchestration` or

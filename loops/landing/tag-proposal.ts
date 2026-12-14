@@ -44,7 +44,7 @@
 //                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
-//                         (coordinator-live.mjs coordinatorLiveIn) one message to the project's own
+//                         (coordinator-live.ts coordinatorLiveIn) one message to the project's own
 //                         mailbox (message.mjs deliverLocal, store id
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
@@ -86,7 +86,7 @@ import {
   getAsk as getAskDefault,
 } from "../asks/asks.mjs";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";

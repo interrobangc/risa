@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
-import { displayName } from "./session-names.mjs";
+import { displayName } from "./session-names.ts";
 import {
   ancestorClaude,
   claimPending,
@@ -65,7 +65,7 @@ import { removeTemp, runShort, spawnGroup, tempDir, testTempDir } from "../test-
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
-/** The name session.sh shows claude for a session (session-names.mjs). */
+/** The name session.sh shows claude for a session (session-names.ts). */
 const shown = (name, kind, remote) => displayName({ name, kind, remote, project: loadConfig().config.name });
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
@@ -486,8 +486,8 @@ beforeAll(() => {
       "commands/cli.ts",
       "sessions/sessions.mjs",
       "asks/message-pickup.mjs",
-      "sessions/session-names.mjs",
-      "sessions/captain.mjs",
+      "sessions/session-names.ts",
+      "sessions/captain.ts",
       "config/host.ts",
       "config/machine.ts",
       "config/config.ts",

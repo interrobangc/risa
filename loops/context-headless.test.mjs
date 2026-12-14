@@ -1,5 +1,5 @@
 // `risa context` from a headless session's shell (RISA-1191): it carries no
-// RISA_SESSION_PID, so the session is found by heartbeat.mjs sessionPidFor's rule,
+// RISA_SESSION_PID, so the session is found by heartbeat.ts sessionPidFor's rule,
 // RISA_SESSION_ID against the headless record's sessionId. All sessions are fictional,
 // in a temp dir; no real record is touched.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

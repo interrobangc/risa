@@ -12,7 +12,7 @@
 // Claude Code's own updates, and `usage.mjs stop-failure` on StopFailure. Both are found
 // beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0). The pid
 // is RISA_SESSION_PID's when set; else, for a headless session (its record read by
-// RISA_SESSION_NAME, as the context hook reads it), heartbeat.mjs sessionPidFor's, and an
+// RISA_SESSION_NAME, as the context hook reads it), heartbeat.ts sessionPidFor's, and an
 // input that rule doesn't take for the record's (a copy, the daemon's other session)
 // writes nothing.
 //
@@ -45,7 +45,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.mjs";
 import { updateRecord } from "../sessions/context.mjs";
 import { claudeAccount, claudeInput } from "../config/host.ts";
-import { sessionPidFor } from "../sessions/heartbeat.mjs";
+import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.mjs";
 
 const MIN_MS = 60_000;

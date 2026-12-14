@@ -34,9 +34,9 @@ const SCRIPT_ROOTS = [
   "loops/sessions/sessions.mjs",
   "loops/config/host.ts",
   "loops/shared/is-main.mjs",
-  "loops/sessions/captain.mjs",
+  "loops/sessions/captain.ts",
   "loops/prompts/flavor-line.ts",
-  "loops/sessions/session-names.mjs",
+  "loops/sessions/session-names.ts",
   "loops/config/machine.ts",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];

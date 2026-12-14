@@ -4,7 +4,7 @@
 //   tend [--json]                     first line `tender: live` or `tender: none` (a live
 //                                     record named `tender`, kind `tender`), second line
 //                                     `coordinator: live` or `coordinator: none`
-//                                     (coordinator-live.mjs coordinatorLive); then each item:
+//                                     (coordinator-live.ts coordinatorLive); then each item:
 //                                     its step, key, session and ask, the line to run or send,
 //                                     and why; last, a `watchdog:` line when the autostart
 //                                     job runs another release's watchdog (RISA-1436).
@@ -83,7 +83,7 @@ import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks/asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
-import { coordinatorLive } from "./coordinator-live.mjs";
+import { coordinatorLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -96,7 +96,7 @@ import {
   tickAgeS,
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { COORDINATOR } from "./coordinator-live.mjs";
+import { COORDINATOR } from "./coordinator-live.ts";
 import {
   REPORT_MIN,
   leftToTender,

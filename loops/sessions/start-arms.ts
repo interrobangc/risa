@@ -101,9 +101,9 @@ const plan: Command = (_word, args, h, start) => {
   model ||= AGENT_MODEL;
   if (first === "" || first === "--open") {
     if (rest.length > 1) return refuse("plan: give a topic before other arguments");
-    // Its display name is a captain's (captain.mjs), unlike the last; the record stays backlog.
+    // Its display name is a captain's (captain.ts), unlike the last; the record stays backlog.
     const sessions = env.RISA_SESSIONS_DIR || `${h.loops}/.sessions`;
-    const captain = nodeChild("sessions/captain.mjs", ["next"], h.dir, {
+    const captain = nodeChild("sessions/captain.ts", ["next"], h.dir, {
       ...env,
       RISA_SESSIONS_DIR: sessions,
     });

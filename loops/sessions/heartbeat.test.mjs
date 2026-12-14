@@ -1,4 +1,4 @@
-// The heartbeat (heartbeat.mjs) and the hook that writes it (context.mjs hook),
+// The heartbeat (heartbeat.ts) and the hook that writes it (context.mjs hook),
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import {
   readHeartbeats,
   worktreeOfCwd,
   worktreesIn,
-} from "./heartbeat.mjs";
+} from "./heartbeat.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;

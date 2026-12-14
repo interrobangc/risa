@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { handoffPath } from "./slice-handoff.mjs";
+import { handoffPath } from "./slice-handoff.ts";
 import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./watch.ts";
 import { recordRedo, rerunDuePath } from "./slice-redo.ts";
 

@@ -15,7 +15,7 @@
 // permission-mode (machine.ts; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
 // claude-session (host.ts sessionLines; 2 on a failure) and session-names
-// (session-names.mjs startNamed: the display name, then the persona). Each writes
+// (session-names.ts startNamed: the display name, then the persona). Each writes
 // <step>.out (its answer), <step>.err (its failure's words, also on stderr) and last
 // <step>.code ("<exit> <ms>"); a step that fails ends the run, but for the names, the last.
 // The step modules load on use, after the claim. Exit 0 once the steps ran.
@@ -172,7 +172,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
       step: "session-names",
       run: async () => {
         const [n = "", kind = "", remote = "", project = "", role = ""] = names;
-        const { startNamed } = await import("./session-names.mjs");
+        const { startNamed } = await import("./session-names.ts");
         const named = await startNamed({ name: n, kind, remote, project, role });
         return { code: 0, out: `${named.display}\n${named.persona}` };
       },

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gather } from "./facts.ts";
 import { pathsOf } from "./state.ts";
-import { heartbeatDirOf } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf } from "../sessions/heartbeat.ts";
 import { processOf, writeRecord } from "../sessions/sessions.mjs";
 import { waitingSessions } from "../sessions/tend-waiting.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

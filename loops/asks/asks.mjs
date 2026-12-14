@@ -70,7 +70,7 @@
 // The coordinator (agent-roles-tender): a stall question the tender gives up on climbs one
 // rung. handToCoordinator (the tender's `asks --to-coordinator`) turns a `for: "tender"`
 // question that still awaits an answer into `for: "coordinator"` with `handedAt`. It is held
-// for the coordinator while one is live (coordinator-live.mjs coordinatorLive) and it is
+// for the coordinator while one is live (coordinator-live.ts coordinatorLive) and it is
 // under COORDINATOR_MIN minutes since `handedAt` (one without `handedAt`: since `askedAt`).
 // heldFor is the one hold predicate, for both holders: relayPlan, fallbackPushes,
 // relayOverdue and markAskerPush take `coordinatorMin` beside `tenderMin`, and a held
@@ -108,7 +108,7 @@
 // so two dispatchers on one queue never push it twice. Everything else covers it alike.
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
-import { coordinatorLive } from "../sessions/coordinator-live.mjs";
+import { coordinatorLive } from "../sessions/coordinator-live.ts";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
@@ -396,8 +396,8 @@ export const blocksOf = (ask) =>
 /**
  * Where the ranking's facts are, from the asks folder alone (prd.sh passes only it): the
  * sessions folder (RISA_SESSIONS_DIR, else the asks folder's sibling `.sessions`), the
- * heartbeat folder beside that (heartbeat.mjs heartbeatDirOf's rule; not imported, as
- * heartbeat.mjs imports context.mjs, which imports this), and the main checkout (the asks
+ * heartbeat folder beside that (heartbeat.ts heartbeatDirOf's rule; not imported, as
+ * heartbeat.ts imports context.mjs, which imports this), and the main checkout (the asks
  * folder's grandparent), whose config names the backlog file.
  * @param {string} asksDir @param {Record<string, string | undefined>} [env]
  * @returns {{ sessionsDir: string, heartbeatDir: string, main: string }}

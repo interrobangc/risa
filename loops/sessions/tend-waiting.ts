@@ -1,7 +1,7 @@
 // Sessions stuck on the user (RISA-2524): the tender's `waiting` items. A session that
 // meets a permission prompt or a dialog waits, headless or in a tab nobody watches, until
 // someone answers it there; the context hook records when it began as its heartbeat's
-// waitingAt (heartbeat.mjs: a permission_prompt or *_dialog Notification, not idle_prompt
+// waitingAt (heartbeat.ts: a permission_prompt or *_dialog Notification, not idle_prompt
 // and none while the session's own AskUserQuestion call is open, RISA-2621), and nothing
 // else would tell anyone (one sat 8 hours).
 //
@@ -19,8 +19,8 @@
 //     with a coordinator live (`line`: the `message` to the project telling it), else, and
 //     for the coordinator's own wait, `to-user` (`line`: the question the tender asks). A
 //     new waitingAt is a new key.
-import { COORDINATOR } from "./coordinator-live.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
+import { COORDINATOR } from "./coordinator-live.ts";
+import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { liveState, processOf, readRecords } from "./sessions.mjs";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */

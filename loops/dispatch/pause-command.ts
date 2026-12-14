@@ -13,7 +13,7 @@
 import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.ts";
 import { join } from "node:path";
 import { checkoutHere } from "../asks/outbox.mjs";
-import { COORDINATOR, lastResume } from "../sessions/coordinator.mjs";
+import { COORDINATOR, lastResume } from "../sessions/coordinator.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";

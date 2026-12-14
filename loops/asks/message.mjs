@@ -72,7 +72,7 @@
 // the watch's first event, and for at most WATCH_SETTLE_MS after arming, it reads every
 // WATCH_SETTLE_POLL_MS whatever the interval: mail filed while the watch is still starting
 // fires no event (RISA-3741).
-// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the project
+// While a coordinator is live (coordinator.ts coordinatorLiveIn) it is the project
 // mailbox's one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
 // `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main checkout's
 // .loops/.sessions) takes a project batch only while no coordinator is live, checked before
@@ -88,7 +88,7 @@
 // The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
 // the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
 // live), or from a sender that belongs to the backlog session (RISA-2211: a job, side
-// session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.mjs
+// session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.ts
 // backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
 // `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
 // as the main backlog session reads that folder first, coordinator live or not: a message
@@ -226,9 +226,9 @@ import {
   readRecords,
   passProbe,
 } from "../sessions/sessions.mjs";
-import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
+import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -538,7 +538,7 @@ function addressFacts(main, own, env) {
 
 /**
  * Whether the live session NAME (its RECORD in SESSIONS) sits idle (RISA-3762): its own
- * heartbeat record (heartbeat.mjs, under its record's pid) reads `idle` by activity.ts
+ * heartbeat record (heartbeat.ts, under its record's pid) reads `idle` by activity.ts
  * activityOf's rule (read here, as no .ts module is imported here) with no call (a Bash
  * command, an ask), no background command (a `messages --wait` among them) and no subagent in
  * flight: its idle start, SINCE (`stoppedAt`, else `firstAt`). No heartbeat, an unreadable one

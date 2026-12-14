@@ -22,7 +22,7 @@ import {
   writeMark,
 } from "./watch.ts";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import { isFinal } from "./slice-handoff.mjs";
+import { isFinal } from "./slice-handoff.ts";
 
 // Every execFileSync the watch makes, passed through to the real one (RISA-3417).
 const execCalls = vi.hoisted(() => /** @type {{ cmd: string, args: string[] }[]} */ ([]));

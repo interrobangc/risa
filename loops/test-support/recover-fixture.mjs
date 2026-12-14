@@ -27,13 +27,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
-import { displayName } from "../sessions/session-names.mjs";
+import { displayName } from "../sessions/session-names.ts";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { MIN_CLAUDE } from "../asks/skeptic-agents.ts";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
-/** The recovery agent's Remote Control name as session.sh shows it (session-names.mjs). */
+/** The recovery agent's Remote Control name as session.sh shows it (session-names.ts). */
 export const RECOVER = displayName({
   name: "recover",
   kind: "recovery",

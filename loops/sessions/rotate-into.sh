@@ -28,7 +28,7 @@
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
 # <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
 # refuses before anything ends: a task never rotates.
-# The main one (backlog) reopens under a new captain's name (captain.mjs): the
+# The main one (backlog) reopens under a new captain's name (captain.ts): the
 # --captain its opener titled the tab with, else one drawn here, unlike the last.
 # The inbox session (its live record at that pid, too) reopens through the release's
 # `bin/risa --no-pin inbox` in its recorded directory, on the inbox's own model
@@ -300,7 +300,7 @@ if [[ $kind == backlog ]]; then
   model=$rec_model remote=$rec_remote
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
-    remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
+    remote=${captain:-$(node "$bin/sessions/captain.ts" next 2>/dev/null || echo backlog)}
   fi
   # The prompt names the captain (flavor-line.ts's line); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote

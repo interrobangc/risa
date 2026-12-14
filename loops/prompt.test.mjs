@@ -160,7 +160,7 @@ beforeAll(() => {
     extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
-  // (flavor.ts, through captain.mjs) stays off, as every expectation here assumes.
+  // (flavor.ts, through captain.ts) stays off, as every expectation here assumes.
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
   machineBefore = process.env.RISA_MACHINE_CONFIG;

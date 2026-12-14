@@ -19,7 +19,7 @@
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { HUB_RESUMED } from "../sessions/coordinator.mjs";
+import { HUB_RESUMED } from "../sessions/coordinator.ts";
 import { firstLine, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 

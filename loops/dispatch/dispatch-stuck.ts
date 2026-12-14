@@ -1,7 +1,7 @@
 // The dispatcher's stuck-orchestrator follow-up (B-408): an orchestrator can't
 // watch itself, so the tick (dispatch.mjs) does. Pure (transcriptNotifiedAt aside:
 // it reads a transcript's end): the tick gathers the session records, heartbeats
-// (heartbeat.mjs), the commands under each session, the asks and the watch's files
+// (heartbeat.ts), the commands under each session, the asks and the watch's files
 // (sessions/watch.ts), and acts.
 //
 // A live, managed, run-through (`auto`) orchestrator is stuck when any of:
@@ -583,7 +583,7 @@ function sliceAtWork(
 
 /**
  * This tick's stuck actions, in the order to apply them. Pure. The facts: `heartbeats`: every
- *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
+ *   record (heartbeat.ts), stale ones too; `running`: sessions with a busy command under
  *   them; `jobs`: every job record, its state read (liveJobs; a running one of a
  *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks,
  *   and `live`, its slice numbers with a worktree (unset: every action counts); `gates`: what stops

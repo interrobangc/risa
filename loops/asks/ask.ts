@@ -126,7 +126,7 @@
 // old hub they can't queue in one line (exit 1); `asks` adds how many asks are queued here.
 // A question then prints "Now send a PushNotification:
 // …" for the asking session to push to the keeper's phone, led by its label
-// (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
+// (`Captain Sisko · `, the full rank, session-names.ts; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
 // and only this line), save the watchdog's usage notice (asks.mjs, notice: true). A question from a headless session (RISA-438: the record of
@@ -219,10 +219,10 @@ import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
-import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { notify, runBounded } from "../config/host.ts";
-import { machineFlavor } from "../sessions/captain.mjs";
-import { sessionLabel } from "../sessions/session-names.mjs";
+import { machineFlavor } from "../sessions/captain.ts";
+import { sessionLabel } from "../sessions/session-names.ts";
 import {
   defaultDir,
   processTable,
@@ -231,7 +231,7 @@ import {
   recordLive,
   passProbe,
 } from "../sessions/sessions.mjs";
-import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
 
