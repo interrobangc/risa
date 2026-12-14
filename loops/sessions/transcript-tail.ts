@@ -90,7 +90,7 @@ function readTurns(fd: number, turns: number, chunk: number, maxBytes: number): 
     }
     carry = buffer.subarray(0, cut);
     const lines = buffer.subarray(cut).toString("utf8").split("\n");
-    blocks = [...lines.map(blockOf).filter((block) => block !== null), ...blocks];
+    blocks = [...lines.map(blockOf).filter((block): block is Block => block !== null), ...blocks];
     found = merged(blocks);
   }
   return found;
