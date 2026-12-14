@@ -25,7 +25,8 @@ test("keeps typed prompts and assistant text, and nothing else", () => {
     user("sidechain", { isSidechain: true }),
     user("queued by the system", { promptSource: "system" }),
     user("from a task", { origin: { kind: "task-notification" } }),
-    user("<command-name>/clear</command-name>", { promptSource: "typed" }),
+    user("<command-name>/clear</command-name>"),
+    user("<config>pasted</config>", { promptSource: "typed" }),
     user([{ type: "tool_result", content: "output" }, text("beside a result")]),
     assistant("m1", { type: "thinking", thinking: "hmm" }),
     assistant("m1", { type: "tool_use", name: "Bash", input: {} }),
@@ -35,6 +36,7 @@ test("keeps typed prompts and assistant text, and nothing else", () => {
   expect(transcriptTail(file)).toEqual([
     { role: "user", text: "typed", at },
     { role: "user", text: "older transcript", at },
+    { role: "user", text: "<config>pasted</config>", at },
     { role: "assistant", text: "answer", at },
   ]);
 });
@@ -55,7 +57,13 @@ test("joins one message's blocks, cuts each text and keeps the last turns", () =
 });
 
 test("a cut never splits a character, and texts lose what jsonb refuses", () => {
-  const file = transcript([user("ab😀cd"), user("a\u0000b"), assistant("m1", text("x\ud800y"))]);
+  const file = transcript([
+    user("ab😀cd"),
+    user("a\u0000b"),
+    user("\u0000\u0000"),
+    user("\u0000<command-name>/clear</command-name>"),
+    assistant("m1", text("x\ud800y")),
+  ]);
   const turns = said(transcriptTail(file, { chars: 3 }));
   expect(turns).toEqual([
     ["user", "ab"],
