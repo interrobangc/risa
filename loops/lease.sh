@@ -62,7 +62,8 @@
 # ~2-minute slice check queued in the next 13 minutes went first. With no
 # expect anywhere (every kind but check) that is the plain queue order. A waiter prints what it waits behind (the holders, each
 # with its time left by its usual time, and the waiters ahead) and the expected
-# wait, counting usual times slowed by a load over the cores (RISA-1844). `run`
+# wait, counting usual times slowed a little by a load over the cores (RISA-1844,
+# RISA-3877; lease_slow_x100_to). `run`
 # drops the variable for its command, as the priority one.
 # A long wait re-estimates itself (RISA-3508): once a waiter has waited its
 # expected wait plus 60 s (at most RISA_LEASE_REESTIMATE), and then every
@@ -1063,13 +1064,27 @@ lease_short_ok() {
   lease_old_live_to old "$1"
   ((old == 0)) && lease_is_short
 }
+# lease_slow_x100_to VAR LOAD CORES → how many times its usual time a holder
+# takes at this 1-minute load, in hundredths; LOAD is in hundredths too. 1 up to
+# the cores, then a tenth of each further multiple of them, at most 2. Measured
+# (RISA-3877) on 2010 passing slice checks, each against the time its lease would
+# have expected: the median ran 1.0 times it at up to 1.5 times the cores, 1.1 at
+# 2 to 4 times and 1.7 past 6 times (upper quartile 2.2). A usual time already
+# holds the usual load, and a check waits on more than the cores. The load over
+# the cores itself told a waiter 135 minutes for a wait of 14.
+lease_slow_x100_to() {
+  local _sl=$((100 + ($2 / $3 - 100) / 10))
+  ((_sl >= 100)) || _sl=100
+  ((_sl <= 200)) || _sl=200
+  printf -v "$1" '%d' "$_sl"
+}
 # lease_behind KIND → one line saying what this waiter waits behind: each
 # holder (its worktree, and its time left by its usual time, expect=), the
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
 # the waiters ahead, in rank order, each take the slot that frees first, and
 # this one the next (RISA-1516). With a holder or a waiter ahead that records
 # no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
-# load over the cores, each usual time counts as that many times longer (a
+# load over the cores, each usual time counts as longer by lease_slow_x100_to (a
 # holder past its usual time still has its slowed time left), and the line says
 # so. A holder past its slowed usual time counts the longer of 60 s and half
 # the time it has run, never none (RISA-1824). A queued check meets no load gate after its turn (RISA-2611). The wait
@@ -1089,7 +1104,7 @@ lease_behind() {
   l1=${l1%% *}
   if [[ -n ${l1:-} ]]; then
     lease_cores_to c
-    ((l1 <= c * 100)) || slow=$((l1 / c))
+    lease_slow_x100_to slow "$l1" "$c"
   fi
   all=$after # a load-free slot counts only while held: the load may keep it shut
   ! lease_short_ok "$kind" || lease_all_slots_to all "$kind" # a short check waits for its own slot too

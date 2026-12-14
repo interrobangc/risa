@@ -1191,33 +1191,61 @@ describe(
   () => {
     const LEASE_RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
 
-    it("counts a holder past its usual time slowed by the load over the cores, and no load gate after its turn", async () => {
-      // 4 cores at load 9: usual times count 2.25 times; a 5-minute load over 8 would gate a check
+    it("counts a holder past its usual time slowed by the load, and no load gate after its turn", async () => {
+      // 4 cores at load 44: usual times count twice, the most; a 5-minute load over 8 would gate a check
       // for RISA_LOAD_WAIT, but a queued one meets no gate (RISA-2611).
       const extra = {
         [ROOT_VAR]: join(root, "load-wait", "leases"),
-        RISA_LEASE_LOAD: "9",
+        RISA_LEASE_LOAD: "44",
         RISA_LEASE_CORES: "4",
         RISA_LOAD_WAIT: "120",
         RISA_LOAD_GATE: "on", // vitest's config turns it off
         RISA_LOAD_BUSY: "",
       };
       const held = await holdAll("check", ["over", "long"], { ...extra, [EXPECT_VAR]: "600" });
-      // The first holder, 100 s usual, began 150 s ago: 225 s at this load, so 75 s left, not none.
+      // The first holder, 100 s usual, began 110 s ago: 200 s at this load, so 90 s left, not the 60 s floor.
       const name = join(held[0].path, "name");
       const was = readFileSync(name, "utf8");
       const now = Math.floor(Date.now() / 1000);
       writeFileSync(
         name,
-        was.replace(/^expect=.*$/m, "expect=100").replace(/^started=.*$/m, `started=${now - 150}`),
+        was.replace(/^expect=.*$/m, "expect=100").replace(/^started=.*$/m, `started=${now - 110}`),
       );
       const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "600" });
       await until(() => waiter.err.includes("Expected wait"));
-      // 75 s left, no load gate after it: about 1m15s (a second or two may pass).
-      expect(waiter.err).toMatch(/over its usual 1m40s, 1m1\ds left at this load/);
-      expect(waiter.err).toMatch(/Expected wait: about 1m1\ds \([^)]*2\.25x[^)]*\)\.\n/);
+      // 90 s left, no load gate after it: about 1m30s (a few seconds may pass).
+      expect(waiter.err).toMatch(/over its usual 1m40s, 1m[23]\ds left at this load/);
+      expect(waiter.err).toMatch(/Expected wait: about 1m[23]\ds \([^)]*2\.00x[^)]*\)\.\n/);
       for (const h of [...held, waiter]) h.child.stdin.end();
       await Promise.all([...held, waiter].map((h) => h.exit));
+    });
+
+    it("slows a usual time by what checks really lose to the load, not by the load over the cores (RISA-3877)", async () => {
+      const extra = {
+        [ROOT_VAR]: join(root, "load-real", "leases"),
+        RISA_SOLO_SLOTS: "1",
+        RISA_LEASE_CORES: "16",
+        [EXPECT_VAR]: "900",
+      };
+      const [holder] = await holdAll("solo", ["fresh"], { ...extra, RISA_LEASE_LOAD: "158" });
+      const told = async (load) => {
+        const w = start(["hold", "solo", "--label", `at-${load}`], { ...extra, RISA_LEASE_LOAD: load });
+        await until(() => w.err.includes("Expected wait"));
+        w.child.kill("SIGTERM");
+        await w.exit;
+        return w;
+      };
+      // Load 158 on 16 cores is 9.87 times them: 900 s counts as 28m12s, where it was told 2h28m.
+      const busy = await told("158");
+      expect(busy.err).toContain("usual times at 1.88x for the 1-minute load 158.00 on 16 cores");
+      expect(waitSecs(busy)).toBeGreaterThan(900);
+      expect(waitSecs(busy)).toBeLessThanOrEqual(1692);
+      // Under the cores a usual time counts as it is.
+      const quiet = await told("12");
+      expect(quiet.err).not.toContain("usual times at");
+      expect(waitSecs(quiet)).toBeLessThanOrEqual(900);
+      holder.child.stdin.end();
+      await holder.exit;
     });
 
     // overrun(name, ago) → one solo lease, 100 s usual, rewritten as begun `ago` s back, no load.
