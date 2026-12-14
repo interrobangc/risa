@@ -8,13 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.mjs";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
-import {
-  inboxStore,
-  loadConfigOrExit,
-  planningStore,
-  storeNameOf,
-  toolCmd,
-} from "../loops/config/config.ts";
+import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
