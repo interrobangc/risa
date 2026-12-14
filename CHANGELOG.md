@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **HubReader gained session_tails:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.session_tails` (a live session's last turns, `db/migrations/019-session-tails.sql`), so a project's own fake HubReader adds session_tails(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-2935)
+
 ### Other changes
 
 - **A handbook for outside-tool prototypes:** the new role doc `prototype.md` (`risa doc prototype`) has _The opening prompt_ and _The freeze prompt_, to paste into a tool such as Codex, and _The hand-off_, what the backlog session does with the frozen prototype (RISA-3775)

@@ -27,6 +27,7 @@ const ROW_TYPES = {
   console_sends: "ConsoleSendRow",
   console_activity: "ConsoleActivityRow",
   asks_needs_user: "AsksNeedsUserRow",
+  session_tails: "SessionTailRow",
 };
 
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
@@ -72,6 +73,12 @@ const send = {
   console: { id: "c-1", to: "bakery", sentAt: T0, sig: "ab" },
 };
 const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
+
+const tail = {
+  project: "bakery",
+  session: "bakery-backlog",
+  turns: [{ role: "user", text: "preheat", at: T0 }],
+};
 
 const markedAsk = {
   kind: "question",
@@ -246,6 +253,7 @@ const EXPECTED = {
       fact: activity,
     },
   ],
+  session_tails: [{ machine: "galley", key: "bakery/bakery-backlog", ...tail, seen_at: "seen" }],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -328,6 +336,7 @@ describe("the hub read types and reader", () => {
         { kind: "session", key: "4242", fact: session },
         { kind: "account", key: "crew", fact: account },
         { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
+        { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
       ],
       ttlSec: 3600,
     });
