@@ -16,6 +16,9 @@
 // Unreleased (or pending) line naming HubReader and the member, as a project's own fake
 // reader must change with it. Only HubReader is guarded: other exported types a project
 // implements still get their CHANGELOG line by hand.
+// And planner.md's italic section citations (badCitations, RISA-1921): each `_Name_`
+// outside code must be one of its ## headings or a NOT_HANDBOOK name, the rule
+// prompt.test checks over the planner prompt, so a docs-only change fails here first.
 //   node loops/checks/docs-headings.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -83,6 +86,65 @@ export function unpinnedDocs(dir: string, pins: Record<string, string> = LAST_HE
       );
   }
   return out;
+}
+
+/**
+ * The italic names a citation may give that are no handbook heading: the plan's own
+ * sections, AGENTS.md's index, the bold items cited by name (the shared _Bye_ rule,
+ * planner.md's _A topic's models_), and the card ask's answers planner.md names.
+ */
+export const NOT_HANDBOOK: ReadonlySet<string> = new Set([
+  "Status",
+  "Decisions",
+  "Hand-over",
+  "How to run this plan",
+  "Area index",
+  "Bye",
+  "A topic's models",
+  "Build it as carded",
+  "Build it without the added parts",
+  "Steer",
+  "Don't build it",
+]);
+
+/** An italic section citation: `_Name_`, capitalised, not inside a word or a code span's edge. */
+export const CITATION = /(?<![\w`])_([A-Z][^_`\n]*)_(?![\w`])/g;
+
+/** A Markdown text's ## heading names. */
+export const sectionHeadings = (text: string): Set<string> =>
+  new Set(
+    text
+      .split("\n")
+      .filter((l) => l.startsWith("## "))
+      .map((l) => l.slice(3).trim()),
+  );
+
+/** The names TEXT cites in italics (CITATION), outside fences and code spans, in order. */
+export function citedNames(text: string): string[] {
+  let fence = false;
+  const prose: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence) prose.push(line.replace(/(`+)[^`]*?\1/g, " "));
+  }
+  return [...prose.join("\n").matchAll(CITATION)].map((m) => m[1]);
+}
+
+/**
+ * One line per name planner.md in DOCSDIR cites in italics that is none of its ##
+ * headings and not NOT_HANDBOOK (RISA-1921); none without the file.
+ */
+export function badCitations(docsDir: string): string[] {
+  const file = join(docsDir, "planner.md");
+  if (!existsSync(file)) return [];
+  const text = readFileSync(file, "utf8");
+  const headings = sectionHeadings(text);
+  return [...new Set(citedNames(text))]
+    .filter((name) => !NOT_HANDBOOK.has(name) && !headings.has(name))
+    .map(
+      (name) =>
+        `${DOCS}/planner.md cites _${name}_, no ## heading of it: name a heading, or make it bold (**${name}**) if it is no section`,
+    );
 }
 
 const git = (root: string, ...args: string[]) =>
@@ -267,12 +329,16 @@ const isMain = () => {
 
 if (isMain()) {
   const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-  const out = [...unpinnedDocs(join(root, DOCS)), ...unloggedHeadingChanges(root)];
+  const out = [
+    ...unpinnedDocs(join(root, DOCS)),
+    ...badCitations(join(root, DOCS)),
+    ...unloggedHeadingChanges(root),
+  ];
   if (out.length) {
     for (const line of out) console.log(line);
     process.exit(1);
   }
   console.log(
-    "docs headings: every generic role doc ends with its pinned heading, and each heading or HubReader change since the last tag is in CHANGELOG.md",
+    "docs headings: every generic role doc ends with its pinned heading, planner.md cites only its own headings, and each heading or HubReader change since the last tag is in CHANGELOG.md",
   );
 }
