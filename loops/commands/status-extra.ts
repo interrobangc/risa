@@ -10,7 +10,7 @@
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
 // RISA-1708): one line per live wait (dispatch/job-watch.ts's `live`) in the jobs folder: id,
 // condition, role, age, and "restarting" on one whose runner is gone; nothing, heading
-// included, when there is none. Last, the link part (landing/link-check.mjs's linkPart):
+// included, when there is none. Last, the link part (landing/link-check.ts's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
@@ -62,7 +62,7 @@ import {
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
-import { linkPart } from "../landing/link-check.mjs";
+import { linkPart } from "../landing/link-check.ts";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";

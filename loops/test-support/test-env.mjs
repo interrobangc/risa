@@ -130,7 +130,7 @@ function gitConfigIn(home, identity) {
  * The tests' environment from ENV (a new object; ENV is untouched): RISA_CONFIG is the
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
  * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
- * link (landing/link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
+ * link (landing/link-check.ts's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:

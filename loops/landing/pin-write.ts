@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { checkoutRoot, configIn, isVersion } from "../config/config.ts";
 import { link, usesLink } from "../config/types-link.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { gitLine } from "./install.mjs";
+import { gitLine } from "./install.ts";
 
 /** What a command's run returned. */
 export type RunResult = { status: number | null; stdout: string; stderr: string };

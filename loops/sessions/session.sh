@@ -28,7 +28,7 @@
 # later session under the name never keeps an old role), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # release (every kind's: this tool folder's package.json version, which a new
-# release's cycle compares, release-cycle.mjs, RISA-1559, and tidy keeps while the
+# release's cycle compares, release-cycle.ts, RISA-1559, and tidy keeps while the
 # session lives; empty when it can't be read),
 # clearing rotating, ended, selfEnded (end-session.sh) and exit, and handedOff
 # (sessions/bye.ts: the worktrees and
@@ -545,7 +545,7 @@ if $want_session_id; then
   fi
 fi
 session_field=${claude_session:+"session=$claude_session"}
-# The release every session starts on (release-cycle.mjs, RISA-1559; tidy keeps a live
+# The release every session starts on (release-cycle.ts, RISA-1559; tidy keeps a live
 # session's, RISA-2112): empty when unreadable.
 answer release "the record's release is left empty"
 release_field="release=$ans_out"

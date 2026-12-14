@@ -1,4 +1,4 @@
-// A project's install steps (RISA-1801; install-hooks.ts, run last by install.mjs): each
+// A project's install steps (RISA-1801; install-hooks.ts, run last by install.ts): each
 // machine repo's `hooks.install`, in its main checkout, with no inherited RISA_* or
 // CLAUDE* key and RISA_INSTALL_VERSION set. The release source is a temp repo tagged
 // v9.9.9 (fictional) with a passing loops/machine.mjs; HOME, the link and the machine
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config/config.ts";
-import { BUSY_EXIT, install } from "./install.mjs";
+import { BUSY_EXIT, install } from "./install.ts";
 import { runInstallSteps, STEP_SUPERVISOR } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
-import { compareVersions, versionParts } from "../landing/link-check.mjs";
+import { compareVersions, versionParts } from "../landing/link-check.ts";
 import { HUB_VAR, MachineConfigError } from "../config/machine.ts";
 import {
   keepNote,
@@ -30,7 +30,7 @@ import {
   watchLockOf,
 } from "./message-pickup.mjs";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
-import { releaseOf } from "../sessions/release-cycle.mjs";
+import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.ts";

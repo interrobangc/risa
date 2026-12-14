@@ -74,7 +74,6 @@
     "loops/fleet/fleet.mjs",
     "loops/test-support/git-init.mjs",
     "loops/sessions/heartbeat.mjs",
-    "loops/landing/install.mjs",
     "loops/dispatch/job-agent.mjs",
     "loops/dispatch/job.mjs",
     "loops/landing/landed.mjs",

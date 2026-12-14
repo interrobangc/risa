@@ -26,7 +26,7 @@
 // code hash reads .mjs files), so its own folder would stay the old release. Each cycled
 // kind gets the keep-alive's start grace (OPENING: its keepAlive entry's openedAt), so
 // a tick before the new tab writes its record opens no second one.
-// landing/install.mjs, once it relinked the machine's `risa` link to the new release, only says
+// landing/install.ts, once it relinked the machine's `risa` link to the new release, only says
 // (cycleAfterRelink): for each machine repo that runs the link (its pin unset or the new
 // release) and has its work switch on, each managed session on an older release, which
 // that repo's dispatcher cycles on its next tick, its pause and usage state respected.
@@ -48,40 +48,46 @@ import {
   machineRepos,
   releasesDir,
   versionParts,
-} from "../landing/link-check.mjs";
+} from "../landing/link-check.ts";
 import { workSwitch } from "../config/machine.ts";
 import { processTable, readRecord, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */
-export const CYCLED_KINDS = [TENDER_KIND, COORDINATOR_KIND];
+export const CYCLED_KINDS: string[] = [TENDER_KIND, COORDINATOR_KIND];
+
+/** An environment: process.env or a test's. */
+type Env = Record<string, string | undefined>;
 
 /** The release (package.json version) of the tool folder ROOT, or null. */
-export function releaseOf(/** @type {string} */ root) {
+export function releaseOf(root: string): string | null {
   try {
     const v = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
     return typeof v === "string" && versionParts(v) ? v.replace(/^v/, "") : null;
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code !== "ENOENT")
       console.error(`release-cycle: reading ${root}'s release failed: ${err?.message}`);
     return null;
   }
 }
 
-/**
- * @typedef {(cmd: string, args: string[], opts: { cwd: string, env: Record<string, string | undefined> }) =>
- *   { ok: boolean, code: number | null, out: string, err: string }} CycleRunner
- * @typedef {{ kind: string, action: "cycle" | "kept" | "left" | "failed", line: string }} CycleAct
- */
+/** A command runner: its exit, its trimmed stdout and stderr. */
+export type CycleRunner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; env: Env },
+) => { ok: boolean; code: number | null; out: string; err: string };
 
-/** @type {CycleRunner} */
-const runCmd = (cmd, args, { cwd, env }) => {
+/** One kind's act: what the cycle did with it, and its line. */
+export type CycleAct = { kind: string; action: "cycle" | "kept" | "left" | "failed"; line: string };
+
+const runCmd: CycleRunner = (cmd, args, { cwd, env }) => {
   const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, code: r.status, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
 
 /** A runner's last line, or its failure. */
-const said = (/** @type {ReturnType<CycleRunner>} */ r) =>
+const said = (r: ReturnType<CycleRunner>): string =>
   r.ok
     ? r.out.split("\n").pop() || "ok"
     : `exit ${r.code ?? "signal"}: ${(r.err || r.out).split("\n").pop()}`;
@@ -89,9 +95,12 @@ const said = (/** @type {ReturnType<CycleRunner>} */ r) =>
 /**
  * Whether a session's recorded release is worth a look: a managed record with a release
  * below TARGET's, live. Pure.
- * @param {{ managed?: boolean, release?: string } | null} record @param {boolean} live @param {string} target
  */
-export function behind(record, live, target) {
+export function behind(
+  record: { managed?: boolean; release?: string } | null,
+  live: boolean,
+  target: string,
+): boolean {
   if (!record || record.managed !== true || !live) return false;
   const at = String(record.release ?? "");
   if (!versionParts(at) || !versionParts(target)) return false;
@@ -102,9 +111,16 @@ export function behind(record, live, target) {
  * The tool folder a cycle targets for MAIN: for a repo whose config pins no risaVersion,
  * the folder the machine's `risa` link runs (its bin/risa's parent), when that resolves to
  * a release; else FALLBACK (launchBin's folder: the pinned release, or the dispatcher's).
- * @param {{ main: string, fallback: string, env?: Record<string, string | undefined> }} opts
  */
-export function cycleTarget({ main, fallback, env = process.env }) {
+export function cycleTarget({
+  main,
+  fallback,
+  env = process.env,
+}: {
+  main: string;
+  fallback: string;
+  env?: Env;
+}): string {
   try {
     const path = configIn(main);
     if (!path || loadConfig({ path, env }).config.risaVersion) return fallback;
@@ -125,19 +141,20 @@ export function cycleTarget({ main, fallback, env = process.env }) {
 /**
  * KEEP (the dispatcher's keepAlive state) with KIND's entry marked opened at NOW, its
  * deaths kept: a cycled session's start grace, as a keep-alive open sets. Pure.
- * @param {Record<string, any> | undefined} keep @param {string} kind @param {number} now
  */
-export function cycledEntry(keep, kind, now) {
+export function cycledEntry(
+  keep: Record<string, any> | undefined,
+  kind: string,
+  now: number,
+): Record<string, any> {
   return { ...keep, [kind]: { ...keep?.[kind], deaths: keep?.[kind]?.deaths ?? 0, openedAt: now } };
 }
 
 /**
  * MAIN's work switch (machine.ts workSwitch), with MAIN's own config; off when that
  * config doesn't load.
- * @param {string} main @param {Record<string, string | undefined>} env
- * @returns {{ on: boolean, why: string }}
  */
-export function workOf(main, env) {
+export function workOf(main: string, env: Env): { on: boolean; why: string } {
   try {
     const path = configIn(main);
     if (!path) return { on: false, why: `no config in ${main}` };
@@ -156,13 +173,6 @@ export function workOf(main, env) {
  * repo's work switch; off, nothing), TABS (whether a terminal backend can reopen one) and
  * OPENING (called with a kind just before its reopen; the function it returns, if any,
  * is called when that reopen fails).
- * @param {{ main: string, root: string, env?: Record<string, string | undefined>,
- *   sessions?: string, landingDir?: string, kinds?: string[], out?: (line: string) => void,
- *   run?: CycleRunner, live?: (record: any) => boolean, landing?: (pid: number) => boolean,
- *   render?: (root: string, role: string) => string | null,
- *   work?: { on: boolean, why: string }, tabs?: () => boolean,
- *   opening?: (kind: string) => (() => void) | void }} opts
- * @returns {CycleAct[]}
  */
 export function cycleSessions({
   main,
@@ -179,25 +189,39 @@ export function cycleSessions({
   work,
   tabs = () => canOpenTabs(env),
   opening = () => {},
-}) {
+}: {
+  main: string;
+  root: string;
+  env?: Env;
+  sessions?: string;
+  landingDir?: string;
+  kinds?: string[];
+  out?: (line: string) => void;
+  run?: CycleRunner;
+  live?: (record: any) => boolean;
+  landing?: (pid: number) => boolean;
+  render?: (root: string, role: string) => string | null;
+  work?: { on: boolean; why: string };
+  tabs?: () => boolean;
+  opening?: (kind: string) => (() => void) | void;
+}): CycleAct[] {
   const target = releaseOf(root);
-  /** @type {CycleAct[]} */
-  const acts = [];
+  const acts: CycleAct[] = [];
   if (!target || !(work ?? workOf(main, env)).on) return acts;
   const cmdEnv = { ...env, RISA_SESSIONS_DIR: sessions, RISA_LANDING_DIR: landingDir };
   const rendered =
     render ??
-    ((/** @type {string} */ dir, /** @type {string} */ role) => {
+    ((dir: string, role: string) => {
       const r = run("bash", [join(dir, "loops", "prompt.sh"), role], { cwd: main, env: cmdEnv });
       return r.ok ? r.out : null;
     });
   const landingOf =
     landing ??
-    ((/** @type {number} */ pid) => {
+    ((pid: number) => {
       const pids = new Set(
         listLandings(landingDir)
-          .map((r) => Number(r.pid))
-          .filter((n) => Number.isInteger(n) && n > 0),
+          .map((r: { pid?: unknown }) => Number(r.pid))
+          .filter((n: number) => Number.isInteger(n) && n > 0),
       );
       try {
         return landingUnder(pid, processTable(), pids);
@@ -206,7 +230,7 @@ export function cycleSessions({
         return true; // an unreadable process list: a landing may be under way
       }
     });
-  const act = (/** @type {CycleAct} */ a) => {
+  const act = (a: CycleAct) => {
     acts.push(a);
     out(a.line);
   };
@@ -248,7 +272,7 @@ export function cycleSessions({
       continue;
     }
     // release-script.ts's choice, inline: a project runs modules reaching this one from node_modules.
-    const script = (/** @type {string} */ name) => {
+    const script = (name: string) => {
       const nested = join(root, "loops", "sessions", name);
       return existsSync(nested) ? nested : join(root, "loops", name);
     };
@@ -277,23 +301,24 @@ export function cycleSessions({
 }
 
 /**
- * After landing/install.mjs relinked the machine's link to FOLDER: for each machine repo that runs
+ * After landing/install.ts relinked the machine's link to FOLDER: for each machine repo that runs
  * the link (its config pins no risaVersion, or FOLDER's) with its work switch on, a line
  * to OUT per live managed tender or coordinator on an older release, which that repo's
  * dispatcher cycles on its next tick (cycleSessions, its pause and usage state respected).
  * Nothing is ended or opened here. A repo whose config doesn't load is left out.
- * @param {string} folder @param {Record<string, string | undefined>} [env]
- * @param {(line: string) => void} [out] @param {{ live?: (record: any) => boolean }} [inject]
- * @returns {CycleAct[]}
  */
-export function cycleAfterRelink(folder, env = process.env, out = (l) => console.log(l), inject = {}) {
+export function cycleAfterRelink(
+  folder: string,
+  env: Env = process.env,
+  out: (line: string) => void = (l) => console.log(l),
+  inject: { live?: (record: any) => boolean } = {},
+): CycleAct[] {
   const target = releaseOf(folder);
   if (!target) return [];
-  const live = inject.live ?? ((/** @type {any} */ r) => recordLive(r));
+  const live = inject.live ?? ((r: any) => recordLive(r));
   // The repo's own records, whatever the caller's environment names.
   const { RISA_SESSIONS_DIR: _s, RISA_LANDING_DIR: _l, ...rest } = env;
-  /** @type {CycleAct[]} */
-  const acts = [];
+  const acts: CycleAct[] = [];
   for (const repo of [...new Set(machineRepos(env))]) {
     try {
       const path = configIn(repo);
@@ -310,11 +335,11 @@ export function cycleAfterRelink(folder, env = process.env, out = (l) => console
     for (const kind of CYCLED_KINDS) {
       const record = readRecord(sessions, kind);
       if (!record || !behind(record, live(record), target)) continue;
-      const a = /** @type {CycleAct} */ ({
+      const a: CycleAct = {
         kind,
         action: "left",
         line: `release-cycle ${kind} (${repo}): on v${record.release}; its dispatcher cycles it onto v${target} on its next tick if its prompt changed (not while paused, draining or limited)`,
-      });
+      };
       acts.push(a);
       out(a.line);
     }

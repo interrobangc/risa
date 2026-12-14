@@ -97,7 +97,7 @@
         "loops/sessions/heartbeat.mjs",
         "loops/sessions/open-session.ts",
         "loops/sessions/open-session.sh",
-        "loops/sessions/release-cycle.mjs",
+        "loops/sessions/release-cycle.ts",
         "loops/sessions/release-script.ts",
         "loops/sessions/rotate-into.sh",
         "loops/sessions/rotate.sh",

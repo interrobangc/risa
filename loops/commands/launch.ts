@@ -141,7 +141,7 @@ export function installMissing(
     executable: canRun,
   }: { root: string; run: InstallRunner; executable: (file: string) => boolean },
 ): { pin: Pin } | { refusal: string } {
-  const script = join(root, "loops", "landing", "install.mjs");
+  const script = join(root, "loops", "landing", "install.ts");
   let why: string;
   try {
     const r = run(process.execPath, [script, "install", missing.version, "--no-link"]);

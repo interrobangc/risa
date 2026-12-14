@@ -1,4 +1,4 @@
-// `installDeps` and `install()`'s optional-peer step (loops/landing/install.mjs), and Risa's own
+// `installDeps` and `install()`'s optional-peer step (loops/landing/install.ts), and Risa's own
 // package.json: the runner is injected, so no installer runs and nothing reaches the
 // network. The release source is a temp repo tagged v9.9.9 whose package.json lists one
 // fictional optional peer and whose loops/machine.mjs passes; HOME is a temp folder.
@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { install, installDeps, peersCommand } from "./install.mjs";
+import { install, installDeps, peersCommand } from "./install.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -35,7 +35,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const recorder = () => {
   /** @type {{ line: string, cwd: string }[]} */
   const calls = [];
-  /** @type {import("./install.mjs").DepsRunner} */
+  /** @type {import("./install.ts").DepsRunner} */
   const run = (cmd, args, { cwd }) => {
     calls.push({ line: [cmd, ...args].join(" "), cwd });
     for (const spec of args.filter((a) => /@\d/.test(a)))
@@ -114,7 +114,7 @@ describe("installDeps", () => {
   it("warns naming the command and the folder when npm is missing or fails, and doesn't throw", () => {
     const dir = release(PEER);
     const missing = Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" });
-    /** @type {import("./install.mjs").DepsRunner[]} */
+    /** @type {import("./install.ts").DepsRunner[]} */
     const runners = [
       () => ({ status: null, error: missing }),
       () => ({ status: 1 }),
@@ -185,7 +185,7 @@ describe("install()", () => {
 
 describe("install with a failing peers install (RISA-1678)", () => {
   /**
-   * `install.mjs install 9.9.9` in a child (a refusal exits), with an npm on PATH that
+   * `install.ts install 9.9.9` in a child (a refusal exits), with an npm on PATH that
    * exits 1 and HOME a temp folder; HUB, when given, is the machine config's hub.url.
    * @param {string | null} hub
    */
@@ -212,7 +212,7 @@ describe("install with a failing peers install (RISA-1678)", () => {
     delete env.RISA_MACHINE_CONFIG;
     const r = runGroup(
       process.execPath,
-      [join(ROOT, "loops", "landing", "install.mjs"), "install", "9.9.9", "--from", `file://${src}`],
+      [join(ROOT, "loops", "landing", "install.ts"), "install", "9.9.9", "--from", `file://${src}`],
       { cwd: root, env, encoding: "utf8", limit: 60 },
     );
     const linked = (() => {

@@ -35,17 +35,26 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 
+/** An environment: process.env or a test's. */
+type Env = Record<string, string | undefined>;
+
+/** What a relink did: `line` says what, or why not; `waits` the busy reason it left the link for. */
+export type RelinkResult = { relinked: boolean; line: string; waits?: string };
+
+/** A repo's project config as repoConfigs reads it: loaded, its error, or null with none. */
+export type RepoConfig = { config: Record<string, any> } | { error: string } | null;
+
 /** The variable naming the link (tests point it elsewhere; empty: no link). */
 export const LINK_VAR = "RISA_BIN_LINK";
 
 /** A version's parts: [major, minor, patch, pre] (pre "" for a release), or null. */
-export const versionParts = (/** @type {string} */ v) => {
+export const versionParts = (v: string) => {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?$/.exec(v);
   return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? ""] : null;
 };
 
 /** Below 0 when A is below B, 0 when equal, above 0 when above (a pre-release is below its release). */
-export function compareVersions(/** @type {string} */ a, /** @type {string} */ b) {
+export function compareVersions(a: string, b: string): number {
   const [pa, pb] = [versionParts(a), versionParts(b)];
   if (!pa || !pb) throw new Error(`not a version: ${pa ? b : a}`);
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return Number(pa[i]) - Number(pb[i]);
@@ -57,8 +66,8 @@ export function compareVersions(/** @type {string} */ a, /** @type {string} */ b
 }
 
 /** Semver's pre-release order: identifier by identifier, numbers as numbers and below words, a shorter list below. */
-function comparePre(/** @type {string[]} */ a, /** @type {string[]} */ b) {
-  const numeric = (/** @type {string} */ s) => /^\d+$/.test(s);
+function comparePre(a: string[], b: string[]): number {
+  const numeric = (s: string) => /^\d+$/.test(s);
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     const [x, y] = [a[i], b[i]];
     if (x === y) continue;
@@ -71,33 +80,31 @@ function comparePre(/** @type {string[]} */ a, /** @type {string[]} */ b) {
 }
 
 /** A version without its `v`. */
-const bare = (/** @type {string} */ v) => String(v).trim().replace(/^v/, "");
+const bare = (v: string) => String(v).trim().replace(/^v/, "");
 
 /** HOME's .local/bin/risa: the link the README makes. */
-const defaultLink = (/** @type {Record<string, string | undefined>} */ env) =>
-  join(env.HOME || homedir(), ".local", "bin", "risa");
+const defaultLink = (env: Env) => join(env.HOME || homedir(), ".local", "bin", "risa");
 
 /** The link: RISA_BIN_LINK (empty: none), else HOME/.local/bin/risa. */
-export function binLink(env = process.env) {
+export function binLink(env: Env = process.env): string | null {
   const set = env[LINK_VAR];
   if (set !== undefined) return set || null;
   return defaultLink(env);
 }
 
 /** The releases folder: RISA_RELEASES_DIR, else HOME's .risa/releases. */
-export const releasesDir = (env = process.env) =>
+export const releasesDir = (env: Env = process.env): string =>
   env.RISA_RELEASES_DIR || join(env.HOME || homedir(), ".risa", "releases");
 
 /** The link as the ln line names it: ~/.local/bin/risa when it is HOME's. */
-const linkName = (/** @type {string} */ link, /** @type {Record<string, string | undefined>} */ env) =>
-  link === defaultLink(env) ? "~/.local/bin/risa" : link;
+const linkName = (link: string, env: Env) => (link === defaultLink(env) ? "~/.local/bin/risa" : link);
 
 /** The step that links DIR's bin/risa. */
-const lnLine = (/** @type {string} */ dir, /** @type {string} */ link, env = process.env) =>
+const lnLine = (dir: string, link: string, env: Env = process.env) =>
   `ln -sf ${dir}/bin/risa ${linkName(link, env)}`;
 
 /** Whether LINK exists as a link or file (a dangling link counts). */
-const present = (/** @type {string} */ p) => {
+const present = (p: string) => {
   try {
     lstatSync(p);
     return true;
@@ -108,7 +115,7 @@ const present = (/** @type {string} */ p) => {
 };
 
 /** LINK's target, resolved; null when it doesn't resolve. */
-const resolved = (/** @type {string} */ p) => {
+const resolved = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -118,15 +125,15 @@ const resolved = (/** @type {string} */ p) => {
 };
 
 /** The version the link runs: its tool folder's (bin/risa's parent's) package.json version, or null. */
-export function linkedVersion(/** @type {string} */ link) {
+export function linkedVersion(link: string): string | null {
   const to = resolved(link);
   if (!to) return null;
   try {
     const v = JSON.parse(readFileSync(join(dirname(dirname(to)), "package.json"), "utf8")).version;
     return typeof v === "string" && versionParts(v) ? bare(v) : null;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`link-check: couldn't read the linked version: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`link-check: couldn't read the linked version: ${(e as Error).message}`);
     return null;
   }
 }
@@ -134,9 +141,8 @@ export function linkedVersion(/** @type {string} */ link) {
 /**
  * The step to tell the user when the link doesn't run DIR's bin/risa (VERSION's
  * install); null when it does, or when there is no link.
- * @param {string} version @param {string} dir @param {Record<string, string | undefined>} [env]
  */
-export function linkStep(version, dir, env = process.env) {
+export function linkStep(version: string, dir: string, env: Env = process.env): string | null {
   const link = binLink(env);
   if (!link || !present(link)) return null;
   const to = resolved(link);
@@ -146,7 +152,7 @@ export function linkStep(version, dir, env = process.env) {
 }
 
 /** Whether P is RELEASES or inside it. */
-const inside = (/** @type {string} */ p, /** @type {string} */ releases) =>
+const inside = (p: string, releases: string) =>
   p === releases || p.startsWith(releases.endsWith(sep) ? releases : releases + sep);
 
 /**
@@ -157,13 +163,15 @@ const inside = (/** @type {string} */ p, /** @type {string} */ releases) =>
  * a symlink into the releases folder (a dev checkout's link, a file), is left alone.
  * Nothing else beside LINK is touched. `line` says what it did, or why not. BEFORE, when
  * given, runs right before the write and returns null to go on or why to wait
- * (install.mjs's busy machine): then nothing is written, `waits` holds the reason and
+ * (install.ts's busy machine): then nothing is written, `waits` holds the reason and
  * `line` is `waits: <why>`.
- * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
- * @param {{ before?: () => string | null }} [opts]
- * @returns {{ relinked: boolean, line: string, waits?: string }}
  */
-export function relink(link, dir, env = process.env, { before } = {}) {
+export function relink(
+  link: string,
+  dir: string,
+  env: Env = process.env,
+  { before }: { before?: () => string | null } = {},
+): RelinkResult {
   const name = linkName(link, env);
   const target = join(dir, "bin", "risa");
   // The folder's name (v<version>), as status names it; else its package.json's version.
@@ -190,10 +198,8 @@ export function relink(link, dir, env = process.env, { before } = {}) {
  * Relink's and relinkTo's guard on a present LINK (NAME in lines): the `left` result when
  * it isn't a symlink, or links (literally and really) outside DIR's parent, the releases
  * folder; null when it may move.
- * @param {string} link @param {string} dir @param {string} name
- * @returns {{ relinked: false, line: string } | null}
  */
-function outsideReleases(link, dir, name) {
+function outsideReleases(link: string, dir: string, name: string): { relinked: false; line: string } | null {
   if (!lstatSync(link).isSymbolicLink()) return { relinked: false, line: `left ${name}: it isn't a symlink` };
   const releases = resolve(dirname(dir));
   const to = resolve(dirname(link), readlinkSync(link));
@@ -206,11 +212,14 @@ function outsideReleases(link, dir, name) {
 /**
  * BEFORE's busy hook, then a temp symlink to TARGET beside LINK renamed over it (relink's
  * and relinkTo's write); MOVE names the move in the `relinked` line.
- * @param {string} link @param {string} target @param {string} name @param {string} move
- * @param {(() => string | null) | undefined} before
- * @returns {{ relinked: boolean, line: string, waits?: string }}
  */
-function writeLink(link, target, name, move, before) {
+function writeLink(
+  link: string,
+  target: string,
+  name: string,
+  move: string,
+  before: (() => string | null) | undefined,
+): RelinkResult {
   const waits = before?.();
   if (waits) return { relinked: false, line: `waits: ${waits}`, waits };
   const tmp = join(dirname(link), `.${basename(link)}.relink-${process.pid}`);
@@ -221,7 +230,7 @@ function writeLink(link, target, name, move, before) {
     renameSync(tmp, link);
   } catch (e) {
     rmSync(tmp, { force: true });
-    return { relinked: false, line: `can't relink ${name}: ${/** @type {Error} */ (e).message}` };
+    return { relinked: false, line: `can't relink ${name}: ${(e as Error).message}` };
   }
   return { relinked: true, line: `relinked ${name}: ${move}` };
 }
@@ -232,11 +241,13 @@ function writeLink(link, target, name, move, before) {
  * parent) moves, and only to a DIR that has a bin/risa; a missing link, a file, a link
  * elsewhere (a dev checkout's) is left, `line` saying why. BEFORE and the write are
  * relink's: a busy machine leaves it, `waits` holding the reason.
- * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
- * @param {{ before?: () => string | null }} [opts]
- * @returns {{ relinked: boolean, line: string, waits?: string }}
  */
-export function relinkTo(link, dir, env = process.env, { before } = {}) {
+export function relinkTo(
+  link: string,
+  dir: string,
+  env: Env = process.env,
+  { before }: { before?: () => string | null } = {},
+): RelinkResult {
   const name = linkName(link, env);
   const target = join(dir, "bin", "risa");
   const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
@@ -255,11 +266,10 @@ export function relinkTo(link, dir, env = process.env, { before } = {}) {
  * The line naming each repo in REPOS (paths) whose config pins a risaVersion below
  * VERSION, as `pinned below v<version>: <name> (v<pin>), …`; null when none does. A repo
  * named twice counts once; one whose config doesn't load is left out.
- * @param {string} version @param {string[]} repos @param {Record<string, string | undefined>} [env]
  */
-export function pinnedBelow(version, repos, env = process.env) {
-  const below = [];
-  const seen = new Set();
+export function pinnedBelow(version: string, repos: string[], env: Env = process.env): string | null {
+  const below: string[] = [];
+  const seen = new Set<string>();
   for (const repo of repos) {
     const key = resolved(repo) ?? repo;
     if (seen.has(key)) continue;
@@ -282,12 +292,9 @@ export function pinnedBelow(version, repos, env = process.env) {
  * Each of REPOS' project configs, by repo: its loaded config, `{ error }` (the
  * ConfigError's lines joined) when it doesn't load, or null when the repo has none
  * (install's steps, install-hooks.ts).
- * @param {string[]} repos @param {Record<string, string | undefined>} [env]
- * @returns {Record<string, { config: Record<string, any> } | { error: string } | null>}
  */
-export function repoConfigs(repos, env = process.env) {
-  /** @type {Record<string, { config: Record<string, any> } | { error: string } | null>} */
-  const out = {};
+export function repoConfigs(repos: string[], env: Env = process.env): Record<string, RepoConfig> {
+  const out: Record<string, RepoConfig> = {};
   for (const repo of repos) {
     try {
       const path = configIn(repo);
@@ -301,7 +308,7 @@ export function repoConfigs(repos, env = process.env) {
 }
 
 /** The machine config's repo paths; none when it doesn't load. */
-export function machineRepos(env = process.env) {
+export function machineRepos(env: Env = process.env): string[] {
   try {
     return (loadMachineConfig({ env })?.repos ?? []).map((r) => r.path);
   } catch (e) {
@@ -311,16 +318,16 @@ export function machineRepos(env = process.env) {
 }
 
 /** The newest release installed in DIR (its v<version> folders with a bin/risa), or null. */
-export function newestInstalled(/** @type {string} */ dir) {
-  let names;
+export function newestInstalled(dir: string): string | null {
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`link-check: couldn't list the releases folder: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`link-check: couldn't list the releases folder: ${(e as Error).message}`);
     return null;
   }
-  let best = null;
+  let best: string | null = null;
   for (const n of names) {
     if (!n.startsWith("v") || !versionParts(n) || !present(join(dir, n, "bin", "risa"))) continue;
     if (!best || compareVersions(n, best) > 0) best = n;
@@ -333,12 +340,12 @@ export function newestInstalled(/** @type {string} */ dir) {
  * while the newest installed release is newer than the one the link runs, and the
  * repos pinned below it; no flag when they match or with no link, "" with no install.
  */
-export function linkPart(env = process.env) {
+export function linkPart(env: Env = process.env): string {
   const newest = newestInstalled(releasesDir(env));
   if (!newest) return "";
   const link = binLink(env);
   const runs = link && present(link) ? linkedVersion(link) : null;
-  const out = [];
+  const out: string[] = [];
   if (link && runs && compareVersions(newest, runs) > 0)
     out.push(
       `RISA: installed v${newest} is newer than the linked v${runs}: ${lnLine(join(releasesDir(env), `v${newest}`), link, env)}`,

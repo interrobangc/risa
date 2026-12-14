@@ -68,7 +68,7 @@
 // plan's worktree made on that tick is removed (commands/rm.sh); one line is logged and
 // a later tick tries again. So is one whose commands/new.sh failed after making it.
 //
-// After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
+// After the keep-alive, the release cycle (release-cycle.ts, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the target's (cycleTarget: the linked release
 // for an unpinned repo, else launchBin's), and whose role's prompt renders differently there, is
 // ended and reopened in the background, its keep-alive entry given the start grace (a
