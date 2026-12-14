@@ -1,4 +1,4 @@
-// The claims (fleet-claims.mjs, RISA-1194): the pure edits, stale and applyClaims as unit
+// The claims (fleet-claims.ts, RISA-1194): the pure edits, stale and applyClaims as unit
 // cases; two fictional machines racing claimIn on a temp bare repo standing in for the
 // inbox store; and `risa fleet machines` / `risa fleet claims` run as the fleet CLI against
 // fixtures in that store. Temp machine configs, HOMEs and clone folders; never ~/.risa.
@@ -22,7 +22,7 @@ import {
   renderClaims,
   renew,
   stale,
-} from "./fleet-claims.mjs";
+} from "./fleet-claims.ts";
 import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -197,7 +197,7 @@ describe("applyClaims", () => {
 // ---- through the store ----------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const CLAIMS = fileURLToPath(new URL("./fleet-claims.mjs", import.meta.url));
+const CLAIMS = fileURLToPath(new URL("./fleet-claims.ts", import.meta.url));
 const STORE = fileURLToPath(new URL("../../backlog/inbox-store.mjs", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-"));
 afterAll(() => removeTemp(root));

@@ -1,4 +1,4 @@
-// The switch (loops/store/live-backend.ts) and the claims routed on it (fleet-claims.mjs): a
+// The switch (loops/store/live-backend.ts) and the claims routed on it (fleet-claims.ts): a
 // temp bare repo standing in for the inbox store, a hub (freshHub: a test Postgres database,
 // else a `pglite:` folder) reached through hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
 // cache folders; never ~/.risa. All projects, machines and topics are fictional.
@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.mjs";
+import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import {
@@ -249,7 +249,7 @@ describe("with claims in the marker", () => {
 });
 
 describe("without node_modules", () => {
-  it("fleet-claims.mjs and what it imports load in a bare folder, and claimsNow reads a store with no marker", () => {
+  it("fleet-claims.ts and what it imports load in a bare folder, and claimsNow reads a store with no marker", () => {
     const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
     const bare = testTempDir("live-backend-bare-");
     /** @type {Set<string>} */
@@ -264,11 +264,11 @@ describe("without node_modules", () => {
       for (const m of text.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/gms))
         copy(resolve(dirname(file), m[1]));
     };
-    copy(join(repo, "loops/fleet/fleet-claims.mjs"));
+    copy(join(repo, "loops/fleet/fleet-claims.ts"));
     expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const claims = JSON.stringify({ v: 1, claims: [{ ...OVEN, machine: "galley", state: "running" }] });
     const code = `
-      const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet/fleet-claims.mjs"))});
+      const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet/fleet-claims.ts"))});
       const files = { ${JSON.stringify(CLAIMS_FILE)}: ${JSON.stringify(claims)} };
       const got = claimsNow({ store: { read: (f) => files[f] ?? null }, hub: () => { throw new Error("hub"); } });
       console.log(JSON.stringify(got));`;

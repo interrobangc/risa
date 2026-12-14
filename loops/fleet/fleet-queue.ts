@@ -1,5 +1,5 @@
 // The queue (fleet-placement-2): one list of the starts the projects' home dispatchers
-// offered (each digest's `offer`, fleet-digest.mjs; homeStep in fleet-claims.mjs makes
+// offered (each digest's `offer`, fleet-digest.mjs; homeStep in fleet-claims.ts makes
 // it), across projects and weighted by their shares, so a free machine takes the most
 // needed start first; and whether this machine could run each one.
 //
@@ -49,8 +49,8 @@ import { fileURLToPath } from "node:url";
 import { span } from "../asks/asks.ts";
 import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
 import { digestsNow } from "./fleet-budget.ts";
-import { claimOf, claimsNow } from "./fleet-claims.mjs";
-import type { Claims } from "./fleet-claims.mjs";
+import { claimOf, claimsNow } from "./fleet-claims.ts";
+import type { Claims } from "./fleet-claims.ts";
 import type { Digest } from "./fleet-digest.mjs";
 import type { MachineRecord } from "./fleet-machine.ts";
 import type { Ranks } from "./fleet-records.ts";
@@ -61,7 +61,7 @@ import { HOMES_FILE, homesOf } from "./home.mjs";
 import { readLoadGate } from "../dispatch/load-gate.mjs";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import { storeNameOf } from "./peers.mjs";
+import { storeNameOf } from "./peers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

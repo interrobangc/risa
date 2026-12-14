@@ -41,7 +41,7 @@ import {
   dropIn,
   parseClaims,
   renderClaims,
-} from "../fleet/fleet-claims.mjs";
+} from "../fleet/fleet-claims.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.mjs";
 import { machineFileFor } from "../fleet/fleet-machine.ts";
 import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.ts";

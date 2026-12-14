@@ -21,7 +21,7 @@ import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
+import type { Claims, Offer } from "../fleet/fleet-claims.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import type * as AccountModule from "../config/account.ts";
 
@@ -536,7 +536,7 @@ export function placeStep(
 }
 
 /**
- * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
+ * The tick's lane step (fleet-claims.ts laneStep): this machine's claims on the project's
  * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
  * landed claim goes once its row reads done. With `claims` on the hub (the re-claim,
  * fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's

@@ -1,7 +1,7 @@
 // The hub's operations (fleet-state, RISA-1325): one table of async functions of (db, args),
 // each run by the child process loops/store/hub.ts hubCall starts, and called directly by tests.
 //
-// - claims.list({ project? }): the claims as a Claims value (fleet-claims.mjs), each claim
+// - claims.list({ project? }): the claims as a Claims value (fleet-claims.ts), each claim
 //   with its `fence`; one project's with PROJECT.
 // - claims.edit({ project, edit, args }): in one transaction, under a per-project advisory
 //   lock, loads PROJECT's rows as a Claims value, runs the pure edit EDIT names (claim,
@@ -75,7 +75,7 @@
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
 //   applied ignored) under the new n; refused (AnswerRefused) when an unapplied row
-//   answers the same ask (id and askedAt, as fleet-asks.mjs addAnswer matches); deletes
+//   answers the same ask (id and askedAt, as fleet-asks.ts addAnswer matches); deletes
 //   PROJECT's rows applied more than KEEPMS (the caller's KEEP_MS; default 7 days) before
 //   NOW. Returns { n }.
 // - answers.list({ project? }): { [project]: { v: 1, seq, answers } }, each project's
@@ -165,8 +165,8 @@
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.mjs";
-import type { Claim, Claims, Edit } from "../fleet/fleet-claims.mjs";
+import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.ts";
+import type { Claim, Claims, Edit } from "../fleet/fleet-claims.ts";
 import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
@@ -725,7 +725,7 @@ async function importRecords(db: Db, a: any) {
   });
 }
 
-/** An applied answer is deleted this long after it was applied (fleet-asks.mjs KEEP_MS). */
+/** An applied answer is deleted this long after it was applied (fleet-asks.ts KEEP_MS). */
 const ANSWERS_KEEP_MS = 7 * 24 * 3600_000;
 
 /** NAME's project, the hub checked to hold the answers tables first. */

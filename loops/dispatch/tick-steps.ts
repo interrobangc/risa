@@ -36,7 +36,7 @@ import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims } from "../fleet/fleet-claims.mjs";
+import type { Claims } from "../fleet/fleet-claims.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
@@ -490,7 +490,7 @@ export function watcherStep(
 }
 
 /**
- * The claims read (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
+ * The claims read (fleet-claims.ts, RISA-1194): the store's last fetched copy, read wherever
  * the project has a store (the lane step's too); and away from the home, placement on, the
  * topics this machine holds a running claim for here (`lanes`).
  */
@@ -620,7 +620,7 @@ export function resumeActStep(
 
 /**
  * The lanes' accounts (account.ts laneAccountStep: a lane whose own account runs dry moves)
- * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
+ * and the lane step (fleet-claims.ts laneStep), home or not: this machine's lanes' claims.
  * Each failure is one line.
  */
 export function laneSteps(

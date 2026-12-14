@@ -3,7 +3,7 @@
 // (`<project>.status.json`, written by each project's home dispatcher: fleet-digest.mjs),
 // from any configured repo on any machine.
 //
-// fleetOf (peers.mjs, re-exported here) gathers: the store (this checkout's `inbox` repo,
+// fleetOf (peers.ts, re-exported here) gathers: the store (this checkout's `inbox` repo,
 // else findStoreRepo, as the message command's gather finds it), every status file read
 // through parseDigest, a line per file that doesn't read, and the machine config's repos
 // with no inbox store.
@@ -14,7 +14,7 @@
 // The command line is this module's: prd.sh's `fleet)` passes --main (the main
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.ts).
-// `answer`: an answer to a project's ask, through the store (fleet-asks.mjs); the view
+// `answer`: an answer to a project's ask, through the store (fleet-asks.ts); the view
 // shows each one not yet applied and each refused one under its project. `rank`,
 // `ranks`, `prefer`, `prefs`: the records (fleet-records.ts), each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
@@ -26,7 +26,7 @@
 // record (fleet-machine.ts), one past its 60 minutes marked stale, and `machines drop`
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
-// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write); once the
+// (fleet-claims.ts), a stale one marked, and `claims drop` (one store write); once the
 // claims live on the hub (live-backend.ts), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
@@ -54,7 +54,7 @@ import {
   parseAnswers,
   renderAnswers,
   resolveReply,
-} from "./fleet-asks.mjs";
+} from "./fleet-asks.ts";
 import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {
   BUDGET_FILE,
@@ -75,7 +75,7 @@ import {
   dropIn,
   parseClaims,
   stale as staleClaim,
-} from "./fleet-claims.mjs";
+} from "./fleet-claims.ts";
 import { DigestError, STATUS_SUFFIX, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
@@ -123,19 +123,19 @@ import {
   storeNameOf,
   storeRepoFor,
   unserved,
-} from "./peers.mjs";
+} from "./peers.ts";
 import { checkFable, getRecord } from "../asks/skeptics.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;
 /** A status file's suffix: `<project>.status.json` (fleet-digest.mjs). */
 export { STATUS_SUFFIX };
-/** An answers file's suffix, and the fleet (peers.mjs: backlog unblock reads it there, RISA-3573). */
+/** An answers file's suffix, and the fleet (peers.ts: backlog unblock reads it there, RISA-3573). */
 export { ANSWERS_SUFFIX, fleetOf };
 
 /**
  * @typedef {import("./fleet-digest.mjs").Digest} Digest
- * @typedef {import("./peers.mjs").Fleet} Fleet
+ * @typedef {import("./peers.ts").Fleet} Fleet
  */
 
 /** The family's usage; a later step adds its lines. */
@@ -232,7 +232,7 @@ function block(
   /** @type {Digest} */ d,
   /** @type {number} */ now,
   full = false,
-  /** @type {import("./fleet-asks.mjs").Answers | undefined} */ answers = undefined,
+  /** @type {import("./fleet-asks.ts").Answers | undefined} */ answers = undefined,
   /** @type {import("./fleet-records.ts").Marked[]} */ ranks = [],
   /** @type {string | null} */ budget = null,
 ) {
@@ -445,7 +445,7 @@ export function formatFleet(fleet, { now = Date.now(), project = null } = {}) {
 // ---- CLI ---------------------------------------------------------------------
 
 class UsageError extends Error {}
-/** A refusal the command prints as one line, exit 1 (peers.mjs, beside fleetOf). */
+/** A refusal the command prints as one line, exit 1 (peers.ts, beside fleetOf). */
 export { FleetError };
 
 /**
@@ -600,7 +600,7 @@ function answer({ main, args, env }) {
  * and nothing was filed.
  * @param {{ store: ReturnType<typeof storeFor>, env: Record<string, string | undefined>,
  *   project: string, digest: Record<string, any> | null, id: string, kind: "answer" | "done",
- *   reply: string, by: import("./fleet-asks.mjs").By }} a
+ *   reply: string, by: import("./fleet-asks.ts").By }} a
  */
 function answerOnHub({ env, project, digest, id, kind, reply, by }) {
   const opts = { env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog };
@@ -613,7 +613,7 @@ function answerOnHub({ env, project, digest, id, kind, reply, by }) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
-    const entry = /** @type {import("./fleet-asks.mjs").Entry} */ (next.answers.at(-1));
+    const entry = /** @type {import("./fleet-asks.ts").Entry} */ (next.answers.at(-1));
     return onHubAnswers("answers.add", { project, entry, keepMs: KEEP_MS }, opts).n;
   } catch (e) {
     if (unserved(e))
@@ -1313,7 +1313,7 @@ function machines({ main, args, env }) {
 
 /**
  * The claims view: one line per claim by project and topic, a stale one marked. Pure.
- * @param {import("./fleet-claims.mjs").Claims} claims @param {{ now: number }} opts
+ * @param {import("./fleet-claims.ts").Claims} claims @param {{ now: number }} opts
  */
 export function formatClaims(claims, { now }) {
   if (!claims.claims.length) return "no claims";
@@ -1338,7 +1338,7 @@ export function formatClaims(claims, { now }) {
  * @param {{ names: (opts?: { fetch?: boolean }) => string[], read: (file: string, opts?: { fetch?: boolean }) => string | null }} store
  * @param {{ fetch?: boolean, hub?: (op: string, args?: any) => any, dir?: string,
  *   env?: NodeJS.ProcessEnv }} [opts]
- * @returns {{ from: "git" | "hub" | "cache", claims: import("./fleet-claims.mjs").Claims,
+ * @returns {{ from: "git" | "hub" | "cache", claims: import("./fleet-claims.ts").Claims,
  *   cachedAt?: number | null, why?: string }}
  */
 export function claimsListed(store, { fetch = true, hub, dir, env = process.env } = {}) {

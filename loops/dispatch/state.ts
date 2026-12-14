@@ -27,7 +27,7 @@ import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.mjs";
-import type { Offer } from "../fleet/fleet-claims.mjs";
+import type { Offer } from "../fleet/fleet-claims.ts";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until

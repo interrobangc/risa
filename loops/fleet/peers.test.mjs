@@ -1,4 +1,4 @@
-// A backlog session's peers (peers.mjs, RISA-984): the machine config's other
+// A backlog session's peers (peers.ts, RISA-984): the machine config's other
 // repos by their own configs' names, the inbox store's projects with their homes, its
 // CLI's lines, and the backlog prompt's peer rule rendered from them. Temp repos, a
 // temp machine config and a temp bare repo as the store; never ~/.risa.
@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { peersOf } from "./peers.mjs";
+import { peersOf } from "./peers.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
-const PEERS = fileURLToPath(new URL("./peers.mjs", import.meta.url));
+const PEERS = fileURLToPath(new URL("./peers.ts", import.meta.url));
 const root = realpathSync(tempDir("peers-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -26,7 +26,7 @@ const repo = (/** @type {string} */ dir, /** @type {string} */ name, text = "") 
   writeFileSync(join(path, "risa.json"), text || JSON.stringify({ ...sample, name }));
   return path;
 };
-/** makeRepo copies loops/ alone; peers.mjs reads the store through backlog/ beside it. */
+/** makeRepo copies loops/ alone; peers.ts reads the store through backlog/ beside it. */
 const withBacklog = (/** @type {string} */ path) =>
   cpSync(fileURLToPath(new URL("../../backlog", import.meta.url)), join(path, "backlog"), {
     recursive: true,
@@ -246,7 +246,7 @@ describe("peersOf, a project with the folder-form config (RISA-1106)", () => {
   });
 });
 
-describe("node peers.mjs --main", () => {
+describe("node peers.ts --main", () => {
   const cli = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env) =>
     spawnSync("node", [PEERS, ...args], {
       encoding: "utf8",

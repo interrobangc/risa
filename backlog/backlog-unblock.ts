@@ -77,7 +77,7 @@ function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: 
  * message to the project's backlog session naming them.
  */
 export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
-  const peers = await import("../loops/fleet/peers.mjs");
+  const peers = await import("../loops/fleet/peers.ts");
   const u: Unblocking = {
     ...(await import("./unblock.mjs")),
     fleetOf: peers.fleetOf,

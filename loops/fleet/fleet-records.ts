@@ -16,7 +16,7 @@
 // with `(closed)`, skipped by the overlay. A pref's `scope` is a project's name or `all`;
 // a dropped pref keeps its entry, with droppedAt set.
 
-import type { By } from "./fleet-asks.mjs";
+import type { By } from "./fleet-asks.ts";
 
 /** The ranks file's store name. */
 export const RANKS_FILE = "fleet-ranks.json";

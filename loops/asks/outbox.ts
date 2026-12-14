@@ -285,7 +285,7 @@ const remove = (dir: string, id: string): void => gone(join(dir, fileOf(id)));
 
 /**
  * The main checkout of the project whose store name is PROJECT on this machine: the machine
- * config's repo whose config names it (the checkouts the peers list gives, loops/fleet/peers.mjs,
+ * config's repo whose config names it (the checkouts the peers list gives, loops/fleet/peers.ts,
  * the asking repo's own included), else null. A repo whose config won't load is passed over.
  */
 export function checkoutHere(project: string, env: NodeJS.ProcessEnv = process.env): string | null {

@@ -24,7 +24,7 @@ import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
 import type { Ranks } from "./fleet-records.ts";
-import type { By } from "./fleet-asks.mjs";
+import type { By } from "./fleet-asks.ts";
 import type { Digest } from "./fleet-digest.mjs";
 import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { listRecords } from "../store/hub-records.ts";

@@ -472,7 +472,7 @@ function tickOnce(
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.ts), after the home step and paused or not.
   watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
-  // The answers given on other machines (fleet-asks.mjs), only while this machine holds
+  // The answers given on other machines (fleet-asks.ts), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.
   if (fleet?.answersStep && home && holds === true)
     try {
@@ -533,7 +533,7 @@ function tickOnce(
         homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
       }
   }
-  // The claims (fleet-claims.mjs, RISA-1194): the store's last fetched copy (claimsOf).
+  // The claims (fleet-claims.ts, RISA-1194): the store's last fetched copy (claimsOf).
   const { placing, claimsTarget, claimsRead, lanes } = claimsOf({
     fleet,
     home,
@@ -624,7 +624,7 @@ function tickOnce(
         ...choice.reasons,
       ],
     };
-  // The home's start (fleet-claims.mjs homeStep): it claims first, a refused claim skips it
+  // The home's start (fleet-claims.ts homeStep): it claims first, a refused claim skips it
   // naming the holder; one this machine can't run (the gate, the machine's lane cap) is the
   // digest's offer while its plan is on origin's trunk.
   /** The start's account (startAccountOf), picked once for the claim and the record. */
