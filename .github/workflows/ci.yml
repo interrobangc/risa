@@ -175,8 +175,16 @@ jobs:
           retention-days: 7
           overwrite: true
       # `pnpm test`'s projects, one shard of their files (ci/test-shards.mjs splits them).
-      - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/16
+      # A shard runs about six minutes by ci/test-times.json, so a hung test file fails this
+      # step at its own cap, well before the job's, and the steps after it still run. Its
+      # output goes to a log under ci-reports/logs/ too, uploaded with the reports pass, fail
+      # or timeout (a cancelled job's own log is gone, RISA-2033); pipefail keeps the step's
+      # outcome vitest's. The verdict and the table's refresh read only .json, by folder.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/ci-reports/logs"
+          pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/16 2>&1 | tee "$RUNNER_TEMP/ci-reports/logs/vitest-${{ matrix.shard }}.log"
         id: tests
+        timeout-minutes: 15
         env:
           RISA_CI_REPORT: ${{ runner.temp }}/ci-reports/reports/vitest-${{ matrix.shard }}.json
       # A failed shard whose report names failed test files runs those files once more,
