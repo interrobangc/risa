@@ -44,6 +44,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
       kind: "release",
       why: "Claude's status line and stop hook run this path with plain node (context-settings.json)",
     },
+    "loops/config/host.mjs": {
+      kind: "release",
+      why: "bin/risa and lib.sh's use_node run `host.mjs node-dir` on a Node too old to strip types, to find nvm's Node",
+    },
   });
 
 /** git ARGS in REPO, its stdout; throws on a failure. */

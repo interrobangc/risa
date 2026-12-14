@@ -123,7 +123,7 @@ beforeAll(() => {
     roots: [
       "loops/prompts/slice-fields.ts",
       "loops/config/config.mjs",
-      "loops/config/host.mjs",
+      "loops/config/host.ts",
       "ci/tier-data.mjs",
     ],
     extra: [

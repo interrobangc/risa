@@ -58,7 +58,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { span } from "../asks/asks.mjs";
 import { toolCmd } from "../config/config.mjs";
-import { claudeAccount, claudeState } from "../config/host.mjs";
+import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.mjs";
@@ -141,7 +141,7 @@ export const drainLineFor = (_plan, env = process.env) => drainSettings(env).dra
 
 /**
  * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
- * default), from its `.claude.json` (host.mjs claudeState, with CLAUDE_CONFIG_DIR set to
+ * default), from its `.claude.json` (host.ts claudeState, with CLAUDE_CONFIG_DIR set to
  * the account, unset for the default one: a folder that is `~/.claude` is the default
  * account, so it reads `.claude.json` in ENV's HOME): the rate-limit tier, else the organization type.
  * Null when the file or both fields are missing.
@@ -412,7 +412,7 @@ export function sessionAccount(readings, session, fallback) {
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.mjs claudeAccount). With PLANOF, each account's lines are
+ * (the dispatcher's own: host.ts claudeAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
  * and drainSettings read.
  * @param {any[]} readings every session's (usage.mjs readReadings)
@@ -594,7 +594,7 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  * What a tick does after the swap SWAP. A live session is on the old account when its
  * reading, written by its live pid, names neither CURRENT nor its expected account: EXPECTED's
  * entry for it (the account its own folder choice picks now, a pin first; for a headless slice,
- * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.mjs
+ * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.ts
  * accountKey's form: null for Claude Code's default); a reading from an older pid, or none, counts as the
  * current account, since the folder is chosen at open (so a reopened session is never ended
  * again). The managed prd/plan ones, and the headless slices, hold the tick (no start, plan or reopen); past GRACEMS

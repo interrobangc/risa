@@ -291,7 +291,7 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
         "CLAUDE_CODE_MESSAGING_TOKEN",
       ])
         expect(seen[gone], gone).toBeUndefined();
-      // The project's account (host.mjs), not the parent's; settings and RISA_* pass through.
+      // The project's account (host.ts), not the parent's; settings and RISA_* pass through.
       expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/project");
       expect(seen.CLAUDE_CODE_USE_BEDROCK).toBe("1");
       expect(seen.RISA_FLEET_NOTE).toBe("kept");

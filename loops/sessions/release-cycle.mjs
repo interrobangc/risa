@@ -16,7 +16,7 @@
 // rendered again. An older release whose folder is gone counts as changed.
 //
 // Nothing while the repo's work switch is off (machine.mjs workSwitch), and nothing is
-// ended where no terminal backend can reopen it (host.mjs canOpenTabs): open-session.sh
+// ended where no terminal backend can reopen it (host.ts canOpenTabs): open-session.sh
 // would only print its command, so the session is left running and its line says why.
 //
 // One caller cycles: the dispatcher's tick (target: cycleTarget, the release the `risa`
@@ -38,7 +38,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.mjs";
 import { landingUnder } from "../dispatch/drain-core.mjs";
-import { canOpenTabs } from "../config/host.mjs";
+import { canOpenTabs } from "../config/host.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import {

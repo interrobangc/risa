@@ -498,7 +498,7 @@ if ! $resume && ! $plain && ! $given_agents; then
   ((ans_code == 0)) || die "session.sh: Risa's skeptic agents didn't load"
   agents_json=$ans_out
 fi
-# Claude Code's side (host.mjs claude-session; its uses below), read before the names: it ran
+# Claude Code's side (host.ts claude-session; its uses below), read before the names: it ran
 # before them, so a names step that never answered left it answered.
 claude_lines=""
 if ! $plain; then
@@ -621,7 +621,7 @@ now_ms() {
   fi
 }
 
-# Claude Code's side, from the host layer (host.mjs claude-session): the config
+# Claude Code's side, from the host layer (host.ts claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
 # or left as it is when nothing names one), the settings its kind runs with
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
@@ -632,7 +632,7 @@ now_ms() {
 # session that started it. The tender goes as the role backlog: the backlog
 # session's settings and account (its limits are context.mjs's for its record).
 # The coordinator goes the same way. Where it runs goes too: the host records that folder
-# trusted in that account's .claude.json first (host.mjs trustFolder, RISA-2675), so no
+# trusted in that account's .claude.json first (host.ts trustFolder, RISA-2675), so no
 # session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
 # (sessions/open-session.ts, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
 # A failed write is one stderr line, and the start goes on.
@@ -659,7 +659,7 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 # A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
-# context watch, usage hooks and job result Stop hook (host.mjs sessionSettings) read these too.
+# context watch, usage hooks and job result Stop hook (host.ts sessionSettings) read these too.
 if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
@@ -675,7 +675,7 @@ elif [[ -n $hooks || $kind == side ]] && ! $headless; then
   fi
 fi
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
-# managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+# managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
 
 # A backlog session's usual commands, allowed for this session alone (RISA-2678): Risa's own

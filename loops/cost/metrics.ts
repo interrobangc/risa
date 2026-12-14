@@ -35,7 +35,7 @@ import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } fro
 import type { Run } from "../check-times.ts";
 import { branchKinds } from "../config/config.mjs";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
-import { claudeProjects, projectFolder } from "../config/host.mjs";
+import { claudeProjects, projectFolder } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.mjs";
 import { causeOfWhy } from "../landing/refusal-cause.mjs";

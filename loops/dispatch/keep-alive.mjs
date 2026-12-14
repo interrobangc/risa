@@ -35,7 +35,7 @@
 import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "../sessions/sessions.mjs";
-import { CLAUDE } from "../config/host.mjs";
+import { CLAUDE } from "../config/host.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 
 /**

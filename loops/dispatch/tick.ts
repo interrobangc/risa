@@ -43,7 +43,7 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { claudeName } from "../config/host.mjs";
+import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.mjs";
 import { topicFolder } from "../commands/topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
@@ -1231,7 +1231,7 @@ function tickOnce(
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
-      // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
+      // included, takes the record's (host.ts claudeChoiceFor). None: today's choice.
       if (choice.action === "start") accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
       // A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why.

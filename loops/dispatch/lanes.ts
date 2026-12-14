@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.mjs";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.mjs";
-import { CONFIG_DIR_VAR, accountKey } from "../config/host.mjs";
+import { CONFIG_DIR_VAR, accountKey } from "../config/host.ts";
 import { runningRelease } from "../landing/pin.mjs";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";

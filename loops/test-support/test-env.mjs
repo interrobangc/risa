@@ -10,7 +10,7 @@ import { GIT_IDENTITY } from "./git-init.mjs";
 
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own
- * (host.mjs claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
+ * (host.ts claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
  * (dispatch/drain-core.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
  * subscription. A test that reads a temp folder's .claude.json unsets it or sets its own.
  */

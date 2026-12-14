@@ -81,7 +81,7 @@ function install(/** @type {string} */ top) {
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/commands/route.ts",
-      "loops/config/host.mjs",
+      "loops/config/host.ts",
       "loops/config/machine.mjs",
       "loops/config/config.mjs",
     ],

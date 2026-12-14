@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { drainLineFor, planOf } from "../dispatch/drain-core.mjs";
-import { accountKey, claudeState } from "../config/host.mjs";
+import { accountKey, claudeState } from "../config/host.ts";
 import { accountsOf } from "../config/machine.mjs";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../cost/usage.ts";
 

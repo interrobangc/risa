@@ -23,7 +23,7 @@ import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.mjs";
+import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.ts";
 import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
@@ -64,12 +64,12 @@ export type AccountsNow = {
 
 /**
  * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
- * current one (account.mjs currentAccountOf, through host.mjs accountKey), the one new
+ * current one (account.mjs currentAccountOf, through host.ts accountKey), the one new
  * sessions open on; else its own environment's (claudeAccount). And the swap the state file
  * names, if any. account.mjs is loaded when first used (a copy of loops/ without it: none).
  */
 export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
-  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (host.mjs claudeChoiceFor), so
+  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (host.ts claudeChoiceFor), so
   // the drain judges it, and no automatic swap moves anything (RISA-1148).
   const forced = env[CONFIG_DIR_VAR] ? accountKey(env[CONFIG_DIR_VAR], env) : undefined;
   const own = { account: forced === undefined ? claudeAccount(env) : forced, swap: null, auto: null };
@@ -124,11 +124,11 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
 
 /**
  * The automatic swap's facts and decision (account.mjs autoSwapDecision): each account's
- * merged reading (through host.mjs accountKey) and its own plan's drain line; null without
+ * merged reading (through host.ts accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
  * (drain-core.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
- * whose folder choice follows the current account (host.mjs claudeChoiceFor), so a swap moves
+ * whose folder choice follows the current account (host.ts claudeChoiceFor), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
  */
 export function autoSwapOf(
@@ -239,7 +239,7 @@ export function swapOf(
   const prev = readState(p.state).swap;
   const reported: string[] = prev && prev.at === acct.swap.at ? (prev.reported ?? []) : [];
   // Each live session's expected account: the one its own folder choice picks now (a repo's or
-  // role's pin first, host.mjs claudeChoiceFor), so a pinned session is never on the old one.
+  // role's pin first, host.ts claudeChoiceFor), so a pinned session is never on the old one.
   const expected: Record<string, string | null> = {};
   const byRole: Map<string, string | null> = new Map();
   for (const s of sessions) {

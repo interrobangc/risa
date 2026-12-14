@@ -199,7 +199,7 @@ export const SHAPE = [
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],
-  // What a role's sessions keep of the Claude Code load a managed session drops (host.mjs dropsFor).
+  // What a role's sessions keep of the Claude Code load a managed session drops (host.ts dropsFor).
   ["roles.*.session.keep", "slug[]?"],
   // Branches.
   ["branches.trunk", "branch"],
@@ -304,7 +304,7 @@ export const SHAPE = [
   // The package.json dependency that carries Risa's commit pin (`risa pin`), if any.
   ["pin.package", "text?"],
   // The Claude Code config folder this project's sessions use (absolute, or ~/…; none: Claude
-  // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.mjs).
+  // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.ts).
   ["claude.configDir", "text?"],
   // The boundary lint: the project's own folders, which no core file may name.
   ["boundary.appPaths", "path[]?"],
@@ -427,7 +427,7 @@ export function configProblems(raw) {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
-  // A role keeps only what a managed session drops (host.mjs SESSION_DROPS).
+  // A role keeps only what a managed session drops (host.ts SESSION_DROPS).
   for (const [key, value] of found)
     if (/^roles\.[^.]+\.session\.keep$/.test(key) && Array.isArray(value))
       value.forEach((v, i) => {

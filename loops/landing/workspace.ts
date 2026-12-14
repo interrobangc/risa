@@ -46,7 +46,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { lockHolder } from "../dispatch.mjs";
-import { claudeName as hostClaudeName, serviceHost } from "../config/host.mjs";
+import { claudeName as hostClaudeName, serviceHost } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.mjs";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.mjs";

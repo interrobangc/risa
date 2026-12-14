@@ -1,8 +1,8 @@
 // The context watch: how large a recorded session has grown, and the reminders
 // past its soft and hard limits.
 //
-// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.mjs
-// settingsFor; claude --settings), and a side agent its settings' hooks (host.mjs
+// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.ts
+// settingsFor; claude --settings), and a side agent its settings' hooks (host.ts
 // sessionSettings), hooks that run `context.mjs hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
@@ -54,7 +54,7 @@
 // hard one it is told to hand off, on every tool call.
 //
 // An account swap (account.mjs swap; the machine config's `accounts`): an orchestrator,
-// planner, backlog or inbox session whose own account (host.mjs claudeAccount) isn't the
+// planner, backlog or inbox session whose own account (host.ts claudeAccount) isn't the
 // folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
 // (account.mjs handOffLine; a hand-opened planner, with no managed record, is told it
@@ -104,7 +104,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { age, tenderLive } from "../asks/asks.mjs";
@@ -1685,7 +1685,7 @@ export function planCarryOnLine(
  */
 export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
-    // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
+    // Loaded when first used, as host.ts does: a copy of the scripts without them (a
     // test's) has no accounts.
     /** @type {typeof import("../config/account.mjs")} */
     const {

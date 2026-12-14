@@ -59,7 +59,7 @@
 //              Both keep at most MAX_RUNNING (the oldest go) and start empty with a
 //              new pid; a failed call adds none.
 //
-// The hook input is read by the host layer (host.mjs claudeInput): the event, the
+// The hook input is read by the host layer (host.ts claudeInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id, the prompt.
 //
 // Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
@@ -84,7 +84,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
-import { claudeInput } from "../config/host.mjs";
+import { claudeInput } from "../config/host.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.mjs";
 import { writeRecord } from "./sessions.mjs";
 

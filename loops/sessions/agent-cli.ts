@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.mjs";
-import { CLAUDE, CODEX, claudeBin } from "../config/host.mjs";
+import { CLAUDE, CODEX, claudeBin } from "../config/host.ts";
 import {
   AGENT_ROLES,
   MACHINE_DIR,

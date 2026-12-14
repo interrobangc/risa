@@ -212,7 +212,7 @@ describe("rotate-into.sh, headless", () => {
 
 describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
   it("rotates a run-through orchestrator headless, saying so; one that asks the user stops, ending nothing; one notice", async () => {
-    // iTerm2 answers, but its `create tab` times out: osascript's -1712 (host.mjs TAB_HUNG).
+    // iTerm2 answers, but its `create tab` times out: osascript's -1712 (host.ts TAB_HUNG).
     const hungBin = join(root, "hung-bin");
     mkdirSync(hungBin, { recursive: true });
     writeFileSync(
