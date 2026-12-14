@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS, backlogSchema, runOp } from "./hub-ops.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const root = tempDir("hub-backlog-");
 /** @type {any} */
@@ -16,7 +17,7 @@ beforeAll(async () => {
   db = await connect(`pglite:${join(root, "hub")}`);
   await migrate(db);
   // A new PGlite folder takes about 2 s, far more under a loaded check.
-}, 60_000);
+});
 afterAll(async () => {
   await db?.end();
   removeTemp(root);
@@ -247,32 +248,36 @@ describe("backlog.state, import and confirm", () => {
 });
 
 describe("the backlog operations on a hub below the backlog migration", () => {
-  it("each throws HubOld through runOp, and the earlier operations still answer", async () => {
-    const dir = testTempDir("hub-backlog-old-");
-    for (const f of migrationFiles())
-      if (f.n < backlogSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const url = `pglite:${join(testTempDir("hub-backlog-old-db-"), "hub")}`;
-    const old = await connect(url);
-    try {
-      await migrate(old, { dir });
-    } finally {
-      await old.end();
-    }
-    const args = { project: "bakery", rev: 1, items: [], topics: [] };
-    for (const name of [
-      "backlog.state",
-      "backlog.read",
-      "backlog.write",
-      "backlog.import",
-      "backlog.confirm",
-    ]) {
-      expect(await runOp(url, { op: name, args }), name).toMatchObject({
-        ok: false,
-        error: { name: "HubOld", message: expect.stringMatching(/run risa db migrate/) },
-      });
-    }
-    expect(
-      await runOp(url, { op: "notes.add", args: { project: "bakery", text: "still here" } }),
-    ).toMatchObject({ ok: true });
-  }, 60_000);
+  it(
+    "each throws HubOld through runOp, and the earlier operations still answer",
+    async () => {
+      const dir = testTempDir("hub-backlog-old-");
+      for (const f of migrationFiles())
+        if (f.n < backlogSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+      const url = `pglite:${join(testTempDir("hub-backlog-old-db-"), "hub")}`;
+      const old = await connect(url);
+      try {
+        await migrate(old, { dir });
+      } finally {
+        await old.end();
+      }
+      const args = { project: "bakery", rev: 1, items: [], topics: [] };
+      for (const name of [
+        "backlog.state",
+        "backlog.read",
+        "backlog.write",
+        "backlog.import",
+        "backlog.confirm",
+      ]) {
+        expect(await runOp(url, { op: name, args }), name).toMatchObject({
+          ok: false,
+          error: { name: "HubOld", message: expect.stringMatching(/run risa db migrate/) },
+        });
+      }
+      expect(
+        await runOp(url, { op: "notes.add", args: { project: "bakery", text: "still here" } }),
+      ).toMatchObject({ ok: true });
+    },
+    scaledWait(60_000),
+  );
 });

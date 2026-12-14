@@ -27,6 +27,7 @@ import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { tidy } from "./tidy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
@@ -99,7 +100,7 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       SAMPLE_STACK_STATE: join(root, "stack-state"),
       SAMPLE_STACK_LOG: join(root, "stack.log"),
     };
-  }, 120_000);
+  }, scaledWait(120_000));
   afterAll(() => {
     vi.unstubAllEnvs();
     removeTemp(root);

@@ -11,6 +11,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -214,37 +215,51 @@ describe("the cost module through hubCall", () => {
     const hub = await freshHub(folder);
     dropHub = hub.drop;
     env = { ...process.env, RISA_HUB_URL: hub.url, HOME: root };
-  }, 60_000);
+  });
 
-  it("puts, reads and lists a project's topics", () => {
-    expect(
-      putCostRows("bakery", "rye", [row("h1", { at: "2026-12-01T09:00:00.000Z" }), row("h2")], { env }),
-    ).toEqual({ put: 2 });
-    expect(ids(costRows("bakery", { since: "2026-12-01" }, { env }))).toEqual(["h1"]);
-    expect(costTopics("bakery", { env })).toEqual(["rye"]);
-  }, 30_000);
+  it(
+    "puts, reads and lists a project's topics",
+    () => {
+      expect(
+        putCostRows("bakery", "rye", [row("h1", { at: "2026-12-01T09:00:00.000Z" }), row("h2")], { env }),
+      ).toEqual({ put: 2 });
+      expect(ids(costRows("bakery", { since: "2026-12-01" }, { env }))).toEqual(["h1"]);
+      expect(costTopics("bakery", { env })).toEqual(["rye"]);
+    },
+    scaledWait(30_000),
+  );
 
-  it("reads a ledger past 1 MB whole, and a result past maxBuffer as an overflow, not HubDown", () => {
-    const many = Array.from({ length: 8000 }, (_, i) => row(`big-${i}`, { at: "2026-11-30T08:00:00.000Z" }));
-    expect(putCostRows("mill", "flour", many, { env })).toEqual({ put: 8000 });
-    expect(JSON.stringify(costRows("mill", {}, { env })).length).toBeGreaterThan(1024 * 1024);
-    expect(costRows("mill", {}, { env })).toHaveLength(8000);
-    /** @type {any} */
-    let err;
-    try {
-      hubCall("cost.rows", { project: "mill" }, { env, maxBuffer: 64 * 1024 });
-    } catch (e) {
-      err = e;
-    }
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(HubDown);
-    expect(err.message).toMatch(/^the hub call cost\.rows printed over 65536 bytes/);
-  }, 60_000);
+  it(
+    "reads a ledger past 1 MB whole, and a result past maxBuffer as an overflow, not HubDown",
+    () => {
+      const many = Array.from({ length: 8000 }, (_, i) =>
+        row(`big-${i}`, { at: "2026-11-30T08:00:00.000Z" }),
+      );
+      expect(putCostRows("mill", "flour", many, { env })).toEqual({ put: 8000 });
+      expect(JSON.stringify(costRows("mill", {}, { env })).length).toBeGreaterThan(1024 * 1024);
+      expect(costRows("mill", {}, { env })).toHaveLength(8000);
+      /** @type {any} */
+      let err;
+      try {
+        hubCall("cost.rows", { project: "mill" }, { env, maxBuffer: 64 * 1024 });
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(HubDown);
+      expect(err.message).toMatch(/^the hub call cost\.rows printed over 65536 bytes/);
+    },
+    scaledWait(60_000),
+  );
 
-  it("raises HubDown when the hub is down", () => {
-    const dead = { ...env, RISA_HUB_URL: DEAD };
-    expect(() => putCostRows("bakery", "rye", [row("h3")], { env: dead })).toThrow(HubDown);
-    expect(() => costRows("bakery", {}, { env: dead })).toThrow(HubDown);
-    expect(() => costTopics("bakery", { env: dead })).toThrow(HubDown);
-  }, 60_000);
+  it(
+    "raises HubDown when the hub is down",
+    () => {
+      const dead = { ...env, RISA_HUB_URL: DEAD };
+      expect(() => putCostRows("bakery", "rye", [row("h3")], { env: dead })).toThrow(HubDown);
+      expect(() => costRows("bakery", {}, { env: dead })).toThrow(HubDown);
+      expect(() => costTopics("bakery", { env: dead })).toThrow(HubDown);
+    },
+    scaledWait(60_000),
+  );
 });

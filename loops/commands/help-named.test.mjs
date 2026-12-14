@@ -22,6 +22,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { briefRenders, SKIPPED_BRIEFS } from "../test-support/brief-renders.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { BARE_WORD, commandUsage } from "./usage.ts";
 
@@ -314,29 +315,38 @@ describe("every command the prompts and docs name answers --help", () => {
     expect(FLAGS.size).toBeGreaterThan(0);
   });
 
-  it(`help from the text, starting nothing: ${fromText.join(", ")}`, () => {
-    const f = fixture({ stub: true });
-    for (const res of runAll(f, runsOf(fromText))) {
-      const what = res.args.join(" ");
-      expect(res.status, `${what}: ${res.err}`).toBe(0);
-      const [cmd, sub] = res.args;
-      const pair = BARE_WORD.test(sub) && sub !== "x1" ? sub : undefined;
-      expect(res.out, what).toBe(commandUsage(NAMES, cmd, pair));
-      if (res.args.at(-2) !== "x1") printed.set(res.args.slice(0, -1).join(" "), res.out);
-    }
-    expect(logOf(f)).toEqual([]);
-  }, 180_000);
+  it(
+    `help from the text, starting nothing: ${fromText.join(", ")}`,
+    () => {
+      const f = fixture({ stub: true });
+      for (const res of runAll(f, runsOf(fromText))) {
+        const what = res.args.join(" ");
+        expect(res.status, `${what}: ${res.err}`).toBe(0);
+        const [cmd, sub] = res.args;
+        const pair = BARE_WORD.test(sub) && sub !== "x1" ? sub : undefined;
+        expect(res.out, what).toBe(commandUsage(NAMES, cmd, pair));
+        if (res.args.at(-2) !== "x1") printed.set(res.args.slice(0, -1).join(" "), res.out);
+      }
+      expect(logOf(f)).toEqual([]);
+    },
+    scaledWait(180_000),
+  );
 
-  it(`own help, from the real file: ${own.join(", ")}`, () => {
-    const f = fixture();
-    const failed = [];
-    for (const res of runAll(f, runsOf(own, false))) {
-      const what = res.args.join(" ");
-      if (res.status !== 0 || !res.out.trim()) failed.push(`${what}: exit ${res.status}, ${res.err.trim()}`);
-      printed.set(res.args.slice(0, -1).join(" "), res.out);
-    }
-    expect(failed).toEqual([]);
-  }, 180_000);
+  it(
+    `own help, from the real file: ${own.join(", ")}`,
+    () => {
+      const f = fixture();
+      const failed = [];
+      for (const res of runAll(f, runsOf(own, false))) {
+        const what = res.args.join(" ");
+        if (res.status !== 0 || !res.out.trim())
+          failed.push(`${what}: exit ${res.status}, ${res.err.trim()}`);
+        printed.set(res.args.slice(0, -1).join(" "), res.out);
+      }
+      expect(failed).toEqual([]);
+    },
+    scaledWait(180_000),
+  );
 
   it("each flag the eleven prompts, AGENTS.md, README.md and the brief renders write beside a command is in its --help, or a named exception", () => {
     expect(missingFlags(FLAGS)).toEqual([]);

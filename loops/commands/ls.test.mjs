@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -116,7 +117,7 @@ beforeAll(() => {
     RISA_USAGE_DIR: join(root, "usage"),
     RISA_NOTICES_DIR: join(root, "notices"),
   };
-}, 60_000);
+});
 afterAll(() => removeTemp(root));
 
 /** `prd status` from the tool at TOOL, on the config with risaVersion PIN. */
@@ -216,7 +217,7 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
     hooked = join(root, "risa-hooked.json");
     writeFileSync(hooked, `${JSON.stringify(raw, null, 2)}\n`);
     git(main, "worktree", "add", "-q", join(main, ".loops", "feat"), "-b", "feat");
-  }, 60_000);
+  });
   const run = (/** @type {Record<string, string>} */ extra) =>
     spawnSync("bash", [join(main, "loops", "commands", "ls.sh")], {
       cwd: main,
@@ -226,25 +227,33 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
       timeout: 30_000,
     });
 
-  it("a hook that blocks is cut off at the bound and named in its place", () => {
-    const r = run({ RISA_TEST_BLOCK: "1" });
-    // Unbounded, the two hooks would block a minute each, past run's 30 s timeout (status null).
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
-    expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
-    expect(r.stdout).not.toContain("test database: up");
-    expect(r.stdout).toMatch(/^load: /m);
-    expect(r.stdout).toMatch(/^disk: /m);
-  }, 30_000);
+  it(
+    "a hook that blocks is cut off at the bound and named in its place",
+    () => {
+      const r = run({ RISA_TEST_BLOCK: "1" });
+      // Unbounded, the two hooks would block a minute each, past run's 30 s timeout (status null).
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
+      expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
+      expect(r.stdout).not.toContain("test database: up");
+      expect(r.stdout).toMatch(/^load: /m);
+      expect(r.stdout).toMatch(/^disk: /m);
+    },
+    scaledWait(30_000),
+  );
 
-  it("with nothing blocking, the output is as it was", () => {
-    const r = run({});
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    expect(r.stdout).not.toContain("skipped after");
-    expect(r.stdout).toMatch(/^feat +- +feat +\+0 dev +clean +none +-$/m);
-    expect(r.stdout).toMatch(/\n\ntest database: up \(fixture\)\n\n/);
-    expect(r.stdout).toMatch(/\n\nload: .*\n(.*\n)?disk: /);
-  }, 30_000);
+  it(
+    "with nothing blocking, the output is as it was",
+    () => {
+      const r = run({});
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).not.toContain("skipped after");
+      expect(r.stdout).toMatch(/^feat +- +feat +\+0 dev +clean +none +-$/m);
+      expect(r.stdout).toMatch(/\n\ntest database: up \(fixture\)\n\n/);
+      expect(r.stdout).toMatch(/\n\nload: .*\n(.*\n)?disk: /);
+    },
+    scaledWait(30_000),
+  );
 });
 
 describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
@@ -316,35 +325,43 @@ describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
     expect(r.stdout).toMatch(/^ {2}stays: \S/m);
   };
 
-  it("gone before its first read: no row, no Slices line, no fatal:, the other row intact", () => {
-    worktrees();
-    const r = run(1);
-    expect(existsSync(gone())).toBe(false);
-    clean(r);
-    expect(r.stdout).not.toMatch(/^gone\b/m);
-    expect(r.stdout).not.toMatch(/slice\/demo\/1/);
-    expect(r.stdout).not.toMatch(/^ {2}gone:/m);
-  }, 60_000);
-
-  it("gone at any read in the Slices loop: no empty state line and no fatal:", () => {
-    worktrees();
-    const whole = run(0);
-    clean(whole);
-    expect(whole.stdout).toMatch(/^gone +- +slice\/demo\/1 /m);
-    expect(whole.stdout).toMatch(/^ {2}gone: \S/m);
-    // The Slices loop's read is the last branch read before slice_state's own one.
-    const reads = whole.calls.flatMap((c, i) => (/ branch --show-current$/.test(c) ? [i + 1] : []));
-    const first = reads[reads.length - 2];
-    expect(first).toBeGreaterThan(1);
-    // That read, slice_state's own branch read, its checked-file read (the call before its
-    // status read) and its last call: each run of ls.sh takes seconds, so not every call.
-    const porcelain = whole.calls.findLastIndex((c) => / status --porcelain$/.test(c)) + 1;
-    expect(porcelain).toBeGreaterThan(first);
-    for (const n of new Set([first, first + 1, porcelain - 1, whole.calls.length])) {
+  it(
+    "gone before its first read: no row, no Slices line, no fatal:, the other row intact",
+    () => {
       worktrees();
-      const r = run(n);
-      expect(existsSync(gone()), `call ${n}`).toBe(false);
+      const r = run(1);
+      expect(existsSync(gone())).toBe(false);
       clean(r);
-    }
-  }, 120_000);
+      expect(r.stdout).not.toMatch(/^gone\b/m);
+      expect(r.stdout).not.toMatch(/slice\/demo\/1/);
+      expect(r.stdout).not.toMatch(/^ {2}gone:/m);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "gone at any read in the Slices loop: no empty state line and no fatal:",
+    () => {
+      worktrees();
+      const whole = run(0);
+      clean(whole);
+      expect(whole.stdout).toMatch(/^gone +- +slice\/demo\/1 /m);
+      expect(whole.stdout).toMatch(/^ {2}gone: \S/m);
+      // The Slices loop's read is the last branch read before slice_state's own one.
+      const reads = whole.calls.flatMap((c, i) => (/ branch --show-current$/.test(c) ? [i + 1] : []));
+      const first = reads[reads.length - 2];
+      expect(first).toBeGreaterThan(1);
+      // That read, slice_state's own branch read, its checked-file read (the call before its
+      // status read) and its last call: each run of ls.sh takes seconds, so not every call.
+      const porcelain = whole.calls.findLastIndex((c) => / status --porcelain$/.test(c)) + 1;
+      expect(porcelain).toBeGreaterThan(first);
+      for (const n of new Set([first, first + 1, porcelain - 1, whole.calls.length])) {
+        worktrees();
+        const r = run(n);
+        expect(existsSync(gone()), `call ${n}`).toBe(false);
+        clean(r);
+      }
+    },
+    scaledWait(120_000),
+  );
 });

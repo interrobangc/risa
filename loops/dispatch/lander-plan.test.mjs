@@ -26,6 +26,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -627,37 +628,41 @@ describe("paths.judgment in the config", () => {
 });
 
 describe("the record on the hub", () => {
-  it("round-trips through a hub, a request is read under another machine's name, and a dead hub throws HubDown", async () => {
-    const hub = await freshHub(join(testTempDir("lander-hub-"), "hub"));
-    onTestFinished(() => hub.drop());
-    const opts = (/** @type {string} */ machine, url = hub.url) => ({
-      env: { ...process.env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: machine },
-      dir: testTempDir("lander-cache-"),
-      log: () => {},
-    });
-    const w = wave([1]);
-    writeWave(w, opts("oven-a"));
-    expect(readWave("bakery", "crust", opts("oven-a"))).toEqual(w);
-    expect(readWave("bakery", "rye", opts("oven-a"))).toBeNull();
-    askBack({
-      project: "bakery",
-      topic: "crust",
-      wave: 1,
-      startedAt: w.startedAt,
-      why: "the user asked",
-      by: "oven-b",
-      ...opts("oven-b"),
-    });
-    expect(readBack("bakery", "crust", opts("oven-a"))).toMatchObject({
-      wave: 1,
-      startedAt: w.startedAt,
-      why: "the user asked",
-    });
-    expect(listWaves("bakery", opts("oven-a"))).toEqual([w]);
-    expect(() =>
-      readWave("bakery", "crust", opts("oven-a", "postgres://fleet:secret@127.0.0.1:1/fleet")),
-    ).toThrow(HubDown);
-  }, 60_000);
+  it(
+    "round-trips through a hub, a request is read under another machine's name, and a dead hub throws HubDown",
+    async () => {
+      const hub = await freshHub(join(testTempDir("lander-hub-"), "hub"));
+      onTestFinished(() => hub.drop());
+      const opts = (/** @type {string} */ machine, url = hub.url) => ({
+        env: { ...process.env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: machine },
+        dir: testTempDir("lander-cache-"),
+        log: () => {},
+      });
+      const w = wave([1]);
+      writeWave(w, opts("oven-a"));
+      expect(readWave("bakery", "crust", opts("oven-a"))).toEqual(w);
+      expect(readWave("bakery", "rye", opts("oven-a"))).toBeNull();
+      askBack({
+        project: "bakery",
+        topic: "crust",
+        wave: 1,
+        startedAt: w.startedAt,
+        why: "the user asked",
+        by: "oven-b",
+        ...opts("oven-b"),
+      });
+      expect(readBack("bakery", "crust", opts("oven-a"))).toMatchObject({
+        wave: 1,
+        startedAt: w.startedAt,
+        why: "the user asked",
+      });
+      expect(listWaves("bakery", opts("oven-a"))).toEqual([w]);
+      expect(() =>
+        readWave("bakery", "crust", opts("oven-a", "postgres://fleet:secret@127.0.0.1:1/fleet")),
+      ).toThrow(HubDown);
+    },
+    scaledWait(60_000),
+  );
 
   it("ownWave throws for another machine's name", () => {
     expect(ownWave(wave([1]), "oven-a").topic).toBe("crust");

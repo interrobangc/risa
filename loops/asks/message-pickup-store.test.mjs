@@ -154,52 +154,57 @@ describe("the watcher on the hub, woken by the store", () => {
   beforeAll(async () => {
     db = await connect("pglite:");
     await migrate(db);
-  }, 60_000);
+  }, scaledWait(60_000));
   afterAll(async () => {
     await db?.end();
   });
 
-  it("fetches the store on store.moved naming its store, not another's", async () => {
-    const s = setup();
-    const envA = s.envFor("mac-a");
-    const main = join(s.dir, "main");
-    mkdirSync(join(main, ".loops"), { recursive: true });
-    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    writeFileSync(
-      join(main, "risa.json"),
-      JSON.stringify({ ...fixture, name: PROJECT, inbox: { repo: s.remote, file: `${PROJECT}.md` } }),
-    );
-    // Every quiet kind: the watcher has no timed fetch.
-    const theirs = storeFor(s.remote, { env: s.envFor("mac-b"), hub: () => null });
-    theirs.write(MARKER_FILE, () => markerText(ALL), "fixture marker", { log: quiet });
-    const ours = storeFor(s.remote, { env: envA });
-    const hub = (/** @type {string} */ op, /** @type {any} */ args) => /** @type {any} */ (OPS)[op](db, args);
-    const lock = join(main, ".loops", ".dispatch.lock");
-    writeFileSync(lock, `${process.pid}\n`);
-    const term = process.listeners("SIGTERM");
-    const exits = process.listeners("exit");
-    const opened = async () => ({ ...db, end: async () => {} });
-    const running = watch({ main, env: envA, connect: opened, hub });
-    const fetched = () => ours.read("note.md", { fetch: false });
-    try {
-      // Started: its first fetch has the marker; listening on both channels.
-      const by = Date.now() + scaledWait(5000);
-      while (ours.read(MARKER_FILE, { fetch: false }) === null && Date.now() < by)
-        await new Promise((r) => setTimeout(r, 50));
-      await new Promise((r) => setTimeout(r, 500));
-      theirs.write("note.md", () => "moved\n", "a note from mac-b", { log: quiet });
-      await OPS["store.moved"](db, { store: storeIdOf("git@example.invalid:someone/else.git") });
-      await new Promise((r) => setTimeout(r, scaledWait(1000)));
-      expect(fetched()).toBe(null);
-      await OPS["store.moved"](db, { store: storeIdOf(s.remote) });
-      const until = Date.now() + scaledWait(3000);
-      while (fetched() === null && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-      expect(fetched()).toBe("moved\n");
-    } finally {
-      unlinkSync(lock);
-      await running;
-      for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
-      for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
-    }
-  }, 30_000);
+  it(
+    "fetches the store on store.moved naming its store, not another's",
+    async () => {
+      const s = setup();
+      const envA = s.envFor("mac-a");
+      const main = join(s.dir, "main");
+      mkdirSync(join(main, ".loops"), { recursive: true });
+      const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+      writeFileSync(
+        join(main, "risa.json"),
+        JSON.stringify({ ...fixture, name: PROJECT, inbox: { repo: s.remote, file: `${PROJECT}.md` } }),
+      );
+      // Every quiet kind: the watcher has no timed fetch.
+      const theirs = storeFor(s.remote, { env: s.envFor("mac-b"), hub: () => null });
+      theirs.write(MARKER_FILE, () => markerText(ALL), "fixture marker", { log: quiet });
+      const ours = storeFor(s.remote, { env: envA });
+      const hub = (/** @type {string} */ op, /** @type {any} */ args) =>
+        /** @type {any} */ (OPS)[op](db, args);
+      const lock = join(main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({ main, env: envA, connect: opened, hub });
+      const fetched = () => ours.read("note.md", { fetch: false });
+      try {
+        // Started: its first fetch has the marker; listening on both channels.
+        const by = Date.now() + scaledWait(5000);
+        while (ours.read(MARKER_FILE, { fetch: false }) === null && Date.now() < by)
+          await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 500));
+        theirs.write("note.md", () => "moved\n", "a note from mac-b", { log: quiet });
+        await OPS["store.moved"](db, { store: storeIdOf("git@example.invalid:someone/else.git") });
+        await new Promise((r) => setTimeout(r, scaledWait(1000)));
+        expect(fetched()).toBe(null);
+        await OPS["store.moved"](db, { store: storeIdOf(s.remote) });
+        const until = Date.now() + scaledWait(3000);
+        while (fetched() === null && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+        expect(fetched()).toBe("moved\n");
+      } finally {
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
 });

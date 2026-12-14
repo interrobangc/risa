@@ -13,6 +13,7 @@ import {
   runCases,
   runDoor,
 } from "../test-support/arms-logic-record.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 /** @typedef {import("../test-support/arms-logic-record.ts").LogicCase} LogicCase */
 /** @typedef {import("../test-support/arms-logic-record.ts").Project} Project */
@@ -178,24 +179,32 @@ const START = [
 ];
 
 describe("start with a path for a topic (PR #574)", () => {
-  it("refuses it before clearing a node_modules-only folder outside .loops, through both doors", async () => {
-    const c = /** @type {LogicCase} */ (START.find((x) => x.args[1] === "../outside"));
-    const f = project({});
-    c.setup?.(f);
-    try {
-      for (const door of ["risa", "cli.ts"]) {
-        const r = /** @type {any} */ (await runDoor(f, c, door, join(f.root, `${door}.log`)));
-        expect(r.code).toBe(1);
-        expect(existsSync(join(f.repo, "outside/node_modules/p"))).toBe(true);
+  it(
+    "refuses it before clearing a node_modules-only folder outside .loops, through both doors",
+    async () => {
+      const c = /** @type {LogicCase} */ (START.find((x) => x.args[1] === "../outside"));
+      const f = project({});
+      c.setup?.(f);
+      try {
+        for (const door of ["risa", "cli.ts"]) {
+          const r = /** @type {any} */ (await runDoor(f, c, door, join(f.root, `${door}.log`)));
+          expect(r.code).toBe(1);
+          expect(existsSync(join(f.repo, "outside/node_modules/p"))).toBe(true);
+        }
+      } finally {
+        rmSync(f.root, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(f.root, { recursive: true, force: true });
-    }
-  }, 60_000);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("what start starts", () => {
-  it("each case starts what it should, the same through both doors", async () => {
-    await runCases("start", START);
-  }, 120_000);
+  it(
+    "each case starts what it should, the same through both doors",
+    async () => {
+      await runCases("start", START);
+    },
+    scaledWait(120_000),
+  );
 });

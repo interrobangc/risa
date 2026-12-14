@@ -11,6 +11,7 @@ import { newWave, nextSteps, applyResult } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { doJob } from "./lander.ts";
 import { appendEvent } from "../landing/run-log.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -286,38 +287,46 @@ describe("the after-landing job's measure part", () => {
     return { log, f, deps, read, tick, inject, measureReports };
   }
 
-  it("files the measure before the record reads landed", async () => {
-    const x = landed();
-    expect(await doJob("crust", "after-land", x.deps)).toBe(0);
-    expect(x.read().state).toBe("running");
-    expect(x.measureReports()).toHaveLength(1);
-    expect(x.measureReports()[0]).toContain("crust: 12 orchestrator messages per wave (120 over 10)");
-    const parts = x.read().lines.filter((/** @type {any} */ l) => l.key === "after-land" && l.part);
-    expect(parts.map((/** @type {any} */ l) => l.part)).toEqual([
-      "report",
-      "worktrees",
-      "status",
-      "save",
-      "event",
-      "measure",
-    ]);
-    expect(parts[5].result).toBe("measure report a2");
-    expect(events(x.log).at(-2)).toMatchObject({ kind: "lander", wave: 10, startedAt: x.read().startedAt });
-    expect(x.tick().state).toBe("landed");
-  }, 30_000);
+  it(
+    "files the measure before the record reads landed",
+    async () => {
+      const x = landed();
+      expect(await doJob("crust", "after-land", x.deps)).toBe(0);
+      expect(x.read().state).toBe("running");
+      expect(x.measureReports()).toHaveLength(1);
+      expect(x.measureReports()[0]).toContain("crust: 12 orchestrator messages per wave (120 over 10)");
+      const parts = x.read().lines.filter((/** @type {any} */ l) => l.key === "after-land" && l.part);
+      expect(parts.map((/** @type {any} */ l) => l.part)).toEqual([
+        "report",
+        "worktrees",
+        "status",
+        "save",
+        "event",
+        "measure",
+      ]);
+      expect(parts[5].result).toBe("measure report a2");
+      expect(events(x.log).at(-2)).toMatchObject({ kind: "lander", wave: 10, startedAt: x.read().startedAt });
+      expect(x.tick().state).toBe("landed");
+    },
+    scaledWait(30_000),
+  );
 
-  it("killed before the measure part: the next run files it once, then the record is landed", async () => {
-    const x = landed();
-    x.inject.crash = "event";
-    expect(await doJob("crust", "after-land", x.deps)).toBe(1);
-    expect(x.measureReports()).toHaveLength(0);
-    expect(events(x.log).filter((e) => e.kind === "lander")).toHaveLength(10);
-    expect(await doJob("crust", "after-land", x.deps)).toBe(0);
-    expect(x.measureReports()).toHaveLength(1);
-    expect(events(x.log).filter((e) => e.kind === "lander")).toHaveLength(10);
-    expect(events(x.log).filter((e) => e.kind === "lander-measure")).toHaveLength(1);
-    expect(await doJob("crust", "after-land", x.deps)).toBe(0);
-    expect(x.measureReports()).toHaveLength(1);
-    expect(x.tick().state).toBe("landed");
-  }, 30_000);
+  it(
+    "killed before the measure part: the next run files it once, then the record is landed",
+    async () => {
+      const x = landed();
+      x.inject.crash = "event";
+      expect(await doJob("crust", "after-land", x.deps)).toBe(1);
+      expect(x.measureReports()).toHaveLength(0);
+      expect(events(x.log).filter((e) => e.kind === "lander")).toHaveLength(10);
+      expect(await doJob("crust", "after-land", x.deps)).toBe(0);
+      expect(x.measureReports()).toHaveLength(1);
+      expect(events(x.log).filter((e) => e.kind === "lander")).toHaveLength(10);
+      expect(events(x.log).filter((e) => e.kind === "lander-measure")).toHaveLength(1);
+      expect(await doJob("crust", "after-land", x.deps)).toBe(0);
+      expect(x.measureReports()).toHaveLength(1);
+      expect(x.tick().state).toBe("landed");
+    },
+    scaledWait(30_000),
+  );
 });

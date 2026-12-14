@@ -44,7 +44,7 @@ let dropHub = async () => {};
 afterAll(() => dropHub());
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
-}, 60_000);
+});
 
 /** FN on the hub, the connection closed after (a child opens the folder next). */
 async function onDb(/** @type {(db: any) => Promise<any>} */ fn) {

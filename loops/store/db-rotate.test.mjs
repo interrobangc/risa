@@ -30,6 +30,7 @@ import { publishFacts } from "../fleet/state-facts.ts";
 import { LOCK_DIR, takeRotateLock } from "./rotate-lock.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -546,42 +547,46 @@ process.exit(code);
     return file;
   }
 
-  it("SIGINT, SIGHUP and SIGTERM while it waits each leave the row {}, no lock and a non-zero exit", async () => {
-    const m = hubHome();
-    const { url: hub, drop } = await freshHub(join(m.home, "hub"));
-    const seed = await connect(hub);
-    await OPS["records.put"](seed, { kind: TENDER_KIND, key: "ghost", record: { release: RELEASE } });
-    await seed.end();
-    const script = childScript(m.home);
-    for (const sig of /** @type {const} */ (["SIGINT", "SIGHUP", "SIGTERM"])) {
-      const child = spawnGroup(process.execPath, [script, hub, URL1], {
-        env: childEnv(m.env),
-        limit: 60,
-      });
-      let text = "";
-      let errText = "";
-      child.stderr?.on("data", (d) => (errText += d));
-      const exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
-      await new Promise((resolve, reject) => {
-        child.stdout?.on("data", (d) => {
-          text += d;
-          if (text.includes("waiting")) resolve(undefined);
+  it(
+    "SIGINT, SIGHUP and SIGTERM while it waits each leave the row {}, no lock and a non-zero exit",
+    async () => {
+      const m = hubHome();
+      const { url: hub, drop } = await freshHub(join(m.home, "hub"));
+      const seed = await connect(hub);
+      await OPS["records.put"](seed, { kind: TENDER_KIND, key: "ghost", record: { release: RELEASE } });
+      await seed.end();
+      const script = childScript(m.home);
+      for (const sig of /** @type {const} */ (["SIGINT", "SIGHUP", "SIGTERM"])) {
+        const child = spawnGroup(process.execPath, [script, hub, URL1], {
+          env: childEnv(m.env),
+          limit: 60,
         });
-        child.on("exit", () => reject(new Error(`exited before waiting: ${text} ${errText}`)));
-      });
-      child.kill(sig);
-      const { code } = /** @type {any} */ (await exited);
-      expect(code, errText).not.toBe(0);
-      expect(code).not.toBeNull();
-      expect(errText).toContain(`not rotated: stopped (${sig})`);
-      const after = await connect(hub);
-      const row = (await OPS["records.list"](after, { kind: NEXT_KIND })).find((r) => r.key === NEXT_KEY);
-      await after.end();
-      expect(row?.record).toEqual({});
-      expect(existsSync(join(m.home, LOCK_DIR)), sig).toBe(false);
-    }
-    await drop();
-  }, 60_000);
+        let text = "";
+        let errText = "";
+        child.stderr?.on("data", (d) => (errText += d));
+        const exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
+        await new Promise((resolve, reject) => {
+          child.stdout?.on("data", (d) => {
+            text += d;
+            if (text.includes("waiting")) resolve(undefined);
+          });
+          child.on("exit", () => reject(new Error(`exited before waiting: ${text} ${errText}`)));
+        });
+        child.kill(sig);
+        const { code } = /** @type {any} */ (await exited);
+        expect(code, errText).not.toBe(0);
+        expect(code).not.toBeNull();
+        expect(errText).toContain(`not rotated: stopped (${sig})`);
+        const after = await connect(hub);
+        const row = (await OPS["records.list"](after, { kind: NEXT_KIND })).find((r) => r.key === NEXT_KEY);
+        await after.end();
+        expect(row?.record).toEqual({});
+        expect(existsSync(join(m.home, LOCK_DIR)), sig).toBe(false);
+      }
+      await drop();
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("risa db rotate's arguments", () => {

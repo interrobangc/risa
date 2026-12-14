@@ -82,9 +82,32 @@ export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
  * held lease and its queued mark), which a check hands its tests: with them, a test's queued
  * lease take beats into the outer check's lease-wait file, so the check's wait line names
  * the test's lease kinds and its budget and silence limit leave that time out (RISA-3678),
- * and a test's check-hook.sh would give back the outer check's lease.
+ * and a test's check-hook.sh would give back the outer check's lease. Then its file list,
+ * steps and gate (commands/arms-checkout.ts leaseRun, check-run.sh's gate, lease.sh run's short
+ * bound, shared/lib.sh's load gate) and the knobs of the same names: a fixture's check-run.sh
+ * would hand the outer check's short file list to its load gate as RISA_CHECK_GATE_LIST, and
+ * the gate would skip its wait (RISA-3961, RISA-3969).
  */
-export const CHECK_VARS = ["RISA_CHECK_STATE", "RISA_CHECK_COUNTS", "RISA_LEASE_HELD", "RISA_LEASE_QUEUED"];
+export const CHECK_VARS = [
+  "RISA_CHECK_STATE",
+  "RISA_CHECK_COUNTS",
+  "RISA_LEASE_HELD",
+  "RISA_LEASE_QUEUED",
+  "RISA_CHECK_STEPS",
+  "RISA_CHECK_FILES",
+  "RISA_CHECK_FILES_LIST",
+  "RISA_CHECK_FILES_RUN",
+  "RISA_CHECK_FILES_ALL",
+  "RISA_CHECK_FILES_SHOWN",
+  "RISA_CHECK_BUDGET_DONE",
+  "RISA_CHECK_BUDGET_LOAD",
+  "RISA_CHECK_BUDGET_FLOOR",
+  "RISA_CHECK_GATE",
+  "RISA_CHECK_GATE_LIST",
+  "RISA_LOAD_CHECK_EXPECT",
+  "RISA_LOAD_CHECK_SHORT",
+  "RISA_LOAD_CHECK_LIST",
+];
 
 /**
  * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS,

@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { readRecord, tailLines, writeRecord } from "./job.ts";
 import { CLI, cli, dir, env, startJob, until, useJobs } from "./job-fixture.ts";
 
@@ -149,30 +150,34 @@ describe("job list --id (RISA-2159)", () => {
     expect(json.map((/** @type {{ id: string }} */ j) => j.id)).toEqual([ids[3]]);
   });
 
-  it("the lander reads only the jobs its wave names through it, and records them for the prune", async () => {
-    const { defaultDeps, namedJobIds } = await import("./lander.ts");
-    const ids = ended(400);
-    const lander = join(dir, "lander");
-    const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };
-    const real = defaultDeps(at);
-    /** @type {string[][]} */
-    const calls = [];
-    const deps = defaultDeps({
-      ...at,
-      run: (/** @type {string[]} */ a, /** @type {any} */ o) => (calls.push(a), real.run(a, o)),
-    });
-    const wave = {
-      jobs: { "check:1": { id: ids[7] } },
-      slices: [{ reviewAgent: { id: ids[300] } }],
-      exceptions: [],
-    };
-    const named = namedJobIds(wave);
-    const list = deps.job.list(named, "loaf");
-    expect(calls).toEqual([["job", "list", "--json", "--id", ids[7], "--id", ids[300]]]);
-    expect(list.map((/** @type {{ id: string }} */ j) => j.id)).toEqual([ids[7], ids[300]]);
-    expect(list[0]).toMatchObject({ state: "failed", exit: 127 });
-    expect(readFileSync(join(lander, "loaf.jobs"), "utf8")).toBe(`${ids[7]}\n${ids[300]}\n`);
-  }, 30_000);
+  it(
+    "the lander reads only the jobs its wave names through it, and records them for the prune",
+    async () => {
+      const { defaultDeps, namedJobIds } = await import("./lander.ts");
+      const ids = ended(400);
+      const lander = join(dir, "lander");
+      const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };
+      const real = defaultDeps(at);
+      /** @type {string[][]} */
+      const calls = [];
+      const deps = defaultDeps({
+        ...at,
+        run: (/** @type {string[]} */ a, /** @type {any} */ o) => (calls.push(a), real.run(a, o)),
+      });
+      const wave = {
+        jobs: { "check:1": { id: ids[7] } },
+        slices: [{ reviewAgent: { id: ids[300] } }],
+        exceptions: [],
+      };
+      const named = namedJobIds(wave);
+      const list = deps.job.list(named, "loaf");
+      expect(calls).toEqual([["job", "list", "--json", "--id", ids[7], "--id", ids[300]]]);
+      expect(list.map((/** @type {{ id: string }} */ j) => j.id)).toEqual([ids[7], ids[300]]);
+      expect(list[0]).toMatchObject({ state: "failed", exit: 127 });
+      expect(readFileSync(join(lander, "loaf.jobs"), "utf8")).toBe(`${ids[7]}\n${ids[300]}\n`);
+    },
+    scaledWait(30_000),
+  );
 });
 
 describe("job list --json --tail (RISA-2369)", () => {

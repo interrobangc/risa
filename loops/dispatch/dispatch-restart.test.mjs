@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { dispatcherPart } from "../commands/status-extra.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -133,7 +134,7 @@ beforeAll(() => {
     STUB_MAIN: main,
     STUB_LOCK: lock,
   };
-}, 60_000);
+});
 // The cleanup (RISA-1075): after each test and before the temp root goes, whatever runs
 // from the root is ended, a dispatcher --restart started detached or one a failed test
 // left running among it.
@@ -190,7 +191,7 @@ afterAll(async () => {
   const left = ours().filter(alive);
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   if (left.length) throw new Error(`still running from ${root}: ${left.join(", ")}`);
-}, 30_000);
+}, scaledWait(30_000));
 
 beforeEach(() => {
   rmSync(state, { recursive: true, force: true });
@@ -199,97 +200,109 @@ beforeEach(() => {
   mkdirSync(loops, { recursive: true });
 });
 // The new dispatcher runs detached: end whatever runs from the root, and wait for it to go.
-afterEach(() => endOurs(), 25_000);
+afterEach(() => endOurs(), scaledWait(25_000));
 
 describe("dispatch --restart (RISA-1009)", () => {
-  it("ends the running one and starts one new one detached, keeping its --every and keep-alive", async () => {
-    // A user's "stop keeping it alive" for the inbox: a plain start would clear it.
-    writeFileSync(
-      join(loops, ".dispatch.json"),
-      JSON.stringify({ keepAlive: { inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } } }),
-    );
-    const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
-    const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
-    const end = Date.now() + 10_000;
-    while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-    expect(lockHolder(lock)).toBe(holder.pid);
+  it(
+    "ends the running one and starts one new one detached, keeping its --every and keep-alive",
+    async () => {
+      // A user's "stop keeping it alive" for the inbox: a plain start would clear it.
+      writeFileSync(
+        join(loops, ".dispatch.json"),
+        JSON.stringify({ keepAlive: { inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } } }),
+      );
+      const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
+      const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
+      const end = Date.now() + 10_000;
+      while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      expect(lockHolder(lock)).toBe(holder.pid);
 
-    const r = dispatch(["--restart"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(await exited).toBe(0);
-    const now = lockHolder(lock);
-    expect(now).toBeTruthy();
-    expect(now).not.toBe(holder.pid);
-    const s = dstate();
-    expect(s.code).toMatchObject({ pid: now, every: 7 });
-    expect(r.stdout.trim()).toBe(
-      `Restarted the dispatcher: pid ${holder.pid} -> ${now}, code ${s.code.hash} (every 7s, keep-alive kept).`,
-    );
-    expect(s.keepAlive).toEqual({ inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } });
-    // One tab, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
-    const opens = calls("open").map((l) => l.split("\x1f").filter(Boolean));
-    expect(opens).toEqual([
-      [
-        "--command",
-        `cd ${main} && pnpm prd dispatch --every 7 --restarted ${holder.pid}`,
-        "--title",
-        "dispatch",
-        "--background",
-      ],
-    ]);
-    expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
-    // --restart returns once the state names the new pid; its start line follows (RISA-1101).
-    const started = `restarted (was pid ${holder.pid}; pid ${now}`;
-    const logged = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
-    const by = Date.now() + 10_000;
-    while (!logged().includes(started) && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
-    expect(logged()).toContain(started);
+      const r = dispatch(["--restart"]);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(await exited).toBe(0);
+      const now = lockHolder(lock);
+      expect(now).toBeTruthy();
+      expect(now).not.toBe(holder.pid);
+      const s = dstate();
+      expect(s.code).toMatchObject({ pid: now, every: 7 });
+      expect(r.stdout.trim()).toBe(
+        `Restarted the dispatcher: pid ${holder.pid} -> ${now}, code ${s.code.hash} (every 7s, keep-alive kept).`,
+      );
+      expect(s.keepAlive).toEqual({ inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } });
+      // One tab, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
+      const opens = calls("open").map((l) => l.split("\x1f").filter(Boolean));
+      expect(opens).toEqual([
+        [
+          "--command",
+          `cd ${main} && pnpm prd dispatch --every 7 --restarted ${holder.pid}`,
+          "--title",
+          "dispatch",
+          "--background",
+        ],
+      ]);
+      expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
+      // --restart returns once the state names the new pid; its start line follows (RISA-1101).
+      const started = `restarted (was pid ${holder.pid}; pid ${now}`;
+      const logged = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
+      const by = Date.now() + 10_000;
+      while (!logged().includes(started) && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+      expect(logged()).toContain(started);
 
-    // Restarting the new one carries the --every its start wrote down.
-    const again = dispatch(["--restart"]);
-    expect(again.status).toBe(0);
-    const third = lockHolder(lock);
-    expect(third).not.toBe(now);
-    expect(alive(/** @type {number} */ (now))).toBe(false);
-    expect(again.stdout).toContain(`pid ${now} -> ${third}`);
-    expect(dstate().code).toMatchObject({ pid: third, every: 7 });
-    expect(dstate().keepAlive.inbox).toEqual({ stopped: true });
-  }, 60_000);
+      // Restarting the new one carries the --every its start wrote down.
+      const again = dispatch(["--restart"]);
+      expect(again.status).toBe(0);
+      const third = lockHolder(lock);
+      expect(third).not.toBe(now);
+      expect(alive(/** @type {number} */ (now))).toBe(false);
+      expect(again.stdout).toContain(`pid ${now} -> ${third}`);
+      expect(dstate().code).toMatchObject({ pid: third, every: 7 });
+      expect(dstate().keepAlive.inbox).toEqual({ stopped: true });
+    },
+    scaledWait(60_000),
+  );
 
-  it("with no tab to open it refuses and leaves the running one running (RISA-1012)", async () => {
-    const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
-    const end = Date.now() + 10_000;
-    while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-    expect(lockHolder(lock)).toBe(holder.pid);
+  it(
+    "with no tab to open it refuses and leaves the running one running (RISA-1012)",
+    async () => {
+      const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
+      const end = Date.now() + 10_000;
+      while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      expect(lockHolder(lock)).toBe(holder.pid);
 
-    const headless = { ...env, RISA_ITERM_APP: join(root, "no-iTerm.app") };
-    const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], {
-      cwd: main,
-      encoding: "utf8",
-      env: headless,
-    });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("--restart needs a terminal tab (iTerm2, else tmux)");
-    expect(r.stderr).toContain(`the running one (pid ${holder.pid}) was left running`);
-    expect(alive(/** @type {number} */ (holder.pid))).toBe(true);
-    expect(lockHolder(lock)).toBe(holder.pid);
-    expect(calls("open")).toEqual([]);
-    expect(calls("pnpm")).toEqual([]);
-  }, 60_000);
+      const headless = { ...env, RISA_ITERM_APP: join(root, "no-iTerm.app") };
+      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], {
+        cwd: main,
+        encoding: "utf8",
+        env: headless,
+      });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("--restart needs a terminal tab (iTerm2, else tmux)");
+      expect(r.stderr).toContain(`the running one (pid ${holder.pid}) was left running`);
+      expect(alive(/** @type {number} */ (holder.pid))).toBe(true);
+      expect(lockHolder(lock)).toBe(holder.pid);
+      expect(calls("open")).toEqual([]);
+      expect(calls("pnpm")).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("with none running it starts one", async () => {
-    const r = dispatch(["--restart", "--every", "5"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    const now = lockHolder(lock);
-    expect(now).toBeTruthy();
-    expect(r.stdout.trim()).toMatch(
-      new RegExp(`^Restarted the dispatcher: pid none -> ${now}, code \\S+ \\(every 5s\\)\\.$`),
-    );
-    expect(calls("pnpm")).toEqual(["prd dispatch --every 5"]);
-    expect(dstate().code).toMatchObject({ pid: now, every: 5 });
-  }, 60_000);
+  it(
+    "with none running it starts one",
+    async () => {
+      const r = dispatch(["--restart", "--every", "5"]);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      const now = lockHolder(lock);
+      expect(now).toBeTruthy();
+      expect(r.stdout.trim()).toMatch(
+        new RegExp(`^Restarted the dispatcher: pid none -> ${now}, code \\S+ \\(every 5s\\)\\.$`),
+      );
+      expect(calls("pnpm")).toEqual(["prd dispatch --every 5"]);
+      expect(dstate().code).toMatchObject({ pid: now, every: 5 });
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the dispatcher logs why it exits (RISA-1037)", () => {
@@ -333,27 +346,31 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
   };
   const status = () => dispatcherPart(files(), { current: () => null });
 
-  it("a dispatcher sent SIGTERM logs it, marks the state stopped and frees its lock", async () => {
-    const { child, pid, exited } = await start();
-    child.kill("SIGTERM");
-    expect(await exited).toBe(0);
-    expect(logText()).toMatch(/^\S+Z stopped \(SIGTERM\)$/m);
-    expect(dstate().stopped).toMatchObject({ pid, why: "SIGTERM" });
-    expect(Date.parse(dstate().stopped.stoppedAt)).not.toBeNaN();
-    expect(existsSync(lock)).toBe(false);
-    expect(status()).toMatch(
-      /^DISPATCHER: stopped \(SIGTERM, \d+s ago\): start it in a tab of its own with \S+ prd dispatch\n/,
-    );
+  it(
+    "a dispatcher sent SIGTERM logs it, marks the state stopped and frees its lock",
+    async () => {
+      const { child, pid, exited } = await start();
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+      expect(logText()).toMatch(/^\S+Z stopped \(SIGTERM\)$/m);
+      expect(dstate().stopped).toMatchObject({ pid, why: "SIGTERM" });
+      expect(Date.parse(dstate().stopped.stoppedAt)).not.toBeNaN();
+      expect(existsSync(lock)).toBe(false);
+      expect(status()).toMatch(
+        /^DISPATCHER: stopped \(SIGTERM, \d+s ago\): start it in a tab of its own with \S+ prd dispatch\n/,
+      );
 
-    // A start clears the mark; --stop's TERM says who sent it.
-    const next = await start();
-    expect(dstate().stopped).toBeNull();
-    expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${next.pid})`);
-    expect(await next.exited).toBe(0);
-    expect(logText()).toContain("stopped (SIGTERM) by --stop");
-    expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM by --stop" });
-    expect(dstate().stopRequest).toBeNull();
-  }, 60_000);
+      // A start clears the mark; --stop's TERM says who sent it.
+      const next = await start();
+      expect(dstate().stopped).toBeNull();
+      expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${next.pid})`);
+      expect(await next.exited).toBe(0);
+      expect(logText()).toContain("stopped (SIGTERM) by --stop");
+      expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM by --stop" });
+      expect(dstate().stopRequest).toBeNull();
+    },
+    scaledWait(60_000),
+  );
 
   it.each([
     ["throw", "uncaught exception"],
@@ -375,30 +392,38 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
     60_000,
   );
 
-  it("one whose lock is removed ends, saying it lost it", async () => {
-    const { pid, exited } = await start();
-    rmSync(lock);
-    expect(await exited).toBe(1);
-    expect(logText()).toContain("stopped (lost its lock (the lock file is gone))");
-    expect(dstate().stopped).toMatchObject({ pid, why: "lost its lock (the lock file is gone)" });
-  }, 60_000);
+  it(
+    "one whose lock is removed ends, saying it lost it",
+    async () => {
+      const { pid, exited } = await start();
+      rmSync(lock);
+      expect(await exited).toBe(1);
+      expect(logText()).toContain("stopped (lost its lock (the lock file is gone))");
+      expect(dstate().stopped).toMatchObject({ pid, why: "lost its lock (the lock file is gone)" });
+    },
+    scaledWait(60_000),
+  );
 
-  it("a SIGKILLed one leaves its lock and no mark: status reads dead", async () => {
-    const { child, pid, exited } = await start();
-    child.kill("SIGKILL");
-    expect(await exited).toBe("SIGKILL");
-    expect(dstate().stopped).toBeNull();
-    expect(logText()).not.toMatch(/stopped \(/);
-    expect(status()).toMatch(new RegExp(`^DISPATCHER: dead \\(pid ${pid} gone; .*no clean stop\\)`));
-    // A mark of another pid is no mark of this one's.
-    writeFileSync(
-      files().state,
-      JSON.stringify({ stopped: { pid: pid + 1, stoppedAt: new Date().toISOString(), why: "SIGTERM" } }),
-    );
-    expect(status()).toMatch(/^DISPATCHER: dead /);
-    rmSync(lock);
-    expect(status()).toMatch(/^DISPATCHER: stopped \(SIGTERM, \d+s ago\)/);
-  }, 60_000);
+  it(
+    "a SIGKILLed one leaves its lock and no mark: status reads dead",
+    async () => {
+      const { child, pid, exited } = await start();
+      child.kill("SIGKILL");
+      expect(await exited).toBe("SIGKILL");
+      expect(dstate().stopped).toBeNull();
+      expect(logText()).not.toMatch(/stopped \(/);
+      expect(status()).toMatch(new RegExp(`^DISPATCHER: dead \\(pid ${pid} gone; .*no clean stop\\)`));
+      // A mark of another pid is no mark of this one's.
+      writeFileSync(
+        files().state,
+        JSON.stringify({ stopped: { pid: pid + 1, stoppedAt: new Date().toISOString(), why: "SIGTERM" } }),
+      );
+      expect(status()).toMatch(/^DISPATCHER: dead /);
+      rmSync(lock);
+      expect(status()).toMatch(/^DISPATCHER: stopped \(SIGTERM, \d+s ago\)/);
+    },
+    scaledWait(60_000),
+  );
 });
 
 // How two dispatchers outlived the file (RISA-1075): a preload that hung the node
@@ -409,28 +434,32 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
   let left = null;
   const HANG = `if (process.argv[1]?.endsWith("/backlog/backlog.mjs")) setInterval(() => {}, 1000);\n`;
 
-  it("a dispatcher blocked on a hung child outlives a TERM", async () => {
-    const pre = join(root, "hang.mjs");
-    writeFileSync(pre, HANG);
-    const d = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
-      cwd: main,
-      env: { ...env, NODE_OPTIONS: `--import ${pre}` },
-      stdio: "ignore",
-    });
-    const pid = /** @type {number} */ (d.pid);
-    const end = Date.now() + 20_000;
-    /** @type {{ pid: number } | undefined} */
-    let child;
-    while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog/backlog.mjs")))) {
-      if (Date.now() > end) throw new Error("the dispatcher never ran its backlog");
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    left = { pid, child: child.pid };
-    process.kill(pid, "SIGTERM");
-    await new Promise((r) => setTimeout(r, 1_000));
-    expect(alive(pid)).toBe(true);
-    // Left running, as a test that failed here would leave it.
-  }, 60_000);
+  it(
+    "a dispatcher blocked on a hung child outlives a TERM",
+    async () => {
+      const pre = join(root, "hang.mjs");
+      writeFileSync(pre, HANG);
+      const d = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
+        cwd: main,
+        env: { ...env, NODE_OPTIONS: `--import ${pre}` },
+        stdio: "ignore",
+      });
+      const pid = /** @type {number} */ (d.pid);
+      const end = Date.now() + 20_000;
+      /** @type {{ pid: number } | undefined} */
+      let child;
+      while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog/backlog.mjs")))) {
+        if (Date.now() > end) throw new Error("the dispatcher never ran its backlog");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      left = { pid, child: child.pid };
+      process.kill(pid, "SIGTERM");
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect(alive(pid)).toBe(true);
+      // Left running, as a test that failed here would leave it.
+    },
+    scaledWait(60_000),
+  );
 
   it("the cleanup after it ended the dispatcher and its child", () => {
     expect(left).not.toBeNull();

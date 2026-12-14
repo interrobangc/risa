@@ -23,6 +23,7 @@ import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
@@ -43,7 +44,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   vi.stubEnv("RISA_SESSIONS_DIR", "");
   vi.stubEnv("RISA_INBOX_STORE", join(root, "clones"));
-}, 120_000);
+}, scaledWait(120_000));
 afterEach(() => {
   delete storeHooks.beforeLink;
 });

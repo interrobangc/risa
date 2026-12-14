@@ -220,7 +220,7 @@ beforeAll(() => {
   // RISA-1633's two runs each on a worktree of their own, sharing nothing with hotfix-trim's cases.
   for (const name of ["ends", "stays"])
     git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
-}, 60_000);
+});
 afterAll(() => {
   killTabs();
   removeTemp(root);

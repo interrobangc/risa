@@ -42,7 +42,7 @@ let live = "";
 let dropHub = async () => {};
 beforeAll(async () => {
   ({ url: live, drop: dropHub } = await freshHub(join(root, "hub")));
-}, 60_000);
+});
 afterAll(async () => {
   await dropHub();
   removeTemp(root);
