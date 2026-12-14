@@ -10,8 +10,11 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const LIB = new URL("./lib.sh", import.meta.url).pathname;
 
-/** Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none). */
-function wait(next, one) {
+/**
+ * Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none);
+ * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
+ */
+function wait(next, one, { unread, env: more = {} } = {}) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
@@ -21,20 +24,20 @@ function wait(next, one) {
     clock=1000 i=0
     date() { echo "$clock"; }
     sleep() { clock=$((clock + $1)); }
-    load() { echo "${loads}" > "$RISA_LOAD_FILE"; }
+    load() { ${unread ? `if ((i >= ${unread})); then echo "not a load" > "$RISA_LOAD_FILE"; return; fi;` : ""} echo "${loads}" > "$RISA_LOAD_FILE"; }
     tick() { i=$((i + 1)); load; }
     load
     load_wait_tick=tick load_gate_wait "the check's tests"
-    echo "waited=$load_waited gated=$load_gated"
+    echo "waited=$load_waited gated=$load_gated end=$load_end"
   `;
   const r = runGroup("bash", ["-c", script], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...env, TMPDIR: dir, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30" },
+    env: { ...env, TMPDIR: dir, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...more },
   });
   expect(r.status).toBe(0);
-  const [, waited, gated] = r.stdout.match(/waited=(\d+) gated=(\S*)/) ?? [];
-  return { out: r.stdout, waited: Number(waited), gated };
+  const [, waited, gated, end] = r.stdout.match(/waited=(\d+) gated=(\S*) end=(.*)/) ?? [];
+  return { out: r.stdout, waited: Number(waited), gated, end };
 }
 
 describe("load_gate_wait's trend rule", () => {
@@ -49,12 +52,16 @@ describe("load_gate_wait's trend rule", () => {
     expect(r.out).toContain(
       "The load is rising (5-minute load 78, 1-minute 83, on 4 polls in a row; over 30)",
     );
+    // The loads at its end and the polls it counted, logged for a later look (RISA-3935).
+    expect(r.end).toBe("78 83 4");
+    expect(r.out).toContain("At its end: 5-minute load 78, 1-minute 83; 4 rising polls in a row.");
   });
 
   it("with no 1-minute load, a rising load ends the wait at the trend window", () => {
     const r = wait((i) => `48 + 10 * ${i}`, null);
     expect(r.gated).toBe("trend");
     expect(r.waited).toBe(150);
+    expect(r.end).toBe("148 unread 0");
     expect(r.out).toContain("isn't falling");
   });
 
@@ -67,6 +74,8 @@ describe("load_gate_wait's trend rule", () => {
     expect(r.gated).toBe("");
     expect(r.waited).toBe(210);
     expect(r.out).toContain("The load dropped to 30 ");
+    expect(r.end).toBe("30 20 0");
+    expect(r.out).toContain("At its end: 5-minute load 30, 1-minute 20; 0 rising polls in a row.");
   });
 
   it("keeps waiting on a falling 5-minute load whatever the 1-minute one lags at", () => {
@@ -78,5 +87,26 @@ describe("load_gate_wait's trend rule", () => {
     );
     expect(r.gated).toBe("");
     expect(r.waited).toBe(210);
+  });
+
+  it("logs a 5-minute load unread at a wait's end as unread, and waits as long (RISA-3935)", () => {
+    // Busy and falling, then no load in the file from poll 2 until the bounded wait gives up.
+    const r = wait(
+      (i) => `100 - ${i}`,
+      (i) => `90 - ${i}`,
+      { unread: 2, env: { RISA_LOAD_WAIT: "60" } },
+    );
+    expect(r.gated).toBe("");
+    expect(r.waited).toBe(60);
+    expect(r.out).toContain("Gave up waiting for the load after 60s (still 99, over 30)");
+    expect(r.end).toBe("unread unread 0");
+  });
+
+  it("logs nothing when the load was never busy", () => {
+    const r = wait(
+      () => "10",
+      () => "9",
+    );
+    expect(r).toMatchObject({ waited: 0, gated: "", end: "" });
   });
 });

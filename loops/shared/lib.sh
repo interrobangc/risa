@@ -1468,18 +1468,23 @@ load_gate() {
 # window alone judges. Four: over 40 sampled minutes (2026-12-14) it ended 18 of the 23
 # simulated waits the window ended, 58 s sooner on average, and 1 of 55 whose load
 # dropped; five ended 3 of the 23, three cut 2 of the 55.
+#
+# Each line ending a wait ends with the loads then and the rising polls it counted
+# (load_end_read; RISA-3935), so a later look can check the rule against real waits:
+# load_end is "<5-minute> <1-minute> <rising polls>" (`unread` for a load it lacks),
+# empty when nothing was waited.
 LOAD_RISING_POLLS=4
-load_waited=0 load_gated=""
+load_waited=0 load_gated="" load_end="" load_end_say=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
   local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 pl=""
-  load_waited=0 load_gated=""
+  load_waited=0 load_gated="" load_end="" load_end_say=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   [[ $trend =~ ^[0-9]+$ && $trend -gt 0 ]] || trend=150
   t0=$(date +%s)
   while read -r state l thr _c <<< "$(load_gate)"; [[ $state == busy || ($state == unread && -n $said) ]]; do
-    # An unread poll keeps the last busy reading for the messages.
+    # An unread poll keeps the last busy reading for the messages, not for load_end.
     if [[ $state == busy ]]; then bl=$l bthr=$thr; else l=$bl thr=$bthr; fi
     now=$(date +%s)
     load_waited=$((now - t0))
@@ -1488,7 +1493,8 @@ load_gate_wait() {
       said=1
     fi
     if ((load_waited >= max)); then
-      echo "Gave up waiting for the load after ${load_waited}s (still $l, over $thr): starting $what anyway."
+      load_end_read "$state" "$l" "$rising"
+      echo "Gave up waiting for the load after ${load_waited}s (still $l, over $thr): starting $what anyway. $load_end_say"
       return 0
     fi
     if [[ $state == busy ]]; then
@@ -1500,7 +1506,8 @@ load_gate_wait() {
       fi
       pl=$l
       if ((rising >= LOAD_RISING_POLLS)); then
-        echo "The load is rising (5-minute load $l, 1-minute $m1, on $rising polls in a row; over $thr) after ${load_waited}s: starting $what now."
+        load_end_read busy "$l" "$rising"
+        echo "The load is rising (5-minute load $l, 1-minute $m1, on $rising polls in a row; over $thr) after ${load_waited}s: starting $what now. $load_end_say"
         load_gated=trend
         return 0
       fi
@@ -1508,7 +1515,8 @@ load_gate_wait() {
         w0=$now wl=$l
       elif ((now - w0 >= trend)); then
         if ! load_lt "$l" "$wl" || { [[ -n $m1 ]] && ! load_lt "$m1" "$l"; }; then
-          echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND)."
+          load_end_read busy "$l" "$rising"
+          echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND). $load_end_say"
           load_gated=trend
           return 0
         fi
@@ -1522,8 +1530,21 @@ load_gate_wait() {
   # Never busy: no wait (reading the load itself can cross a second).
   [[ -n $said ]] || return 0
   load_waited=$(($(date +%s) - t0))
-  echo "The load dropped to $l (threshold $thr) after ${load_waited}s: starting $what."
+  load_end_read "$state" "$l" "$rising"
+  echo "The load dropped to $l (threshold $thr) after ${load_waited}s: starting $what. $load_end_say"
   return 0
+}
+
+# load_end_read STATE LOAD RISING: a wait's end (load_gate_wait) → load_end and its
+# words, load_end_say. The 5-minute load is LOAD unless STATE is unread or it isn't a
+# number; the 1-minute one is load_gate_1m's, read in the shell as the polls read it.
+load_end_read() {
+  local five=unread one
+  [[ $1 != unread && $2 =~ ^[0-9]+([.][0-9]+)?$ ]] && five=$2
+  one=$(load_gate_1m)
+  one=${one:-unread}
+  load_end="$five $one $3"
+  load_end_say="At its end: 5-minute load $five, 1-minute $one; $3 rising polls in a row."
 }
 
 # check_gate: a check's load gate, where check-hook.sh calls it (after its static
@@ -1536,7 +1557,8 @@ load_gate_wait() {
 # writes the seconds waited to the check state's
 # `load-wait`: check-run.sh hears it as output and leaves it out of its budget, its
 # silence limit and its seconds, logging it as the load waited; a start the trend
-# rule made (load_gated) goes to the state's `load-gated`, logged too. Once: the lane goes.
+# rule made (load_gated) goes to the state's `load-gated`, and a wait's end loads and
+# rising polls (load_end) to its `load-end`, logged too. Once: the lane goes.
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-}
   local expect=${RISA_LOAD_CHECK_EXPECT:-} short=${RISA_LOAD_CHECK_SHORT:-}
@@ -1551,6 +1573,8 @@ check_gate() {
   check_gate_beat
   # Why it started (load_gated: trend, RISA-3314), for check-run.sh's log.
   [[ -z ${RISA_CHECK_STATE:-} || -z $load_gated ]] || echo "$load_gated" > "$RISA_CHECK_STATE/load-gated"
+  # The loads at the wait's end and its rising polls (load_end, RISA-3935), logged too.
+  [[ -z ${RISA_CHECK_STATE:-} || -z $load_end ]] || echo "$load_end" > "$RISA_CHECK_STATE/load-end"
   return 0
 }
 check_gate_beat() { [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$load_waited" > "$RISA_CHECK_STATE/load-wait"; }
