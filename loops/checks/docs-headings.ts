@@ -31,6 +31,7 @@ const DOCS = "loops/docs";
 /** Each generic role doc's pinned last heading (a fold-in must not move it). */
 export const LAST_HEADINGS = {
   "backlog.md": "## Deciding what's next",
+  "coordinator.md": "## Its limits",
   "hotfix.md": "# Hotfix handbook",
   "hub.md": "## Moving the hub",
   "inbox.md": "## Research notes",
