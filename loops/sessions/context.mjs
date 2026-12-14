@@ -1465,11 +1465,13 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
 }
 
 /** The guards a PreToolUse call runs through, by tool: the guard's file, its name in a failure line, and the input it reads. */
-const GUARDS = /** @type {Record<string, { file: string, name: string, field: string }>} */ ({
-  Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
-  Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-  Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-});
+const GUARDS =
+  /** @type {Record<string, { file: string, name: string, field: string, args?: string[] }>} */ ({
+    Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
+    Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+    Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+    Read: { file: "machine-file-guard.ts", name: "machine file guard", field: "file_path", args: ["read"] },
+  });
 
 /** The guard a subagent's Bash call runs through after the kill guard (RISA-2669). */
 const SUBAGENT_GUARD = {
@@ -1481,9 +1483,18 @@ const SUBAGENT_GUARD = {
 /** The guard every Bash call runs through after the kill guard: a command that waits on stdin, which a session's shell never closes (RISA-3452). */
 const STDIN_GUARD = { file: "stdin-guard.ts", name: "stdin guard", field: "command" };
 
+/** The guard every Bash call runs through after the stdin guard: a command that prints ~/.risa/machine.json whole, the hub's password with it (RISA-3937). */
+const MACHINE_GUARD = {
+  file: "machine-file-guard.ts",
+  name: "machine file guard",
+  field: "command",
+  args: ["bash"],
+};
+
 /**
  * A PreToolUse call a guard refuses: a Bash command that kills by pattern (kill-guard.ts,
- * RISA-2850) or waits on stdin (stdin-guard.ts, RISA-3452), a subagent's Bash `message` send, which goes out as its orchestrator
+ * RISA-2850), waits on stdin (stdin-guard.ts, RISA-3452) or prints the machine config whole
+ * (machine-file-guard.ts, RISA-3937, a Read of it too), a subagent's Bash `message` send, which goes out as its orchestrator
  * (subagent-message-guard.ts, RISA-2669: only a call whose input has `agent_id`, never
  * the session's own nor a headless slice's), or an Agent or Task prompt the agent can't
  * get as meant, a `$(…)` or a placeholder (agent-prompt-guard.ts, RISA-1619). The hook's
@@ -1502,7 +1513,7 @@ function guardDenial(raw) {
     const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
-    guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD];
+    guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD, MACHINE_GUARD];
     if (guard === GUARDS.Bash && claudeInput(input)?.agent) guards.push(SUBAGENT_GUARD);
   } catch {
     // fallback: not this hook's payload: nothing to guard
@@ -1524,9 +1535,12 @@ function guardDenial(raw) {
 }
 
 /** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
-function runGuard(/** @type {{ file: string, name: string }} */ guard, /** @type {string} */ text) {
+function runGuard(
+  /** @type {{ file: string, name: string, args?: string[] }} */ guard,
+  /** @type {string} */ text,
+) {
   try {
-    const args = guard === SUBAGENT_GUARD ? [toolCmd.prd] : [];
+    const args = guard === SUBAGENT_GUARD ? [toolCmd.prd] : (guard.args ?? []);
     return execFileSync(process.execPath, [join(HERE, guard.file), ...args], {
       input: text,
       encoding: "utf8",
