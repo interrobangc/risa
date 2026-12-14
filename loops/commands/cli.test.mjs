@@ -14,6 +14,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { startLines } from "../test-support/start-lines.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
@@ -180,26 +181,30 @@ const logOf = (/** @type {string} */ log) =>
   existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
 
 describe("the front door's pass starts", () => {
-  it("every pass entry, under each spelling, with and without a route handed in, starts as its route says", () => {
-    const f = fixture();
-    /** @type {{ want: string, args: string[] }[]} */
-    const runs = [];
-    for (const r of PASS)
-      for (const word of [r.name, ...r.spellings]) {
-        const want = startLines(r, word, ARGS);
-        runs.push({ want, args: [word, ...ARGS] });
-        runs.push({ want, args: ["--route", recordOf(r), word, ...ARGS] });
-      }
-    const results = runAll(
-      f,
-      runs.map((r) => r.args),
-    );
-    runs.forEach((run, i) => {
-      const want = run.want;
-      expect(results[i].status, `${run.args.join(" ")}: ${results[i].err}`).toBe(0);
-      expect(results[i].out, run.args.join(" ")).toBe(want);
-    });
-  }, 120_000);
+  it(
+    "every pass entry, under each spelling, with and without a route handed in, starts as its route says",
+    () => {
+      const f = fixture();
+      /** @type {{ want: string, args: string[] }[]} */
+      const runs = [];
+      for (const r of PASS)
+        for (const word of [r.name, ...r.spellings]) {
+          const want = startLines(r, word, ARGS);
+          runs.push({ want, args: [word, ...ARGS] });
+          runs.push({ want, args: ["--route", recordOf(r), word, ...ARGS] });
+        }
+      const results = runAll(
+        f,
+        runs.map((r) => r.args),
+      );
+      runs.forEach((run, i) => {
+        const want = run.want;
+        expect(results[i].status, `${run.args.join(" ")}: ${results[i].err}`).toBe(0);
+        expect(results[i].out, run.args.join(" ")).toBe(want);
+      });
+    },
+    scaledWait(120_000),
+  );
 
   it("replaces its own process: the command has the front door's process id", () => {
     const f = fixture();

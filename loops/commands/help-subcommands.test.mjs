@@ -14,6 +14,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { BARE_WORD, commandUsage, shortList, usage } from "./usage.ts";
 
@@ -175,43 +176,51 @@ describe("--help after a subcommand prints its lines", () => {
       expect(list).toContainEqual(named);
   });
 
-  it(`each pair, alone and with an argument, starting nothing: ${list.map((p) => p.join(" ")).join(", ")}`, () => {
-    const f = fixture();
-    const runs = list.flatMap(([cmd, sub]) => [
-      [cmd, sub, "--help"],
-      [cmd, sub, "x1", "--help"],
-    ]);
-    runs.push(["job", "start", "-h"], ["prompt", "skeptic", "ask", "--help"]);
-    for (const res of runAll(f, runs)) {
-      const what = res.args.join(" ");
-      expect(res.status, `${what}: ${res.err}`).toBe(0);
-      expect(res.out, what).toBe(commandUsage(NAMES, res.args[0], res.args[1]));
-      const opens = res.out.split("\n").filter((l) => /^ {2,4}\S/.test(l));
-      expect(opens.length, what).toBeGreaterThan(0);
-      for (const l of opens) {
-        const [cmd, sub = ""] = l.trim().split(/[ \t]+/);
-        expect([cmd, sub.split("|").includes(res.args[1])], `${what}: only the pair's lines`).toEqual([
-          res.args[0],
-          true,
-        ]);
+  it(
+    `each pair, alone and with an argument, starting nothing: ${list.map((p) => p.join(" ")).join(", ")}`,
+    () => {
+      const f = fixture();
+      const runs = list.flatMap(([cmd, sub]) => [
+        [cmd, sub, "--help"],
+        [cmd, sub, "x1", "--help"],
+      ]);
+      runs.push(["job", "start", "-h"], ["prompt", "skeptic", "ask", "--help"]);
+      for (const res of runAll(f, runs)) {
+        const what = res.args.join(" ");
+        expect(res.status, `${what}: ${res.err}`).toBe(0);
+        expect(res.out, what).toBe(commandUsage(NAMES, res.args[0], res.args[1]));
+        const opens = res.out.split("\n").filter((l) => /^ {2,4}\S/.test(l));
+        expect(opens.length, what).toBeGreaterThan(0);
+        for (const l of opens) {
+          const [cmd, sub = ""] = l.trim().split(/[ \t]+/);
+          expect([cmd, sub.split("|").includes(res.args[1])], `${what}: only the pair's lines`).toEqual([
+            res.args[0],
+            true,
+          ]);
+        }
       }
-    }
-    expect(logOf(f)).toEqual([]);
-  }, 120_000);
+      expect(logOf(f)).toEqual([]);
+    },
+    scaledWait(120_000),
+  );
 
-  it("only the pair's lines; a word with none prints the command's; `--` before --help runs it", () => {
-    const f = fixture();
-    const [start, rank, run] = runAll(f, [
-      ["job", "start", "--help"],
-      ["fleet", "rank", "--help"],
-      ["job", "run", "--", "echo", "--help"],
-    ]);
-    expect(start.status, start.err).toBe(0);
-    expect(start.out).toMatch(/^ {2,4}job start /);
-    expect(start.out).not.toMatch(/job list/);
-    expect(rank.status, rank.err).toBe(0);
-    expect(rank.out).toBe(commandUsage(NAMES, "fleet"));
-    expect(run.out).toBe("");
-    expect(logOf(f)).toEqual(["started loops/dispatch/job.mjs"]);
-  }, 60_000);
+  it(
+    "only the pair's lines; a word with none prints the command's; `--` before --help runs it",
+    () => {
+      const f = fixture();
+      const [start, rank, run] = runAll(f, [
+        ["job", "start", "--help"],
+        ["fleet", "rank", "--help"],
+        ["job", "run", "--", "echo", "--help"],
+      ]);
+      expect(start.status, start.err).toBe(0);
+      expect(start.out).toMatch(/^ {2,4}job start /);
+      expect(start.out).not.toMatch(/job list/);
+      expect(rank.status, rank.err).toBe(0);
+      expect(rank.out).toBe(commandUsage(NAMES, "fleet"));
+      expect(run.out).toBe("");
+      expect(logOf(f)).toEqual(["started loops/dispatch/job.mjs"]);
+    },
+    scaledWait(60_000),
+  );
 });

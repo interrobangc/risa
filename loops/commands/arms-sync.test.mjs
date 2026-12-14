@@ -30,6 +30,7 @@ import { BRANCH as STORE_BRANCH, storeFor } from "../../backlog/inbox-store.mjs"
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { ROOT, copyBacklog, reachable, underDir } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
@@ -660,25 +661,29 @@ async function runAll(/** @type {SyncCase[]} */ cases) {
 }
 
 describe("what sync does", () => {
-  it("each case does what it should; the full merge, the same through both doors", async () => {
-    const { seen, differ } = await runAll(SYNC);
-    expect(differ).toEqual([]);
-    SYNC.forEach((c, i) => {
-      const w = c.want;
-      const s = seen[i];
-      const at = `${c.name}: `;
-      expect(s.code, `${at}exit code (stderr: ${s.err})`).toBe(w.code);
-      expect(s.head, `${at}the branch`).toEqual(w.head);
-      expect(s.status, `${at}the worktree's status`).toEqual(w.status ?? []);
-      if (w.plan !== undefined) expect(s.plan, `${at}the worktree's plan`).toBe(w.plan);
-      if (w.store !== undefined) expect(s.store, `${at}the store's plan`).toBe(w.store);
-      if (w.changelog !== undefined) expect(s.changelog, `${at}the changelog`).toBe(w.changelog);
-      for (const n of w.named ?? []) expect(s.out, `${at}names ${n}`).toContain(n);
-      for (const n of w.unnamed ?? []) expect(s.out, `${at}doesn't name ${n}`).not.toContain(n);
-      if (w.unguarded !== undefined)
-        expect(s.out.includes("hooks.migrationsBehind"), `${at}says no hooks.migrationsBehind`).toBe(
-          w.unguarded,
-        );
-    });
-  }, 120_000);
+  it(
+    "each case does what it should; the full merge, the same through both doors",
+    async () => {
+      const { seen, differ } = await runAll(SYNC);
+      expect(differ).toEqual([]);
+      SYNC.forEach((c, i) => {
+        const w = c.want;
+        const s = seen[i];
+        const at = `${c.name}: `;
+        expect(s.code, `${at}exit code (stderr: ${s.err})`).toBe(w.code);
+        expect(s.head, `${at}the branch`).toEqual(w.head);
+        expect(s.status, `${at}the worktree's status`).toEqual(w.status ?? []);
+        if (w.plan !== undefined) expect(s.plan, `${at}the worktree's plan`).toBe(w.plan);
+        if (w.store !== undefined) expect(s.store, `${at}the store's plan`).toBe(w.store);
+        if (w.changelog !== undefined) expect(s.changelog, `${at}the changelog`).toBe(w.changelog);
+        for (const n of w.named ?? []) expect(s.out, `${at}names ${n}`).toContain(n);
+        for (const n of w.unnamed ?? []) expect(s.out, `${at}doesn't name ${n}`).not.toContain(n);
+        if (w.unguarded !== undefined)
+          expect(s.out.includes("hooks.migrationsBehind"), `${at}says no hooks.migrationsBehind`).toBe(
+            w.unguarded,
+          );
+      });
+    },
+    scaledWait(120_000),
+  );
 });

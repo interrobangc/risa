@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -335,22 +336,30 @@ async function differences(/** @type {Case[]} */ cases) {
 }
 
 describe("the TypeScript copies of the bash library's rules", () => {
-  it("answer as the bash functions do, case by case", async () => {
-    expect(await differences(CASES)).toEqual([]);
-  }, 150_000);
+  it(
+    "answer as the bash functions do, case by case",
+    async () => {
+      expect(await differences(CASES)).toEqual([]);
+    },
+    scaledWait(150_000),
+  );
 
-  it("fail the comparison on a deliberate difference in the bash copy", async () => {
-    const c = /** @type {Case} */ (
-      CASES.find((k) => k.name === "a topic branch, its row standing, the machine config listed")
-    );
-    const rule = '?.flags?.includes("standing") ? 0 : 1)';
-    const { ts, sh } = await answers(c, (f) => {
-      const lib = join(f.repo, "loops/shared/lib.sh");
-      const text = readFileSync(lib, "utf8");
-      expect(text).toContain(rule);
-      writeFileSync(lib, text.replace(rule, '?.flags?.includes("standing") ? 1 : 0)'));
-    });
-    expect(ts.out).toContain("arg --standing");
-    expect(JSON.stringify(ts)).not.toBe(JSON.stringify(sh));
-  }, 60_000);
+  it(
+    "fail the comparison on a deliberate difference in the bash copy",
+    async () => {
+      const c = /** @type {Case} */ (
+        CASES.find((k) => k.name === "a topic branch, its row standing, the machine config listed")
+      );
+      const rule = '?.flags?.includes("standing") ? 0 : 1)';
+      const { ts, sh } = await answers(c, (f) => {
+        const lib = join(f.repo, "loops/shared/lib.sh");
+        const text = readFileSync(lib, "utf8");
+        expect(text).toContain(rule);
+        writeFileSync(lib, text.replace(rule, '?.flags?.includes("standing") ? 1 : 0)'));
+      });
+      expect(ts.out).toContain("arg --standing");
+      expect(JSON.stringify(ts)).not.toBe(JSON.stringify(sh));
+    },
+    scaledWait(60_000),
+  );
 });

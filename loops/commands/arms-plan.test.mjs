@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE, git, installed, launches, runs } from "../test-support/arms-record.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
@@ -539,12 +540,16 @@ function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
 }
 
 describe("what plan and inbox start", () => {
-  it("each case starts what it should; one of each command, the same through both doors", async () => {
-    const cases = [...PLAN.map(stubbed), ...INBOX.map(stubbed)];
-    const { seen, differ } = await runs(
-      cases.map((c, i) => /** @type {[string, Case]} */ ([i < PLAN.length ? "plan" : "inbox", c])),
-    );
-    expect(differ).toEqual([]);
-    cases.forEach((c, i) => check(c, seen[i]));
-  }, 150_000);
+  it(
+    "each case starts what it should; one of each command, the same through both doors",
+    async () => {
+      const cases = [...PLAN.map(stubbed), ...INBOX.map(stubbed)];
+      const { seen, differ } = await runs(
+        cases.map((c, i) => /** @type {[string, Case]} */ ([i < PLAN.length ? "plan" : "inbox", c])),
+      );
+      expect(differ).toEqual([]);
+      cases.forEach((c, i) => check(c, seen[i]));
+    },
+    scaledWait(150_000),
+  );
 });
