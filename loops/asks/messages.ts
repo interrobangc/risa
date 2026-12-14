@@ -13,7 +13,7 @@
 // `deliveredAt` and `doneAt`; done files are pruned 5 days after `doneAt`. A hub-borne one
 // (direct-messaging) also keeps `hubId` and `verified`, and `readSent` once its done mark is
 // on the hub as read (unsentReads, markReadSent: the pickup pushes them). A watch
-// (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
+// (message.ts waitForMessages) also stamps `shownTo`, the sessions (record name and
 // start) it has printed the message to: a later session is shown an undone one again.
 // Each stamp counts up `shown` and is a claim (stampListed, RISA-2424): of readers that
 // listed a message at one stamp, only one stamps and prints it.
@@ -33,14 +33,14 @@
 // The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
 // (backlogMailbox, and `sessionMailbox(main, "backlog")`), is apart from the project
 // mailbox: a `message --to backlog` files there, and while a backlog session is live, a send to the own project from
-// the live coordinator (message.mjs send) and a wait's wake the backlog session declared
+// the live coordinator (message.ts send) and a wait's wake the backlog session declared
 // (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
 //
 // A report message (isReport: its text opens `Report (<kind>) from `, as report.ts
 // reportMessage writes it) is left to the tender (agent-roles-tender) while both a
 // coordinator and a tender are live and it is under REPORT_MIN minutes old (leftToTender):
-// the mailbox's listing and `messages --wait` (message.mjs) leave it out, marking it
+// the mailbox's listing and `messages --wait` (message.ts) leave it out, marking it
 // neither delivered nor done; past the window it is the coordinator's. Its age is from
 // `sentAt`, the time createMessage stamps or, for a report from another machine, the
 // sender's clock: one picked up late may so be the coordinator's at once. One owner at a
@@ -55,7 +55,7 @@
 // folder path (movedBox). listMessages, markDelivered, markShown and markDone go there with
 // the records, returns and refusals of the files; a hub that can't serve is HubDown, never an
 // empty list. createMessage is refused there: a message for a mailbox of this machine goes
-// through the hub (message.mjs deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
+// through the hub (message.ts deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
 // timer its hub call (mayHold), never an answer about a message. The session hook keeps a cursor
 // beside it, `.seen/<session>.json` (mailDue, dealtWith), and asks the hub only for mail past it;

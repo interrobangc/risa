@@ -35,7 +35,7 @@ import {
   verifyConsole,
 } from "./messages.ts";
 import { age } from "./asks.ts";
-import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
+import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -355,7 +355,7 @@ describe("console messages", () => {
     for (const input of [JSON.stringify({ ...VECTOR, to: "in box" }), "{ not json", ""]) {
       const r = spawnSync(
         process.execPath,
-        [join(HERE, "message.mjs"), "message", "--console", "--main", root],
+        [join(HERE, "message.ts"), "message", "--console", "--main", root],
         {
           input,
           encoding: "utf8",

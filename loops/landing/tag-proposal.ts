@@ -45,7 +45,7 @@
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
 //                         (coordinator-live.ts coordinatorLiveIn) one message to the project's own
-//                         mailbox (message.mjs deliverLocal, store id
+//                         mailbox (message.ts deliverLocal, store id
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
@@ -92,7 +92,7 @@ import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
-import { deliverLocal } from "../asks/message.mjs";
+import { deliverLocal } from "../asks/message.ts";
 import { ownMailbox } from "../asks/messages.ts";
 import { itemsBetween } from "./releases.ts";
 import {

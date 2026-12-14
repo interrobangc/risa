@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { tell } from "../dispatch/job-watch.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
 import { pickup, watchLockOf } from "./message-pickup.ts";
-import { consoleTo, send } from "./message.mjs";
+import { consoleTo, send } from "./message.ts";
 import {
   ON_HUB,
   backlogMailbox,

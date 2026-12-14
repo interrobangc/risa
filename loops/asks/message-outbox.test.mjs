@@ -1,4 +1,4 @@
-// The outbox (loops/asks/outbox.ts) and a send through the hub (loops/asks/message.mjs send with
+// The outbox (loops/asks/outbox.ts) and a send through the hub (loops/asks/message.ts send with
 // `messages` in the store's marker): a temp bare repo standing in for the inbox store, a
 // sender project with `inbox`, a hub (freshHub: a test Postgres database, else a `pglite:`
 // folder) reached through hubCall's child, and
@@ -28,14 +28,14 @@ import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
-import { consoleTo, send, sendResult } from "./message.mjs";
+import { consoleTo, send, sendResult } from "./message.ts";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.ts";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {

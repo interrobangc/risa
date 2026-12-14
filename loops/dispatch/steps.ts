@@ -46,7 +46,7 @@ import {
 import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { send } from "../asks/message.mjs";
+import { send } from "../asks/message.ts";
 import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
@@ -649,10 +649,10 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
   }
 }
 
-/** Sends TEXT to this project's own mailbox (message.mjs send), the one the coordinator reads. */
+/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads. */
 export type Tell = (text: string) => void;
 
-/** The default Tell: message.mjs's send to the own project, from the dispatcher, under P.main's config. */
+/** The default Tell: message.ts's send to the own project, from the dispatcher, under P.main's config. */
 export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
   return (text) => {
     const file = env.RISA_CONFIG || configIn(p.main);

@@ -11,8 +11,8 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTEXT = join(HERE, "..", "sessions", "context.ts");
-/** The front of `message` and `messages` (asks/message.mjs). */
-export const CLI = join(HERE, "..", "asks", "message.mjs");
+/** The front of `message` and `messages` (asks/message.ts). */
+export const CLI = join(HERE, "..", "asks", "message.ts");
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).

@@ -22,7 +22,7 @@
 // message couldn't send), liveToldAt (when the coordinator was told a refused
 // request's session came up after all) }; a file without the last five reads as
 // before. A request from the coordinator (`from` coordinator) that is refused or
-// fails is also told to its mailbox (coordinatorText, through message.mjs's send:
+// fails is also told to its mailbox (coordinatorText, through message.ts's send:
 // the dispatcher's steps), since it reads no board notice (RISA-2230). Ids are r1, r2, … and never reused: the high-water mark is
 // notices.ts's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is

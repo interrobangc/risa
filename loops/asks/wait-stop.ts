@@ -1,6 +1,6 @@
 // `risa messages --stop [--orphans]` (RISA-2745; RISA-2838, RISA-3318): stops stray
 // `messages --wait` processes by their own command line, never by a pgrep match, which also
-// takes every claude session whose role prompt holds the words. message.mjs runs this module
+// takes every claude session whose role prompt holds the words. message.ts runs this module
 // in a process of its own, as it runs mailbox-move.ts.
 //
 // Without --orphans it stops the caller session's own waits: those whose environment's
@@ -30,7 +30,7 @@ export type StopFacts = {
 };
 
 /** A wait's command line, from its start: never a substring of a longer line (a claude prompt, a shell). */
-const WAIT = /^\S*node\s+\S*\/loops\/(?:asks\/)?message\.mjs\s+messages\s(?:.*\s)?--wait\b/;
+const WAIT = /^\S*node\s+\S*\/loops\/(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b/;
 
 /** The rows of ROWS that are `messages --wait` processes. */
 export const waitProcesses = (rows: PsRow[]): PsRow[] => rows.filter((r) => WAIT.test(r.command.trimStart()));

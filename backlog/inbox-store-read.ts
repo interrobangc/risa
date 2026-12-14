@@ -490,7 +490,7 @@ export function readsOf(clone: Clone) {
     },
     /**
      * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls
-     * (the tip, the texts, the listing): a send's facts (message.mjs gather, RISA-2598).
+     * (the tip, the texts, the listing): a send's facts (message.ts gather, RISA-2598).
      */
     view(
       files: string[],

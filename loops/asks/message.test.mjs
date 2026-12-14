@@ -1,4 +1,4 @@
-// Sending, listing and waiting (message.mjs): routeFor, pure, over made-up facts; then
+// Sending, listing and waiting (message.ts): routeFor, pure, over made-up facts; then
 // the CLI on a temp bare repo standing in for the inbox store, whose marker puts messages
 // on the hub, and a temp machine config whose repos each read that store. The hub is
 // unreachable, so a send is observed as its signed envelope queued in the machine's outbox
@@ -13,7 +13,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
+import { consoleTarget, namelessTest, routeFor } from "./message.ts";
 import {
   MAX_TEXT,
   backlogMailbox,
@@ -54,7 +54,7 @@ const must = (cmd, args) => {
 };
 
 const HERE = new URL(".", import.meta.url).pathname;
-const CLI = join(HERE, "message.mjs");
+const CLI = join(HERE, "message.ts");
 // Nothing listens on port 1.
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // N as a number of its own, never digits inside a word or a temp path (RISA-3642).

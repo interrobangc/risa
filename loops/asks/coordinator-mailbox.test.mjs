@@ -1,5 +1,5 @@
 // A live coordinator is the mailbox's one reader (agent-roles slice 7): the context hook
-// (context.ts runHook's messages) and `messages --wait` (message.mjs) leave a waiting
+// (context.ts runHook's messages) and `messages --wait` (message.ts) leave a waiting
 // message to the coordinator while its record is live, and take it as today when it is
 // dead. Each run is a child (runGroup) on a temp main checkout, mailbox and sessions
 // folder; the live coordinator is a sleeping child under a record that started with it.
