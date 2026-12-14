@@ -6,9 +6,9 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
-import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
-import { live as liveWait } from "./job-watch-rules.mjs";
+import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
+import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.ts";
+import { live as liveWait } from "./job-watch-rules.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
@@ -21,9 +21,9 @@ import {
   withTickMemo,
   workItemsLeft,
 } from "../landing/landed.ts";
-import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
-import { readGoes, waveMinOf } from "./wave-min.mjs";
-import { readLoadGate } from "./load-gate.mjs";
+import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
+import { readGoes, waveMinOf } from "./wave-min.ts";
+import { readLoadGate } from "./load-gate.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
@@ -45,9 +45,9 @@ import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.t
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
-import type { UrgentItem } from "./urgent-hotfix.mjs";
-import type { PickSession } from "./dispatch-pick.mjs";
-import type { Drain } from "./drain-core.mjs";
+import type { UrgentItem } from "./urgent-hotfix.ts";
+import type { PickSession } from "./dispatch-pick.ts";
+import type { Drain } from "./drain-core.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -310,7 +310,7 @@ export type TickItem = { id: string; status: string; prd?: string; notes?: strin
 
 /**
  * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
- * claim, urgent-hotfix.mjs), and its done ones whose notes hold a claim, with them (the hotfix's
+ * claim, urgent-hotfix.ts), and its done ones whose notes hold a claim, with them (the hotfix's
  * worktree keeps its lane until `risa rm`, RISA-1746), from ITEMS (the tick's one backlog read, RISA-3725), when ROWS has
  * its row and it isn't done; else undefined (the pick reads the row's waiting ids then), as when
  * the backlog's items weren't read. Pure.
@@ -445,7 +445,7 @@ export function gather(
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
-  // The landed guard's candidates (dispatch-pick.mjs, rule 8): a planned row, or a prd/ worktree's topic.
+  // The landed guard's candidates (dispatch-pick.ts, rule 8): a planned row, or a prd/ worktree's topic.
   const candidates = new Set([
     ...rows
       .filter(
@@ -563,7 +563,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
 }
 
 /**
- * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.mjs
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */
@@ -606,6 +606,6 @@ function startingUnrecorded(sessions: string, recorded: Set<string>) {
     .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
-/** This machine's name, as home.mjs machineName has it (home.mjs is not loaded here). */
+/** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */
 export const machineOf = (env: NodeJS.ProcessEnv) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";

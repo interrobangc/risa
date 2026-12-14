@@ -629,7 +629,7 @@ describe("the workers part", () => {
         ageSeconds: 60,
         command: "node /h/loops/commands/cli.ts --route r check --quick x",
       },
-      { pid: 103, ppid: 102, ageSeconds: 59, command: "node /h/loops/dispatch/job.mjs run --label x" },
+      { pid: 103, ppid: 102, ageSeconds: 59, command: "node /h/loops/dispatch/job.ts run --label x" },
     ];
     expect(prdCommands(table, new Map([[100, "prd-topic"]]))).toEqual([
       { session: "prd-topic", pid: 102, args: "check --quick x", ageSeconds: 60 },

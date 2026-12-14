@@ -1,7 +1,7 @@
 // The machine record (fleet-placement, RISA-1194): what each machine says it can run, so
 // placement and the user both see the fleet's room. One inbox-store file a machine,
-// `<machine>.machine.json` (`<machine>` home.mjs's machineName), written only by that
-// machine's inbox keeper's dispatcher (home.mjs inboxKeeper). The store module
+// `<machine>.machine.json` (`<machine>` home.ts's machineName), written only by that
+// machine's inbox keeper's dispatcher (home.ts inboxKeeper). The store module
 // (backlog/inbox-store.mjs) does every git step.
 //
 // machineRecordOf (pure) builds it from the facts the tick gathered:
@@ -13,7 +13,7 @@
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the managed
 // orchestrator (`prd`) session records with a live pid across every configured repo
 // (runningLanes). Each account's numbers are its merged usage reading (usage.mjs
-// mergeReadings); `stalled`, whether a stall holds. `projects`, dispatch/ready.mjs readyAll's
+// mergeReadings); `stalled`, whether a stall holds. `projects`, dispatch/ready.ts readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -38,6 +38,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 import { processProbe, readRecords, recordLive } from "../sessions/sessions.ts";
+import type { ProcessState } from "../sessions/sessions.ts";
+import type { Machine } from "../config/machine.ts";
 
 /** The record's format version. */
 export const MACHINE_V = 1;
@@ -57,44 +59,61 @@ const RECORD_KIND = "machine";
 
 /** A record that can't be read: not JSON, not an object, or another version. */
 export class MachineRecordError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "MachineRecordError";
   }
 }
 
-/** The store file of machine NAME's record. @param {string} name */
-export const machineFileFor = (name) => `${name}${SUFFIX}`;
+/** The store file of machine NAME's record. */
+export const machineFileFor = (name: string) => `${name}${SUFFIX}`;
 
-const iso = (/** @type {number | null | undefined} */ t) =>
+const iso = (t: number | null | undefined) =>
   typeof t === "number" && Number.isFinite(t) ? new Date(t).toISOString() : null;
 
-/**
- * @typedef {{ v: 1, machine: string, at: string,
- *   load: { five: number | null, cores: number, busy: boolean },
- *   lanes: { cap: number | null, running: number },
- *   accounts: { name: string, fiveHour: number | null, sevenDay: number | null,
- *     resetsAt: string | null, stalled: boolean }[],
- *   tags: string[], projects: { project: string, ready: boolean, why: string[] }[] }} MachineRecord
- */
+export type MachineRecord = {
+  v: 1;
+  machine: string;
+  at: string;
+  load: { five: number | null; cores: number; busy: boolean };
+  lanes: { cap: number | null; running: number };
+  accounts: {
+    name: string;
+    fiveHour: number | null;
+    sevenDay: number | null;
+    resetsAt: string | null;
+    stalled: boolean;
+  }[];
+  tags: string[];
+  projects: { project: string; ready: boolean; why: string[] }[];
+};
 
 /**
- * The record from the tick's facts. Pure.
- * @param {{ machine: string, now: number,
- *   load: { load: number | null, cores: number, busy: boolean },
- *   lanes: { cap: number | null, running: number },
- *   accounts: { name: string, usage: Record<string, any> | null }[],
- *   tags: string[], projects: { project: string, ready: boolean, why: string[] }[] }} facts
- *   load: the load gate (dispatch/load-gate.mjs readLoadGate); accounts: each account's merged reading
- *   (usage.mjs mergeReadings; null: none); projects: readyAll's readings
- * @returns {MachineRecord}
+ * The record from the tick's facts. Pure. load: the load gate (dispatch/load-gate.ts
+ * readLoadGate); accounts: each account's merged reading (usage.mjs mergeReadings; null:
+ * none); projects: readyAll's readings.
  */
-export function machineRecordOf({ machine, now, load, lanes, accounts, tags, projects }) {
+export function machineRecordOf({
+  machine,
+  now,
+  load,
+  lanes,
+  accounts,
+  tags,
+  projects,
+}: {
+  machine: string;
+  now: number;
+  load: { load: number | null; cores: number; busy: boolean };
+  lanes: { cap: number | null; running: number };
+  accounts: { name: string; usage: Record<string, any> | null }[];
+  tags: string[];
+  projects: { project: string; ready: boolean; why: string[] }[];
+}): MachineRecord {
   return {
     v: MACHINE_V,
     machine,
-    at: /** @type {string} */ (iso(now)),
+    at: iso(now) as string,
     load: {
       five: typeof load.load === "number" ? Math.round(load.load * 100) / 100 : null,
       cores: load.cores,
@@ -113,16 +132,14 @@ export function machineRecordOf({ machine, now, load, lanes, accounts, tags, pro
   };
 }
 
-/** The record's file text. Pure. @param {MachineRecord} r */
-export const machineText = (r) => `${JSON.stringify(r, null, 2)}\n`;
+/** The record's file text. Pure. */
+export const machineText = (r: MachineRecord) => `${JSON.stringify(r, null, 2)}\n`;
 
 /**
  * A record file's object. Throws a MachineRecordError naming FILE when it isn't JSON,
  * isn't one object, or carries a `v` this release doesn't read.
- * @param {string} text @param {string} file
- * @returns {MachineRecord}
  */
-export function parseMachineRecord(text, file) {
+export function parseMachineRecord(text: string, file: string): MachineRecord {
   let raw;
   try {
     raw = JSON.parse(text);
@@ -138,21 +155,23 @@ export function parseMachineRecord(text, file) {
   return raw;
 }
 
-/** The record's hash but `at`. Pure. @param {MachineRecord} r */
-export const machineHash = (r) => {
+/** The record's hash but `at`. Pure. */
+export const machineHash = (r: MachineRecord) => {
   const { at: _at, ...rest } = r;
   return createHash("sha256").update(JSON.stringify(rest)).digest("hex");
 };
 
-/** @typedef {{ at?: number, hash?: string }} MachineState the dispatcher's state's `machine` */
+/** The dispatcher's state's `machine`. */
+export type MachineState = { at?: number; hash?: string };
 
 /**
- * Whether a write is due, and why. Pure.
- * @param {MachineState | undefined} state the last write's time and hash
- * @param {MachineRecord} record @param {number} now
- * @returns {"changed" | "heartbeat" | null}
+ * Whether a write is due, and why. Pure. STATE: the last write's time and hash.
  */
-export function machineDue(state, record, now) {
+export function machineDue(
+  state: MachineState | undefined,
+  record: MachineRecord,
+  now: number,
+): "changed" | "heartbeat" | null {
   const since = typeof state?.at === "number" ? now - state.at : Infinity;
   if (machineHash(record) !== state?.hash && since >= CHANGED_MS) return "changed";
   if (since >= HEARTBEAT_MS) return "heartbeat";
@@ -162,16 +181,9 @@ export function machineDue(state, record, now) {
 /**
  * One tick's machine step: builds the record only when a write may be due by time, and
  * writes it through the store when one is. Returns the lines and the next state (a dry
- * run, a store failure and no write: the state as it was).
- * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null,
- *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, machine: string,
- *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean,
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void,
- *   mirror?: boolean }} opts
- *   hub, env, log: the hub call, its env and the hub's log line (hub-records.ts), defaulted;
- *   mirror: before the cutover, put the row on a configured hub too (mirrorLines)
- * @returns {{ lines: string[], state: MachineState }}
+ * run, a store failure and no write: the state as it was). hub, env, log: the hub call, its
+ * env and the hub's log line (hub-records.ts), defaulted; mirror: before the cutover, put
+ * the row on a configured hub too (mirrorLines).
  */
 export function machineStep({
   store,
@@ -184,7 +196,26 @@ export function machineStep({
   env,
   log,
   mirror = false,
-}) {
+}: {
+  store: {
+    write: (
+      file: string,
+      edit: (t: string | null) => string | null,
+      message: string,
+      opts?: { log?: (l: string) => void },
+    ) => string | null;
+    read?: (file: string, opts?: { fetch?: boolean }) => string | null;
+  };
+  machine: string;
+  state?: MachineState;
+  build: () => MachineRecord;
+  now: number;
+  dryRun?: boolean;
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+  mirror?: boolean;
+}): { lines: string[]; state: MachineState } {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < CHANGED_MS) return { lines: [], state };
   const record = build();
@@ -223,35 +254,44 @@ export function machineStep({
 }
 
 /** The hub options given, without the ones left unset (hub-records.ts defaults them). */
-const hubOpts = (/** @type {Record<string, any>} */ o) =>
+const hubOpts = (o: Record<string, any>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
  * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
  * over STALE_MS old, without a readable `at`, or that doesn't parse is left out.
- * @param {{ store: { names: (o?: { fetch?: boolean }) => string[],
- *   read: (file: string, o?: { fetch?: boolean }) => string | null }, now: number,
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
- * @returns {Record<string, MachineRecord>}
  */
-export function machinesNow({ store, now, hub, env, log }) {
+export function machinesNow({
+  store,
+  now,
+  hub,
+  env,
+  log,
+}: {
+  store: {
+    names: (o?: { fetch?: boolean }) => string[];
+    read: (file: string, o?: { fetch?: boolean }) => string | null;
+  };
+  now: number;
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+}): Record<string, MachineRecord> {
   const listed = listRecords({
     store,
     markerKind: MARKER_KIND,
     kind: RECORD_KIND,
     ...hubOpts({ hub, env, log }),
   });
-  /** @type {{ file: string, text: string | null }[]} */
-  const texts =
+  const texts: { file: string; text: string | null }[] =
     "rows" in listed
       ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
       : store
           .names({ fetch: false })
           .filter((n) => n.endsWith(SUFFIX))
           .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
-  /** @type {Record<string, MachineRecord>} */
-  const out = {};
+  const out: Record<string, MachineRecord> = {};
   for (const { file, text } of texts) {
     if (text === null) continue;
     let r;
@@ -272,14 +312,20 @@ export function machinesNow({ store, now, hub, env, log }) {
  * The running orchestrator lanes on this machine: managed `prd` session records with a
  * live pid, over every repo the machine config lists (each one's `.loops/.sessions`); a headless
  * session the daemon moved counts (sessions.ts recordLive, RISA-3355). PROC stands in for ps (tests).
- * @param {import("../config/machine.ts").Machine | null} machine
- * @param {{ records?: (dir: string) => { name: string, record: any }[],
- *   proc?: (pid: number) => { startedMs: number } | null, now?: number }} [probes]
- * @returns {number}
  */
-export function runningLanes(machine, { records = readRecords, proc, now = Date.now() } = {}) {
-  /** @type {(pid: number, at: number) => import("../sessions/sessions.ts").ProcessState} */
-  const probe = proc
+export function runningLanes(
+  machine: Machine | null,
+  {
+    records = readRecords,
+    proc,
+    now = Date.now(),
+  }: {
+    records?: (dir: string) => { name: string; record: any }[];
+    proc?: (pid: number) => { startedMs: number } | null;
+    now?: number;
+  } = {},
+): number {
+  const probe: (pid: number, at: number) => ProcessState = proc
     ? (pid) => {
         const p = proc(pid);
         return p ? { state: "running", proc: p } : { state: "gone" };

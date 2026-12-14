@@ -1,7 +1,7 @@
 # The fleet brief
 
 What the fleet brief's writer is told: each part of the prompt that the fleet brief module
-(`loops/fleet/fleet-brief.mjs`'s `briefPrompt`) builds is a fragment here (prompt-text.ts
+(`loops/fleet/fleet-brief.ts`'s `briefPrompt`) builds is a fragment here (prompt-text.ts
 documents the marks). Code fills in the data (the digests, the records, the previous brief),
 picks how much of it to cut to fit, and joins the parts in order with the blank lines between
 them. What stands between two parts is never printed.
@@ -186,7 +186,7 @@ The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the pr
 - the data past {{max}} bytes: the prompt ends here
 {{/fragment}}
 
-The backlog prompt's fleet rules (`loops/fleet/fleet.mjs`'s `promptLines`); `cmd` is the tool's command.
+The backlog prompt's fleet rules (`loops/fleet/fleet.ts`'s `promptLines`); `cmd` is the tool's command.
 
 {{fragment rules}}
 - **The fleet** (every project's digest in the inbox store): for a question about another project or about priorities across projects, read `{{cmd}} fleet brief` first (it writes a new one only when something changed), then `{{cmd}} fleet` for the live state. Never rank on a stale digest without saying so.

@@ -1,4 +1,4 @@
-// ready.mjs: a project's readiness on this machine. A fictional project ("harbor")
+// ready.ts: a project's readiness on this machine. A fictional project ("harbor")
 // whose main checkout tracks a temp bare origin; the machine config lists it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { readinessOf, readyAll, readyCli } from "./ready.mjs";
+import { readinessOf, readyAll, readyCli } from "./ready.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-describe("ready.mjs, a project's readiness here", () => {
+describe("ready.ts, a project's readiness here", () => {
   /** @type {string} */ let t;
   /** @type {string} */ let main;
   /** @type {Record<string, string | undefined>} */ let env;
@@ -157,12 +157,12 @@ describe("ready.mjs, a project's readiness here", () => {
     expect(readyCli(["nowhere"], { env }).code).toBe(2);
   });
 
-  // The command: `risa fleet ready` is fleet.mjs's `ready` verb, which wins over a
+  // The command: `risa fleet ready` is fleet.ts's `ready` verb, which wins over a
   // project named "ready" as the other verbs do.
   const fleet = (/** @type {string[]} */ args) =>
     spawnSync(
       "node",
-      [fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url)), ...args, "--main", main],
+      [fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url)), ...args, "--main", main],
       {
         encoding: "utf8",
         env,

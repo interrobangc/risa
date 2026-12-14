@@ -191,7 +191,7 @@ export function namedJobIds(wave: any) {
 
 /**
  * Records IDS as TOPIC's named jobs, `<lander dir>/<topic>.jobs`, one a line: the job tick's
- * prune keeps them while the topic's marker is there (job-tick.mjs oldJobFiles). A failed
+ * prune keeps them while the topic's marker is there (job-tick.ts oldJobFiles). A failed
  * write is no fault of the read.
  */
 function nameJobs(
@@ -365,7 +365,7 @@ function rotatingAt(rec: any, file: string) {
 
 /**
  * Whether wake ID's side session still runs: the record `risa job agent` writes
- * (`side-<id>.json`, loops/dispatch/job-agent.mjs) read live by the sessions module, its pid
+ * (`side-<id>.json`, loops/dispatch/job-agent.ts) read live by the sessions module, its pid
  * and start time (RISA-2172; a reused pid is no live wake, RISA-3880; an unknown read is live).
  */
 function sideLiveOf(deps: Deps, id: string) {

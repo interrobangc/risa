@@ -51,7 +51,7 @@ import {
 import { factsPaths } from "./asks.ts";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
-import { homeOf } from "../fleet/home.mjs";
+import { homeOf } from "../fleet/home.ts";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";

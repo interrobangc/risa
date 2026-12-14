@@ -1,4 +1,4 @@
-// Asks through the store (fleet-asks.mjs, RISA-1159): the answers file's codec and its
+// Asks through the store (fleet-asks.ts, RISA-1159): the answers file's codec and its
 // refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
 // (mac-b) and the home's step on another (mac-a), against a temp bare repo standing in
 // for the inbox store and a temp asks folder; and the tick's call with a stand-in home and
@@ -22,8 +22,8 @@ import {
   byText,
   parseAnswers,
   renderAnswers,
-} from "./fleet-asks.mjs";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+} from "./fleet-asks.ts";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -204,7 +204,7 @@ describe("the answers codec", () => {
 
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("../asks/ask.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-asks-"));
 afterAll(() => removeTemp(root));
@@ -429,7 +429,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
 describe("the tick's answers step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: AWAY names the project's home elsewhere. */
+  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
   const homeOf = ({ away = false } = {}) => ({
     homeTick: () => ({
       name: "fictional",

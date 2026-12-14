@@ -42,7 +42,7 @@ describe("realWatcher", () => {
 describe("the tick keeps the watcher alive", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: AWAY names the project's home elsewhere, UNKNOWN leaves it unknown. */
+  /** A stand-in home.ts: AWAY names the project's home elsewhere, UNKNOWN leaves it unknown. */
   const homeOf = ({ away = false, unknown = false } = {}) => ({
     homeTick: () => ({
       name: "fictional",

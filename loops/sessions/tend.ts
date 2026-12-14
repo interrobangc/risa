@@ -63,7 +63,7 @@
 //   - nudge (RISA-1493): with a coordinator live, the oldest message left undone in the
 //     mailbox past UNDONE_MIN minutes (key `undone:<message id>`), not yet marked: `line` is
 //     the SendMessage text for the coordinator, naming the message. Once per message id: the
-//     tender marks it nudged. None with no coordinator live (dispatch/keep-alive.mjs reopens a dead one).
+//     tender marks it nudged. None with no coordinator live (dispatch/keep-alive.ts reopens a dead one).
 //   - file (agent-roles-tender): one per report the tender owns (key `report:<message id>`),
 //     its `text` the report's: `line` is `messages --done <id>`, run once it is filed. No mark:
 //     it goes when the message is done, or when its window ends (then it is the coordinator's).
@@ -109,7 +109,7 @@ import {
 } from "../asks/messages.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { storeNameOf } from "../fleet/peers.mjs";
+import { storeNameOf } from "../fleet/peers.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";

@@ -1436,12 +1436,12 @@ trunk_unquarantined() {
 
 # Machine-wide leases (browser checks, check) live in lease.sh.
 
-# The load gate (dispatch/load-gate.mjs decides; busy is the 5-minute load over
+# The load gate (dispatch/load-gate.ts decides; busy is the 5-minute load over
 # RISA_LOAD_BUSY, default twice the cores). load_gate → "<busy|ok|off|unread>
 # <load> <threshold> <cores>"; a missing or failing script reads as unread (not busy).
 load_gate() {
   local s out
-  s="$loops_lib_dir/dispatch/load-gate.mjs"
+  s="$loops_lib_dir/dispatch/load-gate.ts"
   out=$([[ -f $s ]] && node "$s" 2>/dev/null || true)
   echo "${out:-unread - - -}"
 }
@@ -1550,7 +1550,7 @@ load_end_read() {
 # check_gate: a check's load gate, where check-hook.sh calls it (after its static
 # step, before its tests; RISA-3445). check-run.sh hands its lane in RISA_CHECK_GATE
 # (full or light; unset: no gate, as for a queued take, RISA-2611) and the check's
-# test-file list in RISA_CHECK_GATE_LIST (load-gate.mjs's RISA_LOAD_CHECK_LIST,
+# test-file list in RISA_CHECK_GATE_LIST (load-gate.ts's RISA_LOAD_CHECK_LIST,
 # RISA-2714), and its expected seconds in RISA_LOAD_CHECK_EXPECT with lease.sh's short
 # bound in RISA_LOAD_CHECK_SHORT (the gate's when the table gives none, RISA-3322),
 # dropped here so the tests' own checks don't see them. Each poll, and its end,

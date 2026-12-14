@@ -113,7 +113,7 @@ export const cacheDir = (env: NodeJS.ProcessEnv = process.env) => {
   return join(home, MACHINE_DIR);
 };
 
-/** This machine's name, as home.mjs machineName gives it. */
+/** This machine's name, as home.ts machineName gives it. */
 export const thisMachine = (env: NodeJS.ProcessEnv = process.env) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
 

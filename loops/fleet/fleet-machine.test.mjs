@@ -1,4 +1,4 @@
-// The machine record (fleet-machine.mjs): machine.json's `lanes` and `tags`, the builder,
+// The machine record (fleet-machine.ts): machine.json's `lanes` and `tags`, the builder,
 // the due rule, the step against a temp bare repo standing in for the inbox store, the
 // reader, the running lanes over temp session folders, and the tick's call with a stand-in
 // home and fleet module. All machines, projects and accounts are fictional.
@@ -19,7 +19,7 @@ import {
   machinesNow,
   parseMachineRecord,
   runningLanes,
-} from "./fleet-machine.mjs";
+} from "./fleet-machine.ts";
 import {
   MachineConfigError,
   MAX_LANES,
@@ -336,7 +336,7 @@ describe("runningLanes", () => {
 describe("the tick's machine step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: KEEPS says this repo is the inbox keeper. */
+  /** A stand-in home.ts: KEEPS says this repo is the inbox keeper. */
   const homeOf = (/** @type {boolean} */ keeps) => ({
     homeTick: () => ({
       name: "fictional",

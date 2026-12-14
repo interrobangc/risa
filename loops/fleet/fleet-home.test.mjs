@@ -1,8 +1,8 @@
-// The home's claims and offers (fleet-claims.mjs homeStep and laneStep, fleet-digest.mjs's
+// The home's claims and offers (fleet-claims.ts homeStep and laneStep, fleet-digest.ts's
 // offer, RISA-1194) as unit cases: the claim and the store's edits are injected fakes, the
 // pick the real one. All projects, machines, accounts and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { pick } from "../dispatch/dispatch-pick.mjs";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import {
   RENEW_MS,
   applyClaims,
@@ -12,8 +12,8 @@ import {
   laneStep,
   needsOf,
   parseClaims,
-} from "./fleet-claims.mjs";
-import { URGENT_MS, digestDue, digestHashes, digestOf } from "./fleet-digest.mjs";
+} from "./fleet-claims.ts";
+import { URGENT_MS, digestDue, digestHashes, digestOf } from "./fleet-digest.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);

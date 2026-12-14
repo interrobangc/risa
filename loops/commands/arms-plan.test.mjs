@@ -4,7 +4,7 @@
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.ts (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
-// what it was given. home.mjs and machine.ts are the real ones (the front door imports the
+// what it was given. home.ts and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
 // config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
 // the exit code, the session started (session.sh run here, open-session.sh given its command, or
@@ -102,10 +102,10 @@ const PLANNER = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
 console.log(env.STUB_PLANNER ?? "fable");
 `);
 
-/** The stubs over TOOL's loops/, with home.mjs, the inbox store and what they import. */
+/** The stubs over TOOL's loops/, with home.ts, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
-  copyLoops(tool, { roots: ["loops/fleet/home.mjs", "loops/commands/commands.ts"], extra: [] });
-  copyBacklog(tool, { roots: ["loops/fleet/home.mjs"], cli: false });
+  copyLoops(tool, { roots: ["loops/fleet/home.ts", "loops/commands/commands.ts"], extra: [] });
+  copyBacklog(tool, { roots: ["loops/fleet/home.ts"], cli: false });
   const put = (/** @type {string} */ rel, /** @type {string} */ text) => {
     mkdirSync(join(tool, "loops", rel, ".."), { recursive: true });
     writeFileSync(join(tool, "loops", rel), text, { mode: 0o755 });

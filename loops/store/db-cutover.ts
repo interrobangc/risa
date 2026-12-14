@@ -39,19 +39,19 @@
 // leftover `*.messages.json` queues) in one commit, after the checks its own comment names;
 // the exit code as cutover's.
 //
-// Each run names the other machines with a live record (fleet-machine.mjs machinesNow):
+// Each run names the other machines with a live record (fleet-machine.ts machinesNow):
 // their dispatchers must be stopped first. The hub is reached directly (connect, OPS): this
 // module is the command, not a caller.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REMOVE, StoreError } from "../../backlog/inbox-store.mjs";
-import { digestsNow } from "../fleet/fleet-budget.mjs";
-import type { Claims } from "../fleet/fleet-claims.mjs";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.mjs";
-import { parseAnswers } from "../fleet/fleet-asks.mjs";
-import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.mjs";
-import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/fleet-machine.mjs";
-import { ANSWERS_SUFFIX } from "../fleet/fleet.mjs";
+import { digestsNow } from "../fleet/fleet-budget.ts";
+import type { Claims } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
+import { parseAnswers } from "../fleet/fleet-asks.ts";
+import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.ts";
+import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/fleet-machine.ts";
+import { ANSWERS_SUFFIX } from "../fleet/fleet.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.ts";

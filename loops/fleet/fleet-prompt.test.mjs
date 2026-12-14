@@ -1,4 +1,4 @@
-// The backlog prompt's fleet block (fleet.mjs prompt-lines, RISA-794): two throwaway
+// The backlog prompt's fleet block (fleet.ts prompt-lines, RISA-794): two throwaway
 // repos of fictional projects (bakery and orchard) on one temp machine config and a temp
 // bare repo standing in for the inbox store, holding both digests, a ledger and ranks
 // for bakery. Each renders `prompt.sh backlog` from the store's last fetched copy; with
@@ -9,7 +9,7 @@ import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   LEDGER_FILE,
   RANKS_FILE,
@@ -19,7 +19,7 @@ import {
   renderLedger,
   renderRanks,
   setRank,
-} from "./fleet-records.mjs";
+} from "./fleet-records.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -150,7 +150,7 @@ const render = (/** @type {string} */ main, /** @type {Record<string, string>} *
 };
 /** MAIN's render with the block's command stubbed to print nothing. */
 const stubbed = (/** @type {string} */ main, /** @type {Record<string, string>} */ extra = {}) => {
-  const file = join(main, "loops/fleet/fleet.mjs");
+  const file = join(main, "loops/fleet/fleet.ts");
   const real = readFileSync(file, "utf8");
   writeFileSync(file, "");
   try {

@@ -52,7 +52,7 @@
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched, unless
-// the last fetched copy sends it to the hub: sendFacts, RISA-2598), the machine config's peers (peers.mjs's with a checkout here, each by its store name, with
+// the last fetched copy sends it to the hub: sendFacts, RISA-2598), the machine config's peers (peers.ts's with a checkout here, each by its store name, with
 // whether its main checkout has a backlog session record), this checkout's own (its
 // main, whether it has a backlog session record) and the store's project names. A
 // local send writes the peer's main checkout's mailbox, never RISA_MESSAGES_DIR (which
@@ -179,8 +179,8 @@ import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
-import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
+import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
 import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
@@ -216,7 +216,7 @@ import type { NewMessage, Who } from "./messages.ts";
 import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
-import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
+import { repoPeers, storeNameOf } from "../fleet/peers.ts";
 import {
   SESSION_NAME_RULE,
   liveState,
@@ -668,7 +668,7 @@ function toBacklog(main: string, env: Env): boolean {
 
 /**
  * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
- * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (dispatch/job.mjs
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (dispatch/job.ts
  * callerOwner: a side session the backlog session started, or one of its jobs), or it is
  * a backlog task session (its record in SESSIONS of kind backlog with role task, the
  * session a `session request task` opens).

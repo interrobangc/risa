@@ -25,7 +25,7 @@ import {
   rotationGate,
   runsPrdCommand,
 } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -506,7 +506,7 @@ const homeOf = (/** @type {string | null} */ blocked) => ({
 /** The temp repo's dispatcher, imported once (beforeAll): a tick in this process. */
 let dispatcher;
 /**
- * One tick in this process, with HOME standing in for home.mjs; its lines. A child
+ * One tick in this process, with HOME standing in for home.ts; its lines. A child
  * tick costs seconds (RISA-3644), past the test's limit under load in a few.
  */
 const tickHere = (/** @type {any} */ home = homeOf(null)) => {
@@ -569,7 +569,7 @@ describe("the tick", () => {
       RISA_CONTEXT_NUDGE_MIN: "",
       RISA_CONTEXT_WATCH: "",
       RISA_KEEP_SESSIONS: "off",
-      // The drain (drain-core.mjs): off, and never the machine's own readings or landings.
+      // The drain (drain-core.ts): off, and never the machine's own readings or landings.
       RISA_USAGE_WATCH: "off",
       RISA_USAGE_DIR: "",
       RISA_LANDING_DIR: "",

@@ -16,7 +16,7 @@
 // - STEPS: { claims, messages, digests, machines, answers, facts, dump } (a key for each of
 //   db-cutover.ts KINDS, then ALWAYS), each async (ctx) => { ok, line }:
 //   claims: for each checkout the machine config names with an inbox store, the topics it
-//     runs here (fleet-claims.mjs runningHere over its worktrees, dispatch.mjs worktreesOf,
+//     runs here (fleet-claims.ts runningHere over its worktrees, dispatch.mjs worktreesOf,
 //     and its PRD rows, `backlog prd list --json`) are claimed into the scratch database
 //     through laneStep as the dispatcher's re-claim does (hub-ops.ts OPS claims.edit); then
 //     every running claim of this machine in the live hub's claims.list whose topic
@@ -51,9 +51,9 @@ import { dumpsDir, dumpsOf, isHubHost, realRun, stampOf } from "./db-dump.ts";
 import type { Run, RunResult } from "./db-dump.ts";
 import type { Machine } from "../config/machine.ts";
 import { worktreesOf } from "../dispatch.mjs";
-import { laneStep, runningHere } from "../fleet/fleet-claims.mjs";
-import { targetOf } from "../fleet/fleet-digest.mjs";
-import { machineName } from "../fleet/home.mjs";
+import { laneStep, runningHere } from "../fleet/fleet-claims.ts";
+import { targetOf } from "../fleet/fleet-digest.ts";
+import { machineName } from "../fleet/home.ts";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, parseMarker } from "./live-backend.ts";

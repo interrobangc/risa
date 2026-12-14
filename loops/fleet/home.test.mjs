@@ -1,4 +1,4 @@
-// Home machines (home.mjs): the claims in the inbox store's homes.json, `risa home`,
+// Home machines (home.ts): the claims in the inbox store's homes.json, `risa home`,
 // the dispatcher's home gate, and the front door's inbox hop to the inbox keeper. A temp bare
 // repo stands in for the private store; two machines are two names by env
 // (RISA_MACHINE_NAME), each with its own clones (RISA_INBOX_STORE). The dispatcher runs
@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.mjs";
+import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -255,7 +255,7 @@ describe("the dispatcher's home gate", () => {
   // within the refetch window, then the ticks past it.
   it("after another machine takes the project, a tick within the refetch still starts from its own copy", () => {
     setClock(T0 + 30);
-    const took = spawnSync("node", [join(tool, "loops/fleet/home.mjs"), "take", "first"], {
+    const took = spawnSync("node", [join(tool, "loops/fleet/home.ts"), "take", "first"], {
       cwd: root,
       encoding: "utf8",
       env: machine("mac-b"),
@@ -304,7 +304,7 @@ describe("the dispatcher's home gate", () => {
   });
 
   it("`home` lists the claims, this machine's marked", () => {
-    const r = spawnSync("node", [join(tool, "loops/fleet/home.mjs")], {
+    const r = spawnSync("node", [join(tool, "loops/fleet/home.ts")], {
       cwd: root,
       encoding: "utf8",
       env: machine("mac-b"),
@@ -312,7 +312,7 @@ describe("the dispatcher's home gate", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^first\tmac-b\t\S+Z\t\(this machine\)$/m);
     expect(r.stdout).toMatch(/^inbox\tmac-a\t\S+Z$/m);
-    const bad = spawnSync("node", [join(tool, "loops/fleet/home.mjs"), "take", "nope"], {
+    const bad = spawnSync("node", [join(tool, "loops/fleet/home.ts"), "take", "nope"], {
       cwd: root,
       encoding: "utf8",
       env: machine("mac-b"),
@@ -369,7 +369,7 @@ describe("the dispatcher's home gate", () => {
     expect(onTick.lines.join("\n")).toContain("home: claimed spare for mac-d");
     expect(homes().spare.machine).toBe("mac-d");
     // A take by the work-on machine finds no claim in the way.
-    const took = spawnSync("node", [join(tool, "loops/fleet/home.mjs"), "take", "idle"], {
+    const took = spawnSync("node", [join(tool, "loops/fleet/home.ts"), "take", "idle"], {
       cwd: root,
       encoding: "utf8",
       env: { ...machine("mac-d"), ...on },
@@ -552,7 +552,7 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
 
 describe("the front door's inbox hop to the inbox keeper", () => {
   it("names the first work-on repo with inbox, skipping one switched off", () => {
-    const r = spawnSync("node", [join(HERE, "home.mjs"), "inbox-repo"], { encoding: "utf8", env: base });
+    const r = spawnSync("node", [join(HERE, "home.ts"), "inbox-repo"], { encoding: "utf8", env: base });
     expect(r.stdout.trim()).toBe(repos.first);
   });
 

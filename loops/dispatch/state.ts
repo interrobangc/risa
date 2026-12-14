@@ -20,14 +20,14 @@ import { staleCode } from "./base.ts";
 import { pidAlive } from "./dispatch-tick.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
-import type { KeepState } from "./keep-alive.mjs";
-import type { HomeState } from "../fleet/home.mjs";
-import type { DigestState } from "../fleet/fleet-digest.mjs";
-import type { MachineState } from "../fleet/fleet-machine.mjs";
+import type { KeepState } from "./keep-alive.ts";
+import type { HomeState } from "../fleet/home.ts";
+import type { DigestState } from "../fleet/fleet-digest.ts";
+import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
-import type { SelfEnd, StandingRun } from "./dispatch-pick.mjs";
-import type { Offer } from "../fleet/fleet-claims.mjs";
+import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
+import type { Offer } from "../fleet/fleet-claims.ts";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
@@ -221,12 +221,12 @@ export type DispatchState = {
   stopRequest?: { pid: number; by: string } | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
-  // Each self-ended orchestrator's topic at its end (RISA-3188, dispatch-pick.mjs selfEndMemory).
+  // Each self-ended orchestrator's topic at its end (RISA-3188, dispatch-pick.ts selfEndMemory).
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
   // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`) → when (RISA-2257):
-  // a repeat tick sends none; dispatch-pick.mjs coordinatorTells drops a key once its cause passed.
+  // a repeat tick sends none; dispatch-pick.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
   hubDown?: boolean;
   offer?: Offer | null;
@@ -268,7 +268,7 @@ export function logEntry({ loops, log }: { loops: string; log: string }, lines: 
   );
 }
 
-/** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). */
+/** Counts one restart of TOPIC's planner in S (dispatch-pick.ts rules 2 and 6). */
 export const countRestart = (s: DispatchState, topic: string) => {
   s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
 };

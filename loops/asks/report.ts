@@ -39,11 +39,11 @@ import {
   loadConfig,
   toolCmd,
 } from "../config/config.ts";
-import { machineName } from "../fleet/home.mjs";
+import { machineName } from "../fleet/home.ts";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.ts";
 import { MessageError } from "./messages.ts";
-import { storeNameOf } from "../fleet/peers.mjs";
+import { storeNameOf } from "../fleet/peers.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { StoreError } from "../../backlog/inbox-store.mjs";
 

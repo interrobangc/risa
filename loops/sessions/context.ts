@@ -35,7 +35,7 @@
 // the notes. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
 // headless; RISA-1928) never rotates and has no urgent step: past soft it heads for its result,
 // starting no new exploring; past hard it stops and writes its result at once, its second
-// line `Job failed: …` naming the limit, so its runner fails the job (dispatch/job-agent.mjs
+// line `Job failed: …` naming the limit, so its runner fails the job (dispatch/job-agent.ts
 // failedLine). The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
 // session with none of its own). A planner (kind
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
@@ -335,10 +335,10 @@ export function sideSoftReminder(size: number, soft: number, hard: number, id: s
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). A side job never rotates: head for its result, starting no new exploring, and write your final message (its first line \`Job result: ${id}\`) once the work in hand is done. If the rest won't fit before the hard limit, end at the next natural boundary with what is done and what is left. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
-/** A side agent (job ID) past hard: stop and fail the job with a line saying so (dispatch/job-agent.mjs failedLine). */
+/** A side agent (job ID) past hard: stop and fail the job with a line saying so (dispatch/job-agent.ts failedLine). */
 export function sideReminder(size: number, hard: number, id: string) {
   // Loaded only now: the hook runs on every tool call, and this message is rare.
-  const { failedLine }: typeof import("../dispatch/job-agent.mjs") = require("../dispatch/job-agent.mjs");
+  const { failedLine }: typeof import("../dispatch/job-agent.ts") = require("../dispatch/job-agent.ts");
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
 }
 
@@ -786,14 +786,14 @@ const waitLines = (waits: any[], now: number): string[] =>
     : [];
 
 /**
- * Whether a message is a local wait's: dispatch/job-watch-rules.mjs waitMessage over the jobs
+ * Whether a message is a local wait's: dispatch/job-watch-rules.ts waitMessage over the jobs
  * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
  * waiting); a copy of the scripts without it, or a folder it can't read, has none.
  */
 function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
-  let rules: typeof import("../dispatch/job-watch-rules.mjs");
+  let rules: typeof import("../dispatch/job-watch-rules.ts");
   try {
-    rules = require("../dispatch/job-watch-rules.mjs");
+    rules = require("../dispatch/job-watch-rules.ts");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
       say("the job watch rules weren't loaded", e);

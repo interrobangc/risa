@@ -16,7 +16,7 @@ import {
   sessionDrains,
   swapActions,
   swapGraceMs,
-} from "./drain-core.mjs";
+} from "./drain-core.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { listRecords as listLandings } from "../landing/land-journal.ts";
 import { holdLifts } from "./dispatch-hold.ts";
@@ -32,7 +32,7 @@ import { endSession, headlessNames, run } from "./run.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
-import type { Drain, SwapState } from "./drain-core.mjs";
+import type { Drain, SwapState } from "./drain-core.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../config/account.ts";
@@ -108,7 +108,7 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
 
 /**
  * The account state file's `at` (account.ts), read now: null with none, or no account.ts. The
- * keep-alive compares it before an open (keep-alive.mjs keepOpenStale, RISA-2574).
+ * keep-alive compares it before an open (keep-alive.ts keepOpenStale, RISA-2574).
  */
 export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
   try {
@@ -126,7 +126,7 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
  * The automatic swap's facts and decision (account.ts autoSwapDecision): each account's
  * merged reading (through host.ts accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
- * (drain-core.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
+ * (drain-core.ts drainDecision's `backup`): the current one when a target is usable, and the one a
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
  * whose folder choice follows the current account (host.ts claudeChoiceFor), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
@@ -199,7 +199,7 @@ export function drainOf(
 }
 
 /**
- * The swap step's decision (drain-core.mjs swapActions) while the state file names a swap (ACCT,
+ * The swap step's decision (drain-core.ts swapActions) while the state file names a swap (ACCT,
  * accountsNow), from the sessions' readings and the process table (a landing under one); null
  * with no swap. Its `table`: whether the process table was read (unread, nothing is ended).
  */

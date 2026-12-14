@@ -33,10 +33,11 @@
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
 import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.ts";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { runs } from "../sessions/sessions.ts";
 import { CLAUDE } from "../config/host.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
+import type { Machine } from "../config/machine.ts";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
@@ -66,15 +67,15 @@ export const COORDINATOR_KIND = "coordinator";
  * plus the coordinator when opts.hub (a hub URL is configured: live-backend.ts hubEnv).
  */
 export const keptKinds = (
-  /** @type {Record<string, string | undefined>} */ env = process.env,
-  /** @type {{ hub?: boolean }} */ { hub = false } = {},
+  env: Record<string, string | undefined> = process.env,
+  { hub = false }: { hub?: boolean } = {},
 ) => [...KEPT_KINDS, ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]), ...(hub ? [COORDINATOR_KIND] : [])];
 /**
  * Whether a hub is configured, as live-backend.ts hubEnv reads it: RISA_HUB_URL when set (empty:
  * none), else the machine config's `hub.url`; an unreadable machine config is none. For keptKinds.
  */
-export function hubConfigured(/** @type {Record<string, string | undefined>} */ env = process.env) {
-  let machine = null;
+export function hubConfigured(env: Record<string, string | undefined> = process.env) {
+  let machine: Machine | null = null;
   try {
     if (env.RISA_HUB_URL === undefined) machine = loadMachineConfig({ env });
   } catch {
@@ -95,20 +96,37 @@ export const START_GRACE_MS = 2 * 60_000;
  * Why nothing opens with the work switch off (machine.ts's workSwitch result), or null when it is on
  * or unknown.
  */
-export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | undefined} */ work) =>
+export const workOffWhy = (work: { on: boolean; why: string } | null | undefined) =>
   work && !work.on ? `the work switch is off (${work.why}; ${WORK_VAR}=1 turns it on for one process)` : null;
 
-/**
- * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean,
- *   swapped?: number }} KeepEntry swapped: when the account swap ended it (drain-core.mjs swapActions)
- * @typedef {Record<string, KeepEntry>} KeepState
- * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null,
- *   bye?: number | string | null }} KeepSession bye: when the session signed off with `risa bye` (its record's `bye`)
- * @typedef {{ kind: string, action: "open" | "ask" | "none", why: string, deaths?: number,
- *   reset?: boolean, text?: string, options?: string[] }} KeepDecision
- */
+export type KeepEntry = {
+  deaths?: number;
+  openedAt?: number;
+  asked?: { id: string };
+  stopped?: boolean;
+  /** When the account swap ended it (drain-core.ts swapActions). */
+  swapped?: number;
+};
+export type KeepState = Record<string, KeepEntry>;
+export type KeepSession = {
+  name: string;
+  live: boolean;
+  rotating?: boolean;
+  rotatingAt?: number | string | null;
+  /** When the session signed off with `risa bye` (its record's `bye`). */
+  bye?: number | string | null;
+};
+export type KeepDecision = {
+  kind: string;
+  action: "open" | "ask" | "none";
+  why: string;
+  deaths?: number;
+  reset?: boolean;
+  text?: string;
+  options?: string[];
+};
 
-const asTime = (/** @type {number | string | null | undefined} */ t) =>
+const asTime = (t: number | string | null | undefined) =>
   typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
 
 /**
@@ -120,10 +138,10 @@ const asTime = (/** @type {number | string | null | undefined} */ t) =>
  * no PROJECT given, matches as before.
  */
 export function hasRemoteControl(
-  /** @type {string} */ args,
-  /** @type {string} */ name,
-  /** @type {string} */ claude = CLAUDE,
-  /** @type {string | null | undefined} */ project = null,
+  args: string,
+  name: string,
+  claude: string = CLAUDE,
+  project: string | null | undefined = null,
 ) {
   if (!runs(args, claude)) return false;
   const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -139,11 +157,10 @@ export function hasRemoteControl(
 }
 
 /** The Remote Control names a kept kind's session may run under: its own, and for backlog each captain's. */
-export const remoteNamesOf = (/** @type {string} */ kind) =>
-  kind === CAPTAIN_SESSION ? [kind, ...CAPTAINS] : [kind];
+export const remoteNamesOf = (kind: string) => (kind === CAPTAIN_SESSION ? [kind, ...CAPTAINS] : [kind]);
 
 /** What the keep-alive question's answer means: "open", "stop", or null (unclear). */
-export function keepAnswerAction(/** @type {string | null | undefined} */ answer) {
+export function keepAnswerAction(answer: string | null | undefined) {
   const a = String(answer ?? "")
     .trim()
     .toLowerCase();
@@ -153,19 +170,15 @@ export function keepAnswerAction(/** @type {string | null | undefined} */ answer
 }
 
 /** The state with every "stop keeping it alive" dropped: a dispatcher start begins again. */
-export function clearKeepStops(/** @type {KeepState | undefined} */ keep) {
-  /** @type {KeepState} */
-  const next = {};
+export function clearKeepStops(keep: KeepState | undefined) {
+  const next: KeepState = {};
   for (const [kind, entry] of Object.entries(keep ?? {})) if (!entry.stopped) next[kind] = entry;
   return next;
 }
 
 /**
- * One decision per kept kind.
- * @param {{ kinds?: string[], sessions?: KeepSession[], processes?: string[] | null, keep?: KeepState,
- *   held?: string | null, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string>,
- *   project?: string | null }} facts PROJECT: the config's `name`, so another project's qualified session isn't this one's
- * @returns {KeepDecision[]}
+ * One decision per kept kind. PROJECT: the config's `name`, so another project's qualified session
+ * isn't this one's.
  */
 export function keepAliveDecision({
   kinds = keptKinds(),
@@ -179,12 +192,24 @@ export function keepAliveDecision({
   unready = {},
   work = null,
   project = null,
-}) {
+}: {
+  kinds?: string[];
+  sessions?: KeepSession[];
+  processes?: string[] | null;
+  keep?: KeepState;
+  held?: string | null;
+  off?: boolean;
+  now: number;
+  work?: { on: boolean; why: string } | null;
+  claude?: string;
+  unready?: Record<string, string>;
+  project?: string | null;
+}): KeepDecision[] {
   const workOff = workOffWhy(work);
   return kinds.map((kind) => {
-    const none = (/** @type {string} */ why, reset = false) => ({
+    const none = (why: string, reset = false) => ({
       kind,
-      action: /** @type {const} */ ("none"),
+      action: "none" as const,
       why,
       ...(reset ? { reset } : {}),
     });
@@ -225,10 +250,10 @@ export function keepAliveDecision({
             : sinceOpen < QUICK_DEATH_MS
               ? (e.deaths ?? 0) + 1
               : 0;
-    if (/** @type {number} */ (deaths) >= MAX_QUICK_DEATHS)
+    if ((deaths as number) >= MAX_QUICK_DEATHS)
       return {
         kind,
-        action: /** @type {const} */ ("ask"),
+        action: "ask" as const,
         why: `${kind} died ${MAX_QUICK_DEATHS} times soon after opening`,
         deaths,
         text: `The ${kind} session died ${MAX_QUICK_DEATHS} times within ${QUICK_DEATH_MS / 60_000} minutes of opening. Open it again, or stop keeping it alive until the dispatcher next starts?`,
@@ -243,25 +268,24 @@ export function keepAliveDecision({
           : `no live ${kind} session`;
     return {
       kind,
-      action: /** @type {const} */ ("open"),
+      action: "open" as const,
       why,
       deaths,
     };
   });
 }
 
-/**
- * @typedef {{ accountAt: string | number | null | undefined }} KeepOpenFacts
- *   accountAt: the account state file's `at` (account.ts)
- */
+export type KeepOpenFacts = {
+  /** The account state file's `at` (account.ts). */
+  accountAt: string | number | null | undefined;
+};
 
 /**
  * Why a keep-alive open the tick decided must not run, or null: the account state changed after
  * the tick read its facts (TICK), as read again just before the open (NOW). A session opened then
  * could open on the account a swap just left (RISA-2574). A pause doesn't stop it (RISA-2867). Pure.
- * @param {KeepOpenFacts} tick @param {KeepOpenFacts} now
  */
-export function keepOpenStale(tick, now) {
+export function keepOpenStale(tick: KeepOpenFacts, now: KeepOpenFacts) {
   if (String(now.accountAt ?? "") !== String(tick.accountAt ?? ""))
     return "the account state changed after this tick read its facts (a swap): a later tick opens it on the current account";
   return null;

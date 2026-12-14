@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { toolCmd } from "../config/config.ts";
-import { pick } from "./dispatch-pick.mjs";
+import { pick } from "./dispatch-pick.ts";
 import {
   HERE,
   T0,
@@ -374,7 +374,7 @@ afterEach(() => {
   Object.assign(process.env, saved);
 });
 
-/** A stand-in home.mjs: the home held here. */
+/** A stand-in home.ts: the home held here. */
 const homeHere = {
   homeTick: () => ({
     name: "bakery",

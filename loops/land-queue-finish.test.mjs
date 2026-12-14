@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "./config/config.ts";
 import { fileCall } from "./landing/land-queue-file.ts";
-import { storeNameOf } from "./fleet/peers.mjs";
+import { storeNameOf } from "./fleet/peers.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {

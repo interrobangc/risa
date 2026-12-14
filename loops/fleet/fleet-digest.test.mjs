@@ -1,4 +1,4 @@
-// The digest (fleet-digest.mjs): the builder and the due rule as unit cases, the step
+// The digest (fleet-digest.ts): the builder and the due rule as unit cases, the step
 // against a temp bare repo standing in for the inbox store, and the tick's call with a
 // stand-in home and a stand-in digest module, in this process (as dispatch/dispatch-watcher.test.mjs
 // runs one). All projects, machines, items and charters are fictional.
@@ -23,12 +23,12 @@ import {
   digestText,
   parseDigest,
   statusFileFor,
-} from "./fleet-digest.mjs";
-import { basisOf } from "./fleet-brief.mjs";
-import { machineRecordOf, machineStep } from "./fleet-machine.mjs";
+} from "./fleet-digest.ts";
+import { basisOf } from "./fleet-brief.ts";
+import { machineRecordOf, machineStep } from "./fleet-machine.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { formatFleet } from "./fleet.mjs";
+import { formatFleet } from "./fleet.ts";
 import {
   env as fixtureEnv,
   main,
@@ -603,7 +603,7 @@ describe("charterOf", () => {
 describe("the tick's digest step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: AWAY names the project's home elsewhere. */
+  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
   const homeOf = ({ away = false } = {}) => ({
     homeTick: () => ({
       name: "fictional",
@@ -617,7 +617,7 @@ describe("the tick's digest step", () => {
     }),
   });
 
-  /** A stand-in fleet-digest.mjs: records each step call and runs its build. */
+  /** A stand-in fleet-digest.ts: records each step call and runs its build. */
   const fleetOf = () => {
     /** @type {any[]} */
     const calls = [];

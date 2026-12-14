@@ -22,30 +22,30 @@ export const setOnEnd = (fn: ((why: string) => void) | null) => {
 /** The end hook main set, or null before it did. */
 export const endHook = () => onEnd;
 
-/** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
-export let homeModule: typeof import("../fleet/home.mjs") | null = null;
+/** home.ts, when the project has `inbox` (main loads it); null: no homes. */
+export let homeModule: typeof import("../fleet/home.ts") | null = null;
 
-/** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
+/** fleet-digest.ts, loaded with home.ts; null: no digest. */
 export let fleetModule: FleetDigest | null = null;
 
 export type FleetDigest = Pick<
-  typeof import("../fleet/fleet-digest.mjs"),
+  typeof import("../fleet/fleet-digest.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
-> & { answersStep?: typeof import("../fleet/fleet-asks.mjs").answersStep } & Partial<
-    Pick<typeof import("../fleet/fleet-digest.mjs"), "digestBuilds">
+> & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
+    Pick<typeof import("../fleet/fleet-digest.ts"), "digestBuilds">
   > &
-  Partial<Pick<typeof import("../fleet/fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
-  Partial<Pick<typeof import("../fleet/fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-overlay.ts"), "applyRanks" | "ranksNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<
-      typeof import("../fleet/fleet-machine.mjs"),
+      typeof import("../fleet/fleet-machine.ts"),
       "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
     >
   > &
-  Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
+  Partial<Pick<typeof import("./ready.ts"), "readyAll" | "readinessOf">> &
   Partial<
     Pick<
-      typeof import("../fleet/fleet-claims.mjs"),
+      typeof import("../fleet/fleet-claims.ts"),
       | "applyClaims"
       | "claimsNow"
       | "claimIn"
@@ -58,7 +58,7 @@ export type FleetDigest = Pick<
     >
   > &
   Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">> &
-  Partial<Pick<typeof import("../fleet/fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
+  Partial<Pick<typeof import("../fleet/fleet-queue.ts"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
@@ -80,7 +80,7 @@ export function configStamp(env = process.env) {
 }
 
 /**
- * Loads home.mjs for a project whose config has `inbox`; else null, loading nothing new
+ * Loads home.ts for a project whose config has `inbox`; else null, loading nothing new
  * and dropping a module an earlier read loaded. A config that doesn't load keeps what
  * was there (a write in progress is no move) and is read again next time.
  */
@@ -101,7 +101,7 @@ export async function loadHome(env = process.env) {
   }
   homeFailTold = undefined;
   homeSeen = seen;
-  homeModule = gated ? await import("../fleet/home.mjs") : null;
+  homeModule = gated ? await import("../fleet/home.ts") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
   // the answers' module, without the answers step).
   fleetModule = gated ? await loadFleet() : null;
@@ -126,18 +126,18 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 
 /** The digest's module with the answers step beside it; null without the digest's. */
 async function loadFleet() {
-  const digest = await optionalImport(() => import("../fleet/fleet-digest.mjs"), "fleet-digest.mjs");
+  const digest = await optionalImport(() => import("../fleet/fleet-digest.ts"), "fleet-digest.ts");
   if (!digest) return null;
-  const answers = await optionalImport(() => import("../fleet/fleet-asks.mjs"), "fleet-asks.mjs");
-  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.mjs"), "fleet-overlay.mjs");
-  const budget = await optionalImport(() => import("../fleet/fleet-budget.mjs"), "fleet-budget.mjs");
-  const machine = await optionalImport(() => import("../fleet/fleet-machine.mjs"), "fleet-machine.mjs");
-  const ready = machine ? await optionalImport(() => import("./ready.mjs"), "ready.mjs") : null;
-  const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
+  const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
+  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.ts"), "fleet-overlay.ts");
+  const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
+  const machine = await optionalImport(() => import("../fleet/fleet-machine.ts"), "fleet-machine.ts");
+  const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;
+  const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
   const live = claims
     ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
     : null;
-  const queue = await optionalImport(() => import("../fleet/fleet-queue.mjs"), "fleet-queue.mjs");
+  const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),

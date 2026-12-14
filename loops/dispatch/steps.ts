@@ -8,7 +8,7 @@ import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
 import {
   STUCK_SESSION,
   backgroundSessions,
@@ -22,10 +22,10 @@ import {
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
+import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
-import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
+import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
 import { createNotice } from "../asks/notices.ts";
 import { claudeName } from "../config/host.ts";
 import {
@@ -412,7 +412,7 @@ export function stuckStep(
     // Its background commands, and its live slices' (RISA-1641, RISA-2261, RISA-2643).
     background = backgroundSessions(watched, sessions, heartbeats, table);
   }
-  // The jobs (job.mjs), each one's state read: a running one of a watched session's topic
+  // The jobs (job.ts), each one's state read: a running one of a watched session's topic
   // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
   let jobs = [] as ReturnType<typeof liveJobs>;
   if (watched.length)
@@ -669,7 +669,7 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
  * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed (a
+ * (its line says so); dispatch-pick.ts coordinatorTells drops it once its cause passed (a
  * `pin:` key, resume.ts pinStep).
  * Returns whether it sent.
  */
@@ -1076,7 +1076,7 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN>` (and --dry-run on a
  * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
  * fails is one line, never the tick's failure.
  */
@@ -1085,13 +1085,7 @@ export function jobStep(
   drain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [
-    join(HERE, "dispatch", "job.mjs"),
-    "tick",
-    "--drain",
-    drain,
-    ...(dryRun ? ["--dry-run"] : []),
-  ];
+  const args = [join(HERE, "dispatch", "job.ts"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

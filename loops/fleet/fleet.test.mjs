@@ -1,4 +1,4 @@
-// risa fleet (fleet.mjs, RISA-794): the view of every project's digest, run as its CLI
+// risa fleet (fleet.ts, RISA-794): the view of every project's digest, run as its CLI
 // against a temp bare repo standing in for the inbox store, holding two fictional
 // projects' digests written by the digest module's step. A temp machine config and temp
 // clone folders per machine; never ~/.risa. All projects, machines and items are fictional.
@@ -10,11 +10,11 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { STALE_MS, USAGE, formatFleet } from "./fleet.mjs";
-import { digestOf, digestStep } from "./fleet-digest.mjs";
+import { STALE_MS, USAGE, formatFleet } from "./fleet.ts";
+import { digestOf, digestStep } from "./fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

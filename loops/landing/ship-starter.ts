@@ -17,7 +17,7 @@
 //       coordinator ships, and a backlog session passes the ship on. No session (the user's
 //       terminal) and any other session pass as before.
 //   STARTERS   the starters `--by` knows
-import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.mjs";
+import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
 
 /** The starters `risa ship --by` knows. */
 export const STARTERS = Object.freeze(["user", "coordinator"]);

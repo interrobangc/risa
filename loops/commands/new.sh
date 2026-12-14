@@ -454,12 +454,12 @@ dir=$loops/$name
 [[ -e $dir && -z ${redo:-} ]] && { echo "$dir already exists" >&2; exit 1; }
 git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branch $base" >&2; exit 1; }
 
-# The drain (dispatch/drain-core.mjs): no new slice worktree near or past a usage limit, but while
+# The drain (dispatch/drain-core.ts): no new slice worktree near or past a usage limit, but while
 # draining the allowance's topic (dispatch --allow) still makes them. A reading
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then
   drain_rc=0
-  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.mjs" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
+  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 
@@ -508,7 +508,7 @@ fi
 # The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
 [[ $kind != slice ]] || slice_slot_wait
 
-# The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy, at
+# The load gate (dispatch/load-gate.ts): a slice waits while the machine is busy, at
 # most one trend window (RISA_LOAD_TREND, or RISA_LOAD_WAIT when lower), then it goes
 # ahead: a start costs little, its slot holds the count, and its checks meet the gate
 # themselves (RISA-3314). A PRD started by hand only warns.

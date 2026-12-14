@@ -1,8 +1,8 @@
 // The start rule during a hub outage, pinned (fleet-state-3-2, US 5, RISA-1406): with the
 // claims live on the hub (the marker names "claims") and the hub dead, no topic starts at
 // home or is placed away, because a start needs a claim written on the hub. The real claim
-// wrapper (fleet-claims.mjs claimIn) runs against a dead address and a hub (freshHub: a test
-// Postgres database, else a PGlite folder) through hubCall's child; the home's start step (homeStep) and the placement (fleet-queue.mjs
+// wrapper (fleet-claims.ts claimIn) runs against a dead address and a hub (freshHub: a test
+// Postgres database, else a PGlite folder) through hubCall's child; the home's start step (homeStep) and the placement (fleet-queue.ts
 // placeTick) are the real ones, with the claim adapted as dispatch.mjs adapts it. Inside
 // viaHub's 30-second quiet period the hub is not even tried. A hub back claims and starts,
 // so a failure here is for the right reason. Not pinned here, and unchanged: a planner's
@@ -11,8 +11,8 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claimIn, homeStep } from "./fleet-claims.mjs";
-import { placeTick } from "./fleet-queue.mjs";
+import { claimIn, homeStep } from "./fleet-claims.ts";
+import { placeTick } from "./fleet-queue.ts";
 import { hubCall } from "../store/hub.ts";
 import { MARKER_FILE, QUIET_MS, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -80,7 +80,7 @@ const wrapper = (
 const homeStart = (
   /** @type {string} */ topic,
   /** @type {ReturnType<typeof wrapper>} */ c,
-  /** @type {import("./fleet-claims.mjs").Offer | null} */ offered = null,
+  /** @type {import("./fleet-claims.ts").Offer | null} */ offered = null,
 ) =>
   homeStep({
     project: PROJECT,

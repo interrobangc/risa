@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { END_WAIT_MS, SWAP_ERROR } from "./drain-core.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
+import { END_WAIT_MS, SWAP_ERROR } from "./drain-core.ts";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { finishStep } from "./resume.ts";
 

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { cutover } from "./db-cutover.ts";
-import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.mjs";
+import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";

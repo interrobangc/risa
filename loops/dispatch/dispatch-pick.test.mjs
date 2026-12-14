@@ -1,4 +1,4 @@
-// The dispatcher's pick (dispatch-pick.mjs): one test per rule and per
+// The dispatcher's pick (dispatch-pick.ts): one test per rule and per
 // ordering, the fixes rule, no hold, and the reasons. Pure: facts in, one
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
@@ -27,7 +27,7 @@ import {
   standingRun,
   waitedItems,
   worktreeKind,
-} from "./dispatch-pick.mjs";
+} from "./dispatch-pick.ts";
 import { NEVER_HOT } from "../config/config.ts";
 import { parseWorktrees } from "../dispatch.mjs";
 
@@ -54,7 +54,7 @@ const runningFacts = (topics) => ({
   sessions: topics.map((t) => session(`prd-${t}`)),
 });
 
-const go = (/** @type {import("./dispatch-pick.mjs").PickFacts} */ facts) => pick({ now: NOW, ...facts });
+const go = (/** @type {import("./dispatch-pick.ts").PickFacts} */ facts) => pick({ now: NOW, ...facts });
 const whyOf = (p, topic) => p.reasons.find((r) => r.topic === topic)?.why;
 
 describe("worktreeKind and hotCollision", () => {

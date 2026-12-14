@@ -5,7 +5,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
-import { exitOf, idNameOf, jobState, newId, ownerOf, readRecord, runnerAlive, writeRecord } from "./job.mjs";
+import {
+  exitOf,
+  idNameOf,
+  jobState,
+  newId,
+  ownerOf,
+  readRecord,
+  runnerAlive,
+  runnerCmdOf,
+  runnerRead,
+  writeRecord,
+} from "./job.ts";
 import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();
@@ -27,6 +38,19 @@ describe("jobState", () => {
     // A live pid whose command line isn't the runner's: reused.
     expect(runnerAlive({ runnerPid: process.pid, runnerCmd: "job.mjs supervise nope", started })).toBe(false);
     expect(runnerAlive({ runnerPid: process.pid, runnerCmd: "node", started })).toBe(true);
+  });
+
+  it("reads alive a runner an older release started, by the command its record stored", () => {
+    const started = new Date(Date.now() - 60_000).toISOString();
+    const old = spawnGroup(
+      "node",
+      ["-e", "setInterval(() => {}, 1000)", "/h/loops/dispatch/job.mjs", "supervise", "sample-old"],
+      { stdio: "ignore" },
+    );
+    expect(runnerRead({ runnerPid: old.pid, runnerCmd: "job.mjs supervise sample-old", started })).toBe(
+      "alive",
+    );
+    expect(runnerCmdOf("sample-new")).toBe("job.ts supervise sample-new");
   });
 });
 

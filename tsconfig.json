@@ -64,12 +64,7 @@
     "ci/ci-io.mjs",
     "ci/ci-runs.mjs",
     "ci/release-gate.mjs",
-    "loops/fleet/fleet-asks.mjs",
-    "loops/fleet/fleet-claims.mjs",
-    "loops/fleet/fleet.mjs",
     "loops/test-support/git-init.mjs",
-    "loops/dispatch/job-agent.mjs",
-    "loops/dispatch/job.mjs",
     "loops/test-support/test-progress.mjs",
     "loops/test-support/test-temp.mjs"
   ]

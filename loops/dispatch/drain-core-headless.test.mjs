@@ -1,11 +1,11 @@
-// The drain on headless sessions and side agents (drain-core.mjs limitActions and swapActions,
+// The drain on headless sessions and side agents (drain-core.ts limitActions and swapActions,
 // resume-decision.ts resumeDecision), pure: a headless slice or a side agent (headless or in a tab)
 // has no managed record, yet the usage kill ends it and the swap holds a slice; the resume
 // only clears a slice's mark. And a tab side's settings (host.ts sessionSettings) carry the
 // context watch. Every session and reading here is made up.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.mjs";
+import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.ts";
 import { sessionSettings } from "../config/host.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -55,7 +55,7 @@ describe("limitActions on headless sessions", () => {
   });
 
   it("ends a tab side session on a limited account like a headless slice, never a backlog or inbox one", () => {
-    // As session.sh records a tab side (job-agent.mjs tabLine): kind side, not managed, not headless.
+    // As session.sh records a tab side (job-agent.ts tabLine): kind side, not managed, not headless.
     const tab = live("side-main-y", 106, { kind: "side" });
     const all = [
       live("slice-t-1", 101, { kind: "slice", headless: "true" }),
@@ -213,6 +213,6 @@ describe("a tab side session's settings", () => {
       expect(commands(event).some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
     const stop = commands("Stop");
     expect(stop.some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
-    expect(stop.some((c) => c.includes("job-agent.mjs") && c.includes("stop-hook"))).toBe(true);
+    expect(stop.some((c) => c.includes("job-agent.ts") && c.includes("stop-hook"))).toBe(true);
   });
 });

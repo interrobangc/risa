@@ -22,9 +22,9 @@
 // make it small too (RISA-3322: a project with no table); with neither, the gate
 // as before. A table estimate wins.
 //
-//   node load-gate.mjs          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
-//   node load-gate.mjs --say    one line for people (status)
-//   node load-gate.mjs --json   the whole result
+//   node load-gate.ts          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
+//   node load-gate.ts --say    one line for people (status)
+//   node load-gate.ts --json   the whole result
 //
 // RISA_LOAD_FILE stands in for the reading (tests): the file's numbers are
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
@@ -33,13 +33,24 @@ import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
-/** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
- *   setting: boolean, estimate: number | null, expect: number | null, small: boolean }} Gate */
+export type Gate = {
+  busy: boolean;
+  off: boolean;
+  load: number | null;
+  threshold: number;
+  cores: number;
+  setting: boolean;
+  estimate: number | null;
+  expect: number | null;
+  small: boolean;
+};
+
+type Env = Record<string, string | undefined>;
 
 /**
  * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
  * landing/codex-review.ts import it from here: this module, started from shell (lib.sh) and copied
- * into fixtures with loops/ alone, stays a light .mjs reaching no .ts file and no CI tooling.
+ * into fixtures with loops/ alone, stays light, reaching no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";
 
@@ -55,17 +66,24 @@ export const LIGHT_BUSY_PER_CORE = 2;
 /** A check whose test files' seconds (ci/test-times.json) sum to at most this passes at once. */
 export const SMALL_CHECK_SECS = 60;
 
-const positive = (s) =>
+const positive = (s: string | undefined): number | null =>
   s !== undefined && s !== "" && Number.isFinite(Number(s)) && Number(s) > 0 ? Number(s) : null;
 
 /**
- * @param {{ load: number | null, cores: number, env?: Record<string, string | undefined>,
- *   estimate?: number | null }} facts
- *   load: the 5-minute load (null when unreadable); env: the settings; estimate: the check's
- *   test seconds (estimateSeconds), null when unknown or not a check
- * @returns {Gate}
+ * load: the 5-minute load (null when unreadable); env: the settings; estimate: the check's
+ * test seconds (estimateSeconds), null when unknown or not a check.
  */
-export function loadGate({ load, cores, env = {}, estimate = null }) {
+export function loadGate({
+  load,
+  cores,
+  env = {},
+  estimate = null,
+}: {
+  load: number | null;
+  cores: number;
+  env?: Env;
+  estimate?: number | null;
+}): Gate {
   const off = env.RISA_LOAD_GATE === "off";
   const set = positive(env.RISA_LOAD_BUSY);
   const threshold = set ?? (env.RISA_LOAD_LANE === "light" ? LIGHT_BUSY_PER_CORE * cores : 2 * cores);
@@ -73,10 +91,10 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
   const known = typeof estimate === "number" && Number.isFinite(estimate) && estimate >= 0;
   const expect = positive(env.RISA_LOAD_CHECK_EXPECT);
   const small = known
-    ? estimate <= (positive(env.RISA_LOAD_SMALL_SECS) ?? SMALL_CHECK_SECS)
+    ? (estimate as number) <= (positive(env.RISA_LOAD_SMALL_SECS) ?? SMALL_CHECK_SECS)
     : expect !== null && expect < (positive(env.RISA_LOAD_CHECK_SHORT) ?? 0);
   return {
-    busy: !off && readable && load > threshold && !small,
+    busy: !off && readable && (load as number) > threshold && !small,
     off,
     load: readable ? load : null,
     threshold,
@@ -93,10 +111,11 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
  * files), summed; null when one is missing from it, and null for no paths: a check with no
  * test files still runs its static steps (eslint, the type check), which the table doesn't
  * time, so it is unknown, never small (RISA-2762).
- * @param {string[]} paths @param {Record<string, unknown> | null | undefined} table
- * @returns {number | null}
  */
-export function estimateSeconds(paths, table) {
+export function estimateSeconds(
+  paths: string[],
+  table: Record<string, unknown> | null | undefined,
+): number | null {
   if (!table || typeof table !== "object" || paths.length === 0) return null;
   let sum = 0;
   for (const raw of paths) {
@@ -110,21 +129,20 @@ export function estimateSeconds(paths, table) {
 /**
  * DIR's durations table's files (TABLE_FILE's `files`: test file → seconds); throws when it
  * can't be read or has no files map. check-hook.sh's unit tier reads it too (RISA-2799).
- * @param {string} dir @returns {Record<string, unknown>}
  */
-export function readTableFiles(dir) {
+export function readTableFiles(dir: string): Record<string, unknown> {
   const files = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
   if (!files || typeof files !== "object") throw new Error(`${TABLE_FILE} has no files map`);
   return files;
 }
 
 /** The check's estimate: RISA_LOAD_CHECK_LIST's files against DIR's ci/test-times.json, or null. */
-function checkEstimate(env, dir) {
+function checkEstimate(env: Env, dir: string): number | null {
   if (!env.RISA_LOAD_CHECK_LIST) return null;
   try {
     const paths = readFileSync(env.RISA_LOAD_CHECK_LIST, "utf8")
       .split("\n")
-      .map((l) => l.trim())
+      .map((l: string) => l.trim())
       .filter(Boolean);
     return estimateSeconds(paths, readTableFiles(dir));
   } catch {
@@ -133,15 +151,15 @@ function checkEstimate(env, dir) {
 }
 
 /** The 5-minute load from a loadavg-style text ("1m 5m 15m", or one number), or null. */
-export function parseLoad(text) {
+export function parseLoad(text: unknown): number | null {
   const nums = String(text).replace(/[{},]/g, " ").trim().split(/\s+/).filter(Boolean).map(Number);
   if (!nums.length || nums.some((n) => !Number.isFinite(n) || n < 0)) return null;
   return nums.length >= 2 ? nums[1] : nums[0];
 }
 
 /** The gate on this machine: the load from RISA_LOAD_FILE, else the OS; DIR: the checkout a check runs in. */
-export function readLoadGate(env = process.env, dir = process.cwd()) {
-  let load;
+export function readLoadGate(env: Env = process.env, dir: string = process.cwd()): Gate {
+  let load: number | null;
   if (env.RISA_LOAD_FILE) {
     try {
       load = parseLoad(readFileSync(env.RISA_LOAD_FILE, "utf8"));
@@ -149,7 +167,7 @@ export function readLoadGate(env = process.env, dir = process.cwd()) {
       load = null;
     }
   } else {
-    const l = loadavg()[1];
+    const l: number = loadavg()[1];
     load = Number.isFinite(l) ? l : null;
   }
   return loadGate({ load, cores: availableParallelism(), env, estimate: checkEstimate(env, dir) });
@@ -172,7 +190,7 @@ export function readLoadGate(env = process.env, dir = process.cwd()) {
 export const MIN_WORKERS = 2;
 
 /** The workers the machine's runs share: the cores less one (Vitest's own count), at least 1. */
-export const workerBudget = (/** @type {number} */ cores) => Math.max(1, cores - 1);
+export const workerBudget = (cores: number): number => Math.max(1, cores - 1);
 
 /** A claim older than this is a reused pid's, never a live run's (checks stop at 2400 s). */
 export const CLAIM_MAX_MS = 3 * 3600_000;
@@ -185,7 +203,7 @@ const OWNER = "owner";
 const LOCK_WAIT_MS = 10_000;
 
 /** The registry's folder: RISA_WORKERS_DIR, else ~/.risa/workers. */
-export function workersDir(env = process.env) {
+export function workersDir(env: Env = process.env): string {
   return env.RISA_WORKERS_DIR || join(homedir(), ".risa", "workers");
 }
 
@@ -193,40 +211,44 @@ export function workersDir(env = process.env) {
  * The workers a new run takes: OWN (its own count; null for Vitest's, the cores less one) when
  * no other run holds any, else at most the cores less one less the OTHERS' workers, at least
  * MIN_WORKERS. Null (Vitest's own count) only when OWN is null and the share is untouched.
- * @param {{ own: number | null, others: number, cores: number }} facts
- * @returns {number | null}
  */
-export function shareWorkers({ own, others, cores }) {
+export function shareWorkers({
+  own,
+  others,
+  cores,
+}: {
+  own: number | null;
+  others: number;
+  cores: number;
+}): number | null {
   if (!(others > 0)) return own;
   const budget = workerBudget(cores);
   const mine = own ?? budget;
   return Math.max(MIN_WORKERS, Math.min(mine, budget - others));
 }
 
-const alive = (/** @type {number} */ pid) => {
+const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
 /** Removes PATH (a `.tmp` name in the registry) when it is older than CLAIM_MAX_MS at NOW. */
-function sweepTmp(path, now) {
+function sweepTmp(path: string, now: number): void {
   try {
     if (now - statSync(path).mtimeMs >= CLAIM_MAX_MS) rmSync(path, { recursive: true, force: true });
   } catch (e) {
-    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return; // it went while we looked (its run renamed or removed it): nothing to sweep.
-    console.error(
-      `load-gate: could not remove the stale ${path}: ${code ?? /** @type {Error} */ (e).message}`,
-    );
+    console.error(`load-gate: could not remove the stale ${path}: ${code ?? (e as Error).message}`);
   }
 }
 
 /** The lock folder's holder ({pid, at}), or null when it has none readable. */
-function lockOwner(lock) {
+function lockOwner(lock: string): { pid: number; at: number } | null {
   try {
     const o = JSON.parse(readFileSync(join(lock, OWNER), "utf8"));
     return Number.isInteger(o?.pid) && Number.isFinite(o?.at) ? o : null;
@@ -235,8 +257,7 @@ function lockOwner(lock) {
   }
 }
 
-const sleepMs = (/** @type {number} */ ms) =>
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleepMs = (ms: number): string => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
  * Takes DIR's lock for PID: a staging folder holding its owner file, renamed onto LOCK, so the
@@ -244,9 +265,8 @@ const sleepMs = (/** @type {number} */ ms) =>
  * holder is dead or older than CLAIM_MAX_MS is broken (moved aside, checked, removed); a live one
  * is waited on up to LOCK_WAIT_MS. Returns the lock's owner token, or null when it wasn't taken
  * (the registry can't be written, or the wait ran out), said on stderr.
- * @param {string} dir @param {number} pid @param {number} now @returns {string | null}
  */
-function takeLock(dir, pid, now) {
+function takeLock(dir: string, pid: number, now: number): string | null {
   const lock = join(dir, LOCK);
   const token = JSON.stringify({ pid, at: now });
   const staging = join(dir, `${pid}.lock.tmp`);
@@ -256,7 +276,7 @@ function takeLock(dir, pid, now) {
     mkdirSync(staging);
     writeFileSync(join(staging, OWNER), token);
   } catch (e) {
-    console.error(`load-gate: can't lock the worker registry ${dir}: ${/** @type {Error} */ (e).message}`);
+    console.error(`load-gate: can't lock the worker registry ${dir}: ${(e as Error).message}`);
     return null;
   }
   const until = Date.now() + LOCK_WAIT_MS;
@@ -265,12 +285,10 @@ function takeLock(dir, pid, now) {
       renameSync(staging, lock);
       return token;
     } catch (e) {
-      const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+      const code = (e as NodeJS.ErrnoException).code;
       if (code !== "ENOTEMPTY" && code !== "EEXIST") {
         rmSync(staging, { recursive: true, force: true });
-        console.error(
-          `load-gate: can't lock the worker registry ${dir}: ${/** @type {Error} */ (e).message}`,
-        );
+        console.error(`load-gate: can't lock the worker registry ${dir}: ${(e as Error).message}`);
         return null;
       }
     }
@@ -291,10 +309,10 @@ function takeLock(dir, pid, now) {
  * folder is that old): moved aside first, so of two breakers one moves it; one that moved a
  * lock taken fresh meanwhile puts it back. True when it was broken.
  */
-function breakStale(dir, pid, now) {
+function breakStale(dir: string, pid: number, now: number): boolean {
   const lock = join(dir, LOCK);
   const owner = lockOwner(lock);
-  let age;
+  let age: number;
   try {
     age = owner ? now - owner.at : now - statSync(lock).mtimeMs;
   } catch {
@@ -329,7 +347,7 @@ function breakStale(dir, pid, now) {
  * Releases DIR's lock when TOKEN still holds it: moved aside, then removed, so the lock folder
  * never stands empty (a racer's rename onto an empty folder would succeed and lose its lock).
  */
-function releaseLock(dir, token, pid) {
+function releaseLock(dir: string, token: string, pid: number): void {
   const lock = join(dir, LOCK);
   const owner = lockOwner(lock);
   if (!owner || JSON.stringify({ pid: owner.pid, at: owner.at }) !== token) return;
@@ -346,14 +364,16 @@ function releaseLock(dir, token, pid) {
  * written (claimWorkers' temp file) is no claim yet; an unreadable one is removed, said on stderr.
  * A temp file (or the lock's staging folder) past CLAIM_MAX_MS is a killed run's and is removed
  * (RISA-2986); the lock folder isn't a claim.
- * @param {string} dir @param {{ self?: number, now?: number }} [opts] @returns {number}
  */
-export function workersInUse(dir, { self = process.pid, now = Date.now() } = {}) {
-  let names;
+export function workersInUse(
+  dir: string,
+  { self = process.pid, now = Date.now() }: { self?: number; now?: number } = {},
+): number {
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return 0;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
     throw e;
   }
   let sum = 0;
@@ -365,19 +385,19 @@ export function workersInUse(dir, { self = process.pid, now = Date.now() } = {})
     const pid = Number(name);
     if (!Number.isInteger(pid) || pid <= 0 || pid === self) continue;
     const file = join(dir, name);
-    let claim;
+    let claim: { workers?: unknown; at?: unknown } | null;
     try {
       claim = JSON.parse(readFileSync(file, "utf8"));
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") continue; // its run just ended
-      console.error(
-        `load-gate: removed the unreadable worker claim ${file}: ${/** @type {Error} */ (e).message}`,
-      );
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // its run just ended
+      console.error(`load-gate: removed the unreadable worker claim ${file}: ${(e as Error).message}`);
       rmSync(file, { force: true });
       continue;
     }
     const n = Number(claim?.workers);
-    if (alive(pid) && Number.isFinite(claim?.at) && now - claim.at < CLAIM_MAX_MS && n > 0) sum += n;
+    const at = claim?.at;
+    if (alive(pid) && typeof at === "number" && Number.isFinite(at) && now - at < CLAIM_MAX_MS && n > 0)
+      sum += n;
     else rmSync(file, { force: true });
   }
   return sum;
@@ -389,8 +409,6 @@ export function workersInUse(dir, { self = process.pid, now = Date.now() } = {})
  * hold DIR's lock (takeLock), so runs starting together each see the claims before theirs
  * (RISA-2986). A registry that can't be written leaves the share as read, said on stderr; one
  * that can't be read is raised.
- * @param {{ own: number | null, cores?: number, dir?: string, pid?: number, now?: number }} facts
- * @returns {{ workers: number | null, others: number }}
  */
 export function claimWorkers({
   own,
@@ -398,7 +416,13 @@ export function claimWorkers({
   dir = workersDir(),
   pid = process.pid,
   now = Date.now(),
-}) {
+}: {
+  own: number | null;
+  cores?: number;
+  dir?: string;
+  pid?: number;
+  now?: number;
+}): { workers: number | null; others: number } {
   const token = takeLock(dir, pid, now);
   try {
     const others = workersInUse(dir, { self: pid, now });
@@ -410,7 +434,7 @@ export function claimWorkers({
       renameSync(`${file}.tmp`, file);
       if (pid === process.pid) process.once("exit", () => rmSync(file, { force: true }));
     } catch (e) {
-      console.error(`load-gate: can't claim test workers in ${dir}: ${/** @type {Error} */ (e).message}`);
+      console.error(`load-gate: can't claim test workers in ${dir}: ${(e as Error).message}`);
     }
     return { workers, others };
   } finally {
@@ -418,15 +442,13 @@ export function claimWorkers({
   }
 }
 
-const fmt = (n) => (n === null ? "-" : String(Math.round(n * 100) / 100));
+const fmt = (n: number | null): string => (n === null ? "-" : String(Math.round(n * 100) / 100));
 
-/** @param {Gate} g */
-export function stateOf(g) {
+export function stateOf(g: Gate): string {
   return g.off ? "off" : g.load === null ? "unread" : g.busy ? "busy" : "ok";
 }
 
-/** @param {Gate} g @param {Record<string, string | undefined>} [env] */
-export function sayGate(g, env = {}) {
+export function sayGate(g: Gate, env: Env = {}): string {
   const against = g.setting
     ? `${fmt(g.threshold)} (RISA_LOAD_BUSY)`
     : `${fmt(g.threshold)} (twice ${g.cores} cores)`;
@@ -451,7 +473,7 @@ if (isMain(import.meta.url)) {
   else if (arg === "--say") console.log(sayGate(g, process.env));
   else if (arg === undefined) console.log(`${stateOf(g)} ${fmt(g.load)} ${fmt(g.threshold)} ${g.cores}`);
   else {
-    console.error(`load-gate.mjs: unknown argument ${arg} (--say, --json)`);
+    console.error(`load-gate.ts: unknown argument ${arg} (--say, --json)`);
     process.exit(2);
   }
 }

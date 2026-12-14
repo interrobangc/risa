@@ -13,7 +13,7 @@
 // A file's own importers there are its direct ones, the folder rule's aside (RISA-3838):
 // past the cap with them, a file keeps its direct importers when they alone stay within it,
 // and drops only the tests reaching it by its folder's module. A change to
-// loops/dispatch/dispatch-pick.mjs (25 direct importers, 25 more of loops/dispatch.mjs: 50)
+// loops/dispatch/dispatch-pick.ts (25 direct importers, 25 more of loops/dispatch.mjs: 50)
 // dropped all 50, its slice check running none of them.
 //
 // A move (RISA-2572): a slice check of a move runs the moved file's own tests and its
@@ -41,7 +41,7 @@
 // every test reaching it only through other modules (reachTests, read from the tracked
 // modules' imports), less any test another file keeps within its bound; the check runs
 // every affected test but the ones named past the bound. The bound counts a file's whole
-// reach (RISA-3381): a 3-line change to loops/fleet/fleet.mjs, 6 importing tests, ran 36
+// reach (RISA-3381): a 3-line change to loops/fleet/fleet.ts, 6 importing tests, ran 36
 // reaching it through other modules (352 s). A file whose importers stay within the bound
 // keeps them all, then its own tests and the cheapest by ci/test-times.json of the tests
 // reaching it through others, up to the bound; the rest are named. --named binds each

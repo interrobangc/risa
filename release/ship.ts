@@ -148,7 +148,7 @@ import {
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.ts";
-import { storeNameOf } from "../loops/fleet/peers.mjs";
+import { storeNameOf } from "../loops/fleet/peers.ts";
 import { MessageError } from "../loops/asks/messages.ts";
 import {
   binLink,
@@ -159,8 +159,8 @@ import {
   versionParts,
 } from "../loops/landing/link-check.ts";
 import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
-import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
-import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
+import { probeAllowed } from "../loops/dispatch/drain-core.ts";
+import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
 import { codeRead, fragmentText } from "../loops/prompts/prompt-text.ts";
@@ -1507,7 +1507,7 @@ function notifyElsewhere(version: string, main: string, failed: string[], skippe
 
 /**
  * The store name of the repo whose config is at PATH, read without validating it (as
- * peers.mjs's storeNameOf derives it from a valid one); null when the file isn't JSON
+ * peers.ts's storeNameOf derives it from a valid one); null when the file isn't JSON
  * or gives no name.
  */
 export function rawStoreName(path: string | null): string | null {

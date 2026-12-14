@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
-import { SWAP_ERROR, landingUnder } from "./drain-core.mjs";
+import { SWAP_ERROR, landingUnder } from "./drain-core.ts";
 import { listRecords as listLandings } from "../landing/land-journal.ts";
 import {
   applyFinish,
@@ -15,7 +15,7 @@ import {
 } from "../landing/finish.ts";
 import { doneFlags, landedTopics } from "../landing/landed.ts";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
-import { workOffWhy } from "./keep-alive.mjs";
+import { workOffWhy } from "./keep-alive.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import {
   PIN_BUMP_KIND,
@@ -40,7 +40,7 @@ import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
 import type { Tell } from "./steps.ts";
 import type { gather } from "./facts.ts";
-import type { Drain } from "./drain-core.mjs";
+import type { Drain } from "./drain-core.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
 import type { Release } from "../landing/releases.ts";

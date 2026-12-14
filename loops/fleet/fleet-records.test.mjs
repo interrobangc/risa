@@ -1,4 +1,4 @@
-// The records (fleet-records.mjs, RISA-794): the ranks and ledger codecs and their refusals
+// The records (fleet-records.ts, RISA-794): the ranks and ledger codecs and their refusals
 // as unit cases; `risa fleet rank`, `ranks`, `prefer` and `prefs` run as the fleet CLI
 // from two fictional machines (mac-a and mac-b) against a temp bare repo standing in for
 // the inbox store, holding two fictional projects' digests. Temp machine configs and clone
@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { MAX_CAP } from "../dispatch.mjs";
-import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "./fleet-brief.mjs";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "./fleet-brief.ts";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   FleetError,
   LEDGER_FILE,
@@ -31,7 +31,7 @@ import {
   renderLedger,
   renderRanks,
   setRank,
-} from "./fleet-records.mjs";
+} from "./fleet-records.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -217,7 +217,7 @@ describe("the records codecs", () => {
 
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-records-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { createAsk, getAsk, listAsks } from "../asks/asks.ts";
-import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.mjs";
-import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.mjs";
-import { fleetOf } from "../fleet/fleet.mjs";
+import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.ts";
+import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
+import { fleetOf } from "../fleet/fleet.ts";
 import { connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.ts";
@@ -22,7 +22,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");

@@ -6,7 +6,7 @@
 // So rm drops this machine's running claim on it instead.
 //
 // - releaseClaim(main, topic, { env, config, hub }): with no fleet target (no inbox store:
-//   no fleet placement), nothing. Otherwise the project's claims (fleet-claims.mjs
+//   no fleet placement), nothing. Otherwise the project's claims (fleet-claims.ts
 //   claimsNow), and when this machine holds a running claim on TOPIC, dropIn with this
 //   machine named, so the drop's own write checks the claim again: the hub's edit under
 //   its per-project lock, the git path's writeClaims on the file it rereads after the
@@ -22,8 +22,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { claimsNow, dropIn } from "./fleet-claims.mjs";
-import { targetOf } from "./fleet-digest.mjs";
+import { claimsNow, dropIn } from "./fleet-claims.ts";
+import { targetOf } from "./fleet-digest.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

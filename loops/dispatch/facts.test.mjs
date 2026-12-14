@@ -212,7 +212,7 @@ describe("one gather's children (RISA-3585)", () => {
         "rev-list --first-parent",
         "rev-list --first-parent",
         "rev-list --count",
-        // The jobs folder (job.mjs jobsDir).
+        // The jobs folder (job.ts jobsDir).
         "rev-parse --git-common-dir",
       ].toSorted(),
     );

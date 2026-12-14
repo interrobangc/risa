@@ -106,7 +106,7 @@ import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { verifyEnvelope } from "./envelope.ts";
-import { homeOf, machineName } from "../fleet/home.mjs";
+import { homeOf, machineName } from "../fleet/home.ts";
 import { connect as connectHub, withRetry } from "../store/hub-db.ts";
 import type { RetryOpts } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";

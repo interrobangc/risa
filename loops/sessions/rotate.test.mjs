@@ -19,8 +19,8 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
-import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.mjs";
-import { pick } from "../dispatch/dispatch-pick.mjs";
+import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../../backlog/inbox-store.mjs";
 import {
@@ -237,7 +237,7 @@ describe("the pure part", () => {
       });
       const LONE = "one urgent item left: it goes to a hotfix";
       expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
-      // The item test is dispatch/urgent-hotfix.mjs's: the items given, a triaged one waits.
+      // The item test is dispatch/urgent-hotfix.ts's: the items given, a triaged one waits.
       expect(
         standingClose(
           urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),

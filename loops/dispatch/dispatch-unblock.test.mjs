@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { digestOf } from "../fleet/fleet-digest.mjs";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import {
   calls,
   env as fixtureEnv,
@@ -19,7 +19,7 @@ import {
 
 useDispatchRepo();
 
-/** A stand-in home.mjs: the home held here, AWAY elsewhere, NONE no inbox (homeTick's null). */
+/** A stand-in home.ts: the home held here, AWAY elsewhere, NONE no inbox (homeTick's null). */
 const homeOf = ({ away = false, none = false } = {}) => ({
   homeTick: () =>
     none

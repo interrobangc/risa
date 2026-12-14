@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
-import { cacheNote, claimsListed } from "./fleet.mjs";
+import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
+import { cacheNote, claimsListed } from "./fleet.ts";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -92,7 +92,7 @@ describe("claimsListed", () => {
 
 // ---- the CLI, against a hub that doesn't answer ----------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-live-"));
 afterAll(() => removeTemp(root));
 const IDENTITY = {
