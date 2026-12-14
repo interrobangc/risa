@@ -12,7 +12,6 @@
 //   missing folder or a watch the platform drops), and closes its watcher and timers when it
 //   resolves.
 import { closeSync, openSync, statSync, utimesSync, watch } from "node:fs";
-import type { FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { MACHINE_DIR } from "../config/machine.mjs";
@@ -80,7 +79,7 @@ export function wakeSleep({
     return m !== null && (m !== first || m > from);
   };
   return new Promise((resolve) => {
-    let watcher: FSWatcher | null = null;
+    let watcher: ReturnType<typeof watch> | null = null;
     const timers: ReturnType<typeof setTimeout>[] = [];
     let done = false;
     let armed = false;
