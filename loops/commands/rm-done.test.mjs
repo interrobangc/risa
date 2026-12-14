@@ -4,6 +4,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
@@ -55,6 +57,9 @@ The registry.
 | \`pfree\` | design | — | — | planned, not held |
 | \`hfree\` | hold | — | \`web/\` | held, started by hand, nothing of its own |
 | \`hahead\` | hold | — | — | held, landed, a commit past dev |
+| \`prk\` | — | — | — | landed, only a blocked item left |
+| \`prkx\` | — | — | — | landed, only a blocked item left, claims unreadable |
+| \`fcl\` | — | — | — | landed and finished, claimed |
 
 ## Items
 
@@ -67,6 +72,18 @@ The registry.
 
 - status: triaged
 - prd: itm
+
+### B-3 · bug · Waits on another project
+
+- status: blocked
+- prd: prk
+- waits: RC-11
+
+### B-4 · bug · Waits on another project too
+
+- status: blocked
+- prd: prkx
+- waits: RC-12
 `;
   const OLD = `# Backlog tracker
 
@@ -401,6 +418,73 @@ Intro.
       expect(r.status).not.toBe(0);
       expect(existsSync(join(loops, "hahead"))).toBe(true);
       expect(flagsOf("hahead")).toEqual(["hold"]);
+    });
+  });
+
+  // RISA-1769: a topic closed with only blocked items isn't done, so rm drops this machine's
+  // running fleet claim on it; left, the lane step would land it and the home read it done.
+  describe("a parked topic's fleet claim", () => {
+    const AT = "2026-12-01T09:00:00.000Z";
+    const claimOn = (topic, project) => ({
+      project,
+      topic,
+      machine: "galley",
+      account: null,
+      at: AT,
+      renewedAt: AT,
+      state: "running",
+    });
+    let fleet = {};
+    let project = "";
+    let store;
+    /** The claims file as rm leaves it on the store's remote. */
+    const claimed = () => JSON.parse(store.read(CLAIMS_FILE)).claims.map((c) => c.topic);
+    const setClaims = (text) => store.write(CLAIMS_FILE, () => text, "fixture claims", { log: () => {} });
+    beforeAll(() => {
+      commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        ...Object.fromEntries(["prk", "prkx", "fcl"].map((t) => [`plans/${t}-plan.md`, plan(MERGED)])),
+      });
+      for (const t of ["prk", "prkx", "fcl"]) prdWorktree(t);
+      const remote = join(root, "claims-store.git");
+      git(root, "init", "-q", "--bare", "-b", "main", remote);
+      const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+      project = raw.name;
+      const config = join(root, "fleet-risa.json");
+      writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: remote } }));
+      // rm's reader and the fixture's writer share one clone: rm reads its last fetched copy.
+      fleet = {
+        RISA_CONFIG: config,
+        RISA_MACHINE_NAME: "galley",
+        RISA_INBOX_STORE: join(root, "claims-clones"),
+        HOME: join(root, "claims-home"),
+      };
+      store = storeFor(remote, { env: { ...env, ...fleet } });
+    }, scaledWait(60_000));
+
+    it("drops this machine's running claim on a topic closed with only blocked items, never marking it done", () => {
+      setClaims(renderClaims({ v: 1, claims: [claimOn("prk", project), claimOn("fcl", project)] }));
+      const r = run("commands/rm.sh", ["prk"], fleet);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Not marking prk done: B-3 blocked");
+      expect(existsSync(join(loops, "prk"))).toBe(false);
+      expect(flagsOf("prk")).toEqual([]);
+      expect(claimed()).toEqual(["fcl"]);
+    });
+
+    it("keeps the claim of a topic it marks done, for the lane step to land", () => {
+      const r = run("commands/rm.sh", ["fcl"], fleet);
+      expect(r.status, r.stderr).toBe(0);
+      expect(flagsOf("fcl")).toEqual(["done"]);
+      expect(claimed()).toEqual(["fcl"]);
+    });
+
+    it("removes the topic all the same when the claims can't be read, naming the unreleased claim", () => {
+      setClaims("not json\n");
+      const r = run("commands/rm.sh", ["prkx"], fleet);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(loops, "prkx"))).toBe(false);
+      expect(r.stderr).toContain(`rm: couldn't release ${project}/prkx's claim`);
     });
   });
 
