@@ -160,7 +160,7 @@ describe("landing/land.sh on an unsynced tip", () => {
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
-  // RISA-3116: unsynced_commits and land_push_trunk skip what drift_skipped (config.mjs's
+  // RISA-3116: unsynced_commits and land_push_trunk skip what drift_skipped (config.ts's
   // DRIFT_SKIP_KEYS) names, not a list of their own: with drift_skipped set to a file no
   // other list names, both pass a commit to it over and still see one to another file.
   it("skips just drift_skipped's files in both drift callers", () => {

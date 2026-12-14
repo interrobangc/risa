@@ -36,7 +36,7 @@ import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
 import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.mjs";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
-import { checkoutRoot, loadConfig, toolCmd } from "../config/config.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import {
   HEADING,
   NO_CARD_WAIT,

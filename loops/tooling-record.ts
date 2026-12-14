@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { configPath, loadConfig } from "./config/config.mjs";
+import { configPath, loadConfig } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 type Env = Record<string, string | undefined>;

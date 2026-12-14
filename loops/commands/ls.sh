@@ -8,12 +8,12 @@
 # a day), and who holds the machine-wide leases (browser checks and prd
 # check: lease.sh holders), and after the worktree table the dispatcher (running,
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
-# or by hand), the open asks, the workers (status-extra.mjs: every lease, prd
+# or by hand), the open asks, the workers (status-extra.ts: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
 # With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
 # with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
-# lease.sh holders, the load gate and df) are bounded as status-extra.mjs's parts are:
+# lease.sh holders, the load gate and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
 # `status: <part> skipped after <n>s` in its place (RISA-1129).
 set -euo pipefail
@@ -78,15 +78,15 @@ held_prds() {
 }
 
 # --json (RISA-2904): one JSON object, the live sessions (kind, topic, slice, context)
-# and the workers (status-extra.mjs --json). Nothing else.
+# and the workers (status-extra.ts --json). Nothing else.
 if [[ ${1:-} == --json ]]; then
   RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    exec node "$(dirname "$0")/status-extra.mjs" --json
+    exec node "$(dirname "$0")/status-extra.ts" --json
 fi
 
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
 # sessions live), the holds, the dispatcher's one line and anything stuck or dead
-# in full (status-extra.mjs --short: a stuck session, a check over its usual time,
+# in full (status-extra.ts --short: a stuck session, a check over its usual time,
 # a RISA: flag, a part skipped at its bound). Nothing else: no worktree table.
 if [[ ${1:-} == --short ]]; then
   slices=0
@@ -95,7 +95,7 @@ if [[ ${1:-} == --short ]]; then
   done
   counts="PRD worktrees: $(prd_count) of $max_prds · slices in flight: $slices"
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    node "$(dirname "$0")/status-extra.mjs" --short "$counts" 2>/dev/null) || short=""
+    node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   [[ -n $short ]] || short="$counts · sessions live: ?"
   printf '%s\n' "${short%%$'\n'*}"
   holds=$(held_prds --short) || holds=""
@@ -170,9 +170,9 @@ echo "PRD worktrees: $(prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)
 holds=$(held_prds) || holds=""
 [[ -z $holds ]] || printf '\nHolds\n%s\n' "$holds"
 
-# The dispatcher, recorded sessions and open asks (status-extra.mjs): sessions and asks print nothing,
+# The dispatcher, recorded sessions and open asks (status-extra.ts): sessions and asks print nothing,
 # heading included, when there are none.
-extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.mjs" 2>/dev/null || true)
+extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.ts" 2>/dev/null || true)
 [[ -z $extra ]] || printf '\n%s\n' "${extra%$'\n'}"
 # The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
 usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../cost/usage.mjs" status 2>/dev/null || true)

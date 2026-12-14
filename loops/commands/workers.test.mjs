@@ -1,11 +1,11 @@
-// The worker reader (workers.mjs), on throwaway git repos and lease folders in a
+// The worker reader (workers.ts), on throwaway git repos and lease folders in a
 // temporary .loops: no real worktree, lease or session.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "../test-support/git-init.mjs";
-import { factsOf, gitProgress, processCwds, readLeases, selfOf, workerFacts } from "./workers.mjs";
+import { factsOf, gitProgress, processCwds, readLeases, selfOf, workerFacts } from "./workers.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -168,7 +168,7 @@ describe("factsOf", () => {
         proc(11, "/fixture/.loops/topic-3/web/app", "node vitest run"),
         proc(12, "/fixture/.loops/topic-3", "/usr/local/bin/claude --settings x"),
         proc(13, "/fixture/.loops/topic-3", "-zsh"),
-        proc(14, "/fixture/.loops/topic-3", "node status-extra.mjs"),
+        proc(14, "/fixture/.loops/topic-3", "node status-extra.ts"),
         proc(15, "/fixture/.loops/topic-30", "node other"),
         proc(16, null, "node unknown cwd"),
       ],

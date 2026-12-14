@@ -130,7 +130,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
-import { ConfigError, configIn, loadConfig } from "../loops/config/config.mjs";
+import { ConfigError, configIn, loadConfig } from "../loops/config/config.ts";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
@@ -146,7 +146,7 @@ import {
   queueLive,
 } from "../loops/landing/land-queue-wait.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
-import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.mjs";
+import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.mjs";
 import { storeNameOf } from "../loops/fleet/peers.mjs";
 import { MessageError } from "../loops/asks/messages.mjs";
@@ -1224,7 +1224,7 @@ const real = (p: string) => {
 };
 
 /**
- * An account link note (loops/config/account-links.mjs's rowLine for an `unknown` entry): install
+ * An account link note (loops/config/account-links.ts's rowLine for an `unknown` entry): install
  * prints one per stray entry, and they would push a failed step's cause out of its tail
  * (RISA-1534).
  */
@@ -1239,7 +1239,7 @@ const tail = (r: { stdout?: string | null; stderr?: string | null }) => {
 
 /**
  * The machine check's exit when its only problems are this machine's account links
- * (loops/config/machine.mjs's ACCOUNT_LINKS_EXIT): a user's account folders, not the release's
+ * (loops/config/machine.ts's ACCOUNT_LINKS_EXIT): a user's account folders, not the release's
  * fault, so a smoke step that ends on it notes each problem and passes (RISA-1521).
  */
 const ACCOUNT_LINKS_EXIT = 3;
@@ -1324,7 +1324,7 @@ export async function installFloor(dir: string) {
 /**
  * The smoke's migrate step (fleet-state-2, US 7): the hub's schema brought to the release
  * installed at DIR, so machines taking it don't fall into degraded mode. With no hub URL
- * here (machine.mjs hubUrlOf), it says it skipped. Else it runs the install's
+ * here (machine.ts hubUrlOf), it says it skipped. Else it runs the install's
  * `bin/risa db migrate`, printing its output, reads the hub's schema and refuses when the
  * hub can't be reached or the schema is below the install's floor; a migrate that fails
  * with the schema at or above it (a refused contract step) is a line and a pass.
@@ -1335,7 +1335,7 @@ export async function migrateHub(
   version: string,
   deps: {
     env?: Record<string, string | undefined>;
-    machine?: import("../loops/config/machine.mjs").Machine | null;
+    machine?: import("../loops/config/machine.ts").Machine | null;
     run?: (
       cmd: string,
       args: string[],

@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

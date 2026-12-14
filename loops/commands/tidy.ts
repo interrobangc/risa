@@ -1,6 +1,6 @@
 // The cleanup sorter behind `tidy`: the one place that decides what a
 // leftover is and whether it may go without asking. Pure: a facts object in
-// (tidy-cli.mjs collects one), three lists out.
+// (tidy-cli.ts collects one), three lists out.
 //
 //   safe  removed by `tidy --yes`, each with how:
 //         - a slice worktree merged into its prd/ branch, clean, with nothing
@@ -77,7 +77,7 @@
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
 
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 /** Tickets younger than this are left alone: their holder may still be writing its pid. */
 export const TICKET_GRACE_SECS = 60;
@@ -103,114 +103,186 @@ export const ARCHIVABLE = ["landed", "staging", "live", "dropped"];
 /** The long-lived branches tidy never lists: the trunk and the protected ones (dev, main, staging here). */
 export const protectedBranches = () => branchKinds().kept;
 
-/**
- * @typedef {object} TidyWorktree
- * @property {string} name              its directory in .loops
- * @property {string} branch          "" for a detached checkout
- * @property {boolean} [detached]       a store topic's planner checkout (plan-<topic>), detached at the trunk
- * @property {string|null} [plans]      a detached one's `plans status`: saved, unsaved: <kinds>; null when unread
- * @property {boolean} [merged]         a slice whose tip is merged into its prd/ branch
- * @property {boolean} [landed]         its tip is a merged parent of a merge commit in dev
- * @property {string} [held]             a merged slice its wave still needs, and why
- * @property {boolean} [level]          its tip is in dev (nothing dev lacks)
- * @property {boolean} [dirty]
- * @property {string} [busy]            what is running in it (a process, a server, a lease), if anything
- *
- * @typedef {object} TidySession
- * @property {string} name              prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover
- * @property {boolean} live
- * @property {boolean} [rotating]
- * @property {string|null} [worktree]   the worktree it belongs to, null when unknown
- * @property {boolean} [worktreeless]  a backlog or recovery session: it runs in the main checkout
- * @property {boolean} [worktreeExists]
- * @property {string} [branch]          its worktree's branch, when that exists
- * @property {boolean} [landed]         that branch's tip landed in dev
- * @property {string} [path]            its record file
- * @property {boolean} [headless]       a headless session's record (sessions.mjs isHeadless)
- * @property {boolean} [ended]          the record has `ended`
- * @property {"live"|"dead"|"unknown"} [state]   liveState's verdict
- * @property {number} [pid]             the record's pid
- * @property {number|null} [ageSecs]    since its record file or its start last changed, the newer; null when unreadable
- *
- * @typedef {object} TidyBranch
- * @property {string} name
- * @property {boolean} worktree         checked out in some worktree
- * @property {string} parent            the branch it merges into
- * @property {boolean} merged           merged into its parent
- * @property {boolean} [inTrunk]        a slice/ branch whose tip is in the configured trunk
- *
- * @typedef {object} TidyLock
- * @property {"slot"|"lease"|string} kind
- * @property {string} path
- * @property {boolean} alive
- * @property {string} [holder]
- * @property {number|null} [pid]
- * @property {number|null} [ageSecs]
- *
- * @typedef {object} TidyRelease
- * @property {string} name              its folder's name, v<major>.<minor>.<patch>
- * @property {string} path
- * @property {boolean} worktree         a worktree (its .git a file), else a clone
- * @property {string} [owner]           a worktree's owning clone
- * @property {boolean} clean            its git status is empty
- * @property {string} [unclean]         why it isn't clean (changes, no .git, a status that can't be read)
- *
- * @typedef {object} TidyReleases
- * @property {string} dir               the releases folder
- * @property {TidyRelease[]} folders
- * @property {{ name: string, why: string }[]} keep   the folders in use, each with why
- * @property {string} [unknown]         why the keep set is unknown: every release stays
- *
- * @typedef {object} TidyLoose
- * @property {string} name              its name in .loops/
- * @property {string} path
- * @property {boolean} dir              a folder, else a file
- * @property {number|null} [ageSecs]    a file's time since its last change; null when unreadable
- * @property {boolean|null} [worktree]  a folder that is a registered worktree; null when unreadable
- *
- * @typedef {object} TidyFacts
- * @property {TidyWorktree[]} [worktrees]
- * @property {TidySession[]} [sessions]
- * @property {TidyBranch[]} [branches]
- * @property {string[]} [staleRemotes]   remote-tracking refs `git fetch --prune` would drop
- * @property {{ file: string, name: string, item: string }[]} [quarantineDone]   quarantine entries whose item is done
- * @property {{ ref: string, sha: string, ageSecs: number | null, running: boolean }[]} [ciRefs]   ci/ refs on origin; a null age is unknown
- * @property {TidyLock[]} [locks]
- * @property {string[]} [testDbOrphans]   test databases no worktree owns (the testDb hook's orphans)
- * @property {{ name: string, why: string }[]} [volumes]   the stack's leftovers no worktree's stack uses (the stackLeftovers hook)
- * @property {string} [volumesSkipped]   why the leftovers weren't read (a stack hook failed)
- * @property {{ path: string, ageSecs: number }[]} [hangLogs]
- * @property {TidyLoose[]} [looseFiles]   the top level of the main checkout's .loops/, dot-named entries left out
- * @property {{ id: string, state: string, age: string, paths: string[] }[]} [jobs]   ended jobs past the keep, each with its files
- * @property {{ id: string, title?: string, status: string, prd?: string }[] | null} [items]   backlog items, archived ones left out
- * @property {string[] | null} [prdWorktrees]   topics with a prd/ worktree; null when unreadable (a topic's finished items stay)
- * @property {{ topic: string, flags: string[], state: string, waiting: number, notes?: string }[] | null} [registry]
- * @property {{ topic: string, code?: boolean, standing?: boolean, worktree?: string | null, rowDone?: boolean | null }[]} [landed]
- *   landed topics: in landedTopics, or landedWithCode (code: true); rowDone null when it has no row
- * @property {boolean} [dispatcherRunning]   the dispatcher's lock names a live pid
- * @property {{ topic: string, pid: number, worktree: string }[]} [claudes]   live claudes in a topic's worktrees
- * @property {boolean} [planning]   the config sets inbox.planning: planning files live in the store
- * @property {{ ref: string, remote: boolean, files: string[] }[]} [planningLeaks]
- *   branches whose tree carries plans/ files the trunk doesn't track (origin/<b> when remote)
- * @property {{ dir: string, go: string[], kept: string[], age: string }} [sentAsks]
- *   the asks folder's sent ask files (clearableAsks): ids that may go, ids written after
- *   their send, and the time since the move
- * @property {{ root: string, dirs: { name: string, path: string, ageSecs: number, live?: boolean }[], skipped?: string }} [sessionTmp]
- *   the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.mjs collectSessionTmp);
- *   skipped: why liveness wasn't read
- * @property {TidyReleases} [releases]   the release folders and what uses them (tidy-cli.mjs collectReleases)
- *
- * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[], owner?: string, pid?: number }} Finding
- */
+export interface TidyWorktree {
+  /** its directory in .loops */
+  name: string;
+  /** "" for a detached checkout */
+  branch: string;
+  /** a store topic's planner checkout (plan-<topic>), detached at the trunk */
+  detached?: boolean;
+  /** a detached one's `plans status`: saved, unsaved: <kinds>; null when unread */
+  plans?: string | null;
+  /** a slice whose tip is merged into its prd/ branch */
+  merged?: boolean;
+  /** its tip is a merged parent of a merge commit in dev */
+  landed?: boolean;
+  /** a merged slice its wave still needs, and why */
+  held?: string;
+  /** its tip is in dev (nothing dev lacks) */
+  level?: boolean;
+  dirty?: boolean;
+  /** what is running in it (a process, a server, a lease), if anything */
+  busy?: string;
+}
 
-/**
- * @param {TidyFacts} facts
- * @returns {{ safe: Finding[], ask: Finding[], kept: Finding[] }}
- */
-export function tidy(facts) {
-  /** @type {Finding[]} */ const safe = [];
-  /** @type {Finding[]} */ const ask = [];
-  /** @type {Finding[]} */ const kept = [];
+export interface TidySession {
+  /** prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover */
+  name: string;
+  live: boolean;
+  rotating?: boolean;
+  /** the worktree it belongs to, null when unknown */
+  worktree?: string | null;
+  /** a backlog or recovery session: it runs in the main checkout */
+  worktreeless?: boolean;
+  worktreeExists?: boolean;
+  /** its worktree's branch, when that exists */
+  branch?: string;
+  /** that branch's tip landed in dev */
+  landed?: boolean;
+  /** its record file */
+  path?: string;
+  /** a headless session's record (sessions.mjs isHeadless) */
+  headless?: boolean;
+  /** the record has `ended` */
+  ended?: boolean;
+  /** liveState's verdict */
+  state?: "live" | "dead" | "unknown";
+  /** the record's pid */
+  pid?: number;
+  /** since its record file or its start last changed, the newer; null when unreadable */
+  ageSecs?: number | null;
+}
+
+export interface TidyBranch {
+  name: string;
+  /** checked out in some worktree */
+  worktree: boolean;
+  /** the branch it merges into */
+  parent: string;
+  /** merged into its parent */
+  merged: boolean;
+  /** a slice/ branch whose tip is in the configured trunk */
+  inTrunk?: boolean;
+}
+
+export interface TidyLock {
+  kind: "slot" | "lease" | string;
+  path: string;
+  alive: boolean;
+  holder?: string;
+  pid?: number | null;
+  ageSecs?: number | null;
+}
+
+export interface TidyRelease {
+  /** its folder's name, v<major>.<minor>.<patch> */
+  name: string;
+  path: string;
+  /** a worktree (its .git a file), else a clone */
+  worktree: boolean;
+  /** a worktree's owning clone */
+  owner?: string;
+  /** its git status is empty */
+  clean: boolean;
+  /** why it isn't clean (changes, no .git, a status that can't be read) */
+  unclean?: string;
+}
+
+export interface TidyReleases {
+  /** the releases folder */
+  dir: string;
+  folders: TidyRelease[];
+  /** the folders in use, each with why */
+  keep: { name: string; why: string }[];
+  /** why the keep set is unknown: every release stays */
+  unknown?: string;
+}
+
+export interface TidyLoose {
+  /** its name in .loops/ */
+  name: string;
+  path: string;
+  /** a folder, else a file */
+  dir: boolean;
+  /** a file's time since its last change; null when unreadable */
+  ageSecs?: number | null;
+  /** a folder that is a registered worktree; null when unreadable */
+  worktree?: boolean | null;
+}
+
+export interface TidyFacts {
+  worktrees?: TidyWorktree[];
+  sessions?: TidySession[];
+  branches?: TidyBranch[];
+  /** remote-tracking refs `git fetch --prune` would drop */
+  staleRemotes?: string[];
+  /** quarantine entries whose item is done */
+  quarantineDone?: { file: string; name: string; item: string }[];
+  /** ci/ refs on origin; a null age is unknown */
+  ciRefs?: { ref: string; sha: string; ageSecs: number | null; running: boolean }[];
+  locks?: TidyLock[];
+  /** test databases no worktree owns (the testDb hook's orphans) */
+  testDbOrphans?: string[];
+  /** the stack's leftovers no worktree's stack uses (the stackLeftovers hook) */
+  volumes?: { name: string; why: string }[];
+  /** why the leftovers weren't read (a stack hook failed) */
+  volumesSkipped?: string;
+  hangLogs?: { path: string; ageSecs: number }[];
+  /** the top level of the main checkout's .loops/, dot-named entries left out */
+  looseFiles?: TidyLoose[];
+  /** ended jobs past the keep, each with its files */
+  jobs?: { id: string; state: string; age: string; paths: string[] }[];
+  /** backlog items, archived ones left out */
+  items?: { id: string; title?: string; status: string; prd?: string }[] | null;
+  /** topics with a prd/ worktree; null when unreadable (a topic's finished items stay) */
+  prdWorktrees?: string[] | null;
+  registry?: { topic: string; flags: string[]; state: string; waiting: number; notes?: string }[] | null;
+  /** landed topics: in landedTopics, or landedWithCode (code: true); rowDone null when it has no row */
+  landed?: {
+    topic: string;
+    code?: boolean;
+    standing?: boolean;
+    worktree?: string | null;
+    rowDone?: boolean | null;
+  }[];
+  /** the dispatcher's lock names a live pid */
+  dispatcherRunning?: boolean;
+  /** live claudes in a topic's worktrees */
+  claudes?: { topic: string; pid: number; worktree: string }[];
+  /** the config sets inbox.planning: planning files live in the store */
+  planning?: boolean;
+  /** branches whose tree carries plans/ files the trunk doesn't track (origin/<b> when remote) */
+  planningLeaks?: { ref: string; remote: boolean; files: string[] }[];
+  /** the asks folder's sent ask files (clearableAsks): ids that may go, ids written after their send, and the time since the move */
+  sentAsks?: { dir: string; go: string[]; kept: string[]; age: string };
+  /** the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.ts collectSessionTmp); skipped: why liveness wasn't read */
+  sessionTmp?: {
+    root: string;
+    dirs: { name: string; path: string; ageSecs: number; live?: boolean }[];
+    skipped?: string;
+  };
+  /** the release folders and what uses them (tidy-cli.ts collectReleases) */
+  releases?: TidyReleases;
+}
+
+export type Finding = {
+  kind: string;
+  target: string;
+  why: string;
+  how?: string;
+  path?: string;
+  paths?: string[];
+  sha?: string;
+  ids?: string[];
+  kept?: string[];
+  owner?: string;
+  pid?: number;
+};
+
+export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept: Finding[] } {
+  const safe: Finding[] = [];
+  const ask: Finding[] = [];
+  const kept: Finding[] = [];
   const sessions = facts.sessions ?? [];
   const liveSession = new Map(sessions.filter((s) => s.live || s.rotating).map((s) => [s.worktree, s]));
 
@@ -406,12 +478,11 @@ export function tidy(facts) {
       paths: j.paths,
     });
 
-  const countOf = (/** @type {string[]} */ ids) => `${ids.length} item${ids.length === 1 ? "" : "s"}`;
-  const someOf = (/** @type {string[]} */ ids) =>
-    `${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}`;
+  const countOf = (ids: string[]) => `${ids.length} item${ids.length === 1 ? "" : "s"}`;
+  const someOf = (ids: string[]) => `${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}`;
   const running = facts.prdWorktrees === null ? null : new Set(facts.prdWorktrees ?? []);
-  /** @type {string[]} */ const archive = [];
-  /** @type {Map<string, string[]>} */ const held = new Map();
+  const archive: string[] = [];
+  const held: Map<string, string[]> = new Map();
   for (const i of facts.items ?? []) {
     if (!ARCHIVABLE.includes(i.status)) continue;
     const topic = i.prd ?? "";
@@ -439,7 +510,7 @@ export function tidy(facts) {
 
   // Done rows with no prd/ worktree: one `prd archive`, which moves every such row
   // in one commit (and keeps archived topics in the others' stored After).
-  /** @type {string[]} */ const doneRows = [];
+  const doneRows: string[] = [];
   for (const r of facts.registry ?? []) {
     if (!r.flags.includes("done")) continue;
     if (running && !running.has(r.topic)) doneRows.push(r.topic);
@@ -492,7 +563,7 @@ export function tidy(facts) {
       });
     }
 
-  /** @type {Map<string, { pid: number, worktree: string }[]>} */ const byTopic = new Map();
+  const byTopic: Map<string, { pid: number; worktree: string }[]> = new Map();
   for (const c of facts.claudes ?? []) {
     const seen = byTopic.get(c.topic) ?? [];
     if (!seen.some((s) => s.pid === c.pid)) byTopic.set(c.topic, [...seen, c]);
@@ -561,9 +632,8 @@ export function tidy(facts) {
 /**
  * The release rule: with the keep set unknown every release stays; else one not in
  * the keep set, not among the newest RELEASE_KEEP by version and clean is safe.
- * @param {TidyReleases | undefined} r @param {Finding[]} safe @param {Finding[]} kept
  */
-function releaseFindings(r, safe, kept) {
+function releaseFindings(r: TidyReleases | undefined, safe: Finding[], kept: Finding[]) {
   const folders = (r?.folders ?? []).filter((f) => RELEASE_NAME.test(f.name));
   if (!r || !folders.length) return;
   if (r.unknown) {
@@ -574,7 +644,7 @@ function releaseFindings(r, safe, kept) {
     });
     return;
   }
-  const num = (/** @type {string} */ n) => n.slice(1).split(".").map(Number);
+  const num = (n: string) => n.slice(1).split(".").map(Number);
   const byVersion = [...folders].sort((a, b) => {
     const [x, y] = [num(a.name), num(b.name)];
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
@@ -599,8 +669,8 @@ function releaseFindings(r, safe, kept) {
 }
 
 /** The lists as text, for the terminal. */
-export function formatTidy(/** @type {ReturnType<typeof tidy>} */ { safe, ask, kept }) {
-  const row = (/** @type {Finding} */ f) => `  ${f.kind.padEnd(9)} ${f.target} (${f.why})`;
+export function formatTidy({ safe, ask, kept }: ReturnType<typeof tidy>) {
+  const row = (f: Finding) => `  ${f.kind.padEnd(9)} ${f.target} (${f.why})`;
   const out = [];
   out.push(safe.length ? `Safe to remove (${toolCmd.prd} tidy --yes):` : "Safe to remove: nothing.");
   out.push(...safe.map(row));
@@ -612,7 +682,7 @@ export function formatTidy(/** @type {ReturnType<typeof tidy>} */ { safe, ask, k
 }
 
 /** The ask list as one report's text. */
-export function reportText(/** @type {Finding[]} */ ask) {
+export function reportText(ask: Finding[]) {
   return [
     `${toolCmd.prd} tidy: ${ask.length} thing${ask.length === 1 ? "" : "s"} to decide (nothing here was removed):`,
     ...ask.map((f) => `- ${f.kind} ${f.target}: ${f.why}${f.how ? ` (${f.how})` : ""}`),

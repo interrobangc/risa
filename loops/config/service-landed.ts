@@ -42,8 +42,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, w
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./config.mjs";
-import { serviceHost } from "./host.mjs";
+import { loadConfig } from "./config.ts";
+import { serviceHost } from "./host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";

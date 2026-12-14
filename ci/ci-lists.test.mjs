@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { backlogIds, loadConfig } from "../loops/config/config.mjs";
+import { backlogIds, loadConfig } from "../loops/config/config.ts";
 import { isQuarantined, parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
 
 const FIXTURE_PROJECT = fileURLToPath(new URL("../loops/fixture-project/risa.json", import.meta.url));

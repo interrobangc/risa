@@ -1,6 +1,6 @@
 // The recovery inventory: the one place that decides what each .loops worktree
 // is and what `recover` does about it. Pure: a facts object in
-// (inventory-facts.mjs collects one), a classification and an ordered action
+// (inventory-facts.ts collects one), a classification and an ordered action
 // list out. `down`, `recover`, `reclaim` and the recovery agent read this; they
 // don't re-derive it.
 //
@@ -51,7 +51,7 @@
 //   { "at": "<ISO time>", "stacks": ["<name>", …], "servers": ["<name>", …], "testDb": true,
 //     "dispatcher": true }
 // Names that no longer have a worktree are skipped, with a warning.
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 export const CLASSES = ["prd", "plan", "active", "merged", "stackless"];
 export const STEPS = [
@@ -70,63 +70,101 @@ export const STEPS = [
 ];
 export const DEFAULT_MIN_FREE_GB = 10;
 
-/**
- * @typedef {object} WorktreeFacts
- * @property {string} name          its directory name in .loops
- * @property {string} branch        the checked-out branch ("" when detached)
- * @property {string} [parent]      the branch it merges into
- * @property {boolean} [merged]     a slice whose tip is merged into its parent
- * @property {boolean} [dirty]      uncommitted changes
- * @property {string|null} [stack]  its Compose project (the stack hook's name for it), or null
- * @property {boolean} [stackFailed]  the stackReady hook failed: the project is
- *   stackStatus's, its containers unknown
- * @property {number} [containersUp]   running containers in that project
- * @property {number} [containersAll]  all containers in it, running or not
- * @property {number|null} [stoppedSecs]  how long ago the stack stopped
- * @property {number|null} [webPort]
- * @property {boolean} [serverRunning]
- * @property {string} [migrating]  a migrate recover started there never finished: since when
- *
- * @typedef {object} LockFacts
- * @property {"slot"|"dispatch"|"backlog"|"lease"|"migrate"} kind
- *   slot: .loops/.slots/<N>; dispatch: .loops/.dispatch.lock (the dispatcher's pid);
- *   backlog: the backlog lock; lease: a machine-wide lease (reported, never cleared:
- *   lease.sh takes over a dead holder by itself); migrate: a migrate marker whose
- *   worktree is gone (always stale)
- * @property {string} path
- * @property {boolean} alive        its holder is still there
- * @property {number|null} [pid]
- * @property {string} [holder]      who holds it (a worktree name, a topic, a label)
- * @property {string} [why]         how alive was decided
- *
- * @typedef {object} Facts
- * @property {WorktreeFacts[]} worktrees
- * @property {LockFacts[]} [locks]
- * @property {{ running: boolean, pid?: number|null }} [dispatcher]
- * @property {{ at?: string, why?: string } | null} [dispatchIntent]  recover's kept intent to reopen it
- * @property {{ running: boolean, pid?: number|null }} [recover]  a recover holding its lock
- * @property {string[]} [managed]   session names whose record the dispatcher manages
- * @property {{ running: boolean }} [docker]
- * @property {{ running: boolean, installed?: boolean }} [testDb]  installed false: the hook's
- *   installed=no (nothing to bring back)
- * @property {{ at?: string, stacks?: string[], servers?: string[], testDb?: boolean, dispatcher?: boolean } | null} [downRecord]
- * @property {string} [downRecordPath]
- * @property {string} [downRecordError]   it exists but can't be read
- * @property {{ freeGb: number|null, minGb?: number }} [disk]
- * @property {LandingFacts[]} [landings]   cut-off landings: the journal's records
- *
- * @typedef {object} LandingFacts
- * @property {string} branch
- * @property {string} [path]   pr or local
- * @property {string} [step]   the step it was about to run
- * @property {string} [at]     when it recorded that step
- * @property {string} [file]
- *
- * @typedef {{ step: string, target?: string, why: string, dirty?: boolean, session?: string, managed?: boolean }} Action
- */
+export type WorktreeFacts = {
+  /** Its directory name in .loops. */
+  name: string;
+  /** The checked-out branch ("" when detached). */
+  branch: string;
+  /** The branch it merges into. */
+  parent?: string;
+  /** A slice whose tip is merged into its parent. */
+  merged?: boolean;
+  /** Uncommitted changes. */
+  dirty?: boolean;
+  /** Its Compose project (the stack hook's name for it), or null. */
+  stack?: string | null;
+  /** The stackReady hook failed: the project is stackStatus's, its containers unknown. */
+  stackFailed?: boolean;
+  /** Running containers in that project. */
+  containersUp?: number;
+  /** All containers in it, running or not. */
+  containersAll?: number;
+  /** How long ago the stack stopped. */
+  stoppedSecs?: number | null;
+  webPort?: number | null;
+  serverRunning?: boolean;
+  /** A migrate recover started there never finished: since when. */
+  migrating?: string;
+};
 
-/** The class of one worktree and why. @param {WorktreeFacts} w */
-export function classify(w) {
+export type LockFacts = {
+  /**
+   * slot: .loops/.slots/<N>; dispatch: .loops/.dispatch.lock (the dispatcher's pid);
+   * backlog: the backlog lock; lease: a machine-wide lease (reported, never cleared:
+   * lease.sh takes over a dead holder by itself); migrate: a migrate marker whose
+   * worktree is gone (always stale)
+   */
+  kind: "slot" | "dispatch" | "backlog" | "lease" | "migrate";
+  path: string;
+  /** Its holder is still there. */
+  alive: boolean;
+  pid?: number | null;
+  /** Who holds it (a worktree name, a topic, a label). */
+  holder?: string;
+  /** How alive was decided. */
+  why?: string;
+};
+
+export type LandingFacts = {
+  branch: string;
+  /** pr or local */
+  path?: string;
+  /** The step it was about to run. */
+  step?: string;
+  /** When it recorded that step. */
+  at?: string;
+  file?: string;
+};
+
+export type Facts = {
+  worktrees: WorktreeFacts[];
+  locks?: LockFacts[];
+  dispatcher?: { running: boolean; pid?: number | null };
+  /** recover's kept intent to reopen it */
+  dispatchIntent?: { at?: string; why?: string } | null;
+  /** a recover holding its lock */
+  recover?: { running: boolean; pid?: number | null };
+  /** session names whose record the dispatcher manages */
+  managed?: string[];
+  docker?: { running: boolean };
+  /** installed false: the hook's installed=no (nothing to bring back) */
+  testDb?: { running: boolean; installed?: boolean };
+  downRecord?: {
+    at?: string;
+    stacks?: string[];
+    servers?: string[];
+    testDb?: boolean;
+    dispatcher?: boolean;
+  } | null;
+  downRecordPath?: string;
+  /** it exists but can't be read */
+  downRecordError?: string;
+  disk?: { freeGb: number | null; minGb?: number };
+  /** cut-off landings: the journal's records */
+  landings?: LandingFacts[];
+};
+
+export type Action = {
+  step: string;
+  target?: string;
+  why: string;
+  dirty?: boolean;
+  session?: string;
+  managed?: boolean;
+};
+
+/** The class of one worktree and why.  */
+export function classify(w: WorktreeFacts) {
   const b = w.branch ?? "";
   if (branchKinds().is(b, "prd")) return { class: "prd", why: `PRD integration branch ${b}` };
   if (branchKinds().is(b, "plan")) return { class: "plan", why: `planning branch ${b}` };
@@ -147,15 +185,15 @@ export function classify(w) {
   };
 }
 
-const stackIsUp = (/** @type {WorktreeFacts} */ w) =>
+const stackIsUp = (w: WorktreeFacts) =>
   (w.containersUp ?? 0) > 0 && (w.containersUp ?? 0) >= (w.containersAll ?? 0);
 
 /** The Remote Control name of a prd or plan worktree's session: prd-<topic> or plan-<topic>. */
-export const sessionName = (/** @type {{ class: string, branch: string }} */ w) =>
+export const sessionName = (w: { class: string; branch: string }) =>
   `${w.class}-${w.branch.replace(/^(prd|plan)\//, "")}`;
 
 /** prd worktrees first, then the rest, each by name. */
-const recoveryOrder = (/** @type {{ name: string, class: string }[]} */ list) =>
+const recoveryOrder = <T extends { name: string; class: string }>(list: T[]): T[] =>
   [...list].sort(
     (a, b) => (a.class === "prd" ? 0 : 1) - (b.class === "prd" ? 0 : 1) || a.name.localeCompare(b.name),
   );
@@ -163,9 +201,8 @@ const recoveryOrder = (/** @type {{ name: string, class: string }[]} */ list) =>
 /**
  * The inventory: one entry per worktree, the locks split into stale and live,
  * the disk, warnings, and the ordered actions.
- * @param {Facts} facts
  */
-export function inventory(facts) {
+export function inventory(facts: Facts) {
   const worktrees = (facts.worktrees ?? [])
     .map((w) => ({ ...w, ...classify(w) }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -193,15 +230,14 @@ export function inventory(facts) {
       `${w.name}: a migrate was cut off (started ${w.migrating})${w.stack ? "; the stack step reruns it" : ", and it has no stack now"}`,
     );
 
-  /** @type {Action[]} */
-  const actions = [];
-  const add = (/** @type {Action} */ a) => actions.push(a);
+  const actions: Action[] = [];
+  const add = (a: Action) => actions.push(a);
 
   if (!dockerUp) add({ step: "docker start", why: "Docker doesn't answer" });
   for (const l of stale)
     add({ step: "clear-lock", target: l.path, why: l.why ?? `${l.kind} lock whose holder is gone` });
 
-  const known = (/** @type {string} */ name, /** @type {string} */ what) => {
+  const known = (name: string, what: string) => {
     if (byName.has(name)) return true;
     warnings.push(`the down record lists ${what} ${name}, which has no worktree now: skipped`);
     return false;
@@ -214,17 +250,15 @@ export function inventory(facts) {
       why: record ? "the down record had it running" : "the shared test Postgres isn't running",
     });
 
-  /** @type {typeof worktrees} */
-  let stacks;
-  /** @type {typeof worktrees} */
-  let servers;
+  let stacks: typeof worktrees;
+  let servers: typeof worktrees;
   if (record) {
     stacks = (record.stacks ?? [])
       .filter((n) => known(n, "stack"))
-      .map((n) => /** @type {any} */ (byName.get(n)));
+      .map((n) => byName.get(n) as (typeof worktrees)[number]);
     servers = (record.servers ?? [])
       .filter((n) => known(n, "server"))
-      .map((n) => /** @type {any} */ (byName.get(n)));
+      .map((n) => byName.get(n) as (typeof worktrees)[number]);
   } else {
     stacks = recoveryOrder(worktrees.filter((w) => (w.class === "prd" || w.class === "active") && w.stack));
     servers = recoveryOrder(worktrees.filter((w) => w.class === "prd" && w.stack));
@@ -302,7 +336,7 @@ export function inventory(facts) {
   if (record)
     add({ step: "delete-down-record", target: facts.downRecordPath, why: "used once, then deleted" });
 
-  const rank = (/** @type {Action} */ a) => STEPS.indexOf(a.step);
+  const rank = (a: Action) => STEPS.indexOf(a.step);
   actions.sort((a, b) => rank(a) - rank(b)); // stable: keeps the order within a step
 
   return {
@@ -344,14 +378,13 @@ export function inventory(facts) {
   };
 }
 
-/** One action as a line: "stack up t-2". @param {Action} a */
-export const actionLine = (a) => (a.target ? `${a.step} ${a.target}` : a.step);
+/** One action as a line: "stack up t-2".  */
+export const actionLine = (a: Action) => (a.target ? `${a.step} ${a.target}` : a.step);
 
 /**
  * The inventory as text for `recover --dry-run`.
- * @param {ReturnType<typeof inventory>} inv
  */
-export function formatInventory(inv) {
+export function formatInventory(inv: ReturnType<typeof inventory>) {
   const out = [];
   const rows = inv.worktrees.map((w) => [
     w.name,
@@ -364,7 +397,7 @@ export function formatInventory(inv) {
   ]);
   const head = ["NAME", "CLASS", "BRANCH", "STATE", "STACK", "SERVER", "WHY"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
-  const line = (/** @type {string[]} */ r) =>
+  const line = (r: string[]) =>
     r
       .map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i])))
       .join("  ")
@@ -385,7 +418,7 @@ export function formatInventory(inv) {
   );
   out.push(`recover: ${inv.recover?.running ? `running (pid ${inv.recover.pid})` : "not running"}`);
 
-  const lockLine = (/** @type {LockFacts} */ l) =>
+  const lockLine = (l: LockFacts) =>
     `  ${l.kind.padEnd(7)} ${l.path}${l.holder ? ` (${l.holder})` : ""}${l.why ? `: ${l.why}` : ""}`;
   if (inv.locks.stale.length) out.push("", "stale locks (cleared):", ...inv.locks.stale.map(lockLine));
   if (inv.locks.live.length) out.push("", "live locks (left alone):", ...inv.locks.live.map(lockLine));

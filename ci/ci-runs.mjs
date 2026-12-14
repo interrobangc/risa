@@ -14,7 +14,7 @@ if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/
 const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, kindOf } =
   await import("./ci-io.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
-const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.mjs");
+const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
 const { topicOfBranch } = await import("../loops/landing/run-log.mjs");
 
 /**

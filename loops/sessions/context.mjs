@@ -1,8 +1,8 @@
 // The context watch: how large a recorded session has grown, and the reminders
 // past its soft and hard limits.
 //
-// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.mjs
-// settingsFor; claude --settings), and a side agent its settings' hooks (host.mjs
+// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.ts
+// settingsFor; claude --settings), and a side agent its settings' hooks (host.ts
 // sessionSettings), hooks that run `context.mjs hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
@@ -53,13 +53,13 @@
 // the soft one a reminder asks it to judge, again every further 25k; past the
 // hard one it is told to hand off, on every tool call.
 //
-// An account swap (account.mjs swap; the machine config's `accounts`): an orchestrator,
-// planner, backlog or inbox session whose own account (host.mjs claudeAccount) isn't the
+// An account swap (account.ts swap; the machine config's `accounts`): an orchestrator,
+// planner, backlog or inbox session whose own account (host.ts claudeAccount) isn't the
 // folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
-// (account.mjs handOffLine; a hand-opened planner, with no managed record, is told it
+// (account.ts handOffLine; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
-// (swapToldAt). A session whose record names its own `account` (the lane's, account.mjs
+// (swapToldAt). A session whose record names its own `account` (the lane's, account.ts
 // laneAccountStep) compares with that one instead and is told once per `accountAt`. Its
 // subagents are never told.
 //
@@ -104,9 +104,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age, tenderLive } from "../asks/asks.mjs";
 import {
   ASK_AGAIN_MS,
@@ -1431,7 +1431,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
-    // when first used, as account.mjs is: a copy of the scripts without it has none.
+    // when first used, as account.ts is: a copy of the scripts without it has none.
     if (input?.hook_event_name === "SubagentStop") {
       /** @type {typeof import("./slice-handoff.mjs")} */
       const { runSubagentHandoff } = require("./slice-handoff.mjs");
@@ -1647,9 +1647,9 @@ export function storeTopic(topic, env = process.env) {
         "--input-type=module",
         "-e",
         code,
-        // The topic first: a module path there would run config.mjs's own command (isMain).
+        // The topic first: a module path there would run config.ts's own command (isMain).
         topic,
-        join(here, "..", "config", "config.mjs"),
+        join(here, "..", "config", "config.ts"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
@@ -1699,17 +1699,17 @@ export function planCarryOnLine(
  */
 export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
-    // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
+    // Loaded when first used, as host.ts does: a copy of the scripts without them (a
     // test's) has no accounts.
-    /** @type {typeof import("../config/account.mjs")} */
+    /** @type {typeof import("../config/account.ts")} */
     const {
       accountStatePath,
       currentAccountOf,
       handOffLine,
       readAccountState,
-    } = require("../config/account.mjs");
-    /** @type {typeof import("../config/machine.mjs")} */
-    const { accountsOf, loadMachineConfig } = require("../config/machine.mjs");
+    } = require("../config/account.ts");
+    /** @type {typeof import("../config/machine.ts")} */
+    const { accountsOf, loadMachineConfig } = require("../config/machine.ts");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per

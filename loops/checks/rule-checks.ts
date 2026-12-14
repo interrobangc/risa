@@ -15,7 +15,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { configIn, lineLimit, loadConfigOrExit } from "../config/config.mjs";
+import { configIn, lineLimit, loadConfigOrExit } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
 import { nodeModulesTs } from "./node-modules-ts.ts";
@@ -72,6 +72,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/heartbeat-ask.test.mjs",
   "loops/json-types-fleet.test.mjs",
   "loops/land-install-log.test.mjs",
+  "loops/lib.test.mjs",
   "loops/shared/is-main-guards.test.mjs",
   "loops/land-causes.test.mjs",
   "loops/land-queue-finish.test.mjs",

@@ -1,5 +1,5 @@
 // The lane's account (fleet-placement, RISA-1194): a lane whose record account runs dry moves
-// to the best other (account.mjs laneAccountStep), the dispatcher writes the move to its record
+// to the best other (account.ts laneAccountStep), the dispatcher writes the move to its record
 // (dispatch.mjs laneAccountsTick), and the context hook tells it once per move to hand off
 // (context.mjs swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
-import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./config/account.mjs";
+import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./config/account.ts";
 import { hookDecision, swapNotice } from "./sessions/context.mjs";
-import { claudeChoiceFor } from "./config/host.mjs";
+import { claudeChoiceFor } from "./config/host.ts";
 import { processOf } from "./sessions/sessions.mjs";
 import { childEnv } from "./test-support/test-env.mjs";
 
@@ -432,7 +432,7 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
     { name: "personal", dir: "/acct/personal" },
     { name: "work", dir: "/acct/work" },
   ];
-  const ACCOUNT = new URL("./config/account.mjs", import.meta.url).pathname;
+  const ACCOUNT = new URL("./config/account.ts", import.meta.url).pathname;
 
   it("unpins each listed repo's lanes, keeps a pinned repo's stamp, and skips one with no records' folder", () => {
     const root = testTempDir("lane-account-machine-");

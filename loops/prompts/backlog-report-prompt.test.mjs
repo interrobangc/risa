@@ -167,16 +167,16 @@ describe("the backlog prompt's memory notice", () => {
     return { sections: r?.sections, calls: readFileSync(log, "utf8") };
   };
 
-  it("starts no node for it with no store, and no `config.mjs where` with RISA_CONFIG set", () => {
+  it("starts no node for it with no store, and no `config.ts where` with RISA_CONFIG set", () => {
     const { sections, calls } = render("no-store", {});
-    expect(calls).not.toMatch(/config\.mjs where/);
+    expect(calls).not.toMatch(/config\.ts where/);
     expect(calls).not.toContain("memory notice");
     expect(sections).not.toContain("memory-notice");
   });
 
   it("still renders the line when the project has a store", () => {
     const { sections, calls } = render("store", { inbox: { repo: join(root, "no-store.git") } });
-    expect(calls).not.toMatch(/config\.mjs where/);
+    expect(calls).not.toMatch(/config\.ts where/);
     expect(sections).toContain("memory-notice");
   });
 });

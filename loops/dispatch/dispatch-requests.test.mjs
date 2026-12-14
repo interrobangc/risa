@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "../sessions/session-requests.ts";
 import { releaseScript } from "../sessions/release-script.ts";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { launchBin, sessionLine, sh } from "../dispatch.mjs";
 import {
@@ -143,7 +143,7 @@ describe("the session-request tick", () => {
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
     copyLoops(main, {
-      roots: ["loops/config/config.mjs"],
+      roots: ["loops/config/config.ts"],
       extra: ["sessions/session.sh", "prompt.sh", "shared/lib.sh"],
     });
     cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
@@ -253,7 +253,7 @@ fi
     stub = readFileSync(scripts("sessions/open-session.sh"), "utf8");
     quiet = readFileSync(osascript(), "utf8");
     copyLoops(main, {
-      roots: ["loops/sessions/open-session.ts", "loops/config/host.mjs", "loops/sessions/sessions.mjs"],
+      roots: ["loops/sessions/open-session.ts", "loops/config/host.ts", "loops/sessions/sessions.mjs"],
       extra: ["sessions/open-session.sh", "shared/lib.sh"],
     });
     writeFileSync(osascript(), FAKE_TAB);

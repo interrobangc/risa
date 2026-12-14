@@ -555,14 +555,14 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
       # shellcheck source=backlog-config.sh
       source "$loops_lib_dir/backlog-config.sh"
       backlog_config "$loops_lib_dir/.." || exit 2
-      # The topic first: a module path as the first argument runs config.mjs's own
+      # The topic first: a module path as the first argument runs config.ts's own
       # command (its isMain reads argv[1]).
       cd "$main" && node --input-type=module -e '
         const [topic, configMod, homeMod] = process.argv.slice(1);
         const { loadConfig } = await import(configMod);
         const { planHome } = await import(homeMod);
         console.log(planHome(loadConfig().config, topic));
-      ' "$topic" "$loops_lib_dir/config/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
+      ' "$topic" "$loops_lib_dir/config/config.ts" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
     ) || home=""
     [[ $home != store ]] || plan_detached=1
   fi

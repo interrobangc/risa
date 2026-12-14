@@ -30,9 +30,9 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
-import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import {
   MessageError,

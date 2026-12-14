@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import { commitItems, commitTail, notedItems, topicItems, sliceItems } from "./slice-brief.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

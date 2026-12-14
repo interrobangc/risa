@@ -66,7 +66,7 @@
 // backlog-only commits and removes, in one store write, every line whose key origin's
 // trunk holds. The doctor names a filed line still in the store (--fix: that last step).
 //
-// With `inbox.planning` too (config.mjs's planningStore), the backlog and archive live in
+// With `inbox.planning` too (config.ts's planningStore), the backlog and archive live in
 // the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`, not on the
 // trunk: reads go through the backlog's home (backlog/backlog-home.mjs), and a write is
 // one store commit (its writeBacklog), CHANGE run on the store tip's copies, again on a
@@ -246,8 +246,8 @@ import {
   planningStore,
   storeNameOf,
   toolCmd,
-} from "../loops/config/config.mjs";
-import { quarantineCheckHook } from "../loops/config/hooks.mjs";
+} from "../loops/config/config.ts";
+import { quarantineCheckHook } from "../loops/config/hooks.ts";
 
 // Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
 // no types: the hook first, then the .ts (a static import would be linked before it).

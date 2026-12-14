@@ -30,14 +30,14 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
-  "loops/config/config.mjs",
+  "loops/config/config.ts",
   "loops/sessions/sessions.mjs",
-  "loops/config/host.mjs",
+  "loops/config/host.ts",
   "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
   "loops/prompts/flavor-line.ts",
   "loops/sessions/session-names.mjs",
-  "loops/config/machine.mjs",
+  "loops/config/machine.ts",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash

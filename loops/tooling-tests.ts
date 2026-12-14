@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPlan } from "./check-plan.ts";
 import type { CheckPlan } from "./check-plan.ts";
-import { branchKinds, loadConfig } from "./config/config.mjs";
+import { branchKinds, loadConfig } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

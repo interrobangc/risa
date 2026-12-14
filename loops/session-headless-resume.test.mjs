@@ -24,9 +24,9 @@ const SCRIPTS = {
     "sessions/sessions.mjs",
     "sessions/session-names.mjs",
     "sessions/captain.mjs",
-    "config/host.mjs",
-    "config/machine.mjs",
-    "config/config.mjs",
+    "config/host.ts",
+    "config/machine.ts",
+    "config/config.ts",
   ].map((f) => `loops/${f}`),
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

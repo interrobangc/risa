@@ -47,8 +47,8 @@ if ((stay)); then
     fs.renameSync(f + ".tmp", f);' "$loops/.stay-down.json" "$why"
   echo "Stay-down: nothing comes back by itself (the watchdog leaves it) until ${prd_cmd} recover by hand."
 fi
-inv=$(node "$bin/inventory-facts.mjs" --main "$main" --json)
-up=$(node "$bin/recover-lib.mjs" record "$record" <<<"$inv")
+inv=$(node "$bin/inventory-facts.ts" --main "$main" --json)
+up=$(node "$bin/recover-lib.ts" record "$record" <<<"$inv")
 echo "Recorded what's up in $record (${prd_cmd} recover brings it back)."
 
 servers=() stacks=() testdb=0 dispatcher=""

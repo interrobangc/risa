@@ -471,7 +471,7 @@ describe("landing/land.sh opens the PR itself when none is open", () => {
 });
 
 // RISA-1981: a landing, sync or dev-sync that moves the project's risaVersion relinks
-// `.risa-types` in that checkout (relink_types, types-link.mjs moved), so a hotfix
+// `.risa-types` in that checkout (relink_types, types-link.ts moved), so a hotfix
 // bumping the pin needs no `risa types link` by hand. Fake releases under a temp HOME.
 describe("a move of risaVersion relinks .risa-types", () => {
   const home = () => join(root, "home");

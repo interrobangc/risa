@@ -1,5 +1,5 @@
 // `risa tidy` and a moved checkout's sent ask files (fleet-state-3-5 slice 5): the pure
-// sorter's `asks` findings, then tidy-cli.mjs on a throwaway checkout whose asks folder the
+// sorter's `asks` findings, then tidy-cli.ts on a throwaway checkout whose asks folder the
 // move marks on one hub (freshHub: a test Postgres database, else a `pglite:` folder;
 // RISA_HUB_URL), and a dead one. The move runs in process; the mark and the files are then
 // set back in time (the command takes no clock). Each step waits for the last (a PGlite
@@ -25,11 +25,11 @@ import { createAsk } from "../asks/asks.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
-import { tidy } from "./tidy.mjs";
+import { tidy } from "./tidy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const ASK_MJS = new URL("../asks/ask.ts", import.meta.url).pathname;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
@@ -60,7 +60,7 @@ describe("tidy's asks findings", () => {
   });
 });
 
-describe("tidy-cli.mjs and a moved asks folder", () => {
+describe("tidy-cli.ts and a moved asks folder", () => {
   const root = realpathSync(tempDir("tidy-asks-"));
   let hub = "";
   let dropHub = async () => {};

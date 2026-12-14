@@ -4,7 +4,7 @@
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
-// what it was given. home.mjs and machine.mjs are the real ones (the front door imports the
+// what it was given. home.mjs and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
 // config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
 // the exit code, the session started (session.sh run here, open-session.sh given its command, or

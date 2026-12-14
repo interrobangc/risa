@@ -7,7 +7,7 @@
 //   makeRepo(main, { config, files, folder })   a git repo at `main`: the tool's scripts
 //     (loops, without its tests, goldens and this checkout's boundary
 //     manifest and allowlist), the config as its risa.json (FOLDER: in the .risa
-//     folder form instead, config.mjs CONFIG_DIR/CONFIG_FILE), the data files it names that sit
+//     folder form instead, config.ts CONFIG_DIR/CONFIG_FILE), the data files it names that sit
 //     beside it (the tier data, the check plan's rules: tools/ here), the scripts its
 //     hooks run when they sit beside it (tools/check.sh, tools/browser-hook.sh…), the files given
 //     (path → text), one commit on the config's trunk. The scripts find the config at its root, so
@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config/config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config/config.ts";
 
 const LOOPS = fileURLToPath(new URL("..", import.meta.url));
 

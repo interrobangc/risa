@@ -25,8 +25,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configPath, isVersion } from "../config/config.mjs";
-import { configFor, mainOf } from "../config/machine.mjs";
+import { checkoutRoot, configPath, isVersion } from "../config/config.ts";
+import { configFor, mainOf } from "../config/machine.ts";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
 const bare = (v) => String(v).trim().replace(/^v/, "");
@@ -117,7 +117,7 @@ const PASS_MISSING = new Set(["ask", "asks"]);
 
 /**
  * Commands that run from the release asked, never the pinned one: `types` reads the pin
- * itself (types-link.mjs resolveLink), and an older pinned release may not know it (RISA-1929).
+ * itself (types-link.ts resolveLink), and an older pinned release may not know it (RISA-1929).
  */
 const RUN_ASKED = new Set(["types"]);
 
@@ -125,7 +125,7 @@ const RUN_ASKED = new Set(["types"]);
  * The config this run's pin comes from: RISA_CONFIG when it is a pin (one equal to
  * RISA_CONFIG_FOUND is an inherited found mark, as lib.sh's find_repo reads it, and
  * counts as unset), else CWD's checkout's config, else its main checkout's (RISA-1161:
- * configFor, as `machine.mjs repo` reads a worktree with none of its own), else null
+ * configFor, as `machine.ts repo` reads a worktree with none of its own), else null
  * (outside a checkout).
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */

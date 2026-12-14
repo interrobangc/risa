@@ -28,7 +28,7 @@
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "../asks/asks.mjs";
 import { machineName } from "./home.mjs";
-import { roleOfKind } from "../config/host.mjs";
+import { roleOfKind } from "../config/host.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
 import { readDisplayName } from "../sessions/session-names.mjs";
