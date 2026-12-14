@@ -122,7 +122,8 @@ beforeAll(() => {
   makeRepo(repo, { files });
   BROWSER = join(repo, "loops/commands/browser.sh");
   mkdirSync(join(root, "state"));
-  const { RISA_CONFIG: _, ...rest } = process.env;
+  // A check's state and wait (RISA-1710) are the outer check's, not these runs'.
+  const { RISA_CONFIG: _, RISA_CHECK_STATE: _s, RISA_BROWSER_WAIT: _w, ...rest } = process.env;
   env = {
     ...rest,
     PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
@@ -770,5 +771,68 @@ describe("a run not yet holding its lease", SLOW, () => {
     expect(await w.exit, w.out).toBe(0);
     expect(w.out).toMatch(/^main holds no browser lease\.$/m);
     expect(w.out).toContain("  old: pass\n");
+  });
+});
+
+// RISA-1710: a full check gave up after 20 minutes waiting for a browser lease
+// that a test-budget check held for 24; inside a check the take waits an hour.
+describe("a take while every browser lease is held", SLOW, () => {
+  // Both leases held by a live holder (a sleep this test started).
+  const holdBoth = () => {
+    const sleeper = spawn("sleep", ["120"], { detached: true, stdio: "ignore" });
+    groups.add(sleeper.pid);
+    for (const n of [1, 2]) {
+      mkdirSync(join(env.RISA_BROWSER_LEASES, String(n)), { recursive: true });
+      writeFileSync(
+        join(env.RISA_BROWSER_LEASES, String(n), "name"),
+        `kind=browser\nworktree=holder-${n}\ncheck=specpass\npid=${sleeper.pid}\n`,
+      );
+    }
+  };
+  // extra → { r, out() }: a one-check run started with extra env, its output so far.
+  const begin = (extra) => {
+    const r = spawn("bash", [BROWSER, "specpass"], {
+      cwd: repo,
+      env: { ...env, RISA_BROWSER_POLL: "0.5", ...extra },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    groups.add(r.pid);
+    let out = "";
+    r.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    r.stderr.setEncoding("utf8").on("data", (d) => (out += d));
+    const done = new Promise((res) => r.once("close", (code, signal) => res(code ?? signal)));
+    return { done, out: () => out };
+  };
+  const limitOf = async (extra) => {
+    holdBoth();
+    const r = begin(extra);
+    expect(await until(() => /waiting \(up to /.test(r.out()), 30_000)).toBe(true);
+    return r
+      .out()
+      .match(/waiting \(up to (\d+)m(\d+)s\)/)
+      .slice(1);
+  };
+
+  it("waits an hour inside a check, 20 minutes outside one", async () => {
+    const state = join(root, "check-state");
+    mkdirSync(state, { recursive: true });
+    expect(await limitOf({ RISA_CHECK_STATE: state })).toEqual(["60", "00"]);
+    killGroups();
+    expect(await limitOf({})).toEqual(["20", "00"]);
+  });
+
+  it.each([
+    ["inside a check", true],
+    ["outside one", false],
+  ])("gives up after an explicit RISA_BROWSER_WAIT %s, naming the holders", async (_, inCheck) => {
+    holdBoth();
+    const state = join(root, "check-state");
+    mkdirSync(state, { recursive: true });
+    const r = begin({ RISA_BROWSER_WAIT: "5", ...(inCheck ? { RISA_CHECK_STATE: state } : {}) });
+    expect(await r.done).toBe(75);
+    expect(r.out()).toMatch(/^Gave up after 0m0[5-9]s waiting for a browser lease/m);
+    expect(r.out()).toMatch(/holder-1/);
+    expect(r.out()).toMatch(/holder-2/);
   });
 });

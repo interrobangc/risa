@@ -19,7 +19,8 @@
 # Kinds and their limits: browser (RISA_BROWSER_SLOTS, default 2), check
 # (RISA_CHECK_SLOTS, default 2, more while the load allows: Load-free slots,
 # below), anything else (RISA_<KIND>_SLOTS, default 1). The wait is --wait S, else RISA_<KIND>_WAIT, else 1200 s
-# (check: 1800 s); giving up exits 75. Waiters poll every RISA_<KIND>_POLL
+# (check: 1800 s; commands/browser.sh's take inside a check, RISA_CHECK_STATE set:
+# 3600 s, RISA-1710); giving up exits 75. Waiters poll every RISA_<KIND>_POLL
 # (else RISA_LEASE_POLL, else 5) seconds, fractions allowed (tests poll fast).
 #
 # A lease is the directory <dir>/<N> (_mkdir_excl is the atomic take), holding a
