@@ -28,6 +28,7 @@ import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../asks/report.mjs";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 import { frontDoor } from "../commands/launch.ts";
+import { planIsStored } from "../../backlog/plan-copy.mjs";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
@@ -372,9 +373,9 @@ const AFTER_LAND = [
       const ids = wave.slices.filter((s: any) => s.state === "done" && s.id).map((s: any) => s.id);
       const subject = `docs(${topic}): wave ${wave.wave} landed${ids.length ? ` (${ids.join(", ")})` : ""}`;
       // A store topic's plan is saved to the store (as the hand-back's save, dispatch/lander-wake.ts);
-      // only a repo topic's is committed.
+      // every other answer (in the repo, or no plan yet committed: RISA-3911) is committed.
       const where = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
-      if (!/in the repo/.test(`${where.stdout}`)) {
+      if (planIsStored(`${where.stdout}`)) {
         const r = deps.run(["backlog", "plans", "save", topic, "-m", subject, "--dir", dir], { cwd: dir });
         if (r.status !== 0)
           throw new Error(

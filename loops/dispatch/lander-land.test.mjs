@@ -67,14 +67,15 @@ const PLAN = `# Plan: crust
 `;
 
 let projects = 0;
+const NO_PLAN = "no plan for crust in the store or the repo: plans pull crust --new\n";
 
 /**
  * A bakery repo whose two slices are merged into prd/crust (in .loops/crust), their worktrees
  * still there, and a wave record with both slices done. EXT: the slices' file extension
  * (".md" makes the wave Markdown only). The project's config is a file RISA_CONFIG names (not
  * a risa.json), with TRUNK (default main) and PLANS (the plans folder, default plans). STORE:
- * the topic's plan is store-backed (`risa backlog plans status` answers `unsaved: status`).
- * @param {{ ext?: string, trunk?: string, plans?: string, store?: boolean }} [o]
+ * the topic's plan is store-backed (`plans status` answers `unsaved: status`; "none": no plan, RISA-3911).
+ * @param {{ ext?: string, trunk?: string, plans?: string, store?: boolean | "none" }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-land-");
@@ -163,8 +164,9 @@ function fixture(o = {}) {
     run: (/** @type {string[]} */ args) => {
       runs.push(args);
       const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+      const no = (/** @type {string} */ stdout) => ({ status: 1, stdout, stderr: "" });
       if (args[0] === "backlog" && args[1] === "plans" && args[2] === "status")
-        return o.store ? { status: 1, stdout: "unsaved: status\n", stderr: "" } : ok("in the repo\n");
+        return o.store ? no(o.store === "none" ? NO_PLAN : "unsaved: status\n") : ok("in the repo\n");
       if (args[0] === "backlog" && args[1] === "prd")
         return ok(JSON.stringify({ topic: "crust", flags: ["standing", "lander"] }));
       if (args[0] === "pr") return ok(`pushed prd/crust\nopened ${PR_URL}\n`);
@@ -539,6 +541,13 @@ describe("after the landing", () => {
       f.topicDir,
     ]);
     expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(before);
+  }, 60_000);
+
+  it("a status of no plan (a repo plan not yet committed) commits the plan, never plans save (RISA-3911)", async () => {
+    const { f, sha } = await landed({ store: "none" });
+    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+    expect(f.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
+    await finished(f, sha);
   }, 60_000);
 
   it("reads the trunk and the plans folder from the config RISA_CONFIG names (RISA-2062)", async () => {

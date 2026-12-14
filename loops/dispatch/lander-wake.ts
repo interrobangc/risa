@@ -35,6 +35,7 @@ import {
 } from "./lander-store.ts";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { planIsStored } from "../../backlog/plan-copy.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
@@ -209,7 +210,7 @@ export const jobSteps = {
         const ids = idsOf(wave);
         const message = `docs(${topic}): wave ${wave.wave} handed back${ids.length ? ` (${ids.join(", ")})` : ""}`;
         const st = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
-        if (!/in the repo/.test(`${st.stdout}`)) {
+        if (planIsStored(`${st.stdout}`)) {
           const r = deps.run(["backlog", "plans", "save", topic, "-m", message, "--dir", dir], { cwd: dir });
           if (r.status !== 0) throw new Error(`risa backlog plans save ${topic} exited ${r.status}`);
           return { said: "plan saved to the store" };
