@@ -1145,6 +1145,21 @@ describe("hotfix", () => {
     expect(text).toContain("`pnpm prd land fix/<name> --pr`");
     expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
   });
+
+  // RISA-2450, RISA-2570: --no-review with Codex out of credits takes the code skeptic,
+  // in step 6 and the Run-through bullet alike, never a land skeptic alone.
+  it("the doc puts --no-review on the code skeptic in step 6 and in run-through", () => {
+    const text = roleDoc("hotfix", { config: { tool: { prd: "pnpm prd" } }, root });
+    const runThrough = text.split("\n").find((l) => l.startsWith("- **Run-through**"));
+    const step6 = text.split("\n").find((l) => l.startsWith("6. **Land:**"));
+    const afterNoReview = runThrough.slice(runThrough.indexOf("`--no-review`"));
+    expect(afterNoReview).toContain("skeptic record --kind code");
+    expect(runThrough).not.toMatch(/--no-review`[^;]*needs a land skeptic's go \(`--skeptic <id>`\)/);
+    expect(runThrough).toContain("code skeptic");
+    expect(step6).toContain("code skeptic");
+    expect(step6).toContain("skeptic record --kind code");
+    expect(step6).toContain("a land skeptic's go does not stand in for it");
+  });
 });
 
 describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {

@@ -191,9 +191,14 @@ describe("codex-review verdict", () => {
       outOfCreditsAt: "2026-11-22T05:04:50Z",
     });
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
-    expect(verdictLine(v)).toBe(
-      "codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again",
-    );
+    // RISA-2450: the line says how to get the code skeptic's go --no-review needs.
+    const line = verdictLine(v);
+    expect(line).toContain("codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e)");
+    expect(line).toContain("prompt skeptic code");
+    expect(line).toContain("skeptic record --kind code");
+    expect(line).toContain("--no-review");
+    expect(line).toContain("--again");
+    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
   });
 
   // RISA-1580: Codex's 👀 on a push or an `@codex review` comes before its limit
@@ -253,6 +258,12 @@ describe("codex-review verdict", () => {
     });
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
     expect(outOfCreditsAt(pr)).toBeNull();
+    // RISA-2450: as out of credits, the line names how to get the code skeptic's go.
+    const line = verdictLine(v);
+    expect(line).toContain("prompt skeptic code");
+    expect(line).toContain("skeptic record --kind code");
+    expect(line).toContain("--again");
+    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
 
     const back = fixture("no-environment");
     const summary = back.comments.nodes.find((c) => c.body.includes("codex-review-state:v1"));
@@ -638,6 +649,52 @@ describe("a clean verdict carried over dev merges", () => {
     expect(v.state).toBe("stale");
     expect(v.findings).toHaveLength(1);
     expect(check(pr(head, [reviewed, "completed"], [], [{ ...open, isResolved: true }])).state).toBe("clean");
+  });
+
+  // RISA-3894: Codex's "create an environment" reply on the new head kept an earlier clean review from carrying.
+  describe("when Codex says it has no environment", () => {
+    const noEnv = (json) => {
+      json.comments.nodes.push({
+        author: { login: "chatgpt-codex-connector" },
+        body: "To use Codex here, create an environment for this repo.",
+        createdAt: "2026-01-01T01:00:00Z",
+      });
+      return json;
+    };
+
+    it("carries a clean review over a plain dev merge", () => {
+      const head = mergeDev({ "other.txt": "dev\n" });
+      const json = noEnv(pr(head, [reviewed, "completed"]));
+      expect(verdict(json).state).toBe("no-environment");
+      expect(check(json)).toMatchObject({ state: "clean", carriedFrom: reviewed });
+    });
+
+    it("stays no-environment over new work, an open finding or no review", () => {
+      mergeDev({ "other.txt": "dev\n" });
+      const work = commit({ "mine.txt": lines(1, 5) }, "more work");
+      expect(check(noEnv(pr(work, [reviewed, "completed"])))).toMatchObject({
+        state: "no-environment",
+        notCarried: `${work.slice(0, 7)} isn't a merge of dev`,
+      });
+
+      const open = {
+        id: "T1",
+        isResolved: false,
+        path: "mine.txt",
+        line: 2,
+        comments: {
+          nodes: [
+            { author: { login: "chatgpt-codex-connector" }, body: "![P2 Badge](x) A finding", url: "u" },
+          ],
+        },
+      };
+      const head = mergeDev({ "new.txt": "n\n" });
+      expect(check(noEnv(pr(head, [reviewed, "completed"], [], [open]))).state).toBe("no-environment");
+
+      const never = noEnv(pr(head, [reviewed, "completed"]));
+      never.comments.nodes.shift();
+      expect(check(never).state).toBe("no-environment");
+    });
   });
 
   it("doesn't carry when the reviewed commit isn't in the checkout", () => {

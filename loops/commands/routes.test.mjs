@@ -4,6 +4,7 @@
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
 // (loops/commands/commands.ts), and `help`, the first, run end to end.
+import { once } from "node:events";
 import {
   chmodSync,
   copyFileSync,
@@ -25,11 +26,14 @@ import { skepticDir } from "../asks/card-section.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+/** S seconds for a started command, scaled for the load as the tests' own limits are (RISA-3887). */
+const secs = (/** @type {number} */ s) => Math.ceil(scaledWait(s * 1000) / 1000);
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
 const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
@@ -282,7 +286,7 @@ describe("the lookup run as a command", () => {
   const run = (/** @type {string[]} */ ...args) =>
     runGroup(process.execPath, [join(ROOT, "loops/commands/route.ts"), ...args], {
       encoding: "utf8",
-      limit: 30,
+      limit: secs(30),
     });
 
   it("prints a known word's record on one line", () => {
@@ -311,7 +315,7 @@ describe("help, the first ts command", () => {
     const root = realpathSync(testTempDir("routes-help-"));
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
-    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
+    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: secs(60) }).status).toBe(0);
     copyLoops(repo, {
       roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
       extra: ["shared/lib.sh"],
@@ -326,7 +330,7 @@ describe("help, the first ts command", () => {
     return { repo, home, sourced };
   }
 
-  it("lists every route through bin/risa and loops/commands/cli.ts by path, exit 0, sourcing no shell library", () => {
+  it("lists every route through bin/risa and loops/commands/cli.ts by path, exit 0, sourcing no shell library", async () => {
     const f = fixture();
     const env = {
       ...Object.fromEntries(
@@ -342,29 +346,41 @@ describe("help, the first ts command", () => {
     };
     const problems = [];
     const names = routes.map((r) => r.name);
-    for (const [via, start] of [
-      ["bin/risa", [join(f.repo, "bin/risa")]],
-      ["cli.ts", [process.execPath, join(f.repo, "loops/commands/cli.ts")]],
-    ])
-      for (const args of [[], ["help"], ["-h"], ["--help"]]) {
-        const r = runGroup(start[0], [...start.slice(1), ...args], {
-          cwd: f.repo,
-          env,
-          encoding: "utf8",
-          limit: 30,
-        });
-        const what = `${via} ${args.join(" ")}`.trim();
-        if (r.status !== 0) problems.push(`${what}: exit ${r.status}: ${r.stderr}`);
-        // The command list: each indented line's first word.
-        const listed = new Set(
-          String(r.stdout)
-            .split("\n")
-            .filter((l) => /^ {4}\S/.test(l))
-            .map((l) => l.trim().split(" ")[0]),
-        );
-        const missing = names.filter((n) => !listed.has(n));
-        if (missing.length) problems.push(`${what}: no line for ${missing.join(", ")}`);
-      }
+    const doors = [
+      { via: "bin/risa", start: [join(f.repo, "bin/risa")] },
+      { via: "cli.ts", start: [process.execPath, join(f.repo, "loops/commands/cli.ts")] },
+    ];
+    // All eight at once: each only reads the repo, and one after another they took the
+    // case's whole time on a busy machine (RISA-3887).
+    const ran = await Promise.all(
+      doors.flatMap(({ via, start }) =>
+        [[], ["help"], ["-h"], ["--help"]].map(async (args) => {
+          const child = spawnGroup(start[0], [...start.slice(1), ...args], {
+            cwd: f.repo,
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
+            limit: secs(30),
+          });
+          const out = { what: `${via} ${args.join(" ")}`.trim(), stdout: "", stderr: "" };
+          child.stdout?.setEncoding("utf8").on("data", (d) => (out.stdout += d));
+          child.stderr?.setEncoding("utf8").on("data", (d) => (out.stderr += d));
+          const [status, signal] = await once(child, "close");
+          return { ...out, status, signal };
+        }),
+      ),
+    );
+    for (const { what, status, signal, stdout, stderr } of ran) {
+      if (status !== 0) problems.push(`${what}: exit ${status ?? signal}: ${stderr}`);
+      // The command list: each indented line's first word.
+      const listed = new Set(
+        stdout
+          .split("\n")
+          .filter((l) => /^ {4}\S/.test(l))
+          .map((l) => l.trim().split(" ")[0]),
+      );
+      const missing = names.filter((n) => !listed.has(n));
+      if (missing.length) problems.push(`${what}: no line for ${missing.join(", ")}`);
+    }
     expect(problems).toEqual([]);
     expect(existsSync(f.sourced) ? readFileSync(f.sourced, "utf8") : "").toBe("");
   });
@@ -376,7 +392,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const root = realpathSync(testTempDir("routes-start-"));
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
-    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
+    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: secs(60) }).status).toBe(0);
     copyLoops(repo, {
       roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
       extra: ["shared/lib.sh"],
@@ -415,7 +431,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     /** `risa ARGS` in the repo: its exit, stdout, and the node starts the stub logged (script names, `-v`). */
     const risa = (/** @type {string[]} */ ...args) => {
       rmSync(log, { force: true });
-      const r = runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: 30 });
+      const r = runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: secs(30) });
       const starts = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : [];
       return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), starts };
     };

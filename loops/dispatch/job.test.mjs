@@ -1,10 +1,10 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -157,6 +157,56 @@ describe("risa job", () => {
     const w = cli(["wait", id]);
     expect(w.status).toBe(1);
     expect(w.err).toMatch(/lost/);
+  });
+
+  it.each([
+    ["fails", "exit 1"],
+    ["is killed", "kill -9 $$"],
+    ["can't read the arguments", 'echo "S (node)"'],
+  ])(
+    "a live runner whose ps %s isn't lost: wait goes on to the job's code (RISA-2874)",
+    async (_, answer) => {
+      const bin = join(dir, "bin");
+      const calls = join(dir, "ps.calls");
+      const go = join(dir, "go");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "ps"), `#!/bin/sh\necho x >> "${calls}"\n${answer}\n`);
+      chmodSync(join(bin, "ps"), 0o755);
+      const PATH = `${bin}:${process.env.PATH}`;
+      const id = startJob(["--", "bash", "-c", `until [ -e "${go}" ]; do sleep 0.05; done; exit 3`]);
+      const jobs = JSON.parse(cli(["list", "--json"], { PATH }).out);
+      expect(jobs.find((/** @type {any} */ j) => j.id === id).state).toBe("running");
+      rmSync(calls);
+      const w = spawnGroup("node", [CLI, "wait", id], { env: { ...env, PATH }, stdio: "ignore" });
+      const code = new Promise((r) => w.on("exit", r));
+      // The job ends only once the wait has asked ps twice and gone on.
+      await until(
+        () => w.exitCode !== null || (existsSync(calls) && readFileSync(calls, "utf8").length >= 4),
+      );
+      writeFileSync(go, "");
+      expect(await code).toBe(3);
+    },
+  );
+
+  it("reads lost for a pid another process now holds, wait exits 1, and stop leaves that process be", () => {
+    const id = startJob(["--", "sleep", "30"]);
+    const record = readRecord(dir, id);
+    const other = spawnGroup("sleep", ["30"], { stdio: "ignore" });
+    process.kill(record.runnerPid, "SIGKILL");
+    writeRecord(dir, { ...record, runnerPid: other.pid });
+    const w = cli(["wait", id]);
+    expect(w.status).toBe(1);
+    expect(w.err).toMatch(/lost/);
+    // With no answer from ps the pid may be the runner's or not: stop ends the command only.
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "ps"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(bin, "ps"), 0o755);
+    cli(["stop", id], { PATH: `${bin}:${process.env.PATH}` });
+    expect(live(-record.pid)).toBe(false);
+    expect(readRecord(dir, id).state).toBe("stopped");
+    expect(live(/** @type {number} */ (other.pid))).toBe(true);
+    expect(other.signalCode).toBeNull();
   });
 
   it("stop ends the job and its children within the grace", () => {

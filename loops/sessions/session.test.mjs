@@ -664,3 +664,57 @@ describe("session.sh's node starts (RISA-3588)", () => {
     expect(existsSync(join(sessions, `${name}.pending`))).toBe(false);
   });
 });
+
+describe("session.sh with a stand-in claude and a real checkout's records folder (RISA-2310)", () => {
+  // The project repo stands in for a real checkout: RISA_TEST_TEMP names another folder, so
+  // its .loops/.sessions lies outside the temp dir.
+  const sessions = () => join(project, ".loops/.sessions");
+  const start = (/** @type {Record<string, string>} */ extra = {}, drop = /** @type {string[]} */ ([])) => {
+    const elsewhere = join(root, "elsewhere-temp");
+    mkdirSync(elsewhere, { recursive: true });
+    const e = { ...env, RISA_TEST_TEMP: elsewhere, ...extra };
+    for (const k of drop) delete e[k];
+    return runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "a prompt"], {
+      cwd: project,
+      encoding: "utf8",
+      env: e,
+    });
+  };
+
+  it("refuses before the log or the record, and never starts the stub", () => {
+    writeRecord(sessions(), "coordinator", { kind: "coordinator", command: "claude" });
+    const before = readFileSync(join(sessions(), "coordinator.json"));
+    const r = start();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/RISA-2310/);
+    expect(existsSync(join(state, "args"))).toBe(false);
+    expect(existsSync(join(sessions(), "prd-quay.json"))).toBe(false);
+    expect(existsSync(join(sessions(), "prd-quay.log"))).toBe(false);
+    expect(readFileSync(join(sessions(), "coordinator.json"))).toEqual(before);
+  });
+
+  it("a scratch RISA_SESSIONS_DIR in the temp dir starts the stub and leaves the checkout's folder alone", () => {
+    const scratch = join(root, "elsewhere-temp", "scratch-sessions");
+    const r = start({ RISA_SESSIONS_DIR: scratch });
+    expect(r.status).toBe(0);
+    expect(existsSync(join(state, "args"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(scratch, "prd-quay.json"), "utf8"))).toMatchObject({ kind: "prd" });
+    expect(existsSync(sessions())).toBe(false);
+  });
+
+  it("a real claude (no RISA_CLAUDE_BIN) is not refused by it", () => {
+    const bin = join(root, "real-claude-2310");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/usr/bin/env bash\nif [[ $1 == --version ]]; then echo "${MIN_CLAUDE} (Claude Code)"; exit 0; fi\n${STUB.split("\n").slice(1).join("\n")}`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+    // VITEST dropped too: sessions.mjs's own Vitest-only guard would refuse the record otherwise.
+    const r = start({ PATH: `${bin}:${env.PATH}` }, ["RISA_CLAUDE_BIN", "VITEST"]);
+    expect(r.stderr).not.toMatch(/RISA-2310/);
+    expect(r.status).toBe(0);
+    expect(existsSync(join(state, "args"))).toBe(true);
+    expect(existsSync(join(sessions(), "prd-quay.json"))).toBe(true);
+  });
+});

@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { currentAccountOf } from "../config/account.mjs";
 import { configPath, loadConfig } from "../config/config.mjs";
 import { exceptionBrief } from "./lander-exceptions.ts";
-import { applyResult, writeStatusRows } from "./lander-plan.ts";
+import { applyResult, closeEntry, writeStatusRows } from "./lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -322,6 +322,20 @@ async function resolveCmd(args: string[], deps: any): Promise<number> {
     } catch (e) {
       if (e instanceof OtherMachine) return refuse(deps, `${e.message}; nothing changed`);
       throw e;
+    }
+    // A wave handed back or landed by hand may still hold an open entry: a pass closes it, and
+    // nothing runs (RISA-2563). An asked-back wave keeps its refusal.
+    if (FINAL.includes(wave.state) && !wave.backAsked) {
+      const open = wave.exceptions.find((e: any) => e.id === exId && e.state === "open");
+      if (by !== "pass" || !open)
+        return refuse(
+          deps,
+          `${closedWhy(wave, deps)}: resolve is refused${open ? "; --by pass closes the entry" : ""}; nothing changed`,
+        );
+      const now = deps.now();
+      writeWave(closeEntry(wave, exId, new Date(now).toISOString()), { ...deps.hub, now });
+      deps.log(`lander ${topic}: ${exId} closed on a ${wave.state} wave; nothing re-run`);
+      return 0;
     }
     const closed = closedWhy(wave, deps);
     if (closed) return refuse(deps, `${closed}: resolve is refused; nothing changed`);

@@ -243,6 +243,32 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("passes a path a slice moves, splits or extracts into, but still checks the source (RISA-2330)", () => {
+    const moves = fakeBase({ "loops/a.mjs": "" });
+    for (const body of [
+      "Move `loops/a.mjs` to `loops/sessions/a.mjs`; `loops/sessions/a.mjs` exports it.",
+      "Split `loops/a.mjs` into `loops/a1.mjs` and `loops/a2.mjs`.",
+      "`loops/b.mjs` (moved from `loops/a.mjs`).",
+      "`loops/b.mjs`, extracted from `loops/a.mjs`.",
+    ])
+      expect(checkAnchors({ planText: plan(body), base: moves }).misses).toEqual([]);
+    const gone = "Move `loops/z.mjs` to `loops/sessions/z.mjs`.";
+    expect(checkAnchors({ planText: plan(gone), base: moves }).misses).toEqual([
+      { slice: 1, kind: "path", path: "loops/z.mjs" },
+    ]);
+    const read = "Read `loops/x.mjs` to check it; read it to `loops/y.mjs` too.";
+    expect(checkAnchors({ planText: plan(read), base: moves }).misses).toEqual([
+      { slice: 1, kind: "path", path: "loops/x.mjs" },
+      { slice: 1, kind: "path", path: "loops/y.mjs" },
+    ]);
+  });
+
+  it("takes a dependency's installed file as ignored even when the repo doesn't ignore it (RISA-2330)", () => {
+    const r = checkAnchors({ planText: plan("Read `node_modules/@react-router/dev/dist/x.js`."), base });
+    expect(r.misses).toEqual([]);
+    expect(r.ignored).toEqual([{ slice: 1, path: "node_modules/@react-router/dev/dist/x.js" }]);
+  });
+
   it("drops every name a slice is told to create from the symbol and loose checks (RISA-1597)", () => {
     const b = {
       ...fakeBase({

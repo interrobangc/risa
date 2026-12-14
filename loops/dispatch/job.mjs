@@ -404,18 +404,37 @@ const live = (pid) => {
 export const groupLive = (pgid) => Boolean(pgid && pgid > 0 && live(-pgid));
 
 /**
- * Whether a record's runner is alive: its pid live with `runnerCmd` in its command
- * line. A record not yet given its runner (the few moments `start` waits) counts as
- * alive for 10 s.
+ * What can be told of a record's runner: `alive`, its pid live with `runnerCmd` in its
+ * command line; `gone`, no such pid, a zombie or exiting one, or another process's;
+ * `unknown`, the pid live but ps gave no command line (it couldn't start or was killed on
+ * a busy machine, failed, or printed only the name in brackets, as macOS does when it
+ * can't read the arguments) (RISA-2874). A record not yet given its runner (the few
+ * moments `start` waits) is alive for 10 s.
  * @param {{ runnerPid?: number | null, runnerCmd?: string | null, started: string }} record
+ * @returns {"alive" | "gone" | "unknown"}
  */
-export function runnerAlive(record) {
-  if (!record.runnerPid) return Date.now() - Date.parse(record.started) < 10_000;
-  if (!live(record.runnerPid)) return false;
-  if (!record.runnerCmd) return true;
-  const r = spawnSync("ps", ["-p", String(record.runnerPid), "-o", "command="], { encoding: "utf8" });
-  return r.status === 0 && r.stdout.includes(record.runnerCmd);
+export function runnerRead({ runnerPid, runnerCmd, started }) {
+  if (!runnerPid) return Date.now() - Date.parse(started) < 10_000 ? "alive" : "gone";
+  if (!live(runnerPid)) return "gone";
+  if (!runnerCmd) return "alive";
+  const r = spawnSync("ps", ["-ww", "-p", String(runnerPid), "-o", "stat=", "-o", "command="], {
+    encoding: "utf8",
+  });
+  const [, stat = "", command = ""] = /^\s*(\S+)\s+(\S.*)$/s.exec(r.stdout ?? "") ?? [];
+  // Looked at again: ps also fails for a pid that ended since the first look.
+  if (r.status !== 0 || !command) return live(runnerPid) ? "unknown" : "gone";
+  if (command.includes(runnerCmd)) return "alive";
+  if (/^Z|E/.test(stat)) return "gone";
+  return /^\(.*\)$/.test(command.trim()) ? "unknown" : "gone";
 }
+
+/**
+ * Whether a record's runner counts as alive: all but one known gone, so a ps that can't
+ * answer never reads a running job as lost. A signal to the runner needs `runnerRead`'s
+ * `alive` instead: an unknown pid may be another process's.
+ * @param {Parameters<typeof runnerRead>[0]} record
+ */
+export const runnerAlive = (record) => runnerRead(record) !== "gone";
 
 /** A record with its state read. @param {any} record */
 const withState = (record) => ({ ...record, state: jobState(record, runnerAlive(record)) });
@@ -1028,14 +1047,15 @@ export function stop(args, env, cwd, out, hooks = {}) {
   const dir = jobsDir(env, cwd);
   const record = readRecord(dir, id);
   if (!record) throw new JobRefusal(`no job ${id} in ${dir}`);
-  const state = jobState(record, runnerAlive(record));
+  const runner = runnerRead(record);
+  const state = jobState(record, runner !== "gone");
   if (!["waiting", "running", "lost"].includes(state)) return out(`job ${id}: already ${state}\n`);
   const grace = numberOr(env.RISA_JOB_KILL_GRACE, 10) * 1000;
   if (record.watch) return stopWatch(dir, id, grace, out, hooks);
   // A lost agent job's side session has no runner to stop it (RISA-2178).
   if (state === "lost" && record.kind === "agent")
     for (const line of stopLostAgent(record, env).stopped) out(`job ${id}: ${line}\n`);
-  if (state !== "lost" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
+  if (runner === "alive" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
   else if (record.pid) kill(-record.pid, "SIGTERM");
   /** The record once it has ended and its group is empty, else null. */
   const settled = () => {
@@ -1053,7 +1073,7 @@ export function stop(args, env, cwd, out, hooks = {}) {
     }
     if (then && record.pid) kill(-record.pid, then);
   }
-  if (record.runnerPid && runnerAlive(record)) kill(record.runnerPid, "SIGKILL");
+  if (record.runnerPid && runnerRead(record) === "alive") kill(record.runnerPid, "SIGKILL");
   const r = readRecord(dir, id);
   if (r && LIVE_STATES.includes(r.state)) writeRecord(dir, stoppedRecord(r, "SIGKILL"));
   out(`job ${id}: stopped\n`);
@@ -1088,11 +1108,12 @@ function stopWatch(dir, id, grace, out, hooks) {
       writeRecord(dir, r);
     }
     if (r.pid) groups.add(r.pid);
-    const runnerUp = Boolean(r.runnerPid) && runnerAlive(r);
-    if (runnerUp) runners.add(r.runnerPid);
+    const runner = r.runnerPid ? runnerRead(r) : "gone";
+    const runnerUp = runner !== "gone";
+    if (runner === "alive") runners.add(r.runnerPid);
     const groupUp = [...groups].some((g) => groupLive(g));
     if (!LIVE_STATES.includes(r.state) && !runnerUp && !groupUp) return out(`job ${id}: ${r.state}\n`);
-    if (runnerUp && !signalled.has(r.runnerPid)) {
+    if (runner === "alive" && !signalled.has(r.runnerPid)) {
       signalled.add(r.runnerPid);
       kill(r.runnerPid, "SIGTERM");
     } else if (!runnerUp && r.pid && groupLive(r.pid) && !signalled.has(-r.pid)) {

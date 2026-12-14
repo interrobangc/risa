@@ -101,7 +101,7 @@ Never call the EnterWorktree tool (headless it can hang, never returning) and ne
 ## Message fallback
 
 {{fragment message-fallback}}
-A message to a project session goes by `{{prd}} message {{project}} --to <backlog|coordinator|session> "<text>"` (a reply: `{{prd}} message --reply <id> "<text>"`), which waits in its mailbox until that session reads it. SendMessage is only the faster path within one account, and one that fails, with any error (`session is not active` included), is never dropped: send the same text by that command.
+A message to a project session goes by `{{prd}} message {{project}} --to <backlog|coordinator|session> "<text>"` (a reply: `{{prd}} message --reply <id> "<text>"`), which waits in its mailbox until that session reads it. SendMessage is only the faster path within one account, and one that fails, with any error (`session is not active` included), is never dropped: send the same text by that command. A SendMessage or ListAgents name for a project session is its Remote Control name, `<role> ({{project}})` (`coordinator ({{project}})`, `backlog ({{project}})`), never the bare role, which matches that role in every project on the account; a name that matches nothing goes by that command too.
 {{/fragment}}
 
 ## Override

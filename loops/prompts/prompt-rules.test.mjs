@@ -92,6 +92,18 @@ it("the fixes orchestrator's left-unsliced rule names the declared wait and stat
   }
 });
 
+// An item a plan spreads over several slices read ready while later slices were still to run
+// (RISA-2381): every orchestrator's merge bullet holds `backlog done` back to the last slice naming
+// the item, and the old unconditional "Mark their items `… done`" is gone.
+it("every orchestrator marks an item done only at the last slice naming it", () => {
+  for (const args of ORCHESTRATORS) {
+    const text = rendered[["orchestrator", ...args].join(" ")] ?? "";
+    const bullet = text.split("\n").find((line) => line.startsWith("- Merge finished slices")) ?? "";
+    expect(bullet).toMatch(/last slice[^`]*`risa backlog done`|`risa backlog done`[^`]*last slice/);
+    expect(text).not.toMatch(/Mark their items `risa backlog done`/);
+  }
+});
+
 // Briefs name the address (direct-messaging, slice 10): mail (a question, a note, a relay) is
 // `risa message <project> --to <name>`, and an addressed session watches for it. Checked over
 // every kind the renderer's CASES render (RISA-2494), never a hand-kept list of them: a kind is
