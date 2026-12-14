@@ -1,9 +1,12 @@
 {
+  "backlog/backlog-context.ts": 2,
   "backlog/backlog-home.mjs": 1,
   "backlog/backlog-move.mjs": 4,
   "backlog/backlog-queue.mjs": 3,
+  "backlog/backlog-shared.ts": 2,
+  "backlog/backlog-store-io.ts": 2,
   "backlog/backlog-to-hub.mjs": 2,
-  "backlog/backlog.mjs": 7,
+  "backlog/backlog.mjs": 1,
   "backlog/inbox-move.mjs": 4,
   "backlog/inbox-store-read.ts": 2,
   "backlog/inbox-store-write.ts": 3,
