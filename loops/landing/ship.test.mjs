@@ -22,6 +22,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { groupAlive } from "../shared/run-group.ts";
 import { nextPhases, PHASES, reportText, takeLock } from "./ship.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -549,47 +550,51 @@ describe("prd ship", () => {
   };
 
   for (const signal of /** @type {const} */ (["SIGTERM", "SIGKILL"]))
-    it(`a runner killed with ${signal} mid-hook leaves a lock refused until the hook is gone`, async () => {
-      // Its own group, so the test can end every process it started.
-      const first = spawn(process.execPath, [join(HERE, "../commands/cli.ts"), "ship", "1.2.3"], {
-        cwd: repo,
-        env: env({ STUB_SLEEP: "ship" }),
-        stdio: "ignore",
-        detached: true,
-      });
-      const pgid = /** @type {number} */ (first.pid);
-      try {
-        const lockFile = join(ships, ".lock");
-        // The ship hook (it sleeps) has started: the lock names it, not shipCheck's.
-        await until(() => calls().includes("ship 1.2.3 1.2.3"));
-        const m = await until(() => {
-          const text = existsSync(lockFile) ? readFileSync(lockFile, "utf8") : "";
-          return /^(\d+) 1\.2\.3 hook=(\d+)\n$/.exec(text);
+    it(
+      `a runner killed with ${signal} mid-hook leaves a lock refused until the hook is gone`,
+      async () => {
+        // Its own group, so the test can end every process it started.
+        const first = spawn(process.execPath, [join(HERE, "../commands/cli.ts"), "ship", "1.2.3"], {
+          cwd: repo,
+          env: env({ STUB_SLEEP: "ship" }),
+          stdio: "ignore",
+          detached: true,
         });
-        const [runner, hook] = [Number(m[1]), Number(m[2])];
-        process.kill(runner, signal);
-        await until(() => !alive(runner));
-        expect(alive(hook)).toBe(true);
-        for (const v of ["1.2.3", "1.2.4"]) {
-          const r = ship([v]);
-          expect(r.status).toBe(2);
-          expect(r.stderr).toContain(`a hook of the ship of 1.2.3 is still running (pid ${hook};`);
+        const pgid = /** @type {number} */ (first.pid);
+        try {
+          const lockFile = join(ships, ".lock");
+          // The ship hook (it sleeps) has started: the lock names it, not shipCheck's.
+          await until(() => calls().includes("ship 1.2.3 1.2.3"));
+          const m = await until(() => {
+            const text = existsSync(lockFile) ? readFileSync(lockFile, "utf8") : "";
+            return /^(\d+) 1\.2\.3 hook=(\d+)\n$/.exec(text);
+          });
+          const [runner, hook] = [Number(m[1]), Number(m[2])];
+          process.kill(runner, signal);
+          await until(() => !alive(runner));
+          expect(alive(hook)).toBe(true);
+          for (const v of ["1.2.3", "1.2.4"]) {
+            const r = ship([v]);
+            expect(r.status).toBe(2);
+            expect(r.stderr).toContain(`a hook of the ship of 1.2.3 is still running (pid ${hook};`);
+          }
+          expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3"]);
+          process.kill(-pgid, "SIGKILL");
+          await until(() => !groupAlive(pgid));
+          const r = ship(["1.2.3"]);
+          expect(r.status, r.stderr).toBe(0);
+          expect(calls().slice(2)).toEqual([
+            "ship 1.2.3 1.2.3",
+            "shipSmoke 1.2.3 1.2.3",
+            "shipNotify 1.2.3 1.2.3",
+          ]);
+          expect(existsSync(lockFile)).toBe(false);
+        } finally {
+          if (groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
         }
-        expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3"]);
-        process.kill(-pgid, "SIGKILL");
-        await until(() => !groupAlive(pgid));
-        const r = ship(["1.2.3"]);
-        expect(r.status, r.stderr).toBe(0);
-        expect(calls().slice(2)).toEqual([
-          "ship 1.2.3 1.2.3",
-          "shipSmoke 1.2.3 1.2.3",
-          "shipNotify 1.2.3 1.2.3",
-        ]);
-        expect(existsSync(lockFile)).toBe(false);
-      } finally {
-        if (groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
-      }
-    }, 30_000);
+      },
+      scaledWait(30_000),
+    );
 
   it("names the hook in the lock while it runs and clears it after", () => {
     const peek = join(root, "peek-lock");
@@ -646,25 +651,29 @@ describe("prd ship", () => {
     expect(calls()).toEqual([]);
   });
 
-  it("gives the lock to one of many racers, its content whole as soon as it exists", async () => {
-    const shipUrl = new URL("./ship.ts", import.meta.url).href;
-    // Each racer takes the lock, or reports why not; a holder keeps it a moment.
-    const code = `import { takeLock } from ${JSON.stringify(shipUrl)};
+  it(
+    "gives the lock to one of many racers, its content whole as soon as it exists",
+    async () => {
+      const shipUrl = new URL("./ship.ts", import.meta.url).href;
+      // Each racer takes the lock, or reports why not; a holder keeps it a moment.
+      const code = `import { takeLock } from ${JSON.stringify(shipUrl)};
       const r = takeLock(process.argv[1], "1.2." + process.pid);
       console.log(JSON.stringify(r));
       if (r.ok) setTimeout(() => {}, 1500);`;
-    const racers = Array.from(
-      { length: 12 },
-      () =>
-        new Promise((resolve) => {
-          const c = spawn("node", ["--input-type=module", "-e", code, ships], { env: env() });
-          let out = "";
-          c.stdout.on("data", (d) => (out += d));
-          c.on("exit", () => resolve(JSON.parse(out.trim())));
-        }),
-    );
-    const results = await Promise.all(racers);
-    expect(results.filter((r) => r.ok)).toHaveLength(1);
-    for (const r of results.filter((r) => !r.ok)) expect(r.why).toMatch(/is running \(pid \d+\)/);
-  }, 30_000);
+      const racers = Array.from(
+        { length: 12 },
+        () =>
+          new Promise((resolve) => {
+            const c = spawn("node", ["--input-type=module", "-e", code, ships], { env: env() });
+            let out = "";
+            c.stdout.on("data", (d) => (out += d));
+            c.on("exit", () => resolve(JSON.parse(out.trim())));
+          }),
+      );
+      const results = await Promise.all(racers);
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      for (const r of results.filter((r) => !r.ok)) expect(r.why).toMatch(/is running \(pid \d+\)/);
+    },
+    scaledWait(30_000),
+  );
 });
