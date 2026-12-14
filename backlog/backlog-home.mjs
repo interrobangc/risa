@@ -289,6 +289,12 @@ export class SwitchFound extends Error {
  * BacklogError names the first item or topic that differs and nothing is written. Then one
  * backlog.write of the difference at the read rev (`queue` passed through); a stale rev
  * reads and edits again, TRIES times in all, then a StoreError as a refused push gives.
+ * On a project not yet live (a crash between the move's switch and its confirm) the rows
+ * may be another machine's older import: a stale answer, or a BacklogError from EDIT or the
+ * guard (the hub's rows lack an item only the switch's frozen files hold), imports those
+ * files again and confirms them, once, then reads and edits again (EDIT may run twice); a
+ * confirm refused throws "move can't be confirmed". On a live project the BacklogError
+ * throws at once.
  * MESSAGE is called and not stored. With `inbox`, the entries EDIT took out of the store
  * inbox's text are then removed by their key (format.mjs lineKey), whole, from the store's tip in one store write under MESSAGE, as backlog.mjs dropFiled
  * removes them (one already gone skipped). Returns null. No lock, and no fetch but the inbox's.
@@ -436,15 +442,30 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
     }
     const rows = rowsOf(read);
     const texts = toTexts(rows);
-    const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
-    if (typeof message === "function") message();
-    inboxAfter = next.inbox;
-    const after = { backlog: next.backlog ?? texts.backlog, archive: next.archive ?? texts.archive };
-    const ok = normal(after);
-    if (ok !== true)
-      throw new (fmtModule().BacklogError)(
-        `the edit holds what the hub's rows don't carry (first at ${ok.first}); nothing was written`,
-      );
+    /** @type {{ backlog: string | null, archive: string | null }} */
+    let after;
+    try {
+      const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
+      if (typeof message === "function") message();
+      inboxAfter = next.inbox;
+      after = { backlog: next.backlog ?? texts.backlog, archive: next.archive ?? texts.archive };
+      const ok = normal(after);
+      if (ok !== true)
+        throw new (fmtModule().BacklogError)(
+          `the edit holds what the hub's rows don't carry (first at ${ok.first}); nothing was written`,
+        );
+    } catch (e) {
+      // An edit refused on a project not yet live: the rows may be another machine's older
+      // import, lacking what only the switch's frozen files hold. Repaired once, edited again.
+      // By name too: a caller's own import of format.mjs (a test's) is another class.
+      const refused = e instanceof fmtModule().BacklogError || e?.constructor?.name === "BacklogError";
+      if (!refused || !snapshot || restored) throw e;
+      restored = true;
+      if (call("backlog.state", { project })?.live) throw e;
+      restoreMove(config, call, env);
+      tries--;
+      continue;
+    }
     const diff = changes(rows, toRows(after));
     const changed =
       diff.put.length || diff.drop.length || Object.keys(diff).some((k) => k !== "put" && k !== "drop");
