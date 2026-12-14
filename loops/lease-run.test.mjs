@@ -1,13 +1,15 @@
 // lease-run.sh (`risa lease run`): a load script under a check lease, with the free
 // cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
+const LEASE_SH = new URL("./lease.sh", import.meta.url).pathname;
 const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 
 const envFor = (root) => {
@@ -118,5 +120,52 @@ describe("risa lease run", SLOW, () => {
     expect(atRelease ?? []).toEqual([]);
     expect(workers.filter(running)).toEqual([]);
     expect(checkLeases(root)).toEqual([]);
+  });
+});
+
+// RISA-2611: two `lease run --expect 900` measures once held both check leases for half an hour.
+describe("load runs and the shared check slots", SLOW, () => {
+  // begin(root, name, slots, args) → a process that writes <name>.on once its lease is held and
+  // ends when <name>.go exists; args: the lease command before the `--`.
+  const begin = (root, name, slots, args) => {
+    const at = join(root, name);
+    const p = { err: "", on: () => existsSync(`${at}.on`), end: () => writeFileSync(`${at}.go`, "") };
+    const script = `: > "${at}.on"; until [[ -e "${at}.go" ]]; do sleep 0.05; done`;
+    const child = spawnGroup("bash", [...args, "--label", name, "--", "bash", "-c", script], {
+      env: { ...envFor(root), RISA_CHECK_SLOTS: String(slots), RISA_MACHINE_CONFIG: "" },
+      stdio: ["ignore", "ignore", "pipe"],
+      limit: 60,
+    });
+    child.stderr.on("data", (d) => (p.err += d));
+    p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
+    return p;
+  };
+  const load = (root, name, slots) => begin(root, name, slots, [RUN_SH, "run", "--expect", "900"]);
+  const check = (root, name, slots) => begin(root, name, slots, [LEASE_SH, "run", "check"]);
+  const soon = (cond) => until(cond, scaledWait(10_000));
+
+  it("leave one of two slots to a check queued after a waiting load run, which runs once the first ends", async () => {
+    const root = testTempDir("lease-run-loads-");
+    const one = load(root, "one", 2);
+    await soon(one.on);
+    const two = load(root, "two", 2);
+    await soon(() => two.err.includes("this load run waits"));
+    const slice = check(root, "slice", 2);
+    await soon(slice.on);
+    expect(two.on()).toBe(false);
+    one.end();
+    await soon(two.on); // the slice check still holds the other slot
+    two.end();
+    slice.end();
+    expect(await Promise.all([one, two, slice].map((p) => p.exit))).toEqual([0, 0, 0]);
+    expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("take the only slot when one is configured", async () => {
+    const root = testTempDir("lease-run-loads-");
+    const one = load(root, "one", 1);
+    await soon(one.on);
+    one.end();
+    expect(await one.exit).toBe(0);
   });
 });

@@ -9,12 +9,15 @@
 //
 // The cases run concurrently (RISA-3567): one at a time the file timed out with the whole
 // tooling set on one machine. Each case has its own copy of the repo (useLandCases), its
-// own `expect`, and its landings run async.
-import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// own `expect`, and its landings run async. A copy and its git commands hold up every case
+// beside it, so cases that only read a repo share one, and a landing that changes nothing (a
+// refusal, or one the throwaway seam stops) is followed by the next on the same repo (RISA-3869).
+import { execFile } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, it } from "vitest";
+import { afterAll, beforeAll, describe, it } from "vitest";
 
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -27,48 +30,66 @@ const TWO_LANDINGS = { timeout: scaledWait(2 * BASE.testTimeout) };
 
 const landCase = useLandCases(() => {});
 
-/** @param {import("vitest").TestContext} context */
-const setup = (context) => ({ expect: context.expect, ...landCase(context) });
+const compileCache = useCompileCache();
 
-/** @param {{ repo: string }} c @param {string} body */
+/** @param {Pick<import("vitest").TestContext, "expect" | "onTestFinished">} context */
+const setup = (context) => {
+  const c = landCase(context);
+  const cache = compileCache(c.root);
+  const landWith = (extra, ...args) => c.landWith({ ...cache, ...extra }, ...args);
+  return { ...c, expect: context.expect, landWith, land: (...args) => landWith({}, ...args) };
+};
+
+/**
+ * BODY run in a shell that has lib.sh, async, so the cases beside it go on.
+ * @param {{ repo: string }} c @param {string} body
+ * @returns {Promise<{ status: unknown, stdout: string }>}
+ */
 const lib = (c, body) =>
-  spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${body}`], { cwd: c.repo, encoding: "utf8" });
-const docsOnly = (c) => lib(c, "docs_only dev feature").status === 0;
+  new Promise((resolve) => {
+    execFile("bash", ["-c", `source loops/shared/lib.sh && ${body}`], { cwd: c.repo }, (e, stdout) =>
+      resolve({ status: e ? e.code : 0, stdout }),
+    );
+  });
 
 describe.concurrent("docs_only", () => {
-  const onFeature = (c, files) => {
-    c.git("checkout", "-q", "feature");
-    c.commit(files, "t");
-  };
-  it("is true when only Markdown changes, anywhere", (context) => {
-    const c = setup(context);
-    onFeature(c, { "docs/x.md": "d", "plans/p.md": "p", "AGENTS.md": "a" });
-    c.expect(docsOnly(c)).toBe(true);
+  // One repo, a branch per case: each case only reads it.
+  let c;
+  const finished = [];
+  beforeAll(() => {
+    c = landCase({ onTestFinished: (fn) => finished.push(fn) });
+    const { git, commit } = c;
+    const on = (name, change) => {
+      git("checkout", "-qb", name, "dev");
+      change();
+    };
+    const renamed = (from, to) => () => {
+      git("mv", from, to);
+      git("commit", "-qm", "rename");
+    };
+    on("docs", () => commit({ "docs/x.md": "d", "plans/p.md": "p", "AGENTS.md": "a" }, "t"));
+    on("with-mjs", () => commit({ "docs/x.md": "d", "loops/t.mjs": "x" }, "t"));
+    on("with-sh", () => commit({ "docs/x.md": "d", "loops/t.sh": "x" }, "t"));
+    on("code-renamed", renamed("web/a.ts", "web/a.md"));
+    on("docs-renamed", renamed("README.md", "NOTES.md"));
+    git("checkout", "-q", "dev");
   });
-  it("is false with one .mjs or .sh file among the Markdown", (context) => {
-    const c = setup(context);
-    onFeature(c, { "docs/x.md": "d", "loops/t.mjs": "x" });
-    c.expect(docsOnly(c)).toBe(false);
-    c.git("reset", "-q", "--hard", "dev");
-    onFeature(c, { "docs/x.md": "d", "loops/t.sh": "x" });
-    c.expect(docsOnly(c)).toBe(false);
+  afterAll(() => finished.forEach((fn) => fn()));
+  const docsOnly = async (branch) => (await lib(c, `docs_only dev ${branch}`)).status;
+
+  it("is true when only Markdown changes, anywhere", async ({ expect }) => {
+    expect(await docsOnly("docs")).toBe(0);
   });
-  it("is false when a code file is renamed to .md, true for a Markdown rename", (context) => {
-    const c = setup(context);
-    const { expect, git } = c;
-    git("checkout", "-q", "feature");
-    git("mv", "web/a.ts", "web/a.md");
-    git("commit", "-qm", "rename code");
-    expect(docsOnly(c)).toBe(false);
-    git("reset", "-q", "--hard", "dev");
-    git("mv", "README.md", "NOTES.md");
-    git("commit", "-qm", "rename docs");
-    expect(docsOnly(c)).toBe(true);
+  it("is false with one .mjs or .sh file among the Markdown", async ({ expect }) => {
+    expect(await docsOnly("with-mjs")).not.toBe(0);
+    expect(await docsOnly("with-sh")).not.toBe(0);
   });
-  it("is false for an empty diff", (context) => {
-    const c = setup(context);
-    c.git("checkout", "-q", "feature");
-    c.expect(docsOnly(c)).toBe(false);
+  it("is false when a code file is renamed to .md, true for a Markdown rename", async ({ expect }) => {
+    expect(await docsOnly("code-renamed")).not.toBe(0);
+    expect(await docsOnly("docs-renamed")).toBe(0);
+  });
+  it("is false for an empty diff", async ({ expect }) => {
+    expect(await docsOnly("feature")).not.toBe(0);
   });
 });
 
@@ -78,38 +99,31 @@ describe.concurrent("CI's two lists on dev", () => {
   const QUARANTINE = paths.quarantine;
   const LISTS = [QUARANTINE, paths.brakeList];
 
-  it.for(LISTS)("a dev commit changing only %s is not drift", (list, context) => {
+  it("a dev commit changing only one of them is not drift", async (context) => {
     const c = setup(context);
     c.branch({ "web/b.ts": "2" });
-    c.commit({ [list]: "a line\n" }, "chore(backlog): filed from CI");
-    c.expect(lib(c, "trunk_drift prd/throwaway-x").stdout).toBe("");
+    for (const list of LISTS) {
+      c.commit({ [list]: "a line\n" }, "chore(backlog): filed from CI");
+      c.expect((await lib(c, "trunk_drift prd/throwaway-x")).stdout, list).toBe("");
+    }
     c.commit({ "web/a.ts": "changed" }, "real work");
-    c.expect(lib(c, "trunk_drift prd/throwaway-x").stdout.trim()).toBe("web/a.ts");
+    c.expect((await lib(c, "trunk_drift prd/throwaway-x")).stdout.trim()).toBe("web/a.ts");
   });
 
-  it("names the lists dev changed and the branch didn't, for sync to take", (context) => {
+  it("names the lists dev changed and the branch didn't, for sync to take", async (context) => {
     const c = setup(context);
     c.branch({ "web/b.ts": "2" });
-    c.expect(lib(c, "trunk_lists prd/throwaway-x").stdout).toBe("");
+    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout).toBe("");
     c.commit({ [QUARANTINE]: "a line\n", "web/a.ts": "changed" }, "dev work");
-    c.expect(lib(c, "trunk_lists prd/throwaway-x").stdout.trim()).toBe(QUARANTINE);
+    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout.trim()).toBe(QUARANTINE);
     c.git("checkout", "-q", "prd/throwaway-x");
     c.commit({ [QUARANTINE]: "its own\n" }, "the branch's own list");
     c.git("checkout", "-q", "dev");
-    c.expect(lib(c, "trunk_lists prd/throwaway-x").stdout).toBe("");
+    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout).toBe("");
   });
 });
 
 describe.concurrent("land.sh on the PR path", () => {
-  it("lands a Markdown-only PR with no verdict, and says so", async (context) => {
-    const { expect, branch, land } = setup(context);
-    branch({ "docs/x.md": "d" });
-    const r = await land();
-    expect(r.stdout).toContain("no Codex verdict needed");
-    expect(r.stdout).toContain("It would push");
-    expect(r.status).toBe(0);
-  });
-
   // A stale verdict (Codex's clean one on dev, not carried): a waiting one would wait
   // for Codex inside the landing (RISA-3763).
   it("still refuses a code PR without a clean verdict", async (context) => {
@@ -153,30 +167,28 @@ describe.concurrent("land.sh on the PR path", () => {
     return reviewed;
   };
 
-  it("lands on a clean verdict carried over a dev merge, pinned to the merged tip", async (context) => {
-    const c = setup(context);
-    const { expect, git, landWith } = c;
-    const reviewed = reviewedThenSynced(c);
-    const tip = git("rev-parse", "prd/throwaway-x");
-    const r = await landWith(reviewedClean(reviewed), "--force", "--by-user");
-    expect(r.stdout).toContain(`codex: clean on ${tip.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}`);
-    expect(r.stdout).toContain(`--match-head-commit ${tip}`);
-    expect(r.status).toBe(0);
-  });
-
-  it("refuses a stale verdict when the branch added work after the dev merge", async (context) => {
-    const c = setup(context);
-    const { expect, git, commit, landWith } = c;
-    const reviewed = reviewedThenSynced(c);
-    git("checkout", "-q", "prd/throwaway-x");
-    commit({ "web/b.ts": "3" }, "more work");
-    git("checkout", "-q", "dev");
-    const r = await landWith(reviewedClean(reviewed), "--force", "--by-user");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(
-      /Codex's verdict on PR #7 isn't clean \(codex: stale .*not carried: .* isn't a merge of/,
-    );
-  });
+  it(
+    "lands on a clean verdict carried over a dev merge, pinned to the merged tip, and refuses it stale once the branch adds work",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect, git, commit, landWith } = c;
+      const reviewed = reviewedThenSynced(c);
+      const tip = git("rev-parse", "prd/throwaway-x");
+      const r = await landWith(reviewedClean(reviewed), "--force", "--by-user");
+      expect(r.stdout).toContain(`codex: clean on ${tip.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}`);
+      expect(r.stdout).toContain(`--match-head-commit ${tip}`);
+      expect(r.status).toBe(0);
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "web/b.ts": "3" }, "more work");
+      git("checkout", "-q", "dev");
+      const stale = await landWith(reviewedClean(reviewed), "--force", "--by-user");
+      expect(stale.status).not.toBe(0);
+      expect(stale.stderr).toMatch(
+        /Codex's verdict on PR #7 isn't clean \(codex: stale .*not carried: .* isn't a merge of/,
+      );
+    },
+  );
 });
 
 // RISA-3669: a code PR whose head is behind the local tip (a review fix merged after
@@ -236,6 +248,8 @@ esac
   };
   const landStale = async (c, says, extra = {}, ...args) => {
     const { root, landWith } = c;
+    const log = join(root, "review.log");
+    rmSync(log, { force: true });
     const r = await landWith(
       {
         PR_HEAD_REMOTE: "1",
@@ -249,7 +263,6 @@ esac
       "--by-user",
       ...args,
     );
-    const log = join(root, "review.log");
     const reviews = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
     const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
       .trim()
@@ -303,28 +316,31 @@ esac
     c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
   });
 
-  it.for(["finding", "timeout"])(
-    "refuses with cause codex, naming the wait, when the running review answers %s",
-    async (says, context) => {
+  it(
+    "refuses with cause codex, naming the wait, when the running review answers finding or timeout",
+    TWO_LANDINGS,
+    async (context) => {
       const c = setup(context);
       runningHead(c);
-      const { r, reviews, end } = await landStale(c, says, WAIT);
-      c.expect(r.status).not.toBe(0);
-      c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
-      c.expect(end?.cause).toBe("codex");
-      c.expect(r.stderr).toContain("after waiting for Codex's running review");
-      c.expect(r.stdout).not.toContain("--match-head-commit");
+      for (const says of ["finding", "timeout"]) {
+        const { r, reviews, end } = await landStale(c, says, WAIT);
+        c.expect(r.status, says).not.toBe(0);
+        c.expect(reviews, says).toEqual(["prd/throwaway-x --wait 1"]);
+        c.expect(end?.cause, says).toBe("codex");
+        c.expect(r.stderr, says).toContain("after waiting for Codex's running review");
+        c.expect(r.stdout, says).not.toContain("--match-head-commit");
+      }
     },
   );
 
-  it.for([
-    ["--no-review", {}, ["--no-review"]],
-    ["a topic wave", { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) }, []],
-  ])("never waits on a running review under %s", async ([, extra, args], context) => {
+  it("never waits on a running review under --no-review or a topic wave", TWO_LANDINGS, async (context) => {
     const c = setup(context);
     runningHead(c);
-    const { reviews } = await landStale(c, "clean", { ...WAIT, ...extra }, ...args);
-    c.expect(reviews).toEqual([]);
+    const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
+    const noReview = await landStale(c, "clean", WAIT, "--no-review");
+    c.expect(noReview.reviews).toEqual([]);
+    const topicWave = await landStale(c, "clean", { ...WAIT, ...wave });
+    c.expect(topicWave.reviews).toEqual([]);
   });
 
   it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
@@ -345,7 +361,7 @@ esac
 // folder is set (paths.migrations), apart from the template's copied db/migrations.
 describe.concurrent("land.sh's migration check", () => {
   const FOLDER = "data/migrations";
-  const migrationBranch = ({ config, git, commit, branch, landWith }, name) => {
+  const migrationBranch = ({ config, git, commit, branch }, name) => {
     const raw = JSON.parse(readFileSync(config, "utf8"));
     raw.paths.migrations = FOLDER;
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
@@ -353,6 +369,8 @@ describe.concurrent("land.sh's migration check", () => {
     git("push", "-q", "origin", "dev");
     branch({ [`${FOLDER}/${name}`]: "x" });
     git("tag", "trunk-before");
+  };
+  const landReviewed = ({ git, landWith }) => {
     const tip = git("rev-parse", "prd/throwaway-x");
     const verdict = {
       PR_COMMENTS: JSON.stringify([
@@ -367,26 +385,31 @@ describe.concurrent("land.sh's migration check", () => {
     return landWith(verdict, "--force", "--by-user");
   };
 
-  it("refuses a branch adding a number the trunk has, names the next, and merges nothing", async (context) => {
-    const c = setup(context);
-    const { expect, git } = c;
-    const r = await migrationBranch(c, "002-x.sql");
-    const dev = git("rev-parse", "trunk-before");
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
-    expect(r.stderr).toContain("next free number: 003");
-    expect(r.stdout).not.toContain("It would push");
-    expect(git("rev-parse", "dev")).toBe(dev);
-    expect(git("rev-parse", "origin/dev")).toBe(dev);
-  });
-
-  it("lands a branch adding the next number", async (context) => {
-    const c = setup(context);
-    const r = await migrationBranch(c, "003-x.sql");
-    c.expect(r.stderr).not.toContain("migration clash");
-    c.expect(r.stdout).toContain("It would push");
-    c.expect(r.status).toBe(0);
-  });
+  it(
+    "refuses a branch adding a number the trunk has, names the next and merges nothing, then lands it at that number",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect, git } = c;
+      migrationBranch(c, "002-x.sql");
+      const r = await landReviewed(c);
+      const dev = git("rev-parse", "trunk-before");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
+      expect(r.stderr).toContain("next free number: 003");
+      expect(r.stdout).not.toContain("It would push");
+      expect(git("rev-parse", "dev")).toBe(dev);
+      expect(git("rev-parse", "origin/dev")).toBe(dev);
+      git("checkout", "-q", "prd/throwaway-x");
+      git("mv", `${FOLDER}/002-x.sql`, `${FOLDER}/003-x.sql`);
+      git("commit", "-q", "--amend", "-m", "work");
+      git("checkout", "-q", "dev");
+      const next = await landReviewed(c);
+      expect(next.stderr).not.toContain("migration clash");
+      expect(next.stdout).toContain("It would push");
+      expect(next.status).toBe(0);
+    },
+  );
 });
 
 describe.concurrent("land.sh's doc budget", () => {
@@ -402,33 +425,32 @@ describe.concurrent("land.sh's doc budget", () => {
     return { RISA_CONFIG: join(root, "budget.json") };
   };
 
-  it("tells a budget hook that failed to run from a breach", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { expect, branch, landWith } = c;
-    branch({ "docs/x.md": "d" });
-    const breach = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 1'")));
-    expect(breach.status).not.toBe(0);
-    expect(breach.stderr).toContain("grows a doc that is over its budget");
-    const broken = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 3'")));
-    expect(broken.status).not.toBe(0);
-    expect(broken.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 3)");
-    expect(broken.stderr).not.toContain("grows a doc");
-  });
-
-  it("refuses on a mistyped hooks key instead of skipping the budget", async (context) => {
-    const c = setup(context);
-    const { expect, branch, landWith } = c;
-    branch({ "docs/x.md": "d" });
-    const r = await landWith(
-      withConfig(c, (cf) => {
-        cf.hooks.docBuget = "sh -c 'exit 0'";
-        delete cf.hooks.docBudget;
-      }),
-    );
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/hooks\.docBuget: unknown key/);
-    expect(r.stdout).not.toContain("It would push");
-  });
+  it(
+    "tells a budget hook that failed to run from a breach, and refuses a mistyped hooks key",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect, branch, landWith } = c;
+      branch({ "docs/x.md": "d" });
+      const breach = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 1'")));
+      expect(breach.status).not.toBe(0);
+      expect(breach.stderr).toContain("grows a doc that is over its budget");
+      const broken = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 3'")));
+      expect(broken.status).not.toBe(0);
+      expect(broken.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 3)");
+      expect(broken.stderr).not.toContain("grows a doc");
+      // Not skipped: the key it can't read stops the landing.
+      const r = await landWith(
+        withConfig(c, (cf) => {
+          cf.hooks.docBuget = "sh -c 'exit 0'";
+          delete cf.hooks.docBudget;
+        }),
+      );
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/hooks\.docBuget: unknown key/);
+      expect(r.stdout).not.toContain("It would push");
+    },
+  );
 
   // RISA-1838: a budget of BUDGET bytes over docs/a.md and docs/b.md together, read
   // at the hook's --head; each call logs its base and head. The branch grows a.md,
@@ -450,6 +472,7 @@ describe.concurrent("land.sh's doc budget", () => {
     branch({ "docs/a.md": "a\n".repeat(5) });
   };
   const landBudget = async (c, budget) => {
+    rmSync(join(c.root, "budget.log"), { force: true });
     const r = await c.landWith({
       ...withConfig(c, (cf) => (cf.hooks.docBudget = `sh ${join(c.root, "budget.sh")}`)),
       BUDGET_LOG: join(c.root, "budget.log"),
@@ -463,42 +486,43 @@ describe.concurrent("land.sh's doc budget", () => {
     git("push", "-q", "origin", "dev");
   };
 
-  it("refuses an unsynced tip whose merge with the trunk is over the budget, though each side is within it", async (context) => {
-    const c = setup(context);
-    const { expect, git } = c;
-    budgetHook(c);
-    devGrows(c);
-    const dev = git("rev-parse", "dev");
-    const { r, calls } = await landBudget(c, 14);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
-    expect(r.stdout).toContain("docs: 20 B, over 14 B");
-    expect(r.stdout).not.toContain("It would push");
-    const [base, head] = calls[0].split(" ");
-    expect(base).toBe("origin/dev");
-    expect(git("rev-parse", `${head}^1`)).toBe(git("rev-parse", "prd/throwaway-x"));
-    expect(git("rev-parse", `${head}^2`)).toBe(dev);
-    expect(git("rev-parse", "dev")).toBe(dev);
-    expect(git("rev-parse", "origin/dev")).toBe(dev);
-    expect(git("status", "--porcelain")).toBe("");
-    expect(git("worktree", "list").split("\n")).toHaveLength(1);
-  });
+  it(
+    "refuses an unsynced tip whose merge with the trunk is over the budget, though each side is within it, and lands it within one",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect, git } = c;
+      budgetHook(c);
+      devGrows(c);
+      const dev = git("rev-parse", "dev");
+      const { r, calls } = await landBudget(c, 14);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
+      expect(r.stdout).toContain("docs: 20 B, over 14 B");
+      expect(r.stdout).not.toContain("It would push");
+      const [base, head] = calls[0].split(" ");
+      expect(base).toBe("origin/dev");
+      expect(git("rev-parse", `${head}^1`)).toBe(git("rev-parse", "prd/throwaway-x"));
+      expect(git("rev-parse", `${head}^2`)).toBe(dev);
+      expect(git("rev-parse", "dev")).toBe(dev);
+      expect(git("rev-parse", "origin/dev")).toBe(dev);
+      expect(git("status", "--porcelain")).toBe("");
+      expect(git("worktree", "list").split("\n")).toHaveLength(1);
+      // Nothing above changed the repo: the same tip under a budget the merge fits.
+      const fits = await landBudget(c, 20);
+      expect(fits.r.status, fits.r.stdout + fits.r.stderr).toBe(0);
+      expect(fits.r.stdout).toContain("It would push");
+      expect(fits.calls[0]).not.toContain("prd/throwaway-x");
+    },
+  );
 
-  it("lands an unsynced tip whose merge is within the budget", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    budgetHook(c);
-    devGrows(c);
-    const { r, calls } = await landBudget(c, 20);
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(r.stdout).toContain("It would push");
-    c.expect(calls[0]).not.toContain("prd/throwaway-x");
-  });
-
-  it("runs the hook on a synced tip as before", TWO_LANDINGS, async (context) => {
+  it("lands a Markdown-only PR with no verdict, and says so, the hook run on its synced tip", async (context) => {
     const c = setup(context);
     budgetHook(c);
     const { r, calls } = await landBudget(c, 12);
     c.expect(r.status, r.stdout + r.stderr).toBe(0);
+    c.expect(r.stdout).toContain("no Codex verdict needed");
+    c.expect(r.stdout).toContain("It would push");
     c.expect(calls).toEqual(["dev prd/throwaway-x"]);
   });
 });
@@ -540,13 +564,31 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
     c.expect(c.git("rev-parse", "origin/dev")).toBe(tip(c));
   });
 
-  it("reads a merge that went in behind a 502 as merged, and merges once", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { r, merges } = await landFlaky(c, ["after HTTP 502: Bad Gateway"]);
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(r.stdout).toContain("Landed prd/throwaway-x");
-    c.expect(merges).toHaveLength(1);
-  });
+  // RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
+  // `gh repo view` in every subshell. PATH shims log each start.
+  it(
+    "reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields in one node start and the repo view once",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const log = join(c.root, "starts.log");
+      const node = join(c.root, "bin", "node");
+      writeFileSync(
+        node,
+        `#!/bin/bash\necho "node \${*//$'\\n'/ }" >> "${log}"\nexec "${process.execPath}" "$@"\n`,
+      );
+      chmodSync(node, 0o755);
+      const gh = join(c.root, "bin", "gh");
+      writeFileSync(gh, readFileSync(gh, "utf8").replace("\n", `\necho "gh $1 $2" >> "${log}"\n`));
+      const { r, merges } = await landFlaky(c, ["after HTTP 502: Bad Gateway"]);
+      c.expect(r.status, r.stdout + r.stderr).toBe(0);
+      c.expect(r.stdout).toContain("Landed prd/throwaway-x");
+      c.expect(merges).toHaveLength(1);
+      const starts = readFileSync(log, "utf8").trim().split("\n");
+      c.expect(starts.filter((l) => /^node -e .* (headSha|state|url)$/.test(l))).toHaveLength(1);
+      c.expect(starts.filter((l) => l === "gh repo view")).toHaveLength(1);
+    },
+  );
 
   it("stops at once on a non-transient error, merging nothing", TWO_LANDINGS, async (context) => {
     const c = setup(context);
@@ -587,38 +629,6 @@ describe.concurrent("land.sh's starts on a plan/ landing", () => {
     const count = (name) => starts.filter((s) => s === name).length;
     expect(count("node")).toBeLessThanOrEqual(14);
     expect(count("git")).toBeLessThanOrEqual(22);
-  });
-});
-
-// RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
-// `gh repo view` in every subshell. PATH shims log each start.
-describe.concurrent("land.sh's starts on a prd/ landing", () => {
-  it("reads the PR's fields in one node start and the repo view once", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { expect, branch, root, landWith } = c;
-    branch({ "web/b.ts": "2" });
-    const log = join(root, "starts.log");
-    writeFileSync(
-      join(root, "bin", "node"),
-      `#!/bin/bash\necho "node \${*//$'\\n'/ }" >> "${log}"\nexec "${process.execPath}" "$@"\n`,
-    );
-    chmodSync(join(root, "bin", "node"), 0o755);
-    const gh = join(root, "bin", "gh");
-    writeFileSync(gh, readFileSync(gh, "utf8").replace("\n", `\necho "gh $1 $2" >> "${log}"\n`));
-    const r = await landWith(
-      {
-        RISA_PR_THROWAWAY: "",
-        RISA_NOTICES_DIR: join(root, "notices"),
-        GH_MERGE_LOG: join(root, "merges.log"),
-      },
-      "--force",
-      "--no-review",
-      "--by-user",
-    );
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    const starts = readFileSync(log, "utf8").trim().split("\n");
-    expect(starts.filter((s) => /^node -e .* (headSha|state|url)$/.test(s))).toHaveLength(1);
-    expect(starts.filter((s) => s === "gh repo view")).toHaveLength(1);
   });
 });
 

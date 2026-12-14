@@ -62,7 +62,8 @@
 # ~2-minute slice check queued in the next 13 minutes went first. With no
 # expect anywhere (every kind but check) that is the plain queue order. A waiter prints what it waits behind (the holders, each
 # with its time left by its usual time, and the waiters ahead) and the expected
-# wait, counting usual times slowed by a load over the cores (RISA-1844). `run`
+# wait, counting usual times slowed a little by a load over the cores (RISA-1844,
+# RISA-3877; lease_slow_x100_to). `run`
 # drops the variable for its command, as the priority one.
 # A long wait re-estimates itself (RISA-3508): once a waiter has waited its
 # expected wait plus 60 s (at most RISA_LEASE_REESTIMATE), and then every
@@ -105,6 +106,17 @@
 # (priority first, then queue order), and the taker says so in one line.
 # Under a test's RISA_LEASE_ROOT there are none unless RISA_LEASE_LOAD stubs the
 # load (RISA_LEASE_CORES stubs the core count).
+#
+# Load runs leave a shared slot (RISA-2611): `risa lease run` (lease-run.sh) sets
+# lease_load_run, and its waiting mark and lease record load=1. Load runs hold at
+# most all but one of a kind's shared slots (two `--expect 900` runs once held
+# both check leases for half an hour while slice checks queued); with one shared
+# slot there is no such limit. A load run over it takes no shared slot and yields
+# its place: the checks queued after it don't count it ahead (lease_waiter_ahead),
+# and it waits on, saying why in one line, until a load run ends. Load runs count
+# and claim one at a time (<dir>/.load-run, lease_load_may), so two can't both
+# take the last place. No running load run is stopped, and the load-free and
+# short slots go to load runs as to any take.
 #
 # Short checks' own slot (RISA-1561): a take whose expected time is under
 # RISA_LEASE_SHORT (default 180 s) may also take one of RISA_<KIND>_SHORT_SLOTS
@@ -179,6 +191,8 @@ fi
 lease_path="" lease_n="" lease_kind="" lease_started="" lease_from=""
 # The take's group (RISA-1784), and our join file when we joined another's lease.
 lease_group="" lease_joined=""
+# 1 when this take is a load run (lease-run.sh sets it after sourcing; RISA-2611).
+lease_load_run=""
 # Tests only: "<marker>" pauses a take between its mkdir and recording the lease
 # (lease_test_pause), "write:<marker>" before it writes the name file
 # (lease_test_write_pause), "mark:<marker>" between its queue key and its first
@@ -752,6 +766,7 @@ lease_write() {
     [[ -z $lease_from ]] || printf 'from=%s\n' "$lease_from"
     [[ -z $expect ]] || printf 'expect=%s\n' "$expect"
     [[ -z $lease_group ]] || printf 'group=%s\n' "$lease_group"
+    [[ -z $lease_load_run ]] || echo "load=1"
   } 2>/dev/null > "$tmp"; then
     if [[ ! -f $p/name ]]; then
       ln "$tmp" "$p/name" 2>/dev/null && ok=1
@@ -915,6 +930,7 @@ lease_waiting_mark() {
     ! lease_priority || echo "priority=1"
     [[ -z $expect ]] || echo "expect=$expect"
     [[ -z $lease_group ]] || echo "group=$lease_group"
+    [[ -z $lease_load_run ]] || echo "load=1"
     [[ ${3:-} != 1 ]] || echo "taking=1"
   } > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
   lease_waiting=$d
@@ -993,14 +1009,17 @@ lease_key_to() {
   fi
   printf -v "$1" '%s' "$_lk"
 }
-# lease_waiter_ahead KIND DIR → true when the waiting mark DIR is a live waiter
+# lease_waiter_ahead KIND DIR [SHORT] → true when the waiting mark DIR is a live waiter
 # ahead of this taker in the queue (RISA-1449): a priority waiter of an ordinary
 # taker, else one of the same class with a lower rank (lease_rank: its key and
 # its expected time, RISA-1516), the lower pid on a tie. A dead waiter
 # (lease_alive) and one still in its first try (taking=1) are no one's waiter
-# ahead; a priority taker yields to no ordinary one.
+# ahead; a priority taker yields to no ordinary one. Nor is a load run that the
+# load runs' limit keeps from the shared slots (RISA-2611), but to another load
+# run, which keeps its place behind it, and for the short slots (SHORT given),
+# which the limit doesn't cover.
 lease_waiter_ahead() {
-  local d=$2 mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r pid v e
+  local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r pid v e
   ! lease_priority || prio=1
   [[ -f $d/name && $d != "$lease_waiting" ]] || return 1
   lease_field_to v "$d" taking
@@ -1020,7 +1039,47 @@ lease_waiter_ahead() {
     lease_field_to pid "$d" pid
     ((r < mine)) || { ((r == mine)) && [[ $pid =~ ^[0-9]+$ ]] && ((pid < me)); } || return 1
   fi
+  if [[ -z $lease_load_run && -z $short ]]; then
+    lease_field_to v "$d" load
+    [[ $v != 1 ]] || ! lease_load_full "$1" || return 1
+  fi
   lease_alive "$d" "$1"
+}
+# lease_load_full KIND → true when load runs hold all the shared slots they may,
+# all but one (RISA-2611); never with a single shared slot. A dead load run's
+# lease counts until a taker takes it over, as any does.
+lease_load_full() {
+  local n slots dir v held=0
+  lease_slots_to slots "$1"
+  ((slots > 1)) || return 1
+  lease_dir_to dir "$1"
+  for ((n = 1; n <= slots; n++)); do
+    lease_field_to v "$dir/$n" load
+    [[ $v != 1 ]] || held=$((held + 1))
+  done
+  ((held >= slots - 1))
+}
+# lease_load_over KIND → true when this take is a load run the limit keeps from
+# the shared slots now.
+lease_load_over() { [[ -n $lease_load_run ]] && lease_load_full "$1"; }
+# lease_load_may KIND → true when this take may claim a shared slot. A load run
+# first takes the load runs' mutex (tries for 5 s), kept through its claim and
+# name file and dropped with the group's (lease_group_unlock), so the count it
+# reads is still right when it claims.
+lease_load_held=""
+lease_load_may() {
+  local m i
+  [[ -n $lease_load_run ]] || return 0
+  if [[ -z $lease_load_held ]]; then
+    lease_dir_to m "$1"
+    m+=/.load-run
+    for ((i = 0; i < 100; i++)); do
+      lease_mutex_take "$m" && lease_load_held=$m && break
+      sleep 0.05
+    done
+    [[ -n $lease_load_held ]] || return 1
+  fi
+  ! lease_load_full "$1"
 }
 # lease_ahead KIND → the first live waiter of KIND ahead of this taker in the
 # queue (lease_waiter_ahead), as its directory; nothing (and false) when none is.
@@ -1048,7 +1107,7 @@ lease_ahead_short_to() {
     [[ -f $_ld/name ]] || continue
     lease_field_to _le "$_ld" expect
     lease_is_short "$_le" || continue
-    lease_waiter_ahead "$2" "$_ld" || continue
+    lease_waiter_ahead "$2" "$_ld" short || continue
     printf -v "$1" '%s' "$_ld"
     return 0
   done
@@ -1063,13 +1122,27 @@ lease_short_ok() {
   lease_old_live_to old "$1"
   ((old == 0)) && lease_is_short
 }
+# lease_slow_x100_to VAR LOAD CORES → how many times its usual time a holder
+# takes at this 1-minute load, in hundredths; LOAD is in hundredths too. 1 up to
+# the cores, then a tenth of each further multiple of them, at most 2. Measured
+# (RISA-3877) on 2010 passing slice checks, each against the time its lease would
+# have expected: the median ran 1.0 times it at up to 1.5 times the cores, 1.1 at
+# 2 to 4 times and 1.7 past 6 times (upper quartile 2.2). A usual time already
+# holds the usual load, and a check waits on more than the cores. The load over
+# the cores itself told a waiter 135 minutes for a wait of 14.
+lease_slow_x100_to() {
+  local _sl=$((100 + ($2 / $3 - 100) / 10))
+  ((_sl >= 100)) || _sl=100
+  ((_sl <= 200)) || _sl=200
+  printf -v "$1" '%d' "$_sl"
+}
 # lease_behind KIND → one line saying what this waiter waits behind: each
 # holder (its worktree, and its time left by its usual time, expect=), the
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
 # the waiters ahead, in rank order, each take the slot that frees first, and
 # this one the next (RISA-1516). With a holder or a waiter ahead that records
 # no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
-# load over the cores, each usual time counts as that many times longer (a
+# load over the cores, each usual time counts as longer by lease_slow_x100_to (a
 # holder past its usual time still has its slowed time left), and the line says
 # so. A holder past its slowed usual time counts the longer of 60 s and half
 # the time it has run, never none (RISA-1824). A queued check meets no load gate after its turn (RISA-2611). The wait
@@ -1079,6 +1152,8 @@ lease_behind() {
   local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait slots after nums
   local slow=100 l1 c note="" all w v1 v2
   local -a free=() queue=()
+  local over="" # a load run over the limit waits for a load run's slot alone (RISA-2611)
+  ! lease_load_over "$kind" || over=1
   lease_behind_wait=""
   lease_clock
   now=$lease_now
@@ -1089,13 +1164,15 @@ lease_behind() {
   l1=${l1%% *}
   if [[ -n ${l1:-} ]]; then
     lease_cores_to c
-    ((l1 <= c * 100)) || slow=$((l1 / c))
+    lease_slow_x100_to slow "$l1" "$c"
   fi
   all=$after # a load-free slot counts only while held: the load may keep it shut
   ! lease_short_ok "$kind" || lease_all_slots_to all "$kind" # a short check waits for its own slot too
   for ((n = 1; n <= all; n++)); do
     d=$dir/$n
-    if [[ ! -d $d ]]; then ((n > slots && n <= after)) || free+=(0); continue; fi
+    if [[ ! -d $d ]]; then [[ -n $over ]] || ((n > slots && n <= after)) || free+=(0); continue; fi
+    lease_field_to v1 "$d" load
+    if [[ -n $over && $v1 != 1 ]] && ((n <= slots)); then continue; fi
     lease_field_to e "$d" expect
     lease_field_to s "$d" started
     lease_field_to w "$d" worktree
@@ -1188,7 +1265,8 @@ lease_group_lease_to() {
 }
 # lease_group_waiter KIND → a live waiting mark of this take's group and class
 # (priority or not) queued before it (a lower key, the lower pid on a tie), as
-# its directory: the waiter this take waits with (RISA-1784).
+# its directory: the waiter this take waits with (RISA-1784). A check doesn't
+# wait with a load run, which the load runs' limit may hold back (RISA-2611).
 lease_group_waiter_to() {
   local _ld _lk _lpid _lme=${lease_pid:-$$} _lprio="" _ldir _lv
   printf -v "$1" '%s' ""
@@ -1202,6 +1280,8 @@ lease_group_waiter_to() {
     [[ $_lv == "$lease_group" ]] || continue
     lease_field_to _lv "$_ld" priority
     [[ $_lv == "$_lprio" ]] || continue
+    lease_field_to _lv "$_ld" load
+    [[ $_lv != 1 || -n $lease_load_run ]] || continue
     lease_field_to _lk "$_ld" order
     lease_field_to _lpid "$_ld" pid
     [[ $_lk =~ ^[0-9]+$ ]] || continue
@@ -1226,9 +1306,9 @@ lease_join() {
     lease_my_pstart
     lease_worktree_to wt
     lease_clock
-    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$1" \
+    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n%s' "$1" \
       "$wt" "${3//$'\n'/ }" "$me" "${lease_cmd-${0##*/}}" \
-      "$lease_my_start" "$lease_now" 2>/dev/null > "$j/name.tmp.$$" && mv "$j/name.tmp.$$" "$j/name" 2>/dev/null ||
+      "$lease_my_start" "$lease_now" "${lease_load_run:+load=1$'\n'}" 2>/dev/null > "$j/name.tmp.$$" && mv "$j/name.tmp.$$" "$j/name" 2>/dev/null ||
       { rm -rf "$j"; return 1; }
     # Read after our file is in: a holder releasing from now on sees it and
     # hands the lease over (lease_hand_over); one gone already took its name.
@@ -1286,7 +1366,7 @@ lease_release_lock() {
 }
 # lease_hand_over DIR SRC KIND → give lease DIR to its first live joiner: its
 # name file becomes SRC's (a released or dead holder's record) with the
-# joiner's pid, cmd, pstart and check, and the joiner's file goes; a dead
+# joiner's pid, cmd, pstart, check and load, and the joiner's file goes; a dead
 # joiner's file is dropped. False when no live joiner is left (RISA-1784).
 # Its caller holds the group mutex, as a joiner's release does, so a joiner
 # that released is never handed the lease (RISA-2260).
@@ -1297,7 +1377,7 @@ lease_hand_over() {
     [[ -f $j/name ]] || continue
     if ! lease_alive "$j" "$3"; then rm -rf "$j"; continue; fi
     tmp=$d/name.tmp.hand.${BASHPID:-$$}
-    if { grep -vE '^(pid|cmd|pstart|check)=' "$src" && grep -E '^(pid|cmd|pstart|check)=' "$j/name"; } > "$tmp" 2>/dev/null &&
+    if { grep -vE '^(pid|cmd|pstart|check|load)=' "$src" && grep -E '^(pid|cmd|pstart|check|load)=' "$j/name"; } > "$tmp" 2>/dev/null &&
       { [[ $lease_test_hook != hand:* ]] || lease_test_write_pause "${lease_test_hook#hand:}"; } &&
       [[ -f $j/name ]] && mv -f "$tmp" "$d/name"; then
       rm -rf "$j"
@@ -1356,9 +1436,11 @@ lease_mutex_take() {
   _mkdir_excl "$1"
 }
 # lease_group_unlock → drop the group mutex, if this take holds it, and any
-# second one (lease_other_unlock).
+# second one (lease_other_unlock), and the load runs' (lease_load_may).
 lease_group_unlock() {
   lease_other_unlock
+  [[ -z $lease_load_held ]] || rmdir "$lease_load_held" 2>/dev/null || true
+  lease_load_held=""
   [[ -z $lease_group_held ]] || rmdir "$lease_group_held" 2>/dev/null || true
   lease_group_held=""
 }
@@ -1531,7 +1613,7 @@ lease_wait() {
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
   local all short="" sahead="" sfree after loadfree efree t0 joining="" g key v held
-  local est="" reest_at="" reest grace
+  local est="" reest_at="" reest grace over="" overtold=""
   lease_queued="" # set once this take waits in the queue (RISA-2611)
   lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
@@ -1620,7 +1702,8 @@ lease_take() {
         return 0
       fi
     fi
-    [[ -n $ahead ]] || ((old > 0)) || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
+    # A load run over the load runs' limit claims no shared slot (RISA-2611).
+    [[ -n $ahead ]] || ((old > 0)) || ! lease_load_may "$kind" || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
         lease_claim_yields "$kind" lease_ahead_to && continue 2
         lease_waiting_clear
@@ -1643,7 +1726,7 @@ lease_take() {
           lease_waiting_clear
           lease_free_cores_to v
           lease_cores_to held
-          echo "The $slots shared $kind leases are taken and the 1-minute load leaves $v of $held cores free: took load-free $kind slot $n${announced:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
+          echo "The $slots shared $kind leases are taken${lease_load_run:+ or kept for checks} and the 1-minute load leaves $v of $held cores free: took load-free $kind slot $n${announced:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
           return 0
         fi
       done
@@ -1669,13 +1752,15 @@ lease_take() {
     for ((n = 1; n <= all; n++)); do
       lease_alive "$dir/$n" "$kind" || lease_take_over "$kind" "$n"
     done
+    over=""
+    ! lease_load_over "$kind" || over=1 # read after the take-overs: a dead load run's place is free
     free="" sfree=""
     for ((n = 1; n <= slots; n++)); do [[ -d $dir/$n ]] || free=1; done
     if ((old > 0)); then
       lease_held_to held "$kind"
       ((held + old < slots)) || free=""
     fi
-    [[ -n $free && -z $ahead ]] && continue # one was just freed: take it at once
+    [[ -n $free && -z $ahead && -z $over ]] && continue # one was just freed: take it at once
     efree=""
     if [[ -n $loadfree ]]; then
       for ((n = slots + 1; n <= after; n++)); do [[ -d $dir/$n ]] || efree=1; done
@@ -1687,7 +1772,10 @@ lease_take() {
     fi
     if [[ -z $announced ]]; then
       lease_waiting_mark "$kind" "$label" # in the queue now: a later taker yields to it
-      if [[ -n $free && -n $prio_ahead ]]; then
+      if [[ -n $over ]]; then
+        echo "Load runs hold all the shared $kind leases they may ($((slots - 1)) of $slots; the rest stays for checks); this load run waits for one of them to end, and checks go ahead of it meanwhile (up to $(fmt_secs "$wait_max")):" >&2
+        overtold=1
+      elif [[ -n $free && -n $prio_ahead ]]; then
         echo "A $kind lease is free, but a landing's check waits for it; waiting behind it (up to $(fmt_secs "$wait_max")):" >&2
       elif [[ -n $free ]]; then
         echo "A $kind lease is free, but an earlier waiter is ahead in the queue; waiting behind it (up to $(fmt_secs "$wait_max")):" >&2
@@ -1708,6 +1796,10 @@ lease_take() {
       lease_reestimate_to reest
       grace=$((reest < 60 ? reest : 60))
       [[ -z $est ]] || reest_at=$(((est + grace) * 1000))
+    fi
+    if [[ -n $over && -z $overtold ]]; then
+      echo "Load runs hold all the shared $kind leases they may ($((slots - 1)) of $slots; the rest stays for checks); this load run waits on for one of them to end, and checks go ahead of it meanwhile." >&2
+      overtold=1
     fi
     if [[ -n $prio_ahead && -z $yielded ]]; then
       lease_line_to v "$ahead"

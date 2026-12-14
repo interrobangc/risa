@@ -35,9 +35,9 @@
 // Given the picked files (RISA-3839), the fit reads their own seconds in ci/test-times.json,
 // scaled from CI to a local check by one ratio, the samples' seconds a test file over the
 // table's median, and the load scale once; a file the table lacks (or times at 0) costs the
-// samples' rate. The files a check must run (the Check files, the changed tests) always count,
-// then the rest in the order given while the sum fits: 37 files at 11 s a file against a 7.3 s
-// median were fitted 44-49 by the count alone and overran the 360 s cutoff.
+// samples' rate. The files a check must run (the Check files) always count, then the rest
+// (the changed tests, then the others) in the order given while the sum fits: 37 files at
+// 11 s a file against a 7.3 s median were fitted 44-49 by the count alone and overran the 360 s cutoff.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -173,7 +173,7 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
 
 /**
  * The test files a check picked, for filesThatFit (RISA-3839): `must`, run whatever the
- * load; `rest`, nearest the change first; `seconds`, ci/test-times.json's files table.
+ * load; `rest`, the changed tests, then those nearest the change first; `seconds`, ci/test-times.json's files table.
  */
 export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number> };
 
