@@ -20,6 +20,7 @@ import {
 } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ beforeAll(async () => {
   const hub = await freshHub(join(folder, "hub"));
   afterAll(() => hub.drop());
   hubUrl = hub.url;
-}, 60_000);
+});
 
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
   const r = runGroup("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
@@ -240,181 +241,224 @@ const openCases = (/** @type {any} */ w) =>
     .map((/** @type {any} */ e) => `${e.case}:${e.slice}`);
 
 describe("a slice's path to its merge", () => {
-  it("merges each ready slice with the PRD's subject, marks its item done, and a second step changes nothing", async () => {
-    const f = fixture({ pglite: true });
-    await stepWave("crust", f.deps);
-    expect(f.commits().slice(0, 2)).toEqual([
-      "fix(crust): loaf 2 (slice 2, BAKE-2)",
-      "fix(crust): loaf 1 (slice 1, BAKE-1)",
-    ]);
-    const w = f.read();
-    expect(w.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
-    for (const s of w.slices) {
-      expect(f.runs.map((r) => r.args.join(" "))).toContain(`backlog done ${s.id} --commit ${s.mergeSha}`);
-      expect(
-        w.lines.some((/** @type {any} */ l) => l.step === "merge" && l.result === `merged ${s.mergeSha}`),
-      ).toBe(true);
-      expect(w.lines.some((/** @type {any} */ l) => l.step === "done" && l.slice === s.n)).toBe(true);
-    }
-    const before = JSON.stringify(f.read());
-    expect(await stepWave("crust", f.deps)).toEqual([]);
-    expect(JSON.stringify(f.read())).toBe(before);
-  }, 120_000);
+  it(
+    "merges each ready slice with the PRD's subject, marks its item done, and a second step changes nothing",
+    async () => {
+      const f = fixture({ pglite: true });
+      await stepWave("crust", f.deps);
+      expect(f.commits().slice(0, 2)).toEqual([
+        "fix(crust): loaf 2 (slice 2, BAKE-2)",
+        "fix(crust): loaf 1 (slice 1, BAKE-1)",
+      ]);
+      const w = f.read();
+      expect(w.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
+      for (const s of w.slices) {
+        expect(f.runs.map((r) => r.args.join(" "))).toContain(`backlog done ${s.id} --commit ${s.mergeSha}`);
+        expect(
+          w.lines.some((/** @type {any} */ l) => l.step === "merge" && l.result === `merged ${s.mergeSha}`),
+        ).toBe(true);
+        expect(w.lines.some((/** @type {any} */ l) => l.step === "done" && l.slice === s.n)).toBe(true);
+      }
+      const before = JSON.stringify(f.read());
+      expect(await stepWave("crust", f.deps)).toEqual([]);
+      expect(JSON.stringify(f.read())).toBe(before);
+    },
+    scaledWait(120_000),
+  );
 
-  it("with no passing record starts one check job; 0 merges next, 1 raises red-check", async () => {
-    for (const [exit, want] of /** @type {const} */ ([
-      [0, null],
-      [1, "red-check:1"],
-    ])) {
-      const f = fixture({ slices: [1], checked: false });
+  it(
+    "with no passing record starts one check job; 0 merges next, 1 raises red-check",
+    async () => {
+      for (const [exit, want] of /** @type {const} */ ([
+        [0, null],
+        [1, "red-check:1"],
+      ])) {
+        const f = fixture({ slices: [1], checked: false });
+        await stepWave("crust", f.deps);
+        expect(f.started).toHaveLength(1);
+        expect(f.started[0]).toMatchObject({
+          cmd: [...FRONT, "check", "--quick", "lander: slice 1"],
+          cwd: f.sliceDir(1),
+        });
+        await stepWave("crust", f.deps);
+        expect(f.started).toHaveLength(1);
+        f.jobs.j1 = { id: "j1", state: exit === 0 ? "done" : "failed", exit };
+        await stepWave("crust", f.deps);
+        const w = f.read();
+        if (want) {
+          expect(openCases(w)).toEqual([want]);
+          expect(w.slices[0].mergeSha).toBeNull();
+        } else expect(w.slices[0].state).toBe("done");
+      }
+    },
+    scaledWait(180_000),
+  );
+
+  it(
+    "a hand-off head that isn't the tip and a dirty worktree raise unrecognised; a slice the watch flags raises stalled",
+    async () => {
+      const f = fixture();
+      writeFileSync(join(f.sliceDir(1), "more.txt"), "more\n");
+      git(f.sliceDir(1), ["add", "-A"]);
+      git(f.sliceDir(1), ["commit", "-q", "-m", "more"]);
+      writeFileSync(join(f.sliceDir(2), "crumbs.txt"), "crumbs\n");
       await stepWave("crust", f.deps);
-      expect(f.started).toHaveLength(1);
-      expect(f.started[0]).toMatchObject({
-        cmd: [...FRONT, "check", "--quick", "lander: slice 1"],
-        cwd: f.sliceDir(1),
-      });
+      expect(openCases(f.read())).toEqual(["unrecognised:1", "unrecognised:2"]);
+      expect(f.commits()[0]).toBe("init");
+
+      const g = fixture({ slices: [1] });
+      writeFileSync(join(g.main, ".loops", ".handoffs", "crust", "1.json"), "{}");
+      g.watch[1] = { action: "nudge", since: iso(T0) };
+      await stepWave("crust", g.deps);
+      expect(openCases(g.read())).toEqual(["stalled:1"]);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "a conflicting second slice leaves prd/<topic> clean at the first merge and raises conflict",
+    async () => {
+      const f = fixture({ files: { 1: "dough.txt", 2: "dough.txt" } });
       await stepWave("crust", f.deps);
-      expect(f.started).toHaveLength(1);
-      f.jobs.j1 = { id: "j1", state: exit === 0 ? "done" : "failed", exit };
+      expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+      expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
+      const w = f.read();
+      expect(openCases(w)).toEqual(["conflict:2"]);
+      expect(w.exceptions[0].evidence.files).toEqual(["dough.txt"]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a second slice clashing by case alone is refused as a conflict before the merge touches the worktree",
+    async () => {
+      const f = fixture({ files: { 1: "oven/Heat.txt", 2: "oven/heat.txt" } });
+      await stepWave("crust", f.deps);
+      expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+      expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
+      expect(gitOut(f.topicDir, ["ls-tree", "-r", "--name-only", "HEAD", "oven"])).toBe("oven/Heat.txt");
+      const w = f.read();
+      expect(openCases(w)).toEqual(["conflict:2"]);
+      expect(w.exceptions[0].evidence.files).toEqual(["oven/Heat.txt vs oven/heat.txt"]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a step with no handler (wake) leaves the exception open and the record unchanged but for one line",
+    async () => {
+      const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, judgment: ["oven/"] });
+      const raised = applyResult(
+        f.wave,
+        {
+          kind: "raise",
+          case: "judgment-path",
+          slice: 1,
+          evidence: { paths: ["oven/heat.txt"] },
+          key: `judgment@${f.heads[1]}`,
+        },
+        {},
+        T0 + 1000,
+      );
+      writeWave(raised, f.hub);
+      await stepWave("crust", f.deps);
       await stepWave("crust", f.deps);
       const w = f.read();
-      if (want) {
-        expect(openCases(w)).toEqual([want]);
-        expect(w.slices[0].mergeSha).toBeNull();
-      } else expect(w.slices[0].state).toBe("done");
-    }
-  }, 180_000);
-
-  it("a hand-off head that isn't the tip and a dirty worktree raise unrecognised; a slice the watch flags raises stalled", async () => {
-    const f = fixture();
-    writeFileSync(join(f.sliceDir(1), "more.txt"), "more\n");
-    git(f.sliceDir(1), ["add", "-A"]);
-    git(f.sliceDir(1), ["commit", "-q", "-m", "more"]);
-    writeFileSync(join(f.sliceDir(2), "crumbs.txt"), "crumbs\n");
-    await stepWave("crust", f.deps);
-    expect(openCases(f.read())).toEqual(["unrecognised:1", "unrecognised:2"]);
-    expect(f.commits()[0]).toBe("init");
-
-    const g = fixture({ slices: [1] });
-    writeFileSync(join(g.main, ".loops", ".handoffs", "crust", "1.json"), "{}");
-    g.watch[1] = { action: "nudge", since: iso(T0) };
-    await stepWave("crust", g.deps);
-    expect(openCases(g.read())).toEqual(["stalled:1"]);
-  }, 120_000);
-
-  it("a conflicting second slice leaves prd/<topic> clean at the first merge and raises conflict", async () => {
-    const f = fixture({ files: { 1: "dough.txt", 2: "dough.txt" } });
-    await stepWave("crust", f.deps);
-    expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
-    expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
-    const w = f.read();
-    expect(openCases(w)).toEqual(["conflict:2"]);
-    expect(w.exceptions[0].evidence.files).toEqual(["dough.txt"]);
-  }, 60_000);
-
-  it("a second slice clashing by case alone is refused as a conflict before the merge touches the worktree", async () => {
-    const f = fixture({ files: { 1: "oven/Heat.txt", 2: "oven/heat.txt" } });
-    await stepWave("crust", f.deps);
-    expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
-    expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
-    expect(gitOut(f.topicDir, ["ls-tree", "-r", "--name-only", "HEAD", "oven"])).toBe("oven/Heat.txt");
-    const w = f.read();
-    expect(openCases(w)).toEqual(["conflict:2"]);
-    expect(w.exceptions[0].evidence.files).toEqual(["oven/Heat.txt vs oven/heat.txt"]);
-  }, 60_000);
-
-  it("a step with no handler (wake) leaves the exception open and the record unchanged but for one line", async () => {
-    const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, judgment: ["oven/"] });
-    const raised = applyResult(
-      f.wave,
-      {
-        kind: "raise",
-        case: "judgment-path",
-        slice: 1,
-        evidence: { paths: ["oven/heat.txt"] },
-        key: `judgment@${f.heads[1]}`,
-      },
-      {},
-      T0 + 1000,
-    );
-    writeWave(raised, f.hub);
-    await stepWave("crust", f.deps);
-    await stepWave("crust", f.deps);
-    const w = f.read();
-    expect(w.lines).toHaveLength(raised.lines.length + 1);
-    expect(w.lines.at(-1)).toMatchObject({ step: "wake", result: expect.stringMatching(/^no handler/) });
-    expect({ ...w, lines: [] }).toEqual({ ...raised, lines: [] });
-  }, 60_000);
+      expect(w.lines).toHaveLength(raised.lines.length + 1);
+      expect(w.lines.at(-1)).toMatchObject({ step: "wake", result: expect.stringMatching(/^no handler/) });
+      expect({ ...w, lines: [] }).toEqual({ ...raised, lines: [] });
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("a kill", () => {
-  it("after the first of two merges: the hub holds the first merge, and the next step merges only the second", async () => {
-    const f = fixture({ pglite: true });
-    let merges = 0;
-    const killing = {
-      ...f.deps,
-      handlers: {
-        merge: (/** @type {any} */ step, /** @type {any} */ ctx) => {
-          if (++merges === 2) throw new Error("killed");
-          return HANDLERS.merge(step, ctx);
+  it(
+    "after the first of two merges: the hub holds the first merge, and the next step merges only the second",
+    async () => {
+      const f = fixture({ pglite: true });
+      let merges = 0;
+      const killing = {
+        ...f.deps,
+        handlers: {
+          merge: (/** @type {any} */ step, /** @type {any} */ ctx) => {
+            if (++merges === 2) throw new Error("killed");
+            return HANDLERS.merge(step, ctx);
+          },
         },
-      },
-    };
-    await expect(stepWave("crust", killing)).rejects.toThrow("killed");
-    const w = f.read();
-    expect(
-      w.lines
-        .filter((/** @type {any} */ l) => /^merged /.test(l.result))
-        .map((/** @type {any} */ l) => l.slice),
-    ).toEqual([1]);
-    await stepWave("crust", f.deps);
-    expect(f.commits().filter((s) => s.startsWith("fix("))).toEqual([
-      "fix(crust): loaf 2 (slice 2, BAKE-2)",
-      "fix(crust): loaf 1 (slice 1, BAKE-1)",
-    ]);
-  }, 60_000);
+      };
+      await expect(stepWave("crust", killing)).rejects.toThrow("killed");
+      const w = f.read();
+      expect(
+        w.lines
+          .filter((/** @type {any} */ l) => /^merged /.test(l.result))
+          .map((/** @type {any} */ l) => l.slice),
+      ).toEqual([1]);
+      await stepWave("crust", f.deps);
+      expect(f.commits().filter((s) => s.startsWith("fix("))).toEqual([
+        "fix(crust): loaf 2 (slice 2, BAKE-2)",
+        "fix(crust): loaf 1 (slice 1, BAKE-1)",
+      ]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a merge half done after its begun line is aborted, then merged, with other lines after the begun one", async () => {
-    const f = fixture();
-    let w = applyResult(
-      f.wave,
-      { kind: "merge", slice: 1, head: f.heads[1], subject: "x" },
-      { begun: "m1" },
-      T0 + 1000,
-    );
-    w = applyResult(
-      w,
-      { kind: "check", slice: 2, head: "feed", key: "check:9" },
-      { job: "j-old" },
-      T0 + 2000,
-    );
-    writeWave(w, f.hub);
-    git(f.topicDir, ["merge", "--no-ff", "--no-commit", `slice/crust/1`]);
-    expect(existsSync(join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD"))).toBe(true);
-    await stepWave("crust", f.deps);
-    const after = f.read();
-    expect(after.lines.some((/** @type {any} */ l) => l.merge === "m1" && l.result === "aborted")).toBe(true);
-    expect(after.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
-    expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
-  }, 60_000);
+  it(
+    "a merge half done after its begun line is aborted, then merged, with other lines after the begun one",
+    async () => {
+      const f = fixture();
+      let w = applyResult(
+        f.wave,
+        { kind: "merge", slice: 1, head: f.heads[1], subject: "x" },
+        { begun: "m1" },
+        T0 + 1000,
+      );
+      w = applyResult(
+        w,
+        { kind: "check", slice: 2, head: "feed", key: "check:9" },
+        { job: "j-old" },
+        T0 + 2000,
+      );
+      writeWave(w, f.hub);
+      git(f.topicDir, ["merge", "--no-ff", "--no-commit", `slice/crust/1`]);
+      expect(existsSync(join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD"))).toBe(true);
+      await stepWave("crust", f.deps);
+      const after = f.read();
+      expect(after.lines.some((/** @type {any} */ l) => l.merge === "m1" && l.result === "aborted")).toBe(
+        true,
+      );
+      expect(after.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
+      expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
+    },
+    scaledWait(60_000),
+  );
 
-  it("a half-done merge with no begun line and a live wake is left alone: nothing aborted, nothing merged", async () => {
-    const f = fixture();
-    let w = applyResult(
-      f.wave,
-      { kind: "raise", case: "conflict", slice: 1, evidence: { files: ["x"] } },
-      {},
-      T0 + 1000,
-    );
-    w = applyResult(w, { kind: "wake", exception: w.exceptions[0].id, slice: 1 }, { agent: "w1" }, T0 + 2000);
-    writeWave(w, f.hub);
-    git(f.topicDir, ["merge", "--no-ff", "--no-commit", `slice/crust/1`]);
-    const head = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
-    await stepWave("crust", f.deps);
-    expect(existsSync(join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD"))).toBe(true);
-    expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(head);
-    expect(f.read().lines.filter((/** @type {any} */ l) => l.step === "merge")).toEqual([]);
-  }, 60_000);
+  it(
+    "a half-done merge with no begun line and a live wake is left alone: nothing aborted, nothing merged",
+    async () => {
+      const f = fixture();
+      let w = applyResult(
+        f.wave,
+        { kind: "raise", case: "conflict", slice: 1, evidence: { files: ["x"] } },
+        {},
+        T0 + 1000,
+      );
+      w = applyResult(
+        w,
+        { kind: "wake", exception: w.exceptions[0].id, slice: 1 },
+        { agent: "w1" },
+        T0 + 2000,
+      );
+      writeWave(w, f.hub);
+      git(f.topicDir, ["merge", "--no-ff", "--no-commit", `slice/crust/1`]);
+      const head = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+      await stepWave("crust", f.deps);
+      expect(existsSync(join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD"))).toBe(true);
+      expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(head);
+      expect(f.read().lines.filter((/** @type {any} */ l) => l.step === "merge")).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("job steps", () => {
@@ -440,40 +484,48 @@ describe("job steps", () => {
     return { f, ran };
   };
 
-  it("a kind in jobSteps starts one job running this release's front door; do run twice does each part once", async () => {
-    const { f, ran } = landing();
-    await stepWave("crust", f.deps);
-    await stepWave("crust", f.deps);
-    expect(f.started).toHaveLength(1);
-    expect(f.started[0].cmd).toEqual([...frontDoor(join(HERE, "..", "..")), "lander", "do", "crust", "pr"]);
-    expect(await doJob("crust", "pr", f.deps)).toBe(0);
-    expect(ran).toEqual(["push", "open"]);
-    f.jobs.j1 = { id: "j1", state: "running" };
-    const halfway = f.read();
-    halfway.lines = halfway.lines.filter((/** @type {any} */ l) => l.ended == null);
-    writeWave(halfway, f.hub);
-    expect(await doJob("crust", "pr", f.deps)).toBe(0);
-    expect(ran).toEqual(["push", "open"]);
-  }, 60_000);
+  it(
+    "a kind in jobSteps starts one job running this release's front door; do run twice does each part once",
+    async () => {
+      const { f, ran } = landing();
+      await stepWave("crust", f.deps);
+      await stepWave("crust", f.deps);
+      expect(f.started).toHaveLength(1);
+      expect(f.started[0].cmd).toEqual([...frontDoor(join(HERE, "..", "..")), "lander", "do", "crust", "pr"]);
+      expect(await doJob("crust", "pr", f.deps)).toBe(0);
+      expect(ran).toEqual(["push", "open"]);
+      f.jobs.j1 = { id: "j1", state: "running" };
+      const halfway = f.read();
+      halfway.lines = halfway.lines.filter((/** @type {any} */ l) => l.ended == null);
+      writeWave(halfway, f.hub);
+      expect(await doJob("crust", "pr", f.deps)).toBe(0);
+      expect(ran).toEqual(["push", "open"]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a do job whose part can't get the lock exits 75; the next step starts it again with no exception", async () => {
-    const { f, ran } = landing();
-    await stepWave("crust", f.deps);
-    const holder = spawnGroup("sleep", ["30"]);
-    mkdirSync(f.env.RISA_LANDER_DIR, { recursive: true });
-    writeFileSync(
-      join(f.env.RISA_LANDER_DIR, "crust.lock"),
-      JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
-    );
-    expect(await doJob("crust", "pr", { ...f.deps, partLockMs: 0 })).toBe(75);
-    expect(ran).toEqual([]);
-    holder.kill("SIGKILL");
-    await new Promise((r) => holder.once("exit", r));
-    f.jobs.j1 = { id: "j1", state: "failed", exit: 75 };
-    await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.id)).toEqual(["j1", "j2"]);
-    expect(openCases(f.read())).toEqual([]);
-  }, 60_000);
+  it(
+    "a do job whose part can't get the lock exits 75; the next step starts it again with no exception",
+    async () => {
+      const { f, ran } = landing();
+      await stepWave("crust", f.deps);
+      const holder = spawnGroup("sleep", ["30"]);
+      mkdirSync(f.env.RISA_LANDER_DIR, { recursive: true });
+      writeFileSync(
+        join(f.env.RISA_LANDER_DIR, "crust.lock"),
+        JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
+      );
+      expect(await doJob("crust", "pr", { ...f.deps, partLockMs: 0 })).toBe(75);
+      expect(ran).toEqual([]);
+      holder.kill("SIGKILL");
+      await new Promise((r) => holder.once("exit", r));
+      f.jobs.j1 = { id: "j1", state: "failed", exit: 75 };
+      await stepWave("crust", f.deps);
+      expect(f.started.map((s) => s.id)).toEqual(["j1", "j2"]);
+      expect(openCases(f.read())).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("dispatcherRunning", () => {
@@ -580,59 +632,67 @@ describe("read errors report themselves (RISA-3441, RISA-3442)", () => {
 });
 
 describe("the hub and other machines", () => {
-  it("a dead hub: one line, exit 0, nothing merged", async () => {
-    const f = fixture();
-    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
-    const dead = {
-      env: { ...f.env, RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" },
-      dir: join(f.root, "dead-cache"),
-      log: () => {},
-    };
-    expect(await tickAll({ ...f.deps, hub: dead })).toBe(0);
-    expect(f.lines).toHaveLength(1);
-    expect(f.lines[0]).toMatch(/hub is down/);
-    expect(f.commits()).toEqual(["init"]);
-  }, 60_000);
+  it(
+    "a dead hub: one line, exit 0, nothing merged",
+    async () => {
+      const f = fixture();
+      writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+      const dead = {
+        env: { ...f.env, RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" },
+        dir: join(f.root, "dead-cache"),
+        log: () => {},
+      };
+      expect(await tickAll({ ...f.deps, hub: dead })).toBe(0);
+      expect(f.lines).toHaveLength(1);
+      expect(f.lines[0]).toMatch(/hub is down/);
+      expect(f.commits()).toEqual(["init"]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("another machine's step is refused naming the first; its request is applied by the first; an earlier wave's is ignored", async () => {
-    const f = fixture({ slices: [1], checked: false, pglite: true });
-    await stepWave("crust", f.deps);
-    expect(f.started).toHaveLength(1);
-    const before = JSON.stringify(f.read());
-    const b = { ...f.deps, machine: "oven-b" };
-    await expect(stepWave("crust", b)).rejects.toThrow(/oven-a/);
-    expect(JSON.stringify(f.read())).toBe(before);
+  it(
+    "another machine's step is refused naming the first; its request is applied by the first; an earlier wave's is ignored",
+    async () => {
+      const f = fixture({ slices: [1], checked: false, pglite: true });
+      await stepWave("crust", f.deps);
+      expect(f.started).toHaveLength(1);
+      const before = JSON.stringify(f.read());
+      const b = { ...f.deps, machine: "oven-b" };
+      await expect(stepWave("crust", b)).rejects.toThrow(/oven-a/);
+      expect(JSON.stringify(f.read())).toBe(before);
 
-    askBack({
-      project: f.project,
-      topic: "crust",
-      wave: 0,
-      startedAt: f.wave.startedAt,
-      why: "old",
-      by: "oven-b",
-      ...f.hub,
-    });
-    await stepWave("crust", f.deps);
-    expect(f.read().backAsked).toBeNull();
+      askBack({
+        project: f.project,
+        topic: "crust",
+        wave: 0,
+        startedAt: f.wave.startedAt,
+        why: "old",
+        by: "oven-b",
+        ...f.hub,
+      });
+      await stepWave("crust", f.deps);
+      expect(f.read().backAsked).toBeNull();
 
-    askBack({
-      project: f.project,
-      topic: "crust",
-      wave: 1,
-      startedAt: f.wave.startedAt,
-      why: "the user asked",
-      by: "oven-b",
-      ...f.hub,
-      now: T0 + 120_000,
-    });
-    f.check(1, f.heads[1]);
-    await stepWave("crust", f.deps);
-    const w = f.read();
-    expect(w.backAsked).toMatchObject({ why: "the user asked" });
-    expect(f.stopped).toEqual(["j1"]);
-    expect(w.slices[0].mergeSha).toBeNull();
-    expect(f.commits()).toEqual(["init"]);
-  }, 60_000);
+      askBack({
+        project: f.project,
+        topic: "crust",
+        wave: 1,
+        startedAt: f.wave.startedAt,
+        why: "the user asked",
+        by: "oven-b",
+        ...f.hub,
+        now: T0 + 120_000,
+      });
+      f.check(1, f.heads[1]);
+      await stepWave("crust", f.deps);
+      const w = f.read();
+      expect(w.backAsked).toMatchObject({ why: "the user asked" });
+      expect(f.stopped).toEqual(["j1"]);
+      expect(w.slices[0].mergeSha).toBeNull();
+      expect(f.commits()).toEqual(["init"]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the tick", () => {
@@ -663,115 +723,135 @@ describe("the tick", () => {
     }
   });
 
-  it("a row read that exits 69: one line, no step; a row without the flag asks the wave back", async () => {
-    const f = fixture({ slices: [1], row: { status: 69 } });
-    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
-    const before = JSON.stringify(f.read());
-    await tickAll(f.deps);
-    expect(f.lines).toHaveLength(1);
-    expect(JSON.stringify(f.read())).toBe(before);
+  it(
+    "a row read that exits 69: one line, no step; a row without the flag asks the wave back",
+    async () => {
+      const f = fixture({ slices: [1], row: { status: 69 } });
+      writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+      const before = JSON.stringify(f.read());
+      await tickAll(f.deps);
+      expect(f.lines).toHaveLength(1);
+      expect(JSON.stringify(f.read())).toBe(before);
 
-    const g = fixture({ slices: [1], row: { status: 0, flags: ["standing"] } });
-    writeMarker("crust", { wave: 1, startedAt: g.wave.startedAt }, { env: g.env });
-    await tickAll(g.deps);
-    expect(g.read().backAsked).toMatchObject({ why: expect.stringMatching(/lost the lander flag/) });
-    expect(g.commits()).toEqual(["init"]);
-  }, 60_000);
+      const g = fixture({ slices: [1], row: { status: 0, flags: ["standing"] } });
+      writeMarker("crust", { wave: 1, startedAt: g.wave.startedAt }, { env: g.env });
+      await tickAll(g.deps);
+      expect(g.read().backAsked).toMatchObject({ why: expect.stringMatching(/lost the lander flag/) });
+      expect(g.commits()).toEqual(["init"]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("while another live process holds the topic's lock: one line naming the pid, no step", async () => {
-    const f = fixture({ slices: [1] });
-    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
-    const holder = spawnGroup("sleep", ["30"]);
-    writeFileSync(
-      join(f.env.RISA_LANDER_DIR, "crust.lock"),
-      JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
-    );
-    await tickAll(f.deps);
-    expect(f.lines).toEqual([expect.stringContaining(`pid ${holder.pid}`)]);
-    expect(f.commits()).toEqual(["init"]);
-    holder.kill("SIGKILL");
-  }, 60_000);
+  it(
+    "while another live process holds the topic's lock: one line naming the pid, no step",
+    async () => {
+      const f = fixture({ slices: [1] });
+      writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+      const holder = spawnGroup("sleep", ["30"]);
+      writeFileSync(
+        join(f.env.RISA_LANDER_DIR, "crust.lock"),
+        JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
+      );
+      await tickAll(f.deps);
+      expect(f.lines).toEqual([expect.stringContaining(`pid ${holder.pid}`)]);
+      expect(f.commits()).toEqual(["init"]);
+      holder.kill("SIGKILL");
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the review's fixes", () => {
-  it("a slice session ended while marked rotating: restarted once the grace from its marking is over (RISA-2059, RISA-2556)", async () => {
-    for (const [ago, restarts] of /** @type {const} */ ([
-      [3 * 3_600_000, 1],
-      [0, 0],
-    ])) {
+  it(
+    "a slice session ended while marked rotating: restarted once the grace from its marking is over (RISA-2059, RISA-2556)",
+    async () => {
+      for (const [ago, restarts] of /** @type {const} */ ([
+        [3 * 3_600_000, 1],
+        [0, 0],
+      ])) {
+        const f = fixture({ slices: [1] });
+        const deps = { ...f.deps, session: undefined };
+        const dir = f.env.RISA_SESSIONS_DIR;
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, "slice-crust-1.json");
+        writeFileSync(file, JSON.stringify({ kind: "slice", started: iso(T0 + 1000), rotating: true }));
+        utimesSync(file, (T0 - ago) / 1000, (T0 - ago) / 1000);
+        const facts = await gatherFacts(f.read(), deps);
+        expect(facts.slices[1].session).toMatchObject({ live: false, rotating: T0 - ago });
+        await stepWave("crust", deps);
+        expect(openCases(f.read())).toEqual([]);
+        expect(f.runs.filter((r) => r.args.includes("--restart"))).toHaveLength(restarts);
+        expect(f.commits()).toEqual(["init"]);
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "tick --dry-run with a hand-back request writes nothing, saying what it would do (RISA-2060)",
+    async () => {
       const f = fixture({ slices: [1] });
-      const deps = { ...f.deps, session: undefined };
-      const dir = f.env.RISA_SESSIONS_DIR;
-      mkdirSync(dir, { recursive: true });
-      const file = join(dir, "slice-crust-1.json");
-      writeFileSync(file, JSON.stringify({ kind: "slice", started: iso(T0 + 1000), rotating: true }));
-      utimesSync(file, (T0 - ago) / 1000, (T0 - ago) / 1000);
-      const facts = await gatherFacts(f.read(), deps);
-      expect(facts.slices[1].session).toMatchObject({ live: false, rotating: T0 - ago });
-      await stepWave("crust", deps);
-      expect(openCases(f.read())).toEqual([]);
-      expect(f.runs.filter((r) => r.args.includes("--restart"))).toHaveLength(restarts);
-      expect(f.commits()).toEqual(["init"]);
-    }
-  }, 60_000);
+      askBack({
+        project: f.project,
+        topic: "crust",
+        wave: 1,
+        startedAt: f.wave.startedAt,
+        why: "the user asked",
+        by: "oven-b",
+        ...f.hub,
+        now: T0 + 120_000,
+      });
+      writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+      const before = JSON.stringify(f.read());
+      await tickAll({ ...f.deps, dryRun: true });
+      expect(JSON.stringify(f.read())).toBe(before);
+      expect(f.lines).toEqual([expect.stringMatching(/would take the hand-back asked by oven-b/)]);
+      await tickAll(f.deps);
+      expect(f.read().backAsked).toMatchObject({ why: "the user asked" });
+    },
+    scaledWait(60_000),
+  );
 
-  it("tick --dry-run with a hand-back request writes nothing, saying what it would do (RISA-2060)", async () => {
-    const f = fixture({ slices: [1] });
-    askBack({
-      project: f.project,
-      topic: "crust",
-      wave: 1,
-      startedAt: f.wave.startedAt,
-      why: "the user asked",
-      by: "oven-b",
-      ...f.hub,
-      now: T0 + 120_000,
-    });
-    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
-    const before = JSON.stringify(f.read());
-    await tickAll({ ...f.deps, dryRun: true });
-    expect(JSON.stringify(f.read())).toBe(before);
-    expect(f.lines).toEqual([expect.stringMatching(/would take the hand-back asked by oven-b/)]);
-    await tickAll(f.deps);
-    expect(f.read().backAsked).toMatchObject({ why: "the user asked" });
-  }, 60_000);
-
-  it("a tick on a back wave stops its live wake and review agent before clearing the marker; a dry run only says so (RISA-2201)", async () => {
-    const f = fixture({ slices: [1] });
-    const w = f.read();
-    w.state = "back";
-    w.exceptions.push({
-      id: "e1",
-      case: "red-check",
-      slice: 1,
-      state: "open",
-      wakes: ["w1", "w2"],
-      tries: 2,
-      ask: null,
-    });
-    w.slices[0].reviewAgent = { id: "r1", head: f.heads[1] };
-    w.stopped = ["w1"];
-    writeWave(w, f.hub);
-    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
-    await tickAll({ ...f.deps, dryRun: true });
-    expect(f.stopped).toEqual([]);
-    expect(f.lines.some((l) => /would stop r1, w2\b/.test(l))).toBe(true);
-    /** @type {boolean[]} */
-    const markerThere = [];
-    await tickAll({
-      ...f.deps,
-      job: {
-        ...f.deps.job,
-        stop: (/** @type {string} */ id) => {
-          markerThere.push(readMarker("crust", { env: f.env }) != null);
-          f.stopped.push(id);
+  it(
+    "a tick on a back wave stops its live wake and review agent before clearing the marker; a dry run only says so (RISA-2201)",
+    async () => {
+      const f = fixture({ slices: [1] });
+      const w = f.read();
+      w.state = "back";
+      w.exceptions.push({
+        id: "e1",
+        case: "red-check",
+        slice: 1,
+        state: "open",
+        wakes: ["w1", "w2"],
+        tries: 2,
+        ask: null,
+      });
+      w.slices[0].reviewAgent = { id: "r1", head: f.heads[1] };
+      w.stopped = ["w1"];
+      writeWave(w, f.hub);
+      writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+      await tickAll({ ...f.deps, dryRun: true });
+      expect(f.stopped).toEqual([]);
+      expect(f.lines.some((l) => /would stop r1, w2\b/.test(l))).toBe(true);
+      /** @type {boolean[]} */
+      const markerThere = [];
+      await tickAll({
+        ...f.deps,
+        job: {
+          ...f.deps.job,
+          stop: (/** @type {string} */ id) => {
+            markerThere.push(readMarker("crust", { env: f.env }) != null);
+            f.stopped.push(id);
+          },
         },
-      },
-    });
-    expect(f.stopped.sort()).toEqual(["r1", "w2"]);
-    expect(markerThere).toEqual([true, true]);
-    expect(readMarker("crust", { env: f.env })).toBeFalsy();
-  }, 60_000);
+      });
+      expect(f.stopped.sort()).toEqual(["r1", "w2"]);
+      expect(markerThere).toEqual([true, true]);
+      expect(readMarker("crust", { env: f.env })).toBeFalsy();
+    },
+    scaledWait(60_000),
+  );
 
   describe("a wake whose job record ended while its side session runs (RISA-2172)", () => {
     /** A wave with slice 1's red-check open, its one wake w1's job record ended. */
@@ -799,136 +879,164 @@ describe("the review's fixes", () => {
       return { f, deps, woken };
     }
 
-    it("while the session runs a tick starts no second wake; once it is gone the next does", async () => {
-      for (const lost of [false, true]) {
-        const { f, deps, woken } = endedWake({ lost });
-        let live = true;
-        const sideLive = (/** @type {string} */ id) => id === "w1" && live;
-        await stepWave("crust", { ...deps, sideLive });
+    it(
+      "while the session runs a tick starts no second wake; once it is gone the next does",
+      async () => {
+        for (const lost of [false, true]) {
+          const { f, deps, woken } = endedWake({ lost });
+          let live = true;
+          const sideLive = (/** @type {string} */ id) => id === "w1" && live;
+          await stepWave("crust", { ...deps, sideLive });
+          expect(woken).toEqual([]);
+          expect(f.read().exceptions[0]).toMatchObject({ state: "open", wakes: ["w1"], tries: 1 });
+          expect(f.read().state).not.toBe("back");
+          live = false;
+          await stepWave("crust", { ...deps, sideLive });
+          expect(woken).toHaveLength(1);
+          expect(f.read().exceptions[0]).toMatchObject({ wakes: ["w1", "w2"], tries: 2 });
+        }
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "a hand-back stops the ended-record wake whose session runs",
+      async () => {
+        const { f, deps, woken } = endedWake();
+        askBack({
+          project: f.project,
+          topic: "crust",
+          wave: 1,
+          startedAt: f.wave.startedAt,
+          why: "the user asked",
+          by: "oven-b",
+          ...f.hub,
+          now: T0 + 120_000,
+        });
+        const sideLive = (/** @type {string} */ id) => id === "w1" && !f.stopped.includes(id);
+        for (let i = 0; i < 4; i++) await stepWave("crust", { ...deps, sideLive });
+        expect(f.stopped).toEqual(["w1"]);
         expect(woken).toEqual([]);
-        expect(f.read().exceptions[0]).toMatchObject({ state: "open", wakes: ["w1"], tries: 1 });
-        expect(f.read().state).not.toBe("back");
-        live = false;
-        await stepWave("crust", { ...deps, sideLive });
-        expect(woken).toHaveLength(1);
-        expect(f.read().exceptions[0]).toMatchObject({ wakes: ["w1", "w2"], tries: 2 });
-      }
-    }, 60_000);
+      },
+      scaledWait(60_000),
+    );
 
-    it("a hand-back stops the ended-record wake whose session runs", async () => {
-      const { f, deps, woken } = endedWake();
-      askBack({
-        project: f.project,
-        topic: "crust",
-        wave: 1,
-        startedAt: f.wave.startedAt,
-        why: "the user asked",
-        by: "oven-b",
-        ...f.hub,
-        now: T0 + 120_000,
-      });
-      const sideLive = (/** @type {string} */ id) => id === "w1" && !f.stopped.includes(id);
-      for (let i = 0; i < 4; i++) await stepWave("crust", { ...deps, sideLive });
-      expect(f.stopped).toEqual(["w1"]);
-      expect(woken).toEqual([]);
-    }, 60_000);
+    it(
+      "with no sideLive reads side-<id>.json: this process's pid is live, a dead pid's ended",
+      async () => {
+        const { f } = endedWake();
+        const w = f.read();
+        w.exceptions.push({
+          id: "e2",
+          case: "red-check",
+          slice: 1,
+          state: "open",
+          wakes: ["w2"],
+          tries: 1,
+          ask: null,
+        });
+        f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
+        const dead = runGroup(process.execPath, ["-e", ""]).pid;
+        const dir = join(testTempDir("lander-side-"), "sessions");
+        mkdirSync(dir);
+        writeFileSync(join(dir, "side-w1.json"), JSON.stringify({ session: "side-w1", pid: process.pid }));
+        writeFileSync(join(dir, "side-w2.json"), JSON.stringify({ session: "side-w2", pid: dead }));
+        const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
+        expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
+        expect(facts.jobs).toMatchObject({ w1: { state: "ended" }, w2: { state: "ended" } });
+      },
+      scaledWait(60_000),
+    );
 
-    it("with no sideLive reads side-<id>.json: this process's pid is live, a dead pid's ended", async () => {
-      const { f } = endedWake();
-      const w = f.read();
-      w.exceptions.push({
-        id: "e2",
-        case: "red-check",
-        slice: 1,
-        state: "open",
-        wakes: ["w2"],
-        tries: 1,
-        ask: null,
-      });
-      f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
-      const dead = runGroup(process.execPath, ["-e", ""]).pid;
-      const dir = join(testTempDir("lander-side-"), "sessions");
-      mkdirSync(dir);
-      writeFileSync(join(dir, "side-w1.json"), JSON.stringify({ session: "side-w1", pid: process.pid }));
-      writeFileSync(join(dir, "side-w2.json"), JSON.stringify({ session: "side-w2", pid: dead }));
-      const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
-      expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
-      expect(facts.jobs).toMatchObject({ w1: { state: "ended" }, w2: { state: "ended" } });
-    }, 60_000);
-
-    it("with no sideLive a side record whose pid lives but whose start is an hour off reads ended (a reused pid, RISA-3880)", async () => {
-      const { f } = endedWake();
-      const w = f.read();
-      w.exceptions.push({
-        id: "e2",
-        case: "red-check",
-        slice: 1,
-        state: "open",
-        wakes: ["w2"],
-        tries: 1,
-        ask: null,
-      });
-      f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
-      const born = Date.now() - process.uptime() * 1000;
-      const dir = join(testTempDir("lander-side-"), "sessions");
-      mkdirSync(dir);
-      const side = (/** @type {string} */ id, /** @type {number} */ at) =>
-        writeFileSync(
-          join(dir, `side-${id}.json`),
-          JSON.stringify({ session: `side-${id}`, pid: process.pid, started: new Date(at).toISOString() }),
-        );
-      side("w1", born);
-      side("w2", born - 3_600_000);
-      const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
-      expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
-    }, 60_000);
+    it(
+      "with no sideLive a side record whose pid lives but whose start is an hour off reads ended (a reused pid, RISA-3880)",
+      async () => {
+        const { f } = endedWake();
+        const w = f.read();
+        w.exceptions.push({
+          id: "e2",
+          case: "red-check",
+          slice: 1,
+          state: "open",
+          wakes: ["w2"],
+          tries: 1,
+          ask: null,
+        });
+        f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
+        const born = Date.now() - process.uptime() * 1000;
+        const dir = join(testTempDir("lander-side-"), "sessions");
+        mkdirSync(dir);
+        const side = (/** @type {string} */ id, /** @type {number} */ at) =>
+          writeFileSync(
+            join(dir, `side-${id}.json`),
+            JSON.stringify({ session: `side-${id}`, pid: process.pid, started: new Date(at).toISOString() }),
+          );
+        side("w1", born);
+        side("w2", born - 3_600_000);
+        const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
+        expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
+      },
+      scaledWait(60_000),
+    );
   });
 
-  it("a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)", async () => {
-    const f = fixture();
-    const w = applyResult(
-      f.wave,
-      { kind: "merge", slice: 1, head: f.heads[1], subject: "x" },
-      { begun: "m1" },
-      T0 + 1000,
-    );
-    writeWave(w, f.hub);
-    await stepWave("crust", f.deps);
-    const after = f.read();
-    expect(after.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
-    expect(after.lines.some((/** @type {any} */ l) => l.merge === "m1" && l.result === "interrupted")).toBe(
-      true,
-    );
-    expect(openMerge(after)).toBeNull();
+  it(
+    "a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)",
+    async () => {
+      const f = fixture();
+      const w = applyResult(
+        f.wave,
+        { kind: "merge", slice: 1, head: f.heads[1], subject: "x" },
+        { begun: "m1" },
+        T0 + 1000,
+      );
+      writeWave(w, f.hub);
+      await stepWave("crust", f.deps);
+      const after = f.read();
+      expect(after.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
+      expect(after.lines.some((/** @type {any} */ l) => l.merge === "m1" && l.result === "interrupted")).toBe(
+        true,
+      );
+      expect(openMerge(after)).toBeNull();
 
-    git(f.main, ["checkout", "-q", "-b", "rye"]);
-    writeFileSync(join(f.main, "rye.txt"), "rye\n");
-    git(f.main, ["add", "rye.txt"]);
-    git(f.main, ["commit", "-q", "-m", "rye"]);
-    git(f.topicDir, ["merge", "--no-ff", "--no-commit", "rye"]);
-    const mergeHead = join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD");
-    expect(existsSync(mergeHead)).toBe(true);
-    await stepWave("crust", f.deps);
-    expect(existsSync(mergeHead)).toBe(true);
-    expect(f.read().lines.filter((/** @type {any} */ l) => l.result === "aborted")).toEqual([]);
-  }, 60_000);
+      git(f.main, ["checkout", "-q", "-b", "rye"]);
+      writeFileSync(join(f.main, "rye.txt"), "rye\n");
+      git(f.main, ["add", "rye.txt"]);
+      git(f.main, ["commit", "-q", "-m", "rye"]);
+      git(f.topicDir, ["merge", "--no-ff", "--no-commit", "rye"]);
+      const mergeHead = join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD");
+      expect(existsSync(mergeHead)).toBe(true);
+      await stepWave("crust", f.deps);
+      expect(existsSync(mergeHead)).toBe(true);
+      expect(f.read().lines.filter((/** @type {any} */ l) => l.result === "aborted")).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("paths.judgment and the project's name come from the config RISA_CONFIG names (RISA-2062)", async () => {
-    const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, paths: { judgment: ["oven"] } });
-    await stepWave("crust", f.deps);
-    expect(openCases(f.read())).toEqual(["judgment-path:1"]);
-    expect(f.commits()).toEqual(["init"]);
-    expect(defaultDeps({ mainDir: f.main, env: f.env }).project).toBe("fixture");
-  }, 60_000);
+  it(
+    "paths.judgment and the project's name come from the config RISA_CONFIG names (RISA-2062)",
+    async () => {
+      const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, paths: { judgment: ["oven"] } });
+      await stepWave("crust", f.deps);
+      expect(openCases(f.read())).toEqual(["judgment-path:1"]);
+      expect(f.commits()).toEqual(["init"]);
+      expect(defaultDeps({ mainDir: f.main, env: f.env }).project).toBe("fixture");
+    },
+    scaledWait(60_000),
+  );
 
-  it("the slice and PRD branches follow the config's prefixes: a slice's files are read from them (RISA-2063)", async () => {
-    const prefixes = { prd: "topic/", slice: "part/" };
-    const f = fixture({ slices: [1], prefixes, files: { 1: "oven/heat.txt" }, judgment: ["oven"] });
-    await stepWave("crust", f.deps);
-    expect(openCases(f.read())).toEqual(["judgment-path:1"]);
-    expect(f.commits()).toEqual(["init"]);
-    const g = fixture({ slices: [1], prefixes });
-    await stepWave("crust", g.deps);
-    expect(g.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
-  }, 60_000);
+  it(
+    "the slice and PRD branches follow the config's prefixes: a slice's files are read from them (RISA-2063)",
+    async () => {
+      const prefixes = { prd: "topic/", slice: "part/" };
+      const f = fixture({ slices: [1], prefixes, files: { 1: "oven/heat.txt" }, judgment: ["oven"] });
+      await stepWave("crust", f.deps);
+      expect(openCases(f.read())).toEqual(["judgment-path:1"]);
+      expect(f.commits()).toEqual(["init"]);
+      const g = fixture({ slices: [1], prefixes });
+      await stepWave("crust", g.deps);
+      expect(g.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+    },
+    scaledWait(60_000),
+  );
 });

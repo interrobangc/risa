@@ -11,6 +11,7 @@ import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
 import { doJob, FRONT, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -264,22 +265,26 @@ const openCases = (/** @type {any} */ w) =>
   w.exceptions.filter((/** @type {any} */ e) => e.state === "open").map((/** @type {any} */ e) => e.case);
 
 describe("the wake", () => {
-  it("an open exception starts one wake: its brief, the state read, the current account's folder, this release's bin first; none more while it runs", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    await stepWave("crust", f.deps);
-    await stepWave("crust", f.deps);
-    expect(f.agents).toHaveLength(1);
-    const a = f.agents[0];
-    expect(a).toMatchObject({ label: `wake-crust-${id}`, model: "opus", cwd: f.topicDir });
-    expect(a.prompt).toContain(exceptionBrief("red-check"));
-    expect(a.prompt).toContain("risa lander state crust");
-    for (const way of ["pass", "retry", "send-back", "drop", "ask"])
-      expect(a.prompt).toContain(`risa lander resolve crust ${id} --by ${way}`);
-    expect(a.env.CLAUDE_CONFIG_DIR).toBe(join(f.root, "claude-work"));
-    expect(a.env.PATH.split(delimiter)[0]).toBe(join(HERE, "..", "..", "bin"));
-    expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
-  }, 60_000);
+  it(
+    "an open exception starts one wake: its brief, the state read, the current account's folder, this release's bin first; none more while it runs",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      await stepWave("crust", f.deps);
+      await stepWave("crust", f.deps);
+      expect(f.agents).toHaveLength(1);
+      const a = f.agents[0];
+      expect(a).toMatchObject({ label: `wake-crust-${id}`, model: "opus", cwd: f.topicDir });
+      expect(a.prompt).toContain(exceptionBrief("red-check"));
+      expect(a.prompt).toContain("risa lander state crust");
+      for (const way of ["pass", "retry", "send-back", "drop", "ask"])
+        expect(a.prompt).toContain(`risa lander resolve crust ${id} --by ${way}`);
+      expect(a.env.CLAUDE_CONFIG_DIR).toBe(join(f.root, "claude-work"));
+      expect(a.env.PATH.split(delimiter)[0]).toBe(join(HERE, "..", "..", "bin"));
+      expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
+    },
+    scaledWait(60_000),
+  );
 
   describe("a wake started by a tick killed before its save (RISA-3876)", () => {
     /** F's deps with `risa job list --json` listing RECORDS (STATUS its exit). */
@@ -312,32 +317,36 @@ describe("the wake", () => {
       expect(f.agents).toHaveLength(3);
     });
 
-    it("a tick that started the wake but never saved: the next tick holds one wake, not two", async () => {
-      const f = fixture();
-      const id = f.raise("red-check", 1, { exit: 1 });
-      /** @type {any[]} */
-      const records = [];
-      let calls = 0;
-      const deps = listing(f, records);
-      deps.agent = (/** @type {any} */ a) => {
-        const agent = f.deps.agent(a);
-        records.push({ id: agent, label: a.label, state: "running" });
-        return agent;
-      };
-      deps.handlers = {
-        wake: (/** @type {any} */ step, /** @type {any} */ ctx) => {
-          const r = wakeSeam.steps.wake(step, ctx);
-          // The first tick is killed between the start and its save.
-          if (calls++ === 0) throw new Error("killed");
-          return r;
-        },
-      };
-      await stepWave("crust", deps).catch(() => {});
-      expect(f.read().exceptions[0].wakes ?? []).toEqual([]);
-      await stepWave("crust", deps);
-      expect(f.agents).toHaveLength(1);
-      expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === id).wakes).toEqual(["w1"]);
-    }, 60_000);
+    it(
+      "a tick that started the wake but never saved: the next tick holds one wake, not two",
+      async () => {
+        const f = fixture();
+        const id = f.raise("red-check", 1, { exit: 1 });
+        /** @type {any[]} */
+        const records = [];
+        let calls = 0;
+        const deps = listing(f, records);
+        deps.agent = (/** @type {any} */ a) => {
+          const agent = f.deps.agent(a);
+          records.push({ id: agent, label: a.label, state: "running" });
+          return agent;
+        };
+        deps.handlers = {
+          wake: (/** @type {any} */ step, /** @type {any} */ ctx) => {
+            const r = wakeSeam.steps.wake(step, ctx);
+            // The first tick is killed between the start and its save.
+            if (calls++ === 0) throw new Error("killed");
+            return r;
+          },
+        };
+        await stepWave("crust", deps).catch(() => {});
+        expect(f.read().exceptions[0].wakes ?? []).toEqual([]);
+        await stepWave("crust", deps);
+        expect(f.agents).toHaveLength(1);
+        expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === id).wakes).toEqual(["w1"]);
+      },
+      scaledWait(60_000),
+    );
   });
 
   it("tells the wake to end with its job result line after its resolve, and after a refused one (RISA-2201)", () => {
@@ -347,258 +356,316 @@ describe("the wake", () => {
     expect(end).toContain("Job result: <id>");
   });
 
-  it("draining or limited: no wake starts and the exception stays open", async () => {
-    for (const drain of ["draining", "limited"]) {
+  it(
+    "draining or limited: no wake starts and the exception stays open",
+    async () => {
+      for (const drain of ["draining", "limited"]) {
+        const f = fixture();
+        f.raise("red-check", 1, { exit: 1 });
+        // Hours on, with nothing live: waiting through a drain is not stuck.
+        const later = { ...f.deps, drain, now: () => T0 + 5 * 3_600_000, session: () => ({ live: false }) };
+        await stepWave("crust", later);
+        expect(f.agents).toEqual([]);
+        expect(openCases(f.read())).toEqual(["red-check"]);
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a wake ended with no resolve starts once more; the second such end hands back: Status written and saved, back, one report",
+    async () => {
       const f = fixture();
       f.raise("red-check", 1, { exit: 1 });
-      // Hours on, with nothing live: waiting through a drain is not stuck.
-      const later = { ...f.deps, drain, now: () => T0 + 5 * 3_600_000, session: () => ({ live: false }) };
-      await stepWave("crust", later);
-      expect(f.agents).toEqual([]);
-      expect(openCases(f.read())).toEqual(["red-check"]);
-    }
-  }, 60_000);
-
-  it("a wake ended with no resolve starts once more; the second such end hands back: Status written and saved, back, one report", async () => {
-    const f = fixture();
-    f.raise("red-check", 1, { exit: 1 });
-    await stepWave("crust", f.deps);
-    f.end("w1");
-    await stepWave("crust", f.deps);
-    expect(f.agents.map((a) => a.id)).toEqual(["w1", "w2"]);
-    f.end("w2");
-    await stepWave("crust", f.deps);
-    expect(f.agents).toHaveLength(2);
-    expect(f.read().backAsked).toMatchObject({ why: expect.stringContaining("twice") });
-    const job = f.started.find((s) => s.cmd.includes("hand-back"));
-    expect(job).toBeTruthy();
-    expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
-    f.end(/** @type {any} */ (job).id);
-    await stepWave("crust", f.deps);
-    expect(f.read().state).toBe("back");
-    expect(readFileSync(join(f.topicDir, "docs", "plans", "crust-plan.md"), "utf8")).toMatch(
-      /\| 1 +\| handed back/,
-    );
-    expect(f.commits()[0]).toBe("docs(crust): wave 1 handed back (BAKE-1)");
-    expect(f.reports()).toHaveLength(1);
-  }, 60_000);
+      await stepWave("crust", f.deps);
+      f.end("w1");
+      await stepWave("crust", f.deps);
+      expect(f.agents.map((a) => a.id)).toEqual(["w1", "w2"]);
+      f.end("w2");
+      await stepWave("crust", f.deps);
+      expect(f.agents).toHaveLength(2);
+      expect(f.read().backAsked).toMatchObject({ why: expect.stringContaining("twice") });
+      const job = f.started.find((s) => s.cmd.includes("hand-back"));
+      expect(job).toBeTruthy();
+      expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
+      f.end(/** @type {any} */ (job).id);
+      await stepWave("crust", f.deps);
+      expect(f.read().state).toBe("back");
+      expect(readFileSync(join(f.topicDir, "docs", "plans", "crust-plan.md"), "utf8")).toMatch(
+        /\| 1 +\| handed back/,
+      );
+      expect(f.commits()[0]).toBe("docs(crust): wave 1 handed back (BAKE-1)");
+      expect(f.reports()).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("resolve", () => {
-  it("pass: the step after is next (the merge)", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    expect(await resolve(["crust", id, "--by", "pass"], f.deps)).toBe(0);
-    await stepWave("crust", f.deps);
-    expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
-    expect(f.started.filter((s) => s.cmd.includes("check"))).toEqual([]);
-  }, 60_000);
+  it(
+    "pass: the step after is next (the merge)",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      expect(await resolve(["crust", id, "--by", "pass"], f.deps)).toBe(0);
+      await stepWave("crust", f.deps);
+      expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+      expect(f.started.filter((s) => s.cmd.includes("check"))).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("pass on a review-finding stands only on the head Codex reviewed; retry is taken either way", async () => {
-    const f = fixture();
-    const reviewFinding = (/** @type {string | null} */ head) => {
-      const w = applyResult(
-        f.read(),
-        { kind: "raise", case: "review-finding", slice: null, evidence: { why: "2 findings" }, head },
-        {},
-        T0 + 1000,
+  it(
+    "pass on a review-finding stands only on the head Codex reviewed; retry is taken either way",
+    async () => {
+      const f = fixture();
+      const reviewFinding = (/** @type {string | null} */ head) => {
+        const w = applyResult(
+          f.read(),
+          { kind: "raise", case: "review-finding", slice: null, evidence: { why: "2 findings" }, head },
+          {},
+          T0 + 1000,
+        );
+        writeWave(w, f.hub);
+        return w.exceptions[w.exceptions.length - 1].id;
+      };
+      const reviewed = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+      // A fix committed after Codex's review: pass is refused, nothing changed.
+      const moved = reviewFinding(reviewed);
+      writeFileSync(join(f.topicDir, "fix.txt"), "fixed\n");
+      git(f.topicDir, ["add", "-A"]);
+      git(f.topicDir, ["commit", "-q", "-m", "fix the finding"]);
+      expect(await resolve(["crust", moved, "--by", "pass"], f.deps)).toBe(1);
+      expect(f.read().landing.codex).toBeNull();
+      expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === moved).state).toBe("open");
+      // No head recorded: refused the same way.
+      expect(await resolve(["crust", reviewFinding(null), "--by", "pass"], f.deps)).toBe(1);
+      expect(await resolve(["crust", moved, "--by", "retry"], f.deps)).toBe(0);
+      // The head Codex reviewed is the worktree's: pass stands; retry is taken too.
+      const now = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+      expect(await resolve(["crust", reviewFinding(now), "--by", "pass"], f.deps)).toBe(0);
+      expect(f.read().landing.codex).toBe("pass");
+      expect(await resolve(["crust", reviewFinding(now), "--by", "retry"], f.deps)).toBe(0);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "retry: the same step runs again (a check job)",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      expect(await resolve(["crust", id, "--by", "retry"], f.deps)).toBe(0);
+      await stepWave("crust", f.deps);
+      expect(f.started.map((s) => s.cmd.slice(FRONT.length, FRONT.length + 2))).toEqual([
+        ["check", "--quick"],
+      ]);
+      expect(f.agents).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "send-back: the reason is kept and written as the brief, the slice restarts, and its next hand-off goes through from step 1",
+    async () => {
+      const f = fixture({ checked: true });
+      const id = f.raise("judgment-path", 1, { paths: ["loaf-1.txt"] });
+      expect(await resolve(["crust", id, "--by", "send-back", "--reason", "bake it longer"], f.deps)).toBe(0);
+      expect(f.read().slices[0].reason).toBe("bake it longer");
+      expect(readFileSync(join(f.main, ".loops", ".briefs", "slice-crust-1.md"), "utf8")).toContain(
+        "bake it longer",
       );
-      writeWave(w, f.hub);
-      return w.exceptions[w.exceptions.length - 1].id;
-    };
-    const reviewed = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
-    // A fix committed after Codex's review: pass is refused, nothing changed.
-    const moved = reviewFinding(reviewed);
-    writeFileSync(join(f.topicDir, "fix.txt"), "fixed\n");
-    git(f.topicDir, ["add", "-A"]);
-    git(f.topicDir, ["commit", "-q", "-m", "fix the finding"]);
-    expect(await resolve(["crust", moved, "--by", "pass"], f.deps)).toBe(1);
-    expect(f.read().landing.codex).toBeNull();
-    expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === moved).state).toBe("open");
-    // No head recorded: refused the same way.
-    expect(await resolve(["crust", reviewFinding(null), "--by", "pass"], f.deps)).toBe(1);
-    expect(await resolve(["crust", moved, "--by", "retry"], f.deps)).toBe(0);
-    // The head Codex reviewed is the worktree's: pass stands; retry is taken too.
-    const now = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
-    expect(await resolve(["crust", reviewFinding(now), "--by", "pass"], f.deps)).toBe(0);
-    expect(f.read().landing.codex).toBe("pass");
-    expect(await resolve(["crust", reviewFinding(now), "--by", "retry"], f.deps)).toBe(0);
-  }, 60_000);
+      expect(f.runs.map((r) => r.args.join(" "))).toContain("slice crust 1 --restart");
+      // The old hand-off is older than the restart: nothing merges on it.
+      await stepWave("crust", f.deps);
+      expect(f.commits()).toEqual(["init"]);
+      const head = f.commit(1, "loaf 1, longer\n");
+      f.handoff(1, head, T0 + 3_600_000);
+      await stepWave("crust", f.deps);
+      expect(f.started.map((s) => [s.cmd[FRONT.length], s.cwd])).toEqual([["check", f.sliceDir(1)]]);
+      f.end("j1");
+      await stepWave("crust", f.deps);
+      expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+      expect(gitOut(f.topicDir, ["rev-parse", "HEAD^2"])).toBe(head);
+    },
+    scaledWait(60_000),
+  );
 
-  it("retry: the same step runs again (a check job)", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    expect(await resolve(["crust", id, "--by", "retry"], f.deps)).toBe(0);
-    await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.cmd.slice(FRONT.length, FRONT.length + 2))).toEqual([["check", "--quick"]]);
-    expect(f.agents).toEqual([]);
-  }, 60_000);
+  it(
+    "drop: the item is released and the wave lands without it",
+    async () => {
+      const f = fixture({ slices: [1, 2], checked: true });
+      const id = f.raise("red-check", 1, { exit: 1 });
+      expect(await resolve(["crust", id, "--by", "drop"], f.deps)).toBe(0);
+      expect(f.runs.map((r) => r.args.join(" "))).toContain("backlog release BAKE-1");
+      await stepWave("crust", f.deps);
+      const w = f.read();
+      expect(w.slices.map((/** @type {any} */ s) => s.state)).toEqual(["dropped", "done"]);
+      expect(f.commits().slice(0, 2)).toEqual(["fix(crust): loaf 2 (slice 2, BAKE-2)", "init"]);
+      expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([["lander", "do", "crust", "pr"]]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("send-back: the reason is kept and written as the brief, the slice restarts, and its next hand-off goes through from step 1", async () => {
-    const f = fixture({ checked: true });
-    const id = f.raise("judgment-path", 1, { paths: ["loaf-1.txt"] });
-    expect(await resolve(["crust", id, "--by", "send-back", "--reason", "bake it longer"], f.deps)).toBe(0);
-    expect(f.read().slices[0].reason).toBe("bake it longer");
-    expect(readFileSync(join(f.main, ".loops", ".briefs", "slice-crust-1.md"), "utf8")).toContain(
-      "bake it longer",
-    );
-    expect(f.runs.map((r) => r.args.join(" "))).toContain("slice crust 1 --restart");
-    // The old hand-off is older than the restart: nothing merges on it.
-    await stepWave("crust", f.deps);
-    expect(f.commits()).toEqual(["init"]);
-    const head = f.commit(1, "loaf 1, longer\n");
-    f.handoff(1, head, T0 + 3_600_000);
-    await stepWave("crust", f.deps);
-    expect(f.started.map((s) => [s.cmd[FRONT.length], s.cwd])).toEqual([["check", f.sliceDir(1)]]);
-    f.end("j1");
-    await stepWave("crust", f.deps);
-    expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
-    expect(gitOut(f.topicDir, ["rev-parse", "HEAD^2"])).toBe(head);
-  }, 60_000);
+  it(
+    "ask: no wake while the ask is open, then one with the answer",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      await stepWave("crust", f.deps);
+      expect(await resolve(["crust", id, "--by", "ask", "--ask", "a7"], f.deps)).toBe(0);
+      f.end("w1");
+      f.asks.a7 = { open: true };
+      await stepWave("crust", f.deps);
+      expect(f.agents).toHaveLength(1);
+      f.asks.a7 = { open: false, answer: "rye" };
+      await stepWave("crust", f.deps);
+      await stepWave("crust", f.deps);
+      expect(f.agents).toHaveLength(2);
+      expect(f.agents[1].prompt).toContain("rye");
+    },
+    scaledWait(60_000),
+  );
 
-  it("drop: the item is released and the wave lands without it", async () => {
-    const f = fixture({ slices: [1, 2], checked: true });
-    const id = f.raise("red-check", 1, { exit: 1 });
-    expect(await resolve(["crust", id, "--by", "drop"], f.deps)).toBe(0);
-    expect(f.runs.map((r) => r.args.join(" "))).toContain("backlog release BAKE-1");
-    await stepWave("crust", f.deps);
-    const w = f.read();
-    expect(w.slices.map((/** @type {any} */ s) => s.state)).toEqual(["dropped", "done"]);
-    expect(f.commits().slice(0, 2)).toEqual(["fix(crust): loaf 2 (slice 2, BAKE-2)", "init"]);
-    expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([["lander", "do", "crust", "pr"]]);
-  }, 60_000);
-
-  it("ask: no wake while the ask is open, then one with the answer", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    await stepWave("crust", f.deps);
-    expect(await resolve(["crust", id, "--by", "ask", "--ask", "a7"], f.deps)).toBe(0);
-    f.end("w1");
-    f.asks.a7 = { open: true };
-    await stepWave("crust", f.deps);
-    expect(f.agents).toHaveLength(1);
-    f.asks.a7 = { open: false, answer: "rye" };
-    await stepWave("crust", f.deps);
-    await stepWave("crust", f.deps);
-    expect(f.agents).toHaveLength(2);
-    expect(f.agents[1].prompt).toContain("rye");
-  }, 60_000);
-
-  it("while another live process holds the lock past the wait: exit 75, nothing changed", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    const before = JSON.stringify(f.read());
-    const holder = spawnGroup("sleep", ["30"]);
-    mkdirSync(f.env.RISA_LANDER_DIR, { recursive: true });
-    writeFileSync(
-      join(f.env.RISA_LANDER_DIR, "crust.lock"),
-      JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
-    );
-    try {
-      expect(await resolve(["crust", id, "--by", "pass"], { ...f.deps, lockMs: 300 })).toBe(75);
-      expect(JSON.stringify(f.read())).toBe(before);
-    } finally {
-      holder.kill("SIGKILL");
-    }
-  }, 60_000);
+  it(
+    "while another live process holds the lock past the wait: exit 75, nothing changed",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      const before = JSON.stringify(f.read());
+      const holder = spawnGroup("sleep", ["30"]);
+      mkdirSync(f.env.RISA_LANDER_DIR, { recursive: true });
+      writeFileSync(
+        join(f.env.RISA_LANDER_DIR, "crust.lock"),
+        JSON.stringify({ pid: holder.pid, startedAt: iso(Date.now() + 5000) }),
+      );
+      try {
+        expect(await resolve(["crust", id, "--by", "pass"], { ...f.deps, lockMs: 300 })).toBe(75);
+        expect(JSON.stringify(f.read())).toBe(before);
+      } finally {
+        holder.kill("SIGKILL");
+      }
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("back", () => {
-  it("on the wave's machine with a live wake and review agent: both stopped on the next step, back on the one after; resolve in between is refused", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    await stepWave("crust", f.deps);
-    const w = f.read();
-    w.slices[0].reviewAgent = { id: "r1", head: f.heads[1] };
-    writeWave(w, f.hub);
-    expect(await back(["crust", "--why", "the user wants it"], f.deps)).toBe(0);
-    const asked = JSON.stringify(f.read());
-    expect(await resolve(["crust", id, "--by", "pass"], f.deps)).toBe(1);
-    expect(JSON.stringify(f.read())).toBe(asked);
-    await stepWave("crust", f.deps);
-    expect(f.stopped.sort()).toEqual(["r1", "w1"]);
-    const job = f.started.find((s) => s.cmd.includes("hand-back"));
-    expect(f.read().state).not.toBe("back");
-    expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
-    f.end(/** @type {any} */ (job).id);
-    await stepWave("crust", f.deps);
-    expect(f.read().state).toBe("back");
-    expect(f.reports()).toHaveLength(1);
-  }, 60_000);
+  it(
+    "on the wave's machine with a live wake and review agent: both stopped on the next step, back on the one after; resolve in between is refused",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      await stepWave("crust", f.deps);
+      const w = f.read();
+      w.slices[0].reviewAgent = { id: "r1", head: f.heads[1] };
+      writeWave(w, f.hub);
+      expect(await back(["crust", "--why", "the user wants it"], f.deps)).toBe(0);
+      const asked = JSON.stringify(f.read());
+      expect(await resolve(["crust", id, "--by", "pass"], f.deps)).toBe(1);
+      expect(JSON.stringify(f.read())).toBe(asked);
+      await stepWave("crust", f.deps);
+      expect(f.stopped.sort()).toEqual(["r1", "w1"]);
+      const job = f.started.find((s) => s.cmd.includes("hand-back"));
+      expect(f.read().state).not.toBe("back");
+      expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
+      f.end(/** @type {any} */ (job).id);
+      await stepWave("crust", f.deps);
+      expect(f.read().state).toBe("back");
+      expect(f.reports()).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a hand-back job killed after the save saves nothing twice and files one report", async () => {
-    const f = fixture();
-    expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
-    await stepWave("crust", f.deps);
-    f.fail["ask --topic"] = 1;
-    expect(await doJob("crust", "hand-back", f.deps)).toBe(1);
-    // A kill writes no end line: take the failed run's away.
-    const w = f.read();
-    w.lines = w.lines.filter((/** @type {any} */ l) => l.ended == null);
-    writeWave(w, f.hub);
-    const saves = f.commits().filter((c) => /handed back/.test(c)).length;
-    expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
-    expect(f.commits().filter((c) => /handed back/.test(c)).length).toBe(saves);
-    expect(saves).toBe(1);
-    // The killed run's report never went out; the rerun files the one.
-    expect(f.reports()).toHaveLength(2);
-    expect(f.runs.filter((r) => r.args[1] === "plans" && r.args[2] === "status")).toHaveLength(1);
-  }, 60_000);
+  it(
+    "a hand-back job killed after the save saves nothing twice and files one report",
+    async () => {
+      const f = fixture();
+      expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
+      await stepWave("crust", f.deps);
+      f.fail["ask --topic"] = 1;
+      expect(await doJob("crust", "hand-back", f.deps)).toBe(1);
+      // A kill writes no end line: take the failed run's away.
+      const w = f.read();
+      w.lines = w.lines.filter((/** @type {any} */ l) => l.ended == null);
+      writeWave(w, f.hub);
+      const saves = f.commits().filter((c) => /handed back/.test(c)).length;
+      expect(await doJob("crust", "hand-back", f.deps)).toBe(0);
+      expect(f.commits().filter((c) => /handed back/.test(c)).length).toBe(saves);
+      expect(saves).toBe(1);
+      // The killed run's report never went out; the rerun files the one.
+      expect(f.reports()).toHaveLength(2);
+      expect(f.runs.filter((r) => r.args[1] === "plans" && r.args[2] === "status")).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a hand-back job lost twice: back, with a line saying Status was not written", async () => {
-    const f = fixture();
-    expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
-    await stepWave("crust", f.deps);
-    f.jobs.j1 = { id: "j1", state: "lost" };
-    await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.id)).toEqual(["j1", "j2"]);
-    f.jobs.j2 = { id: "j2", state: "lost" };
-    await stepWave("crust", f.deps);
-    const w = f.read();
-    expect(w.state).toBe("back");
-    expect(w.lines.at(-1).result).toMatch(/Status not written/);
-  }, 60_000);
+  it(
+    "a hand-back job lost twice: back, with a line saying Status was not written",
+    async () => {
+      const f = fixture();
+      expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
+      await stepWave("crust", f.deps);
+      f.jobs.j1 = { id: "j1", state: "lost" };
+      await stepWave("crust", f.deps);
+      expect(f.started.map((s) => s.id)).toEqual(["j1", "j2"]);
+      f.jobs.j2 = { id: "j2", state: "lost" };
+      await stepWave("crust", f.deps);
+      const w = f.read();
+      expect(w.state).toBe("back");
+      expect(w.lines.at(-1).result).toMatch(/Status not written/);
+    },
+    scaledWait(60_000),
+  );
 
-  it("with a landing job live the wave stays asked back; the job landing gives landed and one line dropping the request", async () => {
-    const f = fixture();
-    const w = f.read();
-    w.slices[0].state = "done";
-    w.slices[0].mergeSha = f.heads[1];
-    w.state = "landing";
-    w.landing.pr = true;
-    w.landing.codex = "clean";
-    w.jobs.land = { id: "jL", lost: 0 };
-    writeWave(w, f.hub);
-    expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
-    await stepWave("crust", f.deps);
-    expect(f.read()).toMatchObject({ state: "landing", backAsked: { why: "test" } });
-    expect(f.started).toEqual([]);
-    f.end("jL");
-    await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([
-      ["lander", "do", "crust", "after-land"],
-    ]);
-    f.end("j1");
-    await stepWave("crust", f.deps);
-    const done = f.read();
-    expect(done.state).toBe("landed");
-    expect(
-      done.lines.filter((/** @type {any} */ l) => /hand-back asked for is dropped/.test(l.result)),
-    ).toHaveLength(1);
-  }, 60_000);
+  it(
+    "with a landing job live the wave stays asked back; the job landing gives landed and one line dropping the request",
+    async () => {
+      const f = fixture();
+      const w = f.read();
+      w.slices[0].state = "done";
+      w.slices[0].mergeSha = f.heads[1];
+      w.state = "landing";
+      w.landing.pr = true;
+      w.landing.codex = "clean";
+      w.jobs.land = { id: "jL", lost: 0 };
+      writeWave(w, f.hub);
+      expect(await back(["crust", "--why", "test"], f.deps)).toBe(0);
+      await stepWave("crust", f.deps);
+      expect(f.read()).toMatchObject({ state: "landing", backAsked: { why: "test" } });
+      expect(f.started).toEqual([]);
+      f.end("jL");
+      await stepWave("crust", f.deps);
+      expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([
+        ["lander", "do", "crust", "after-land"],
+      ]);
+      f.end("j1");
+      await stepWave("crust", f.deps);
+      const done = f.read();
+      expect(done.state).toBe("landed");
+      expect(
+        done.lines.filter((/** @type {any} */ l) => /hand-back asked for is dropped/.test(l.result)),
+      ).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 
-  it("under another machine's name back writes only the request, and resolve is refused naming the wave's machine", async () => {
-    const f = fixture();
-    const id = f.raise("red-check", 1, { exit: 1 });
-    const before = JSON.stringify(f.read());
-    const b = { ...f.deps, machine: "oven-b" };
-    expect(await back(["crust", "--why", "from the other oven"], b)).toBe(0);
-    expect(JSON.stringify(f.read())).toBe(before);
-    expect(readBack("bakery", "crust", f.hub)).toMatchObject({ wave: 1, why: "from the other oven" });
-    expect(await resolve(["crust", id, "--by", "pass"], b)).toBe(1);
-    expect(f.lines.at(-1)).toContain("oven-a");
-    expect(JSON.stringify(f.read())).toBe(before);
-  }, 60_000);
+  it(
+    "under another machine's name back writes only the request, and resolve is refused naming the wave's machine",
+    async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      const before = JSON.stringify(f.read());
+      const b = { ...f.deps, machine: "oven-b" };
+      expect(await back(["crust", "--why", "from the other oven"], b)).toBe(0);
+      expect(JSON.stringify(f.read())).toBe(before);
+      expect(readBack("bakery", "crust", f.hub)).toMatchObject({ wave: 1, why: "from the other oven" });
+      expect(await resolve(["crust", id, "--by", "pass"], b)).toBe(1);
+      expect(f.lines.at(-1)).toContain("oven-a");
+      expect(JSON.stringify(f.read())).toBe(before);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the wake's agent command", () => {
