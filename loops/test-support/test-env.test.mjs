@@ -40,6 +40,29 @@ const SESSION = {
   HOME: "/home/sam",
 };
 
+// What a running check hands its tests (commands/arms-checkout.ts, check-run.sh, lease.sh run),
+// named here, not read from CHECK_VARS, so a name dropped from the list fails.
+const RUNNING_CHECK = {
+  RISA_CHECK_STATE: "/tmp/risa-check-state.x",
+  RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
+  RISA_LEASE_HELD: "check 1 4242",
+  RISA_LEASE_QUEUED: "1",
+  RISA_CHECK_STEPS: "4",
+  RISA_CHECK_FILES: "1",
+  RISA_CHECK_FILES_LIST: "/tmp/risa-check-files.x/list",
+  RISA_CHECK_FILES_RUN: "1",
+  RISA_CHECK_FILES_ALL: "900",
+  RISA_CHECK_FILES_SHOWN: "40",
+  RISA_CHECK_BUDGET_DONE: "1",
+  RISA_CHECK_BUDGET_LOAD: "3.5",
+  RISA_CHECK_BUDGET_FLOOR: "60",
+  RISA_CHECK_GATE: "light",
+  RISA_CHECK_GATE_LIST: "/tmp/risa-check-files.x/list",
+  RISA_LOAD_CHECK_EXPECT: "30",
+  RISA_LOAD_CHECK_SHORT: "90",
+  RISA_LOAD_CHECK_LIST: "/tmp/risa-check-files.x/list",
+};
+
 describe("hermeticEnv", () => {
   it("turns a session's environment into the fixture's", () => {
     const env = hermeticEnv(SESSION);
@@ -63,15 +86,9 @@ describe("hermeticEnv", () => {
     expect(env).not.toHaveProperty("RISA_CHECK_CAPPED");
   });
 
-  it("drops a running check's state, so a test's lease take never beats into the outer check's lease-wait file (RISA-3678)", () => {
-    const check = {
-      RISA_CHECK_STATE: "/tmp/risa-check-state.x",
-      RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
-      RISA_LEASE_HELD: "check 1 4242",
-      RISA_LEASE_QUEUED: "1",
-    };
-    const env = hermeticEnv({ ...SESSION, ...check });
-    for (const name of Object.keys(check)) expect(env).not.toHaveProperty(name);
+  it("drops a running check's state, file list and gate, so a test's lease take never beats into the outer check's lease-wait file nor its load gate reads the outer list (RISA-3678, RISA-3969)", () => {
+    const env = hermeticEnv({ ...SESSION, ...RUNNING_CHECK });
+    for (const name of Object.keys(RUNNING_CHECK)) expect(env).not.toHaveProperty(name);
   });
 
   it("drops an inherited CLAUDE_CONFIG_DIR (RISA-1076)", () => {
@@ -282,10 +299,7 @@ describe("hermeticEnv", () => {
 describe("dropCallerRepoVars", () => {
   it("deletes a running check's, a git repo's and a job's variables in place, so no test file inherits them whatever env it builds (RISA-3610)", () => {
     const caller = {
-      RISA_CHECK_STATE: "/tmp/risa-check-state.x",
-      RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
-      RISA_LEASE_HELD: "check 1 4242",
-      RISA_LEASE_QUEUED: "1",
+      ...RUNNING_CHECK,
       GIT_DIR: "/work/other-repo/.git",
       RISA_JOB_ID: "j-1",
       PATH: "/usr/bin:/bin",
