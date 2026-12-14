@@ -390,7 +390,7 @@ export function usage(n: Names): string {
                               answer (for a machine whose skeptic role isn't Claude)
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
-    notice "<text>" [--for <min>] [--topic <t>]   post one line (200 characters at most); prints its id;
+    notice "<text>" [--for <min>] [--topic <t>]   post one line (400 characters at most); prints its id;
                               it lives 60 minutes, --for up to 1440 (24 hours)
     notices [--json]          the live ones, oldest first: session, topic, age, time left
     notices --done <id>       withdraw one
