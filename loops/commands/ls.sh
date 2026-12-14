@@ -23,7 +23,8 @@ source "$(dirname "$0")/stack-lib.sh"
 status_bound=${RISA_STATUS_BOUND:-15}
 [[ $status_bound =~ ^[1-9][0-9]*$ ]] || status_bound=15
 # bounded VAR CMD… → runs CMD (a function too) as a job of its own process group,
-# stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does) and its
+# stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does; its stderr
+# dropped, so a worktree gone mid-read prints no fatal:, RISA-2540) and its
 # exit code into bounded_rc; still running at status_bound seconds, the job is killed
 # with its group (a hung git, df or hook under it goes too) and bounded_rc is 124.
 # Not in $(…): job control is off in a subshell. macOS has no timeout command.
@@ -32,7 +33,7 @@ bounded() {
   shift
   _out=$(mktemp "${TMPDIR:-/tmp}/risa-status.XXXXXX")
   set -m
-  "$@" >"$_out" </dev/null &
+  "$@" >"$_out" 2>/dev/null </dev/null &
   _pid=$!
   { sleep "$status_bound"; : >"$_out.cut"; kill -KILL -- "-$_pid"; } >/dev/null 2>&1 &
   _dog=$!
@@ -117,7 +118,9 @@ limit=$(gc_stopped_after)
 for dir in "$loops"/*/; do
   [[ -d $dir ]] || continue
   dir=${dir%/}; name=$(basename "$dir")
-  branch=$(git -C "$dir" branch --show-current)
+  # A worktree removed while this reads (gc, a landing) gets no row, and git's fatal: stays off the terminal (RISA-2540).
+  branch=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+  [[ -d $dir ]] || continue
   parent=$(parent_of "$branch")
   ahead=$(git -C "$dir" rev-list --count "$parent..HEAD" 2>/dev/null || echo '?')
   cut=""
@@ -150,6 +153,7 @@ for dir in "$loops"/*/; do
   else
     slot=- stack=none web=-
   fi
+  [[ -d $dir ]] || continue
   found=1
   [[ -z $branch ]] || branches+=("$branch")
   if [[ $branch == "$slice_prefix"*/* ]]; then
@@ -194,10 +198,12 @@ if ((${#slice_dirs[@]})); then
   echo
   echo "Slices"
   for dir in "${slice_dirs[@]}"; do
-    b=$(git -C "$dir" branch --show-current); t=${b#"$slice_prefix"}; t=${t%%/*}
+    b=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+    t=${b#"$slice_prefix"}; t=${t%%/*}
     going=0
     grep -qE "^  $(re_escape "$prd_prefix$t"): (running|.*\(a run is going\))" <<<"$ci" && going=1
-    echo "  $(basename "$dir"): $(slice_state "$dir" "$going")"
+    state=$(slice_state "$dir" "$going") && [[ -n $state ]] || continue
+    echo "  $(basename "$dir"): $state"
   done
 fi
 
