@@ -808,17 +808,17 @@ fit_load() {
   # Whether they all fit doesn't hang on their order: rank them only when some don't.
   fit_count "$rest" || return 1
   ((${#picked[@]} > fit)) || return 1
-  if ((fit > ${#must[@]})); then
-    ranked=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest --ranked \
-      --room "${#picked[@]}" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
-      echo "The slice check couldn't pick the tests nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
-      return 1
-    }
-    fit_count "$ranked" || return 1
-    read -r -a near <<< "$ranked"
-    # Must's seconds don't hang on the order either: fit is at least its count again.
-    near=(${near[@]+"${near[@]:0:$((fit - ${#must[@]}))}"})
-  fi
+  # Then the count is the ranked order's, whatever the unranked prefix kept (RISA-3856: an
+  # unranked prefix of the must files alone, a 100 s test first, left a 1 s nearer one to CI).
+  ranked=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest --ranked \
+    --room "${#picked[@]}" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
+    echo "The slice check couldn't pick the tests nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
+    return 1
+  }
+  fit_count "$ranked" || return 1
+  read -r -a near <<< "$ranked"
+  # Must's seconds don't hang on the order: fit is at least its count, all of it kept first.
+  if ((fit > ${#must[@]})); then near=(${near[@]+"${near[@]:0:$((fit - ${#must[@]}))}"}); else near=(); fi
   while IFS= read -r f; do [[ -z $f ]] || unfit+=("$f"); done <<< "$(without ${near[@]+"${near[@]}"} <<< "$rest")"
   ((${#unfit[@]})) || return 1
   narrowed=(${must[@]+"${must[@]}"} ${near[@]+"${near[@]}"})

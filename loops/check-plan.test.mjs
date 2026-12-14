@@ -1437,16 +1437,8 @@ describe("planBudget", () => {
     expect(bad.warnings).toEqual([]);
     expect(planBudget(fields(" · Model: sonnet")).errors).toEqual([]);
     expect(planBudget(fields("")).errors).toEqual([]);
-
-    // The plan in no checkout reads the running topics from its caller's: the shared one.
+    // --plan's error line for it: the draft case's run ("--plan on a draft in no checkout").
     // A Model sonnet plan's exit 0 is planBudget's no errors above and --plan's clean plan.
-    const { root, main, env } = sharedRegistry();
-    const file = join(root, "model", "sample-plan.md");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, fields(" · Model: haiku"));
-    const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
   });
 
   it("counts only the Build paragraph's distinct files", () => {
@@ -1819,14 +1811,18 @@ describe("planRules and --plan before the skeptic", () => {
     });
   });
 
-  it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292)", () => {
+  // One run: its slice 1's unknown Model is an error line naming the allowed models
+  // (planBudget's "reports an unknown Model …").
+  it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292), and names an unknown Model as an error", () => {
     const { root, main, env } = sharedRegistry();
     const file = join(root, "drafts", "sample-plan.md");
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, budgetPlan(hot));
+    const haiku = slice(1, " · Blocked by: none · Check: web/1.test.js", undefined, " · Model: haiku");
+    writeFileSync(file, budgetPlan([haiku, hot].join("\n")));
     const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
     expect(r.stderr).not.toContain("weren't checked");
     expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
+    expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
     expect(r.status).toBe(1);
   });
 });

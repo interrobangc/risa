@@ -163,14 +163,18 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       c.atTip(expect);
     });
 
-    it("lands with no verdict on dev", async (context) => {
+    // The one landing proves both (RISA-3862): no verdict on dev, and notices that aren't
+    // dev-brake notices, are no brake.
+    it("lands with no verdict on dev, past a notice that isn't a brake notice", async (context) => {
       const { expect } = context;
       const c = unsynced(context);
       drifted(c);
+      createNotice(board(c), { text: "landed prd/x in dev as abc1234: dev brake talk", session: "s" });
+      createNotice(board(c), { text: "dev brake B-9 without its key", session: "s" });
       landed(expect, await c.go());
     });
 
-    // A green verdict is no brake as "lands with no verdict on dev" is: "file" (a failing
+    // A green verdict is no brake as "lands with no verdict on dev, ..." is: "file" (a failing
     // verdict that isn't a brake) and an unknown kind are the ones a looser read would take.
     it.for(["file", "something-new"])("lands when dev's tip reads %s", async (kind, context) => {
       const { expect } = context;
@@ -308,15 +312,6 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
         expect(r.stdout).not.toContain("land syncs");
         c.atTip(expect);
       });
-    });
-
-    it("a notice that isn't a brake notice doesn't refuse", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      drifted(c);
-      createNotice(board(c), { text: "landed prd/x in dev as abc1234: dev brake talk", session: "s" });
-      createNotice(board(c), { text: "dev brake B-9 without its key", session: "s" });
-      landed(expect, await c.go());
     });
   });
 });
