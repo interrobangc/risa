@@ -6,7 +6,7 @@
 // older than the mailbox migration; no inbox store; the checkout's pickup watcher, or a live
 // session's `messages --wait`, running from another release's loops/ folder; a live session
 // started by an older release (its record's `release`), as its hook may still read files. Else it
-// writes the marker (messages.mjs writeMarker), and the rest is done under the watcher's lock, so
+// writes the marker (messages.ts writeMarker), and the rest is done under the watcher's lock, so
 // the note keeps one writer: with the lock free this process takes it, sweeps the open files up
 // (message-pickup.ts sweepFiles) and writes the note; with this release's watcher holding it,
 // that watcher's next pickup does both, and the move waits for it up to WAIT_MS. Run again it
@@ -29,7 +29,7 @@ import {
   takeWatchLock,
   watchLockOf,
 } from "./message-pickup.ts";
-import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
+import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
 import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";

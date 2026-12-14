@@ -3,7 +3,7 @@
 //
 // A mailbox is PROJECT, MACHINE (each machine has its own) and BOX: "" the project's,
 // `backlog`, or a session's name. A row is filed once, in one box, under a number that box
-// never gives twice; its record for a session is the mailbox file's (loops/asks/messages.mjs),
+// never gives twice; its record for a session is the mailbox file's (loops/asks/messages.ts),
 // id `m<num>`. Open: not done (read_at) and not dropped. NOW is an ISO time, else the clock.
 //
 // - mailbox.file({ project, machine, entries: [{ id, box, verified }], now? }): in one
@@ -31,7 +31,7 @@
 // Each refuses a missing project or machine, and answers HubOld on a hub below the mailbox
 // migration. A transaction locks its message rows first, then its counters, each in one order,
 // so two never wait on each other.
-import { DONE_KEEP_MS, stampGen } from "../asks/messages.mjs";
+import { DONE_KEEP_MS, stampGen } from "../asks/messages.ts";
 import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
 
 /** The mailbox migration's number, from the release's files (renumbered at landing). */

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { runHook } from "../sessions/context.ts";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
@@ -26,7 +26,7 @@ import {
   pushReads,
   watchSec,
 } from "./message-pickup.ts";
-import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 

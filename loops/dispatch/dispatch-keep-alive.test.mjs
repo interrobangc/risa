@@ -19,7 +19,7 @@ import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.mjs";
 import { KEEP_OPTIONS } from "./keep-alive.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
-import { mailboxDir } from "../asks/messages.mjs";
+import { mailboxDir } from "../asks/messages.ts";
 import {
   root,
   main,

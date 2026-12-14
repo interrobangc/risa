@@ -5,7 +5,7 @@
 // it, { refused, refusedAt }.
 //
 // - The id q<n> comes from a high-water mark that only rises (`.seq.d/<n>`, one empty file
-//   per number, as notices.mjs keeps it), so a number is never used twice, even after old
+//   per number, as notices.ts keeps it), so a number is never used twice, even after old
 //   entries are removed. An entry is taken exclusively (link(2) of a fully written temp file).
 // - The key (the machine's name and a random part) goes with the ask to the hub's create,
 //   which returns the ask already stored under it: filing twice gives one ask.

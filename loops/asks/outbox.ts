@@ -25,7 +25,7 @@
 // down), or { sent: false, down: true } when the hub can't serve (a promise of it when the
 // hub call returns one).
 //
-// The id is the one loops/asks/messages.mjs newStoreId gives: the file's name, the hub row's key
+// The id is the one loops/asks/messages.ts newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { machineKey, signEnvelope } from "./envelope.mjs";
+import { machineKey, signEnvelope } from "./envelope.ts";
 import {
   MessageError,
   createMessage,
@@ -42,7 +42,7 @@ import {
   mailboxDir,
   movedBox,
   sessionMailbox,
-} from "./messages.mjs";
+} from "./messages.ts";
 
 /** The outbox's folder name, under the cache folder. */
 export const OUTBOX = "outbox";
@@ -58,26 +58,31 @@ export const EXPIRY = Object.freeze({
     "the hub didn't confirm taking it within 7 days and no longer holds it, so this machine's outbox removed it, unconfirmed: it may have been delivered",
 });
 
-/** This machine's outbox folder. @param {NodeJS.ProcessEnv} [env] */
-export const outboxDir = (env = process.env) => join(cacheDir(env), OUTBOX);
+/** This machine's outbox folder. */
+export const outboxDir = (env: NodeJS.ProcessEnv = process.env): string => join(cacheDir(env), OUTBOX);
 
-/** An id's file name: the id itself for any id newStoreId gives. @param {string} id */
-const fileOf = (id) => `${encodeURIComponent(id)}${SUFFIX}`;
+/** An id's file name: the id itself for any id newStoreId gives. */
+const fileOf = (id: string): string => `${encodeURIComponent(id)}${SUFFIX}`;
 
-const gone = (/** @type {string} */ file) => {
+const gone = (file: string): void => {
   try {
     unlinkSync(file);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
 };
 
-/**
- * Keep RECORD in the outbox, replacing an entry with its id.
- * @param {{ id: string, to: string, sentAt: string } & Record<string, any>} record
- * @param {{ dir?: string }} [opts]
- */
-export function put(record, { dir = outboxDir() } = {}) {
+/** A hub call: an op and its arguments, its answer (or a promise of it). */
+type Hub = (op: string, args?: any) => any;
+
+/** What viaHub answers: the hub down, or its result. */
+type HubAnswer = { down: boolean; result?: any; change?: string };
+
+/** Keep RECORD in the outbox, replacing an entry with its id. */
+export function put(
+  record: { id: string; to: string; sentAt: string } & Record<string, any>,
+  { dir = outboxDir() }: { dir?: string } = {},
+): void {
   if (typeof record?.id !== "string" || !record.id) throw new Error("outbox: a record needs its id");
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
@@ -92,19 +97,17 @@ export function put(record, { dir = outboxDir() } = {}) {
 
 /**
  * The outbox's records, oldest sent first; a file that isn't one (half written, not JSON)
- * is skipped.
- * @param {{ dir?: string }} [opts]
- * @returns {any[]}
+ * is skipped. A record is any JSON object with a string id.
  */
-export function entries({ dir = outboxDir() } = {}) {
-  let names;
+export function entries({ dir = outboxDir() }: { dir?: string } = {}): any[] {
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
-  const list = [];
+  const list: any[] = [];
   for (const name of names) {
     if (name.startsWith(".") || !name.endsWith(SUFFIX)) continue;
     try {
@@ -114,12 +117,12 @@ export function entries({ dir = outboxDir() } = {}) {
       // Not an entry.
     }
   }
-  const at = (/** @type {any} */ r) => Date.parse(r.sentAt) || 0;
+  const at = (r: any): number => Date.parse(r.sentAt) || 0;
   return list.sort((a, b) => at(a) - at(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** The marker beside the machine key: what the hub was last seen to hold. @param {string} path */
-const publishedMarker = (path) => `${path}.published`;
+/** The marker beside the machine key: what the hub was last seen to hold. */
+const publishedMarker = (path: string): string => `${path}.published`;
 
 /** The errors of a folder this run may not write: the published marker is skipped on them. */
 const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
@@ -131,16 +134,19 @@ const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
  */
 export const PUBLISH_CHECK_MS = 60 * 60_000;
 
-/** TEXT's fingerprint: the first 16 hex of its SHA-256 (the hub URL carries its password). @param {string} text */
-const fingerprint = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+/** TEXT's fingerprint: the first 16 hex of its SHA-256 (the hub URL carries its password). */
+const fingerprint = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /**
  * What a publish vouches for (RISA-2434): the hub (its URL's fingerprint), the machine's name and the key's
  * fingerprint, so a changed hub, a renamed machine or a new key republishes.
- * @param {{ publicKey: string }} key @param {string} machine @param {Record<string, string | undefined>} env
  */
-const publishedFor = (key, machine, env) => ({
-  hub: fingerprint(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? ""),
+const publishedFor = (
+  key: { publicKey: string },
+  machine: string,
+  env: Record<string, string | undefined>,
+): { hub: string; machine: string; key: string } => ({
+  hub: fingerprint(hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR] ?? ""),
   machine,
   key: fingerprint(key.publicKey),
 });
@@ -148,10 +154,9 @@ const publishedFor = (key, machine, env) => ({
 /**
  * Whether MARKER's text vouches for WANT at NOW: the same hub, machine and key, published
  * under PUBLISH_CHECK_MS ago. An unreadable or old-form marker (the bare key) vouches for nothing.
- * @param {string | null} text @param {ReturnType<typeof publishedFor>} want @param {number} now
  */
-function vouches(text, want, now) {
-  let held;
+function vouches(text: string | null, want: ReturnType<typeof publishedFor>, now: number): boolean {
+  let held: any;
   try {
     held = JSON.parse(text ?? "");
   } catch {
@@ -176,37 +181,49 @@ function vouches(text, want, now) {
  * a key the hub didn't hold). The hub down: not marked, so a later send publishes it. A
  * different key already on the hub: a MessageError naming it (replacing takes the user's word).
  * A hub call that returns a promise (the pickup's) makes the result one.
- * @param {{ publicKey: string, path: string }} key @param {string} machine
- * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   dir: string, now: number, env: Record<string, string | undefined> }} opts
- * @returns {void | Promise<void>}
  */
-export function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
+export function publishKey(
+  key: { publicKey: string; path: string },
+  machine: string,
+  {
+    hub,
+    log = defaultLog,
+    dir,
+    now,
+    env,
+  }: {
+    hub?: Hub;
+    log?: (line: string) => void;
+    dir: string;
+    now: number;
+    env: Record<string, string | undefined>;
+  },
+): void | Promise<void> {
   const marker = publishedMarker(key.path);
-  let held = null;
+  let held: string | null = null;
   try {
     held = readFileSync(marker, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   const want = publishedFor(key, machine, env);
   if (vouches(held, want, now)) return;
-  const call = hub ?? defaultHub(env);
-  const refused = (/** @type {unknown} */ e) =>
+  const call = hub ?? defaultHub(env as NodeJS.ProcessEnv);
+  const refused = (e: unknown): MessageError =>
     new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
       cause: e,
     });
   // The marker is a cache: a run that can't write beside the key (a Codex job's sandbox writes
   // only the outbox, RISA-3759) skips it, and a later send publishes again.
-  const mark = (/** @type {{ down: boolean }} */ r) => {
+  const mark = (r: { down: boolean }): void => {
     if (r.down) return;
     try {
       writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
     } catch (e) {
-      if (!UNWRITABLE.has(/** @type {NodeJS.ErrnoException} */ (e).code ?? "")) throw e;
+      if (!UNWRITABLE.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
     }
   };
-  let r;
+  let r: HubAnswer | Promise<HubAnswer>;
   try {
     r = viaHub(() => call("keys.publish", { machine, publicKey: key.publicKey }), {
       log,
@@ -217,28 +234,40 @@ export function publishKey(key, machine, { hub, log = defaultLog, dir, now, env 
   } catch (e) {
     throw refused(e);
   }
-  if (typeof (/** @type {any} */ (r)?.then) === "function")
-    return Promise.resolve(r).then(mark, (e) => {
+  if (typeof (r as any)?.then === "function")
+    return Promise.resolve(r).then(mark, (e: unknown) => {
       throw refused(e);
     });
-  mark(r);
+  mark(r as HubAnswer);
 }
 
 /**
- * Signs RECORDS by this machine's key (envelope.mjs; the key published first, once) and puts
+ * Signs RECORDS by this machine's key (envelope.ts; the key published first, once) and puts
  * each in the outbox, undrained: a drop notice from the pickup (message-pickup.ts). Every
  * record is from this machine (`from.machine`). Returns the outbox folder, or a promise of it
  * when the hub call returns one. A refused key throws (or rejects with) a MessageError.
- * @param {any[]} records
- * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   outbox?: string, stateDir?: string, now?: number, env?: Record<string, string | undefined> }} opts
- * @returns {string | Promise<string>}
  */
-export function queueSigned(records, { outbox, stateDir, now = Date.now(), env = process.env, ...opts }) {
-  const dir = outbox ?? outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
+export function queueSigned(
+  records: any[],
+  {
+    outbox,
+    stateDir,
+    now = Date.now(),
+    env = process.env,
+    ...opts
+  }: {
+    hub?: Hub;
+    log?: (line: string) => void;
+    outbox?: string;
+    stateDir?: string;
+    now?: number;
+    env?: Record<string, string | undefined>;
+  },
+): string | Promise<string> {
+  const dir = outbox ?? outboxDir(env as NodeJS.ProcessEnv);
   if (!records.length) return dir;
-  const key = machineKey(/** @type {NodeJS.ProcessEnv} */ (env));
-  const putAll = () => {
+  const key = machineKey(env as NodeJS.ProcessEnv);
+  const putAll = (): string => {
     for (const r of records) put(signEnvelope(r, key.privateKey), { dir });
     return dir;
   };
@@ -251,17 +280,15 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
   return published ? published.then(putAll) : putAll();
 }
 
-/** Remove ID's entry. @param {string} dir @param {string} id */
-const remove = (dir, id) => gone(join(dir, fileOf(id)));
+/** Remove ID's entry. */
+const remove = (dir: string, id: string): void => gone(join(dir, fileOf(id)));
 
 /**
  * The main checkout of the project whose store name is PROJECT on this machine: the machine
  * config's repo whose config names it (the checkouts the peers list gives, loops/fleet/peers.mjs,
  * the asking repo's own included), else null. A repo whose config won't load is passed over.
- * @param {string} project @param {NodeJS.ProcessEnv} [env]
- * @returns {string | null}
  */
-export function checkoutHere(project, env = process.env) {
+export function checkoutHere(project: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const machine = loadMachineConfig({ env });
   for (const repo of machine?.repos ?? []) {
     try {
@@ -275,7 +302,7 @@ export function checkoutHere(project, env = process.env) {
 }
 
 /**
- * The notice for outbox record R expired for REASON (an EXPIRY value; messages.mjs dropNotice), filed in its
+ * The notice for outbox record R expired for REASON (an EXPIRY value; messages.ts dropNotice), filed in its
  * sender's mailbox here: the sender project's checkout (CHECKOUTOF), its session's own folder
  * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
  * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
@@ -283,19 +310,35 @@ export function checkoutHere(project, env = process.env) {
  * in the outbox OUTBOX, signed, this machine's key published first (queueSigned: RISA-3525, a hub
  * lacking the key dropped the notice), and the next drain sends it: this runs inside a drain, before R
  * is removed, so draining here would expire R again without end.
- * @param {any} r @param {string} reason @param {{ outbox: string, stateDir: string, hub: (op: string, args?: any) => any,
- *   log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
- *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
- * @returns {void | Promise<void>}
  */
-function fileExpiryNotice(r, reason, { outbox, stateDir, hub, log, now, env, checkoutOf }) {
+function fileExpiryNotice(
+  r: any,
+  reason: string,
+  {
+    outbox,
+    stateDir,
+    hub,
+    log,
+    now,
+    env,
+    checkoutOf,
+  }: {
+    outbox: string;
+    stateDir: string;
+    hub: Hub;
+    log: (line: string) => void;
+    now: number;
+    env: NodeJS.ProcessEnv;
+    checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null;
+  },
+): void | Promise<void> {
   if (typeof r.from?.project !== "string" || typeof r.from?.machine !== "string") {
     log(`fleet: no notice for message ${r.id}: its record names no sender`);
     return;
   }
   const notice = dropNotice(r, reason, { project: r.from.project, machine: r.from.machine, now, log });
   if (!notice) return;
-  let main;
+  let main: string | null;
   try {
     main = checkoutOf(notice.to, env);
   } catch (e) {
@@ -307,7 +350,7 @@ function fileExpiryNotice(r, reason, { outbox, stateDir, hub, log, now, env, che
     log(`fleet: no notice for message ${r.id}: ${notice.to} has no checkout on this machine`);
     return;
   }
-  const failed = (/** @type {unknown} */ e) => {
+  const failed = (e: unknown): void => {
     if (!(e instanceof MessageError)) throw e;
     log(`fleet: no notice for message ${r.id}: ${e.message}`);
   };
@@ -340,12 +383,8 @@ function fileExpiryNotice(r, reason, { outbox, stateDir, hub, log, now, env, che
  * removed; the stale ones checked in it: those the hub holds removed, the rest each with its
  * notice (fileExpiryNotice): unconfirmed when the hub answered, dropped unsent when it is down. A hub call
  * that returns a promise (the pickup's) makes the result one.
- * @param {{ dir?: string, stateDir?: string, hub?: (op: string, args?: any) => any,
- *   log?: (line: string) => void, now?: number, env?: NodeJS.ProcessEnv,
- *   checkoutOf?: (project: string, env: NodeJS.ProcessEnv) => string | null }} [opts]
- *   STATEDIR: viaHub's state folder (default: the outbox's parent, ~/.risa); CHECKOUTOF: a
- *   project's checkout here (default checkoutHere)
- * @returns {DrainResult | Promise<DrainResult>}
+ * STATEDIR: viaHub's state folder (default: the outbox's parent, ~/.risa); CHECKOUTOF: a
+ * project's checkout here (default checkoutHere).
  */
 export function drain({
   dir,
@@ -355,11 +394,18 @@ export function drain({
   now = Date.now(),
   env = process.env,
   checkoutOf = checkoutHere,
-} = {}) {
+}: {
+  dir?: string;
+  stateDir?: string;
+  hub?: Hub;
+  log?: (line: string) => void;
+  now?: number;
+  env?: NodeJS.ProcessEnv;
+  checkoutOf?: (project: string, env: NodeJS.ProcessEnv) => string | null;
+} = {}): DrainResult | Promise<DrainResult> {
   const box = dir ?? outboxDir(env);
-  const live = [];
-  /** @type {any[]} */
-  const stale = [];
+  const live: any[] = [];
+  const stale: any[] = [];
   for (const r of entries({ dir: box })) {
     const sent = Date.parse(r.sentAt);
     if (Number.isNaN(sent) || now - sent > KEEP_MS) stale.push(r);
@@ -376,8 +422,8 @@ export function drain({
    * deleted the row), dropped unsent when it is down (HELD empty). A promise when a notice's
    * hub call returns one.
    */
-  const expire = (/** @type {Set<string>} */ held, /** @type {boolean} */ answered) => {
-    const drop = (/** @type {any} */ r) => {
+  const expire = (held: Set<string>, answered: boolean): Promise<void> | void => {
+    const drop = (r: any): void => {
       log(
         answered
           ? `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt} as far as this machine knows, and the hub doesn't hold it: removed from the outbox, unconfirmed (it may have been delivered)`
@@ -385,19 +431,19 @@ export function drain({
       );
       remove(box, r.id);
     };
-    const one = (/** @type {any} */ r) => {
+    const one = (r: any): Promise<void> | void => {
       if (r.syncedAt || held.has(r.id)) return remove(box, r.id);
       const reason = answered ? EXPIRY.unconfirmed : EXPIRY.dropped;
       const opts = { outbox: box, stateDir: state, hub: call, log, now, env, checkoutOf };
       const filed = fileExpiryNotice(r, reason, opts);
       return filed ? filed.then(() => drop(r)) : drop(r);
     };
-    /** @type {Promise<void> | void} */
-    let last;
-    for (const r of stale) last = last ? last.then(() => one(r)) : one(r);
+    // one's void is undefined: a chain starts at the first notice that returns a promise.
+    let last: Promise<void> | undefined;
+    for (const r of stale) last = last ? last.then(() => one(r)) : (one(r) as Promise<void> | undefined);
     return last;
   };
-  const r = viaHub(
+  const r: HubAnswer | Promise<HubAnswer> = viaHub(
     () =>
       call("messages.sync", {
         entries: live.map(({ syncedAt: _synced, ...e }) => e),
@@ -411,22 +457,23 @@ export function drain({
       kind: "messages",
     },
   );
-  const done = (/** @type {{ down: boolean, result?: any, change?: string }} */ r) => {
+  const done = (r: HubAnswer): DrainResult | Promise<DrainResult> => {
     const expired = expire(new Set(r.down ? [] : (r.result?.held ?? [])), !r.down);
     return expired ? expired.then(() => settle(r)) : settle(r);
   };
-  const settle = (/** @type {{ down: boolean, result?: any, change?: string }} */ r) => {
-    if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
-    const taken = new Set(r.result?.taken ?? []);
-    const accepted = new Set(r.result?.accepted ?? []);
+  const settle = (r: HubAnswer): DrainResult => {
+    if (r.down) return { sent: false, down: true };
+    const taken = new Set<string>(r.result?.taken ?? []);
+    const accepted = new Set<string>(r.result?.accepted ?? []);
     // Stamped one by one (put's atomic rename): only those the hub says it accepted.
     for (const e of live)
       if (accepted.has(e.id) && !taken.has(e.id) && !e.syncedAt)
         put({ ...e, syncedAt: new Date(now).toISOString() }, { dir: box });
     for (const id of taken) remove(box, id);
-    return /** @type {DrainResult} */ (r.change === "back" ? { sent: true, hub: "back" } : { sent: true });
+    return r.change === "back" ? { sent: true, hub: "back" } : { sent: true };
   };
-  return typeof (/** @type {any} */ (r)?.then) === "function" ? Promise.resolve(r).then(done) : done(r);
+  return typeof (r as any)?.then === "function" ? Promise.resolve(r).then(done) : done(r as HubAnswer);
 }
 
-/** @typedef {{ sent: true, hub?: "back" } | { sent: false, down: true }} DrainResult */
+/** What a drain returns. */
+export type DrainResult = { sent: true; hub?: "back" } | { sent: false; down: true };

@@ -13,7 +13,7 @@
 # thread (`coordinator note`, hub rows) and runs `bye`; the keep-alive opens a fresh one,
 # which reads the notes.
 # The tender (prompts/tender.sh) is its peer below it (RISA-1429): while it is live it
-# files reports (messages.mjs leftToTender keeps a report from this mailbox for
+# files reports (messages.ts leftToTender keeps a report from this mailbox for
 # REPORT_MIN, 30 minutes), and a stall question it can't move it hands over
 # (asks --to-coordinator: held for COORDINATOR_MIN, 15 minutes, then the user's). Every
 # message it sends here opens `The tender: `, since a mailbox line shows only the

@@ -13,7 +13,7 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync({ entries, imported?, check?, accepted? }): ENTRIES are outbox records (loops/asks/messages.mjs
+// - messages.sync({ entries, imported?, check?, accepted? }): ENTRIES are outbox records (loops/asks/messages.ts
 //   messages, each with its store id); in one transaction it inserts each the table lacks,
 //   keyed by its id, to_project its `to`, marked imported with IMPORTED (the cutover's copy
 //   from git), notifies the channel `messages` once with each project that gained a row

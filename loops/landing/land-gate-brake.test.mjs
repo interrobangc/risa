@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/blame.mjs";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import {
   GATE_LANDING,
   TEST,

@@ -26,7 +26,7 @@ import {
   pinName,
   noticesAside,
 } from "../landing/pin-bump.ts";
-import { listMessages, markDone, ownMailbox } from "../asks/messages.mjs";
+import { listMessages, markDone, ownMailbox } from "../asks/messages.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../cost/usage.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // message | messages: sending a message to a project's backlog (another's, or this
 // project's own: RISA-1139, so its inbox session reaches its backlog session), and
-// this project's mailbox (the shape and both stores' codecs are messages.mjs's).
+// this project's mailbox (the shape and both stores' codecs are messages.ts's).
 //
 //   message <project> "<text>" [--session <s>] [--to <name>]
 //                                                 send one; prints where it went; --to
@@ -64,8 +64,8 @@
 // with a checkout here, this project included, when its own config's `inbox` is a live
 // store, read from a fetch unless the last copies already say so; one routed through the
 // store with no checkout here), and every console
-// message queued for another machine is a signed envelope (envelope.mjs, the machine key
-// published to the hub once first) put in the outbox and drained to the hub (outbox.mjs;
+// message queued for another machine is a signed envelope (envelope.ts, the machine key
+// published to the hub once first) put in the outbox and drained to the hub (outbox.ts;
 // queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either). Until
@@ -85,7 +85,7 @@
 // record didn't read live took one part of a split message and the backlog the other
 // (RISA-1731).
 //
-// The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
+// The backlog session's own folder (messages.ts backlogMailbox; RISA-1761): a send to
 // the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
 // live), or from a sender that belongs to the backlog session (RISA-2211: a job, side
 // session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.ts
@@ -99,7 +99,7 @@
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.ts
 // tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
-// report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
+// report message under its window (messages.ts leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
 // with the tender`; --wait leaves it undelivered and keeps waiting on it, taking it when
@@ -108,10 +108,10 @@
 //
 // --console's `to` is a session's record name (sessions.ts isSessionName; console-direct),
 // resolved by consoleTarget over the main checkout's records: `backlog` files in the
-// backlog session's own folder (messages.mjs backlogMailbox), which only it reads, and
+// backlog session's own folder (messages.ts backlogMailbox), which only it reads, and
 // `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
 // session while no coordinator is live) (RISA-2383: they were swapped and lost); a live record here, in that session's own
-// (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
+// (messages.ts sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
 // mailbox); a name with no record here whose name gives a topic (`prd-x`, `plan-x`,
@@ -128,8 +128,8 @@
 // and so does a send's `from.session`; a reply to an own-project message with no sending
 // session is refused, never filed for the backlog: `backlog` the rules above (its own folder, then the
 // project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
-// (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
-// once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
+// (messages.ts sessionMailbox), never the project's. A watch prints each undone message
+// once per session: those not yet shown to it (messages.ts isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
 // is not printed again, so a re-armed watch waits, and a later session is shown it again.
 // With no session record a watch takes the undelivered ones, as before. What a wait takes is
@@ -157,13 +157,13 @@
 // the message is kept in its own mailbox, which the restarted session reads (RISA-3016).
 //
 // A message for a mailbox of this machine (a console message, one kept for an ended slice)
-// goes by deliverLocal: a file, or in a checkout whose mailboxes are on the hub (messages.mjs
+// goes by deliverLocal: a file, or in a checkout whose mailboxes are on the hub (messages.ts
 // movedBox) a signed row through the outbox, as any send.
 //
 // A wait sent SIGTERM, SIGINT or SIGHUP says so in one stderr line and exits 143, 130 or 129
 // (endOnSignal, RISA-3506), leaving what it hasn't printed unread for the next wait.
 // In such a checkout (direct-messaging-3) `messages --wait` watches the marker's folder, where
-// the pickup writes its note of who has mail (messages.mjs readNote), makes no mailbox folder,
+// the pickup writes its note of who has mail (messages.ts readNote), makes no mailbox folder,
 // and asks the hub for a mailbox only when there may be something new (mailCursor): at its
 // start, when the note names mail there it hasn't dealt with, or when a report
 // is no longer the tender's. It never lists the project's while another session is its reader.
@@ -181,7 +181,7 @@ import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
-import { machineKey, signEnvelope } from "./envelope.mjs";
+import { machineKey, signEnvelope } from "./envelope.ts";
 import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
@@ -211,9 +211,9 @@ import {
   reportWindowEnd,
   sessionMailbox,
   speakerOf,
-} from "./messages.mjs";
+} from "./messages.ts";
 import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
-import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
+import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
 import {
   SESSION_NAME_RULE,
@@ -642,7 +642,7 @@ function backlogOwned(sessions, env) {
  * name: it is sent as that project's store name (RISA-1815, RISA-2429; storeNameFor). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session` for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
  * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. Every send is a
- * signed envelope through the outbox (loops/asks/outbox.mjs): put, then drained; the hub down, it
+ * signed envelope through the outbox (loops/asks/outbox.ts): put, then drained; the hub down, it
  * stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
@@ -768,7 +768,7 @@ export function storeNameFor(named, { self, configName, peers }) {
 }
 
 /**
- * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.mjs; the key
+ * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.ts; the key
  * published first, once), into the outbox, then the outbox drained: its LINE, and QUEUED when
  * the hub couldn't serve and it waits in the outbox.
  * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
@@ -790,7 +790,7 @@ function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
 /**
  * Delivers MESSAGE (createMessage's) to DIR, a mailbox of this machine: in a checkout not moved
  * a file, createMessage's answer returned (null for one already there); in a moved one a signed
- * row through the outbox (messages.mjs localRecord, sendViaHub), its hub ID returned and whether
+ * row through the outbox (messages.ts localRecord, sendViaHub), its hub ID returned and whether
  * it is QUEUED there for a hub that can't serve. The same message again is the same row.
  * @param {string} dir @param {Parameters<typeof createMessage>[1]} message
  * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void, outbox?: string,
@@ -838,7 +838,7 @@ function checkSend(message, queued) {
  * @returns {{ line: string, queued: boolean }}
  */
 function drainLine(to, home, opts) {
-  const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain(opts));
+  const r = /** @type {import("./outbox.ts").DrainResult} */ (drain(opts));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
     ? { line: `sent to ${to} over the hub ${where}`, queued: false }
@@ -1412,7 +1412,7 @@ export function reportMinOf(env) {
 }
 
 /**
- * The messages LIST leaves to the tender now (messages.mjs leftToTender) and those it
+ * The messages LIST leaves to the tender now (messages.ts leftToTender) and those it
  * doesn't. The records are read only when LIST holds an undone report.
  * @param {any[]} list @param {string} main @param {NodeJS.ProcessEnv} env @param {number} [now]
  * @returns {{ shown: any[], held: any[] }}
@@ -1637,7 +1637,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
 }
 
 /**
- * What a wait has dealt with in the mailbox DIR, so that in a moved checkout (messages.mjs
+ * What a wait has dealt with in the mailbox DIR, so that in a moved checkout (messages.ts
  * movedBox) it asks the hub only when there may be mail to take. `due()` is what the note says
  * now, to record once the mailbox is listed and nothing in it is left to take (`dealt`), or
  * null: nothing new, neither a number past the last nor one never shown that it didn't name
@@ -1748,7 +1748,7 @@ function endOnSignal(session, sessions, unsures) {
  * too: its undelivered messages are printed whatever READS says, and stamped
  * delivered and done.
  *
- * In a moved checkout (messages.mjs movedBox) it watches the marker's folder in place of the
+ * In a moved checkout (messages.ts movedBox) it watches the marker's folder in place of the
  * mailboxes', making none, and lists a mailbox only when due (mailCursor), or once a report it
  * left to the tender no longer is; never DIR while READS says false. When a hub call fails,
  * the hub down or any other way (hubFailed), it goes on, saying so on stderr once until the
@@ -2259,7 +2259,7 @@ if (isMain(import.meta.url)) {
       e instanceof ConfigError
     )
       fail(/** @type {Error} */ (e).message.replace(/\n/g, "; "));
-    // A mailbox on the hub (messages.mjs movedBox): the one thing here that throws it.
+    // A mailbox on the hub (messages.ts movedBox): the one thing here that throws it.
     if (unserved(e))
       fail(
         `the hub is down: mail can't be read while it is (${/** @type {Error} */ (e).message.replace(/\n/g, "; ")})`,

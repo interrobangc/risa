@@ -12,7 +12,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { entries, outboxDir } from "./outbox.mjs";
+import { entries, outboxDir } from "./outbox.ts";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";

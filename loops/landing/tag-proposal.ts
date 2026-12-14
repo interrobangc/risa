@@ -93,7 +93,7 @@ import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.mjs";
-import { ownMailbox } from "../asks/messages.mjs";
+import { ownMailbox } from "../asks/messages.ts";
 import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,
