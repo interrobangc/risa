@@ -2,7 +2,7 @@
 // The landing queue's command (landing-queue), for land.sh: the wait
 // (land-queue-wait.ts) a verb at a time. The project is the config's (RISA_CONFIG)
 // store name, as landing/land-fence.ts and coordinator.mjs read it; the machine
-// live-backend.mjs thisMachine; the session RISA_SESSION_NAME.
+// live-backend.ts thisMachine; the session RISA_SESSION_NAME.
 //
 //   enter --branch B [--kind land|ship] [--hot --by user|coordinator] [--keep-file F]
 //                     waits to be the head; prints the id alone on stdout, progress on
@@ -40,7 +40,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, loadConfig } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { HOT_BY, KINDS } from "./land-queue.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";

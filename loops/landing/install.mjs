@@ -146,7 +146,7 @@ const refuse = (line) => {
  * keeps it off the release's own package.json, which would install the whole dev tree
  * (`--omit=dev` would then drop a peer also listed as a dev dependency), and
  * `--no-save --no-package-lock` write no package.json or lockfile there. The one
- * definition: hub-db.mjs names the same command when the client is missing.
+ * definition: hub-db.ts names the same command when the client is missing.
  * @param {{ name: string, version: string }[]} peers
  */
 export const peersCommand = (peers) => [
@@ -193,7 +193,7 @@ const hasPeer = (/** @type {string} */ dir, /** @type {string} */ name) =>
   existsSync(join(dir, "node_modules", name)) || existsSync(join(dir, "loops", "node_modules", name));
 
 /**
- * What fixes NAME missing from the release at DIR, for hub-db.mjs's HubDown: `risa
+ * What fixes NAME missing from the release at DIR, for hub-db.ts's HubDown: `risa
  * install <DIR's version>` first (a repair: it re-runs installDeps on the folder, and is
  * a `risa` command an agent may run; RISA-1678), then the peersCommand line with NAME's
  * pinned version (else the bare name) and DIR. With no version in DIR's package.json,
@@ -503,7 +503,7 @@ export async function install(argv, tool, opts = {}) {
   }
   if (check.status !== 0) refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
   console.log(`${verb}=${folder}`);
-  // Loaded here, not at the top: hub-db.mjs imports this file, and a release copy
+  // Loaded here, not at the top: hub-db.ts imports this file, and a release copy
   // holding only the two (install-deps.test.mjs) must still load.
   const { binLink, relink } = await import("./link-check.mjs");
   const link = noLink ? null : binLink(env);
@@ -537,7 +537,7 @@ export async function install(argv, tool, opts = {}) {
  */
 async function runProjectSteps(version, env, timeoutMs) {
   const { machineRepos, repoConfigs } = await import("./link-check.mjs");
-  // By URL, not a literal specifier: store/hub-db.mjs loads this module for its peer
+  // By URL, not a literal specifier: store/hub-db.ts loads this module for its peer
   // repair line, so a project's node_modules copy of Risa reaches it, and Node won't strip
   // a .ts file's types there; this path runs only from a release folder (`risa install`),
   // never node_modules, and the node_modules guard (ts-modules.test.mjs) reads literal

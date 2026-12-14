@@ -10,7 +10,7 @@
 //   the organisation id; null when either is missing (logged out). The email itself is
 //   never returned, kept or logged.
 // - The usage: every configured repo's readings (`<main checkout>/.loops/.usage`), merged
-//   for the account by usage.mjs mergeReadings, as the dispatcher merges them. `readAt` is
+//   for the account by usage.ts mergeReadings, as the dispatcher merges them. `readAt` is
 //   the newest reading's time for the account even when the merge calls it stale.
 // - The headroom: the plan's drain line (dispatch/drain-core.mjs drainLineFor(planOf)) less the higher of
 //   the two windows' percents; null when both are unknown.
@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { drainLineFor, planOf } from "../dispatch/drain-core.mjs";
 import { accountKey, claudeState } from "../config/host.mjs";
 import { accountsOf } from "../config/machine.mjs";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../cost/usage.mjs";
+import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../cost/usage.ts";
 
 /** How long a login answer holds while its `.claude.json` doesn't change. */
 export const LOGIN_TTL_MS = 5 * 60_000;
@@ -156,7 +156,7 @@ const usageFolder = (repo: string | { path: string }) =>
  * One `account` fact per account in the machine config.
  * repos: the main checkouts (or machine config entries) whose readings count, by
  *   default the machine config's; sessions: this machine's session facts (or
- *   `{ fact }` rows); read: a folder's readings (usage.mjs readReadings)
+ *   `{ fact }` rows); read: a folder's readings (usage.ts readReadings)
  */
 export function scanAccounts({
   machine,

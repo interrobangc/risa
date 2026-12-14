@@ -1,11 +1,11 @@
 // Tests only: hub operations on a test hub run in this process rather than a node child per
-// call (RISA-1925, RISA-3620). A child costs about 800 ms on a PGlite hub (node, hub-ops.mjs,
+// call (RISA-1925, RISA-3620). A child costs about 800 ms on a PGlite hub (node, hub-ops.ts,
 // PGlite's WASM) and about 0.24 s on the test Postgres; here one worker thread per process
 // loads them once and runs each call as the child would (runOp: connect, run, close), and the
 // caller blocks on it, so hubCall's callers stay synchronous and the hub is open only during a
 // call, as with the child. The product's hubCall always runs the child.
 //
-// - inProcExec(opts): what execFileSync of hub-ops.mjs with OPTS returns (the child's line),
+// - inProcExec(opts): what execFileSync of hub-ops.ts with OPTS returns (the child's line),
 //   or throws as it does (stdout set, for a failed operation; a timed-out child's error past
 //   OPTS.timeout). test-hub-hook.mjs runs it in a backlog child under T_HUB_INPROC.
 // - inProcHub(): this process's own hubCall calls run so (a test file's beforeAll) until
@@ -88,7 +88,7 @@ const real = cp.execFileSync;
 function execFileSync(file, args, opts) {
   if (
     Array.isArray(args) &&
-    String(args[0] ?? "").endsWith("hub-ops.mjs") &&
+    String(args[0] ?? "").endsWith("hub-ops.ts") &&
     inProcUrl((opts?.env ?? process.env).RISA_HUB_URL)
   )
     return inProcExec(opts);
@@ -108,7 +108,7 @@ export function inProcHub() {
 }
 
 if (!isMainThread && workerData?.hubWorker) {
-  const { runOp } = await import("../loops/store/hub-ops.mjs");
+  const { runOp } = await import("../loops/store/hub-ops.ts");
   parentPort?.on("message", async ({ url, call, port, flag }) => {
     let line;
     try {

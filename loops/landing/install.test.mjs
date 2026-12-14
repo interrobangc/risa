@@ -70,7 +70,10 @@ beforeAll(() => {
   mkdirSync(away);
   for (const d of ["bin", "loops", "backlog"])
     cpSync(join(HERE, d), join(src, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
-  writeFileSync(join(src, "package.json"), JSON.stringify({ name: "risa", version: "9.9.9" }));
+  writeFileSync(
+    join(src, "package.json"),
+    JSON.stringify({ name: "risa", version: "9.9.9", type: "module" }),
+  );
   execFileSync("git", ["init", "-q", "-b", "main", src]);
   const g = (/** @type {string[]} */ ...a) => gitIn(src, ...a);
   g("config", "user.email", "t@example.com");

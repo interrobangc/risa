@@ -7,7 +7,7 @@
 //
 //   check({ branch, env, hub, store, config }) → { ok, line }
 //     - not a prd/ branch (plan/, hotfix/ are never claimed), a config with no inbox
-//       store, or `claims` not in the store's last fetched marker (live-backend.mjs
+//       store, or `claims` not in the store's last fetched marker (live-backend.ts
 //       liveBackend): ok, and no hub call;
 //     - else one `claims.list` for the project, asked of the hub directly (never claimsNow
 //       or viaHub: their cache and quiet period would answer for a hub that is down):
@@ -18,7 +18,7 @@
 //       holder, the fence, since when and the two ways out; anything else (no row, a
 //       landed one, this machine's running one): ok.
 //     The keys are the dispatcher's: project and store from fleet-digest.mjs targetOf, the
-//     machine from live-backend.mjs thisMachine, the topic from the branch's prd/ name.
+//     machine from live-backend.ts thisMachine, the topic from the branch's prd/ name.
 //     HUB defaults to defaultHub(env), CONFIG to the config this process loads
 //     (RISA_CONFIG, as land.sh's lib.sh sets it), STORE to targetOf's.
 //
@@ -28,8 +28,8 @@
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import { targetOf } from "../fleet/fleet-digest.mjs";
-import { HubDown, HubOld } from "../store/hub-db.mjs";
-import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.mjs";
+import { HubDown, HubOld } from "../store/hub-db.ts";
+import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 
 /** Whether E says the hub can't serve: HubDown or HubOld. */

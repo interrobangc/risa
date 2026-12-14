@@ -271,14 +271,14 @@ describe("the modules a module spawns by a literal path (RISA-1817)", () => {
     expect(r.stdout).toBe("ops 3\n");
   });
 
-  it("a dispatcher fixture's copy holds the hub child store/hub.mjs spawns on every hub call", () => {
+  it("a dispatcher fixture's copy holds the hub child store/hub.ts spawns on every hub call", () => {
     const repo = testTempDir("loops-files-hub-");
     const copied = copyLoops(repo, {});
     expect(copied).toEqual(
-      expect.arrayContaining(["store/hub.mjs", "store/hub-ops.mjs", "commands/ts-hook.mjs"]),
+      expect.arrayContaining(["store/hub.ts", "store/hub-ops.ts", "commands/ts-hook.mjs"]),
     );
-    // Each module the copy's hub.mjs names by its own URL is in the copy.
-    const hub = readFileSync(join(repo, "loops/store/hub.mjs"), "utf8");
+    // Each module the copy's hub.ts names by its own URL is in the copy.
+    const hub = readFileSync(join(repo, "loops/store/hub.ts"), "utf8");
     const named = [...hub.matchAll(/new URL\("(\.{1,2}\/[^"]+)", import\.meta\.url\)/g)].map((m) => m[1]);
     expect(named.length).toBeGreaterThan(0);
     for (const spec of named) expect(existsSync(join(repo, "loops/store", spec)), spec).toBe(true);

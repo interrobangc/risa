@@ -19,7 +19,7 @@ import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "../config/config.mjs";
-import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
@@ -959,6 +959,51 @@ describe("the go-between (asks-relay)", () => {
     expect(raw(["asks", "--go-between"], unset).stdout).toBe("live\n");
   });
 
+  it("a live go-between counts only while its heartbeat keeps an `asks --watch` (RISA-2218)", () => {
+    goBetween();
+    const hb = join(loopsDir, ".heartbeat", "backlog");
+    mkdirSync(hb, { recursive: true });
+    const beat = (pid, commands) =>
+      writeFileSync(
+        join(hb, "session.json"),
+        JSON.stringify({
+          session: "backlog",
+          pid,
+          agent: null,
+          background: Object.fromEntries(
+            commands.map((command, i) => [
+              `toolu_${i}`,
+              { command, at: new Date().toISOString(), taskId: `t${i}` },
+            ]),
+          ),
+        }),
+      );
+    const goBetweenSays = () => raw(["asks", "--go-between"]).stdout;
+    // Watching: live, and a tab asker's question goes to it.
+    beat(process.pid, ["risa messages --wait", "risa asks --watch"]);
+    tab();
+    expect(goBetweenSays()).toBe("live\n");
+    const r = fileAs("prd-demo");
+    expect(lines(r)[1]).toBe(RELAY_LINE);
+    expect(stored("a1").push).toBe("go-between");
+    // Its watch gone (another background command, then none): none; the asker pushes.
+    beat(process.pid, ["risa messages --wait"]);
+    expect(goBetweenSays()).toBe("none\n");
+    expect(lines(fileAs("prd-demo"))[1]).toMatch(PUSH);
+    expect(stored("a2").push).toBeUndefined();
+    beat(process.pid, []);
+    expect(goBetweenSays()).toBe("none\n");
+    // A headless asker's goes to the dispatcher at once.
+    headless();
+    expect(lines(fileAs("prd-demo"))[1]).toBe(
+      "Headless session: the dispatcher pushes this question; nothing to send.",
+    );
+    expect(stored("a3").push).toBe("dispatcher");
+    // An earlier pid's heartbeat is no heartbeat: live by the record.
+    beat(GONE, []);
+    expect(goBetweenSays()).toBe("live\n");
+  });
+
   it("a headless asker's question with no go-between live stays push: dispatcher", () => {
     headless();
     const r = fileAs("prd-demo");
@@ -1191,7 +1236,7 @@ describe("ask --card with many dead headless records (RISA-3422)", () => {
 const fs = require("node:fs");
 const real = cp.execFileSync;
 cp.execFileSync = function (file, args, opts) {
-  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.mjs")))
+  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.ts")))
     fs.appendFileSync(${JSON.stringify(ops)}, JSON.parse(opts.input).op + "\\n");
   return real.apply(this, arguments);
 };

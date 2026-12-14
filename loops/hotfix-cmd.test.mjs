@@ -12,7 +12,8 @@
 // checks (RISA-2187). A tab iTerm2 doesn't answer (the opener's 124, RISA-2298): an agent's
 // or the coordinator's hotfix starts headless, the host marked hung; the user's stops,
 // naming -1712 and the fix, starting nothing; a tab that still opens late (its start claim shows
-// within the wait, RISA-1959) is the start for both, and nothing starts beside it. A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
+// within the wait, RISA-1959) is the start for both, and nothing starts beside it. An --open by
+// anyone but the user with no fix text and no item refuses, making nothing (RISA-2195). A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
 import {
@@ -21,6 +22,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -325,4 +327,39 @@ describe("the front door's hotfix: the name check and --item", () => {
       expect(text).toContain(`Hotfix hotfix-${name} opened by ${by}`);
     },
   );
+
+  describe("an --open with no fix text and no item (RISA-2195)", () => {
+    const backlogText = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
+    const recorded = (name) =>
+      existsSync(env.RISA_SESSIONS_DIR) &&
+      readdirSync(env.RISA_SESSIONS_DIR).some((f) => f.startsWith(`hotfix-${name}.`));
+
+    it("the coordinator's refuses, naming the missing fix: no worktree, record or item", () => {
+      const before = backlogText();
+      const r = prd("nf", "--by", "coordinator", "--open");
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("hotfix-nf started by coordinator has no fix text and no item");
+      expect(existsSync(join(loops, "hotfix-nf"))).toBe(false);
+      expect(recorded("nf")).toBe(false);
+      expect(backlogText()).toBe(before);
+    });
+
+    it("the coordinator's with a fix text opens, its prompt carrying the fix", () => {
+      const r = prd("nf", "--by", "coordinator", "--open", "Unstick-the-gauge");
+      expect(r.status, r.out).toBe(0);
+      expect(opened()).toContain("Unstick-the-gauge");
+    });
+
+    it("the user's still opens, warning on a rerun; with no --open, nobody is refused", () => {
+      const r = prd("nu", "--by", "user", "--open");
+      expect(r.status, r.out).toBe(0);
+      expect(existsSync(join(loops, "hotfix-nu"))).toBe(true);
+      const again = prd("nu", "--by", "user", "--open");
+      expect(again.status, again.out).toBe(0);
+      expect(again.out).toContain("hotfix-nu's new session starts with none in its prompt");
+      const closed = prd("nc", "--by", "coordinator");
+      expect(closed.status, closed.out).toBe(0);
+      expect(existsSync(join(loops, "hotfix-nc"))).toBe(true);
+    });
+  });
 });

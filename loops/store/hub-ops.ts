@@ -1,5 +1,5 @@
 // The hub's operations (fleet-state, RISA-1325): one table of async functions of (db, args),
-// each run by the child process loops/store/hub.mjs hubCall starts, and called directly by tests.
+// each run by the child process loops/store/hub.ts hubCall starts, and called directly by tests.
 //
 // - claims.list({ project? }): the claims as a Claims value (fleet-claims.mjs), each claim
 //   with its `fence`; one project's with PROJECT.
@@ -166,23 +166,28 @@
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.mjs";
+import type { Claim, Claims, Edit } from "../fleet/fleet-claims.mjs";
 import { COST_OPS } from "../cost/hub-cost.ts";
-import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.ts";
+import type { Db, Tx } from "./hub-db.ts";
 import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
+import type { QueueEdit, QueueEntry } from "../landing/land-queue.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
 
-const EDITS = { claim: claimTopic, renew, land, drop };
+const EDITS: Record<string, (claims: Claims, args: any) => Edit> = { claim: claimTopic, renew, land, drop };
 
 const COLUMNS = `project, topic, machine, account, at, renewed_at, state, fence`;
 
-const iso = (v) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+
+type Fenced = Claim & { fence: number };
 
 /** A row as a claim, with its fence. */
-const toClaim = (r) => ({
+const toClaim = (r: any): Fenced => ({
   project: r.project,
   topic: r.topic,
   machine: r.machine,
@@ -194,9 +199,9 @@ const toClaim = (r) => ({
 });
 
 /** A claim's column values, fence aside: project … state. */
-const values = (c) => [c.project, c.topic, c.machine, c.account ?? null, c.at, c.renewedAt, c.state];
+const values = (c: Claim) => [c.project, c.topic, c.machine, c.account ?? null, c.at, c.renewedAt, c.state];
 
-async function list(db, a) {
+async function list(db: Tx, a?: any): Promise<{ v: typeof CLAIMS_V; claims: Fenced[] }> {
   const project = a?.project;
   const rows = project
     ? await db.query(`select ${COLUMNS} from claims where project = $1 order by project, topic`, [project])
@@ -205,7 +210,7 @@ async function list(db, a) {
 }
 
 /** Write CLAIM's row: a new fence when FRESH, else its fence kept. Returns the fence. */
-async function put(t, c, fresh) {
+async function put(t: Tx, c: Claim, fresh: boolean) {
   const [r] = await t.query(
     `insert into claims (${COLUMNS}) values ($1, $2, $3, $4, $5, $6, $7, nextval('claims_fence'))
      on conflict (project, topic) do update set machine = excluded.machine,
@@ -217,7 +222,7 @@ async function put(t, c, fresh) {
   return Number(r.fence);
 }
 
-async function edit(db, a) {
+async function edit(db: Db, a: any) {
   const { project, edit: kind, args } = a ?? {};
   const fn = Object.hasOwn(EDITS, kind) ? EDITS[kind] : null;
   if (!fn) throw new Error(`claims.edit: no edit ${JSON.stringify(kind)} (claim, renew, land, drop)`);
@@ -226,7 +231,7 @@ async function edit(db, a) {
     await t.query("select pg_advisory_xact_lock($1, hashtext($2))", [CLAIMS_LOCK, project]);
     const before = await list(t, { project });
     const r = fn(before, { ...args, project });
-    let holder = r.holder;
+    let holder: (Claim & { fence?: number }) | null = r.holder;
     let written = 0;
     if (r.claims !== before) {
       const after = new Set(r.claims.claims);
@@ -237,7 +242,7 @@ async function edit(db, a) {
           written++;
         }
       for (const c of after) {
-        if (before.claims.includes(c)) continue;
+        if ((before.claims as Claim[]).includes(c)) continue;
         const old = before.claims.find((b) => b.topic === c.topic);
         const fence = await put(t, c, !old || old.machine !== c.machine);
         written++;
@@ -249,13 +254,13 @@ async function edit(db, a) {
 }
 
 /** A whole Claims value, checked as the git file's reader checks it. */
-function claimsValue(v) {
+function claimsValue(v: any): Claims {
   if (typeof v !== "object" || v === null || v.v !== CLAIMS_V || !Array.isArray(v.claims))
     throw new ClaimsError(`claims.import: not a claims value (v: ${CLAIMS_V}, claims: [...])`);
   return v;
 }
 
-async function importClaims(db, claims) {
+async function importClaims(db: Db, claims: unknown) {
   const { claims: list } = claimsValue(claims);
   return db.tx(async (t) => {
     await t.query("lock table claims in exclusive mode");
@@ -265,7 +270,7 @@ async function importClaims(db, claims) {
   });
 }
 
-async function exportClaims(db) {
+async function exportClaims(db: Tx) {
   const { claims } = await list(db);
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
@@ -278,10 +283,10 @@ export const protocolSchema = () =>
   migrationFiles().find((f) => f.name === "messages-protocol")?.n ?? Infinity;
 
 /** Whether the hub holds the protocol's columns (seq, imported, read and drop marks, keys). */
-const protocolReady = async (db) => (await schemaOf(db)) >= protocolSchema();
+const protocolReady = async (db: Tx) => (await schemaOf(db)) >= protocolSchema();
 
 /** The hub checked to hold the protocol's columns first: HubOld naming the migrate command; its schema. */
-async function needProtocol(db) {
+async function needProtocol(db: Tx) {
   const schema = await schemaOf(db);
   const needed = protocolSchema();
   if (schema < needed) throw new HubOld(schema, needed);
@@ -296,7 +301,7 @@ export const CONSOLE_PROJECT = "console";
 const IDS = "(select jsonb_array_elements_text($1::text::jsonb))";
 
 /** A message record, checked enough to file it. */
-function entryOf(e) {
+function entryOf(e: any) {
   const ok =
     typeof e === "object" &&
     e !== null &&
@@ -310,17 +315,17 @@ function entryOf(e) {
   return e;
 }
 
-async function syncMessages(db, a) {
-  const entries = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
+async function syncMessages(db: Db, a: any) {
+  const entries: any[] = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
   const imported = a?.imported === true;
-  const check = (Array.isArray(a?.check) ? a.check : []).filter((id) => typeof id === "string" && id);
-  /** Those of IDS the table holds. @param {any} q @param {string[]} ids */
-  const holding = async (q, ids) =>
-    (await q.query(`select id from messages where id in ${IDS}`, [JSON.stringify(ids)])).map(
-      (/** @type {any} */ r) => r.id,
-    );
+  const check: string[] = (Array.isArray(a?.check) ? a.check : []).filter(
+    (id: unknown) => typeof id === "string" && id,
+  );
+  /** Those of IDS the table holds. */
+  const holding = async (q: Tx, ids: string[]) =>
+    (await q.query(`select id from messages where id in ${IDS}`, [JSON.stringify(ids)])).map((r) => r.id);
   /** With CHECK, `held`: those of its ids the table holds; without, no `held`. */
-  const held = async (/** @type {any} */ q) => (check.length ? { held: await holding(q, check) } : {});
+  const held = async (q: Tx) => (check.length ? { held: await holding(q, check) } : {});
   if (!entries.length)
     return { taken: [], ...(await held(db)), ...(a?.accepted === true ? { accepted: [] } : {}) };
   if (imported) await needProtocol(db);
@@ -355,9 +360,9 @@ async function syncMessages(db, a) {
   });
 }
 
-const recordOf = (r) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record);
+const recordOf = (r: any) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record);
 
-async function untakenMessages(db, a) {
+async function untakenMessages(db: Db, a: any) {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error("messages.untaken: no project");
   if (project === CONSOLE_PROJECT) return { records: [], imported: [] };
@@ -378,8 +383,8 @@ async function untakenMessages(db, a) {
   };
 }
 
-async function takenMessages(db, a) {
-  const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
+async function takenMessages(db: Db, a: any) {
+  const ids: string[] = Array.isArray(a?.ids) ? a.ids.filter((id: unknown) => typeof id === "string") : [];
   const now = a?.now ? iso(a.now) : new Date().toISOString();
   const schema = await schemaOf(db);
   return db.tx(async (t) => {
@@ -407,9 +412,9 @@ async function takenMessages(db, a) {
   });
 }
 
-async function readMessages(db, a) {
+async function readMessages(db: Db, a: any) {
   await needProtocol(db);
-  const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
+  const ids: string[] = Array.isArray(a?.ids) ? a.ids.filter((id: unknown) => typeof id === "string") : [];
   if (!ids.length) return { stamped: 0 };
   const now = a?.now ? iso(a.now) : new Date().toISOString();
   const rows = await db.query(
@@ -420,7 +425,7 @@ async function readMessages(db, a) {
   return { stamped: rows.length };
 }
 
-async function dropMessage(db, a) {
+async function dropMessage(db: Db, a: any) {
   await needProtocol(db);
   const id = a?.id;
   const reason = typeof a?.reason === "string" ? a.reason.trim() : "";
@@ -436,14 +441,15 @@ async function dropMessage(db, a) {
 }
 
 /** A row's state for its sender: dropped, read, delivered (taken) or queued. */
-const stateOf = (r) => (r.dropped_at ? "dropped" : r.read_at ? "read" : r.taken_at ? "delivered" : "queued");
+const stateOf = (r: any) =>
+  r.dropped_at ? "dropped" : r.read_at ? "read" : r.taken_at ? "delivered" : "queued";
 
 /** The shown_at column PREFIX'd as a hub at SCHEMA holds it: null below the mailbox migration. */
-const shownAtOf = (schema, prefix = "") =>
+const shownAtOf = (schema: number, prefix = "") =>
   schema >= mailboxSchema() ? `${prefix}shown_at` : "null::timestamptz as shown_at";
 
 /** A row as its sender reads it. */
-const sentRow = (r) => ({
+const sentRow = (r: any) => ({
   record: recordOf(r),
   seq: Number(r.seq),
   state: stateOf(r),
@@ -454,7 +460,7 @@ const sentRow = (r) => ({
   dropReason: r.drop_reason ?? null,
 });
 
-async function sentMessages(db, a) {
+async function sentMessages(db: Db, a: any) {
   const schema = await needProtocol(db);
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error("messages.sent: no project");
@@ -476,7 +482,7 @@ async function sentMessages(db, a) {
  * (as messages.sent's), `missing` the id the upward walk named with no row, else null. The upward
  * walk carries its path and stops at the first row it has met, so a loop of replies ends (RISA-3466).
  */
-async function threadMessages(db, a) {
+async function threadMessages(db: Db, a: any) {
   const schema = await needProtocol(db);
   const id = a?.id;
   if (typeof id !== "string" || !id) throw new Error("messages.thread: no id");
@@ -507,7 +513,7 @@ async function threadMessages(db, a) {
 }
 
 /** MACHINE and PUBLICKEY of NAME's args, both non-empty strings. */
-function keyArgs(name, a) {
+function keyArgs(name: string, a: any) {
   const machine = a?.machine;
   const publicKey = a?.publicKey;
   if (typeof machine !== "string" || !machine) throw new Error(`${name}: no machine`);
@@ -516,7 +522,7 @@ function keyArgs(name, a) {
   return { machine, publicKey: publicKey.trim() };
 }
 
-async function publishKey(db, a) {
+async function publishKey(db: Db, a: any) {
   await needProtocol(db);
   const { machine, publicKey } = keyArgs("keys.publish", a);
   return db.tx(async (t) => {
@@ -534,9 +540,11 @@ async function publishKey(db, a) {
   });
 }
 
-async function getKeys(db, a) {
+async function getKeys(db: Db, a: any) {
   await needProtocol(db);
-  const machines = Array.isArray(a?.machines) ? a.machines.filter((m) => typeof m === "string") : [];
+  const machines: string[] = Array.isArray(a?.machines)
+    ? a.machines.filter((m: unknown) => typeof m === "string")
+    : [];
   if (!machines.length) return { keys: {} };
   const rows = await db.query(`select machine, public_key from machine_keys where machine in ${IDS}`, [
     JSON.stringify(machines),
@@ -544,7 +552,7 @@ async function getKeys(db, a) {
   return { keys: Object.fromEntries(rows.map((r) => [r.machine, r.public_key])) };
 }
 
-async function replaceKey(db, a) {
+async function replaceKey(db: Db, a: any) {
   await needProtocol(db);
   const { machine, publicKey } = keyArgs("keys.replace", a);
   return db.tx(async (t) => {
@@ -567,7 +575,7 @@ export const NOTE_MAX = 500;
 export const notesSchema = () => migrationFiles().find((f) => f.name === "coordinator-notes")?.n ?? Infinity;
 
 /** NAME's project, the hub checked to hold the notes table first. */
-async function notesProject(db, name, a) {
+async function notesProject(db: Db, name: string, a: any): Promise<string> {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
   const schema = await schemaOf(db);
@@ -576,7 +584,7 @@ async function notesProject(db, name, a) {
   return project;
 }
 
-async function addNote(db, a) {
+async function addNote(db: Db, a: any) {
   const project = await notesProject(db, "notes.add", a);
   const text = typeof a?.text === "string" ? a.text.trim() : "";
   if (!text) throw new Error("notes.add: a note needs a text");
@@ -589,7 +597,7 @@ async function addNote(db, a) {
   return Number(r.id);
 }
 
-async function listNotes(db, a) {
+async function listNotes(db: Db, a: any) {
   const project = await notesProject(db, "notes.list", a);
   const rows = await db.query(
     "select id, text, at from coordinator_notes where project = $1 order by at, id",
@@ -598,7 +606,7 @@ async function listNotes(db, a) {
   return rows.map((r) => ({ id: Number(r.id), text: r.text, at: iso(r.at) }));
 }
 
-async function doneNotes(db, a) {
+async function doneNotes(db: Db, a: any) {
   const project = await notesProject(db, "notes.done", a);
   const ids = (Array.isArray(a?.ids) ? a.ids : []).map(Number).filter(Number.isSafeInteger);
   if (!ids.length) return 0;
@@ -627,7 +635,7 @@ export const RECORD_KINDS = [
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
-async function recordsKind(db, name, a) {
+async function recordsKind(db: Db, name: string, a: any): Promise<string> {
   const kind = a?.kind;
   if (!RECORD_KINDS.includes(kind))
     throw new Error(`${name}: no record kind ${JSON.stringify(kind)} (${RECORD_KINDS.join(", ")})`);
@@ -638,7 +646,7 @@ async function recordsKind(db, name, a) {
 }
 
 /** One record row's values, checked: [key, record as JSON text, at]. */
-function recordValues(name, r) {
+function recordValues(name: string, r: any) {
   const key = r?.key;
   if (typeof key !== "string" || !key) throw new Error(`${name}: a record needs a key`);
   if (r.record === undefined) throw new Error(`${name}: the record for ${key} is missing`);
@@ -650,7 +658,7 @@ function recordValues(name, r) {
 const PUT_RECORD = `insert into records (kind, key, record, at) values ($1, $2, $3::text::jsonb, $4)
   on conflict (kind, key) do update set record = excluded.record, at = excluded.at`;
 
-async function putRecord(db, a) {
+async function putRecord(db: Db, a: any) {
   const kind = await recordsKind(db, "records.put", a);
   const values = [kind, ...recordValues("records.put", a)];
   if (a.ifAt === undefined) {
@@ -673,7 +681,7 @@ async function putRecord(db, a) {
   return { written: rows.length > 0 };
 }
 
-async function listRecords(db, a) {
+async function listRecords(db: Db, a: any) {
   const kind = await recordsKind(db, "records.list", a);
   const rows = await db.query("select key, record from records where kind = $1 order by key", [kind]);
   return rows.map((r) => ({
@@ -685,7 +693,7 @@ async function listRecords(db, a) {
 /** The kinds records.delete may delete a row of: a retired project's or machine's, or a lifted dispatch pause. */
 const DELETABLE_KINDS = ["digest", "machine", "dispatch-pause"];
 
-async function deleteRecord(db, a) {
+async function deleteRecord(db: Db, a: any) {
   const kind = await recordsKind(db, "records.delete", a);
   if (!DELETABLE_KINDS.includes(kind))
     throw new Error(`records.delete: a ${kind} row is not deleted by name (${DELETABLE_KINDS.join(", ")})`);
@@ -708,9 +716,9 @@ async function deleteRecord(db, a) {
   return kept ? { deleted: null, newer: iso(kept.at) } : { deleted: null };
 }
 
-async function importRecords(db, a) {
+async function importRecords(db: Db, a: any) {
   const kind = await recordsKind(db, "records.import", a);
-  const rows = (Array.isArray(a?.rows) ? a.rows : []).map((r) => recordValues("records.import", r));
+  const rows = (Array.isArray(a?.rows) ? a.rows : []).map((r: any) => recordValues("records.import", r));
   return db.tx(async (t) => {
     for (const v of rows) await t.query(PUT_RECORD, [kind, ...v]);
     return { imported: rows.length };
@@ -721,7 +729,7 @@ async function importRecords(db, a) {
 const ANSWERS_KEEP_MS = 7 * 24 * 3600_000;
 
 /** NAME's project, the hub checked to hold the answers tables first. */
-async function answersProject(db, name, a, required = true) {
+async function answersProject(db: Db, name: string, a: any, required = true) {
   const project = a?.project;
   if (required || project !== undefined)
     if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
@@ -733,27 +741,26 @@ async function answersProject(db, name, a, required = true) {
 
 /** An answer refused by the hub: one line, by name through hubCall. */
 class AnswerRefused extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "AnswerRefused";
   }
 }
 
 /** An answers file's entry as the row's record: without n and applied. */
-const answerRecord = (/** @type {any} */ e) => {
+const answerRecord = (e: any) => {
   const { n: _n, applied: _applied, ...record } = e;
   return record;
 };
 
 /** A row as the answers file's entry. */
-const answerEntry = (/** @type {any} */ r) => ({
+const answerEntry = (r: any) => ({
   n: Number(r.n),
   ...(typeof r.record === "string" ? JSON.parse(r.record) : r.record),
   applied: (typeof r.applied === "string" ? JSON.parse(r.applied) : r.applied) ?? null,
 });
 
-async function addAnswerRow(db, a) {
+async function addAnswerRow(db: Db, a: any) {
   const project = await answersProject(db, "answers.add", a);
   const entry = a?.entry;
   if (typeof entry !== "object" || entry === null || typeof entry.id !== "string" || !entry.id)
@@ -793,7 +800,7 @@ async function addAnswerRow(db, a) {
   });
 }
 
-async function listAnswerRows(db, a) {
+async function listAnswerRows(db: Db, a?: any) {
   const project = await answersProject(db, "answers.list", a, false);
   const rows = await db.query(
     `select project, n, record, applied from answers where ($1::text is null or project = $1)
@@ -804,18 +811,19 @@ async function listAnswerRows(db, a) {
     "select project, seq from answer_seq where ($1::text is null or project = $1) order by project",
     [project],
   );
-  /** @type {Record<string, { v: 1, seq: number, answers: any[] }>} */
-  const out = {};
-  const of = (/** @type {string} */ p) => (out[p] ??= { v: 1, seq: 0, answers: [] });
+  const out: Record<string, { v: 1; seq: number; answers: any[] }> = {};
+  const of = (p: string) => (out[p] ??= { v: 1, seq: 0, answers: [] });
   if (project) of(project);
   for (const s of seqs) of(s.project).seq = Number(s.seq);
   for (const r of rows) of(r.project).answers.push(answerEntry(r));
   return out;
 }
 
-async function appliedAnswers(db, a) {
+async function appliedAnswers(db: Db, a: any) {
   const project = await answersProject(db, "answers.applied", a);
-  const marks = (Array.isArray(a?.marks) ? a.marks : []).filter((m) => Number.isSafeInteger(m?.n));
+  const marks: any[] = (Array.isArray(a?.marks) ? a.marks : []).filter((m: any) =>
+    Number.isSafeInteger(m?.n),
+  );
   return db.tx(async (t) => {
     let marked = 0;
     for (const { n, at, ok, line } of marks) {
@@ -830,9 +838,9 @@ async function appliedAnswers(db, a) {
   });
 }
 
-async function importAnswers(db, a) {
+async function importAnswers(db: Db, a: any) {
   await answersProject(db, "answers.import", a, false);
-  const files = Array.isArray(a?.files) ? a.files : [];
+  const files: any[] = Array.isArray(a?.files) ? a.files : [];
   for (const f of files) {
     if (typeof f?.project !== "string" || !f.project)
       throw new Error("answers.import: a file needs a project");
@@ -859,7 +867,7 @@ async function importAnswers(db, a) {
         );
         imported++;
       }
-      const seq = Math.max(Number(f.seq) || 0, ...f.answers.map((e) => e.n));
+      const seq = Math.max(Number(f.seq) || 0, ...f.answers.map((e: any) => e.n));
       await t.query(
         `insert into answer_seq (project, seq) values ($1, $2)
            on conflict (project) do update set seq = greatest(answer_seq.seq, excluded.seq)`,
@@ -874,7 +882,7 @@ async function importAnswers(db, a) {
 export const asksSchema = () => migrationFiles().find((f) => f.name === "asks")?.n ?? Infinity;
 
 /** NAME's project, the hub checked to hold the asks tables first. */
-async function asksProject(db, name, a) {
+async function asksProject(db: Db, name: string, a: any): Promise<string> {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
   const schema = await schemaOf(db);
@@ -885,22 +893,21 @@ async function asksProject(db, name, a) {
 
 const ASK_ID = /^a([1-9]\d*)$/;
 /** An ask id's number, null for one not a<n>. */
-const askNumber = (/** @type {unknown} */ id) => {
+const askNumber = (id: unknown) => {
   const m = typeof id === "string" ? id.match(ASK_ID) : null;
   return m ? Number(m[1]) : null;
 };
 /** A time column's value from a document's field, null when it holds none. */
-const timeOrNull = (/** @type {unknown} */ v) =>
-  typeof v === "string" && !Number.isNaN(Date.parse(v)) ? iso(v) : null;
+const timeOrNull = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? iso(v) : null);
 /** An ask's document checked as one: a plain object. */
-function askDoc(/** @type {string} */ name, /** @type {any} */ ask) {
+function askDoc(name: string, ask: any) {
   if (typeof ask !== "object" || ask === null || Array.isArray(ask))
     throw new Error(`${name}: an ask must be a JSON object`);
   return ask;
 }
 const ASK_COLUMNS = "id, machine, rev, archived_at, ask";
 /** A row as asks.get gives it. */
-const askRow = (/** @type {any} */ r) => ({
+const askRow = (r: any) => ({
   ask: typeof r.ask === "string" ? JSON.parse(r.ask) : r.ask,
   rev: Number(r.rev),
   machine: r.machine,
@@ -909,7 +916,13 @@ const askRow = (/** @type {any} */ r) => ({
 const INSERT_ASK = `insert into asks (project, id, machine, kind, asked_at, done_at, archived_at, rev, ask)
   values ($1, $2, $3, $4, $5, $6, $7, 1, $8::text::jsonb)`;
 /** INSERT_ASK's values for DOC under ID (DOC's id set to it). */
-const askValues = (project, id, machine, doc, archivedAt = null) => {
+const askValues = (
+  project: string,
+  id: string,
+  machine: string,
+  doc: any,
+  archivedAt: string | null = null,
+) => {
   const ask = { ...doc, id };
   return [
     project,
@@ -922,9 +935,9 @@ const askValues = (project, id, machine, doc, archivedAt = null) => {
     JSON.stringify(ask),
   ];
 };
-const notifyAsks = (t, project) => t.query("select pg_notify('asks', $1)", [project]);
+const notifyAsks = (t: Tx, project: string) => t.query("select pg_notify('asks', $1)", [project]);
 
-async function createAsk(db, a) {
+async function createAsk(db: Db, a: any) {
   const project = await asksProject(db, "asks.create", a);
   if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.create: no machine");
   const doc = askDoc("asks.create", a.ask);
@@ -954,7 +967,7 @@ async function createAsk(db, a) {
   });
 }
 
-async function getAskRow(db, a) {
+async function getAskRow(db: Db, a: any) {
   const project = await asksProject(db, "asks.get", a);
   const [r] = await db.query(`select ${ASK_COLUMNS} from asks where project = $1 and id = $2`, [
     project,
@@ -963,7 +976,7 @@ async function getAskRow(db, a) {
   return r ? askRow(r) : null;
 }
 
-async function listAskRows(db, a) {
+async function listAskRows(db: Db, a: any) {
   const project = await asksProject(db, "asks.list", a);
   const rows = await db.query(
     `select ${ASK_COLUMNS} from asks where project = $1 and ($2 or archived_at is null)
@@ -973,7 +986,7 @@ async function listAskRows(db, a) {
   return rows.map(askRow);
 }
 
-async function updateAsk(db, a) {
+async function updateAsk(db: Db, a: any) {
   const project = await asksProject(db, "asks.update", a);
   const id = String(a.id ?? "");
   const doc = askDoc("asks.update", a.ask);
@@ -991,7 +1004,7 @@ async function updateAsk(db, a) {
   });
 }
 
-async function archiveAsks(db, a) {
+async function archiveAsks(db: Db, a: any) {
   const project = await asksProject(db, "asks.archive", a);
   const ids = (Array.isArray(a?.ids) ? a.ids : []).map(String);
   if (!ids.length) return 0;
@@ -1008,16 +1021,16 @@ async function archiveAsks(db, a) {
   });
 }
 
-async function askState(db, a) {
+async function askState(db: Db, a: any) {
   const project = await asksProject(db, "asks.state", a);
   const [r] = await db.query("select home_at from ask_seq where project = $1", [project]);
   return { home: r?.home_at != null };
 }
 
-async function importAsks(db, a) {
+async function importAsks(db: Db, a: any) {
   const project = await asksProject(db, "asks.import", a);
   if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.import: no machine");
-  const asks = (Array.isArray(a.asks) ? a.asks : []).map((x) => askDoc("asks.import", x));
+  const asks: any[] = (Array.isArray(a.asks) ? a.asks : []).map((x: unknown) => askDoc("asks.import", x));
   for (const x of asks)
     if (askNumber(x.id) === null) throw new Error(`asks.import: an ask needs an id a<n>, not ${x.id}`);
   const highest = Number(a.highest) || 0;
@@ -1033,7 +1046,7 @@ async function importAsks(db, a) {
     let n = Math.max(Number(seq.n), highest, ...asks.map((x) => askNumber(x.id) ?? 0));
     let imported = 0;
     let skipped = 0;
-    const renumbered = [];
+    const renumbered: { from: string; to: string }[] = [];
     for (const x of asks) {
       const { archived, ...doc } = x;
       const archivedAt = archived
@@ -1087,7 +1100,7 @@ export const backlogSchema = () => {
 };
 
 /** NAME's project, the hub checked to hold the backlog tables first. */
-async function backlogProject(db, name, a) {
+async function backlogProject(db: Db, name: string, a: any): Promise<string> {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
   const schema = await schemaOf(db);
@@ -1098,7 +1111,7 @@ async function backlogProject(db, name, a) {
 
 const ITEM_TEXTS = ["id", "type", "title", "status", "prd", "owner", "commit", "waits", "notify", "notes"];
 const TOPIC_JSON = ["flags", "held", "after", "hot", "review"];
-const q = (/** @type {string} */ c) => (c === "commit" || c === "after" ? `"${c}"` : c);
+const q = (c: string) => (c === "commit" || c === "after" ? `"${c}"` : c);
 const ITEM_COLS = ["n", ...ITEM_TEXTS, "archived"];
 const TOPIC_COLS = ["topic", "archived", "pos", ...TOPIC_JSON, "notes"];
 const ITEM_RECORD = `n integer, ${ITEM_TEXTS.map((c) => `${q(c)} text`).join(", ")}, archived boolean`;
@@ -1114,42 +1127,44 @@ const INSERT_TOPICS = `insert into backlog_topics (project, ${TOPIC_COLS.map(q).
 
 const ITEM_N = /(\d+)$/;
 /** An item as stored: N (given, else the id's number), its text fields or null, archived. */
-function itemValue(/** @type {string} */ name, /** @type {any} */ x) {
+function itemValue(name: string, x: any) {
   if (typeof x !== "object" || x === null) throw new Error(`${name}: an item must be a JSON object`);
   const n = x.n ?? Number(String(x.id ?? "").match(ITEM_N)?.[1] ?? NaN);
   if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${name}: an item needs a number: ${x.id}`);
   if (typeof x.id !== "string" || !x.id) throw new Error(`${name}: an item needs an id`);
-  /** @type {any} */
-  const v = { n, archived: Boolean(x.archived) };
+  const v: any = { n, archived: Boolean(x.archived) };
   for (const c of ITEM_TEXTS) v[c] = x[c] == null ? null : String(x[c]);
   return v;
 }
 /** A topic as stored: its fields or null, POS when it has none. */
-function topicValue(/** @type {string} */ name, /** @type {any} */ x, /** @type {number} */ pos) {
+function topicValue(name: string, x: any, pos: number) {
   if (typeof x !== "object" || x === null || typeof x.topic !== "string" || !x.topic)
     throw new Error(`${name}: a topic needs its name`);
-  /** @type {any} */
-  const v = { topic: x.topic, archived: Boolean(x.archived), pos: Number.isSafeInteger(x.pos) ? x.pos : pos };
+  const v: any = {
+    topic: x.topic,
+    archived: Boolean(x.archived),
+    pos: Number.isSafeInteger(x.pos) ? x.pos : pos,
+  };
   for (const c of TOPIC_JSON) v[c] = x[c] ?? null;
   v.notes = x.notes == null ? null : String(x.notes);
   return v;
 }
-const jsonOf = (/** @type {unknown} */ v) => (typeof v === "string" ? JSON.parse(v) : v);
-const itemRow = (/** @type {any} */ r) => ({
+const jsonOf = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v);
+const itemRow = (r: any) => ({
   n: Number(r.n),
   ...Object.fromEntries(ITEM_TEXTS.map((c) => [c, r[c] ?? null])),
   archived: Boolean(r.archived),
 });
-const topicRow = (/** @type {any} */ r) => ({
+const topicRow = (r: any) => ({
   topic: r.topic,
   pos: Number(r.pos),
   ...Object.fromEntries(TOPIC_JSON.map((c) => [c, r[c] == null ? null : jsonOf(r[c])])),
   notes: r.notes ?? null,
   archived: Boolean(r.archived),
 });
-const listOf = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : []);
+const listOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
-async function backlogState(db, a) {
+async function backlogState(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.state", a);
   const [r] = await db.query("select rev, live_at from backlog_projects where project = $1", [project]);
   return r
@@ -1157,7 +1172,7 @@ async function backlogState(db, a) {
     : { rows: false, live: false, rev: null };
 }
 
-async function backlogRead(db, a) {
+async function backlogRead(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.read", a);
   const all = Boolean(a.archived);
   return db.tx(async (t) => {
@@ -1189,7 +1204,7 @@ async function backlogRead(db, a) {
   });
 }
 
-async function backlogWrite(db, a) {
+async function backlogWrite(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.write", a);
   if (!Number.isSafeInteger(a.rev)) throw new Error("backlog.write: no rev");
   const put = listOf(a.put).map((x) => itemValue("backlog.write", x));
@@ -1247,7 +1262,7 @@ async function backlogWrite(db, a) {
   });
 }
 
-async function backlogImport(db, a) {
+async function backlogImport(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.import", a);
   const items = listOf(a.items).map((x) => itemValue("backlog.import", x));
   const topics = listOf(a.topics).map((x, i) => topicValue("backlog.import", x, i));
@@ -1275,7 +1290,7 @@ async function backlogImport(db, a) {
   });
 }
 
-async function backlogConfirm(db, a) {
+async function backlogConfirm(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.confirm", a);
   return db.tx(async (t) => {
     const [p] = await t.query(
@@ -1299,10 +1314,10 @@ const LANDING_LOCK = 1325_0008;
 const QUEUE_COLUMNS = `id, project, branch, kind, machine, session, hot, hot_by, enqueued_at, renewed_at,
   head_at, merging_at, noted_at`;
 
-const isoOrNull = (v) => (v == null ? null : iso(v));
+const isoOrNull = (v: unknown) => (v == null ? null : iso(v));
 
 /** A landing_queue row as an entry. */
-const toEntry = (r) => ({
+const toEntry = (r: any): QueueEntry => ({
   id: Number(r.id),
   project: r.project,
   branch: r.branch,
@@ -1319,7 +1334,7 @@ const toEntry = (r) => ({
 });
 
 /** An entry's column values after project and branch: kind … noted_at. */
-const entryValues = (e) => [
+const entryValues = (e: QueueEntry) => [
   e.kind,
   e.machine,
   e.session ?? null,
@@ -1333,7 +1348,7 @@ const entryValues = (e) => [
 ];
 
 /** NAME's project and clock, the hub checked to hold the landing queue first. */
-async function landingArgs(db, name, a) {
+async function landingArgs(db: Db, name: string, a: any) {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
   const now = a.now === undefined ? Date.now() : Date.parse(a.now);
@@ -1344,14 +1359,14 @@ async function landingArgs(db, name, a) {
   return { project, now };
 }
 
-const loadQueue = async (db, project) =>
+const loadQueue = async (db: Tx, project: string) =>
   (
     await db.query(`select ${QUEUE_COLUMNS} from landing_queue where project = $1 order by id`, [project])
   ).map(toEntry);
 
-async function editLanding(db, a) {
+async function editLanding(db: Db, a: any) {
   const kind = a?.edit;
-  const fn = Object.hasOwn(QUEUE_EDITS, kind) ? QUEUE_EDITS[kind] : null;
+  const fn = Object.hasOwn(QUEUE_EDITS, kind) ? QUEUE_EDITS[kind as keyof typeof QUEUE_EDITS] : null;
   if (!fn) throw new Error(`landing.edit: no edit ${JSON.stringify(kind)} (join, renew, commit, leave)`);
   const { project, now } = await landingArgs(db, "landing.edit", a);
   return db.tx(async (t) => {
@@ -1362,7 +1377,8 @@ async function editLanding(db, a) {
     const after = new Map(entries.filter((e) => e.id != null).map((e) => [e.id, e]));
     for (const old of before)
       if (!after.has(old.id)) await t.query("delete from landing_queue where id = $1", [old.id]);
-    const same = (x, y) => JSON.stringify(entryValues(x)) === JSON.stringify(entryValues(y));
+    const same = (x: QueueEntry, y: QueueEntry) =>
+      JSON.stringify(entryValues(x)) === JSON.stringify(entryValues(y));
     let id = result?.id ?? null;
     for (const e of entries) {
       if (e.id == null) {
@@ -1393,12 +1409,12 @@ async function editLanding(db, a) {
   });
 }
 
-async function listLanding(db, a) {
+async function listLanding(db: Db, a: any) {
   const { project, now } = await landingArgs(db, "landing.list", a);
   return sweep(await loadQueue(db, project), now, { cap: capMs() }).entries;
 }
 
-async function storeMoved(db, a) {
+async function storeMoved(db: Db, a: any) {
   const store = a?.store;
   if (typeof store !== "string" || !store) throw new Error("store.moved: no store");
   await db.query("select pg_notify('store', $1)", [store]);
@@ -1454,17 +1470,14 @@ export const OPS = {
 };
 
 /** An error as the child prints it. */
-const errorOf = (e) => ({
+const errorOf = (e: unknown) => ({
   name: e instanceof Error ? e.name : "Error",
   message: e instanceof Error ? e.message : String(e),
   ...(e instanceof HubOld ? { schema: e.schema, lowest: e.lowest } : {}),
 });
 
-/**
- * The child's run: OP on the hub at URL, schema checked first. Returns what it prints.
- * @param {string | undefined} url @param {{ op: string, args?: any }} call
- */
-export async function runOp(url, { op, args } = /** @type {any} */ ({})) {
+/** The child's run: OP on the hub at URL, schema checked first. Returns what it prints. */
+export async function runOp(url: string | undefined, { op, args }: { op: string; args?: any } = {} as any) {
   try {
     if (!Object.hasOwn(OPS, op)) throw new Error(`no hub operation ${JSON.stringify(op)}`);
     if (!url) throw new HubDown("no hub: RISA_HUB_URL is empty");
@@ -1472,7 +1485,10 @@ export async function runOp(url, { op, args } = /** @type {any} */ ({})) {
     try {
       const schema = await schemaOf(db);
       if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
-      return { ok: true, result: (await OPS[op](db, args)) ?? null };
+      return {
+        ok: true,
+        result: (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null,
+      };
     } finally {
       await db.end().catch(() => {});
     }

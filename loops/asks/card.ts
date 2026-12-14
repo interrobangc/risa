@@ -21,17 +21,20 @@
 //                             or not): a follow-on released at its checkpoint, a topic planned
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
-// It writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
+//   card <topic> --answered "<words>" --text-file <file>
+//                             a card the user answered in a tab (RISA-2183): file FILE's text as
+//                             the topic's card answered WORDS (which must be a go), then attach it
+// Save --answered's own card, it writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
 // as items in its held follow-on row once it is attached (card-later.ts, RISA-2333), one
 // line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
 // again once fixed: what is filed already is left).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
-import { awaitsAnswer } from "./asks.mjs";
+import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.mjs";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.mjs";
 import {
@@ -77,7 +80,8 @@ const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
   });
 };
 
-const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
+const USAGE =
+  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>]';
 
 /** An ask as the store keeps it (the fields this module reads). */
 export interface Ask {
@@ -130,6 +134,27 @@ function whyNoGo(ask: Ask): string | null {
   return null;
 }
 
+/**
+ * File a card the user answered in a tab (RISA-2183): TEXT as TOPIC's card question, answered
+ * WORDS as the user's (answerAsk, never settled). Refuses, filing nothing, words that are no go.
+ */
+function fileAnswered(dir: string, topic: string, text: string, words: string): Ask {
+  const why = whyNoGo({
+    id: "the card",
+    kind: "question",
+    topic,
+    text,
+    askedAt: "",
+    answeredAt: "-",
+    answer: words,
+  });
+  if (why)
+    throw new Refusal(`${why}: attach only a card the user answered with a go; plan to their answer instead`);
+  const filed = createAsk(dir, { kind: "question", topic, text, card: true });
+  answerAsk(dir, filed.id, words);
+  return getAsk(dir, filed.id) as Ask;
+}
+
 /** What `card` attaches for TOPIC: the ask and whether it goes in unwaited; throws a Refusal. */
 function chooseCard(
   dir: string,
@@ -143,7 +168,7 @@ function chooseCard(
     const ask = findCard(dir, topic, { id });
     if (!ask)
       throw new Refusal(
-        `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones)`,
+        `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
       );
     // An unanswered --no-wait card on a no-card-wait row attaches as not waited (RISA-2453).
     if (
@@ -165,7 +190,7 @@ function chooseCard(
   const ask = findCard(dir, topic);
   if (!ask)
     throw new Refusal(
-      `${topic} has no card: file one (\`${p} ask --card --topic ${topic} --waits …\`), or name the question the user already answered (\`${p} card ${topic} --ask <id>\`)`,
+      `${topic} has no card: file one (\`${p} ask --card --topic ${topic} --waits …\`), name the question the user already answered (\`${p} card ${topic} --ask <id>\`), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
     );
   if (awaitsAnswer(ask)) {
     const flags = rows().find((r) => r.topic === topic)?.flags ?? [];
@@ -204,9 +229,13 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
   let topic: string | null = null;
   let id: string | null = null;
   let show = false;
+  let words: string | null = null;
+  let textFile: string | null = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--show") show = true;
+    else if (a === "--answered" && args[i + 1] !== undefined) words = args[++i];
+    else if (a === "--text-file" && args[i + 1] !== undefined) textFile = args[++i];
     else if (a === "--ask" && args[i + 1] && !args[i + 1].startsWith("-")) id = args[++i];
     else if (!a.startsWith("-") && topic === null) topic = a;
     else {
@@ -217,6 +246,20 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
   if (!topic || (show && id)) {
     err(USAGE);
     return 2;
+  }
+  if (words !== null || textFile !== null) {
+    const why =
+      words === null
+        ? "--text-file goes with --answered"
+        : textFile === null
+          ? "--answered needs --text-file <file>: the card as the user saw it"
+          : id || show
+            ? `--answered files its own card: it goes with neither --ask nor --show`
+            : null;
+    if (why) {
+      err(`${why}\n${USAGE}`);
+      return 2;
+    }
   }
   try {
     const config = opts.config ?? loadConfig({ env }).config;
@@ -236,7 +279,19 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       return 0;
     }
     const rows = opts.rows ?? (() => backlogRows(root));
-    const { ask, unwaited } = chooseCard(asksDir(env, cwd), topic, id, rows);
+    let answered: Ask | null = null;
+    if (words !== null && textFile !== null) {
+      const said = words.trim();
+      if (!said) throw new Refusal(`--answered needs the user's words: it was given none`);
+      const path = resolve(cwd, textFile);
+      if (!existsSync(path)) throw new Refusal(`--text-file: no file at ${textFile}`);
+      const text = readFileSync(path, "utf8").trim();
+      if (!text) throw new Refusal(`--text-file: ${textFile} is empty: it needs the card as the user saw it`);
+      answered = fileAnswered(asksDir(env, cwd), topic, text, said);
+    }
+    const { ask, unwaited } = answered
+      ? { ask: answered, unwaited: false }
+      : chooseCard(asksDir(env, cwd), topic, id, rows);
     writeFileSync(file, withCard(prd, cardSection(ask, { unwaited })));
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
     const later = laterOf(ask.text);
@@ -259,7 +314,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     for (const l of lines) out(`  later: ${l}`);
     if (!failed.length) return 0;
     err(
-      `${topic}: card ${ask.id}'s later parts not all filed in ${row}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause and run \`${toolCmd.prd} card ${topic}${id ? ` --ask ${id}` : ""}\` again`,
+      `${topic}: card ${ask.id}'s later parts not all filed in ${row}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause and run \`${toolCmd.prd} card ${topic}${id || answered ? ` --ask ${ask.id}` : ""}\` again`,
     );
     return 1;
   } catch (e) {

@@ -1,7 +1,8 @@
-// `rm` on a merged slice worktree whose pulled store plan copy (inbox.planning,
-// backlog/plan-copy.mjs) was only reformatted, as a slice's format step leaves it (RISA-1348):
-// no unsaved edit, so rm goes on and the copy goes with the worktree; a real edit still
-// refuses with the save hint. test-support/rotate-fixture.mjs's throwaway repo, with Risa's own
+// `rm` on a slice worktree with a pulled store plan copy (inbox.planning,
+// backlog/plan-copy.mjs). A copy only reformatted, as a slice's format step leaves it
+// (RISA-1348), is no unsaved edit. A merged slice's copy isn't read at all (RISA-2185): the
+// plan is saved from the integration worktree, so a stale or edited copy goes with the
+// worktree. An unmerged slice's edited copy, and a prd/ worktree's, still refuse with the save hint. test-support/rotate-fixture.mjs's throwaway repo, with Risa's own
 // Prettier linked in as the project's, a temp bare repo for the private store and a config
 // of the test's own (RISA_CONFIG) with the clones in a temp folder: no ~/.risa read.
 // Tests ./rm.sh (the rm command).
@@ -53,7 +54,9 @@ const sliceWorktree = (n) => {
   const dir = join(loops, `fx-${n}`);
   git(main, "worktree", "add", "-q", "-b", `slice/fx/${n}`, dir, "prd/fx");
   backlog("plans", "pull", "fx", "--dir", dir);
-  expect(readFileSync(join(dir, "plans/fx-plan.md"), "utf8")).toBe(SAVED);
+  expect(readFileSync(join(dir, "plans/fx-plan.md"), "utf8").trim()).toBe(
+    backlog("plans", "show", "fx", "plan"),
+  );
   return dir;
 };
 
@@ -101,13 +104,64 @@ describe("rm on a slice worktree with a reformatted store plan copy", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  it("still refuses a real edit, with the save hint, and leaves the worktree", () => {
+  it("removes a merged slice whose copy is behind the store, leaving the store's plan alone", () => {
     const dir = sliceWorktree(2);
-    writeFileSync(join(dir, "plans/fx-plan.md"), `${FORMATTED}\nAn edit.\n`);
+    // The orchestrator saves a Status edit from elsewhere; the slice's copy has its own.
+    const other = join(root, "orch-2");
+    git(root, "init", "-q", other);
+    backlog("plans", "pull", "fx", "--dir", other);
+    const moved = SAVED.replace("| 1 | merged |", "| 1 | landed |");
+    writeFileSync(join(other, "plans/fx-plan.md"), moved);
+    backlog("plans", "save", "fx", "--dir", other);
+    writeFileSync(join(dir, "plans/fx-plan.md"), SAVED.replace("| 1 | merged |", "| 1 | running |"));
+    let status = "";
+    try {
+      backlog("plans", "status", "fx", "--dir", dir);
+    } catch (e) {
+      status = String(e.stdout);
+    }
+    expect(status).toMatch(/^unsaved: plan\n.+/);
     const r = run("commands/rm.sh", ["fx-2"], storeEnv);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toContain("unsaved plan edits");
+    expect(existsSync(dir)).toBe(false);
+    expect(git(main, "branch", "--list", "slice/fx/2")).toBe("");
+    expect(backlog("plans", "show", "fx", "plan")).toBe(moved.trim());
+  });
+
+  it("removes a merged slice whose copy has a real edit", () => {
+    const dir = sliceWorktree(3);
+    writeFileSync(join(dir, "plans/fx-plan.md"), `${FORMATTED}\nAn edit.\n`);
+    const r = run("commands/rm.sh", ["fx-3"], storeEnv);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    expect(git(main, "branch", "--list", "slice/fx/3")).toBe("");
+  });
+
+  it("still refuses an unmerged slice's real edit, with the save hint, and leaves the worktree", () => {
+    const dir = sliceWorktree(4);
+    writeFileSync(join(dir, "code.txt"), "slice work\n");
+    git(dir, "add", "code.txt");
+    git(dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "slice work");
+    writeFileSync(join(dir, "plans/fx-plan.md"), `${FORMATTED}\nAn edit.\n`);
+    const r = run("commands/rm.sh", ["fx-4"], storeEnv);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("rm: fx-2 has unsaved plan edits: pnpm backlog plans save fx first");
+    expect(r.stderr).toContain("rm: fx-4 has unsaved plan edits: pnpm backlog plans save fx first");
     expect(existsSync(dir)).toBe(true);
-    expect(git(main, "branch", "--list", "slice/fx/2")).not.toBe("");
+    expect(git(main, "branch", "--list", "slice/fx/4")).not.toBe("");
+  });
+
+  it("still refuses a prd/ worktree's unsaved copy", () => {
+    const dir = join(loops, "fx");
+    git(main, "worktree", "add", "-q", dir, "prd/fx");
+    backlog("plans", "pull", "fx", "--dir", dir);
+    writeFileSync(
+      join(dir, "plans/fx-plan.md"),
+      `${readFileSync(join(dir, "plans/fx-plan.md"), "utf8")}\nAn edit.\n`,
+    );
+    const r = run("commands/rm.sh", ["fx"], storeEnv);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("rm: fx has unsaved plan edits");
+    expect(existsSync(dir)).toBe(true);
   });
 });

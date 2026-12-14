@@ -9,17 +9,17 @@ import { describe, expect, it } from "vitest";
 import { freshHub } from "../test-support/test-hub.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { hubOpsArgs } from "./hub.mjs";
+import { hubOpsArgs } from "./hub.ts";
 
 const HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
-const OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
-const INSTALLED = "/srv/bakery/node_modules/risa/loops/store/hub.mjs";
+const OPS = fileURLToPath(new URL("./hub-ops.ts", import.meta.url));
+const INSTALLED = "/srv/bakery/node_modules/risa/loops/store/hub.ts";
 
 describe("hubOpsArgs", () => {
   it("preloads the hook only under node_modules with none in NODE_OPTIONS", () => {
     expect(hubOpsArgs({ env: {}, file: INSTALLED })).toEqual(["--import", HOOK, OPS]);
     expect(hubOpsArgs({ env: { NODE_OPTIONS: `--import "${HOOK}"` }, file: INSTALLED })).toEqual([OPS]);
-    expect(hubOpsArgs({ env: {}, file: "/srv/risa/loops/store/hub.mjs" })).toEqual([OPS]);
+    expect(hubOpsArgs({ env: {}, file: "/srv/risa/loops/store/hub.ts" })).toEqual([OPS]);
   });
 });
 
@@ -28,7 +28,7 @@ describe("hubCall from a node_modules copy", () => {
     const tmp = realpathSync(testTempDir("risa-hub-hook-"));
     const copy = join(tmp, "node_modules", "risa");
     copyLoops(copy, {
-      roots: ["loops/store/hub.mjs", "loops/store/hub-ops.mjs"],
+      roots: ["loops/store/hub.ts", "loops/store/hub-ops.ts"],
       extra: ["commands/ts-hook.mjs"],
     });
     // hub-db reads the copy's migrations.
@@ -44,7 +44,9 @@ describe("hubCall from a node_modules copy", () => {
     const call = join(tmp, "call.mjs");
     writeFileSync(
       call,
-      `import { hubCall } from ${JSON.stringify(pathToFileURL(join(copy, "loops/store/hub.mjs")).href)};
+      `// The caller hooks itself as a door does (hub.ts reaches .ts); the child still has to.
+await import(${JSON.stringify(pathToFileURL(join(copy, "loops/commands/ts-hook.mjs")).href)});
+const { hubCall } = await import(${JSON.stringify(pathToFileURL(join(copy, "loops/store/hub.ts")).href)});
 console.log(JSON.stringify(hubCall("cost.topics", { project: "bakery" })));`,
     );
     const hub = await freshHub(join(tmp, "hub"));

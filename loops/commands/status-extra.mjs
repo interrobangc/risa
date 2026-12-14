@@ -5,7 +5,7 @@
 // split into questions awaiting an answer, reports and those decided for you;
 // the oldest awaiting one, else the oldest, and its age), and the workers: every lease
 // holder (and waiter), every `prd` command under a live session and every slice
-// agent, each with its age, its usual time (metrics.mjs) and its state. The sessions,
+// agent, each with its age, its usual time (metrics.ts) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
 // RISA-1708): one line per live wait (dispatch/job-watch.ts's `live`) in the jobs folder: id,
@@ -59,7 +59,7 @@ import {
   readState,
   staleCode,
 } from "../dispatch.mjs";
-import { branchKind, readData, usualTime } from "../cost/metrics.mjs";
+import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { linkPart } from "../landing/link-check.mjs";

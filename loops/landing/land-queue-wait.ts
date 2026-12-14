@@ -1,7 +1,7 @@
 // The landing queue's wait (landing-queue): land.sh reaches it through
 // loops/landing/land-queue-cli.ts, risa ship directly. Every call reaches the queue through CALL,
 // a function with hubCall's shape (op, args) → result, or a promise of one: by default
-// the hub (live-backend.mjs defaultHub), or fileCall(env.RISA_LAND_QUEUE_FILE)
+// the hub (live-backend.ts defaultHub), or fileCall(env.RISA_LAND_QUEUE_FILE)
 // (loops/landing/land-queue-file.ts, a test seam) when that is set.
 //
 // - queueLive({ config, store, env }): true exactly when the landing fence (landing/land-fence.ts
@@ -30,10 +30,10 @@
 //   asked.
 import { loadConfig } from "../config/config.mjs";
 import { targetOf } from "../fleet/fleet-digest.mjs";
-import { HubDown, HubOld } from "../store/hub-db.mjs";
+import { HubDown, HubOld } from "../store/hub-db.ts";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
-import { defaultHub, liveBackend } from "../store/live-backend.mjs";
+import { defaultHub, liveBackend } from "../store/live-backend.ts";
 
 /** The options every call takes: the project, and how to reach its queue. */
 export type QueueOpts = {

@@ -5,7 +5,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cacheDir } from "../store/live-backend.mjs";
+import { cacheDir } from "../store/live-backend.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

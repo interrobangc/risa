@@ -113,7 +113,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
 import { headOf } from "../shared/is-main.mjs";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 

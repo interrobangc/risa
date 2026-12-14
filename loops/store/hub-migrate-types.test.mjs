@@ -1,13 +1,13 @@
 // The test hub migrator (types/hub-migrate.mjs, RISA-1937): on a fresh in-memory PGlite,
 // `migrate` with PGlite's own `query` and `exec` applies every release migration and
 // records each, applies none a second time, and leaves the same tables and views as
-// hub-db.mjs's `migrate`; its file order is hub-db's; it imports `node:` built-ins only
+// hub-db.ts's `migrate`; its file order is hub-db's; it imports `node:` built-ins only
 // (a release installs no driver for it).
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, describe, expect, it } from "vitest";
 import { migrate, migrationFiles } from "../../types/hub-migrate.mjs";
-import { migrate as hubMigrate, migrationFiles as hubFiles } from "./hub-db.mjs";
+import { migrate as hubMigrate, migrationFiles as hubFiles } from "./hub-db.ts";
 
 const SOURCE = new URL("../../types/hub-migrate.mjs", import.meta.url);
 const RELATIONS = `select table_schema || '.' || table_name || ':' || table_type as r
@@ -54,7 +54,7 @@ describe("types/hub-migrate.mjs", () => {
     expect(await relations(pg)).toEqual(await relations(other));
   });
 
-  it("orders the files as hub-db.mjs does", () => {
+  it("orders the files as hub-db.ts does", () => {
     expect(migrationFiles().map((f) => f.file)).toEqual(hubFiles().map((f) => f.file));
   });
 

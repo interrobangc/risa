@@ -25,7 +25,7 @@ import {
   resetFromReadings,
   stalledReading,
   statusLine,
-} from "./usage.mjs";
+} from "./usage.ts";
 import { NO_CLAUDE_STATE, childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -432,8 +432,8 @@ describe("the commands", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  const node = (args, { stdin = "", env = {} } = {}) =>
-    spawnSync(process.execPath, [join(HERE, "usage.mjs"), ...args], {
+  const node = (args, { stdin = "", env = {}, file = "usage.mjs" } = {}) =>
+    spawnSync(process.execPath, [join(HERE, file), ...args], {
       input: stdin,
       encoding: "utf8",
       env: childEnv({
@@ -463,6 +463,18 @@ describe("the commands", () => {
     };
   };
   const files = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+  it("the usage.mjs door prints what usage.ts prints", () => {
+    const input = JSON.stringify({
+      session_id: "door",
+      rate_limits: { five_hour: { used_percentage: 41, resets_at: Math.floor(Date.now() / 1000) + 3600 } },
+    });
+    const run = (file) => node(["statusline"], { stdin: input, env: fresh().env, file });
+    const door = run("usage.mjs");
+    expect(door.stdout).toBe("5h 41%\n");
+    expect(door.stdout).toBe(run("usage.ts").stdout);
+    expect(door.status).toBe(0);
+  });
 
   it("the status line writes this session's reading and prints its windows", () => {
     const { dir, env } = fresh();

@@ -1,7 +1,6 @@
 // The flavor line (RISA-914): the one prompt line a persona's session reads, its words
-// in code-read/lines.md, and the flavor CLI. Apart from flavor.mjs, which a project's
-// node_modules copy reaches (config/machine.mjs reads FLAVORS) and Node strips no types
-// there: that module imports nothing .ts, so the Markdown reader (prompt-text.ts) is here.
+// in code-read/lines.md, and the flavor CLI. Apart from flavor.ts, which holds only
+// the packs (config/machine.mjs reads FLAVORS).
 //
 // CLI (the machine's flavor, from the machine config; a config that doesn't load
 // reads as the default):
@@ -13,8 +12,8 @@
 // other role's steps past the names other live sessions on the machine wear.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_FLAVOR, ROLES, label, packOf } from "./flavor.mjs";
-import type { Pack, Persona } from "./flavor.mjs";
+import { DEFAULT_FLAVOR, ROLES, label, packOf } from "./flavor.ts";
+import type { Pack, Persona } from "./flavor.ts";
 import { codeRead, fragmentText } from "./prompt-text.ts";
 
 /**
@@ -54,7 +53,7 @@ if (isMain()) {
     process.exit(2);
   }
   // Loaded here, not at the top, and without a top-level await: machine.mjs (which
-  // captain.mjs loads) asks flavor.mjs for FLAVORS, and an await here would hold
+  // captain.mjs loads) asks flavor.ts for FLAVORS, and an await here would hold
   // its import forever. machineFlavor: a config that doesn't load reads as the default.
   import("../sessions/captain.mjs").then(({ machineFlavor, machinePersona }) => {
     const flavor = machineFlavor();

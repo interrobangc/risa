@@ -60,7 +60,7 @@
 // mailbox its backlog session's hook and `messages --wait` read, never an inbox
 // session's);
 // a store send appends to `<project>.messages.json` through the store module. With
-// `messages` on the hub (live-backend.mjs) every send to a project that reads the hub (one
+// `messages` on the hub (live-backend.ts) every send to a project that reads the hub (one
 // with a checkout here, this project included, when its own config's `inbox` is a live
 // store, read from a fetch unless the last copies already say so; one routed through the
 // store with no checkout here), and every console
@@ -182,7 +182,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.mjs";
+import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.mjs";
 import {
   MAX_TEXT,

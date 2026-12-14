@@ -41,10 +41,10 @@
 // and time are the dispatcher's own state (`fleet` in .dispatch.json). A dry run prints
 // what it would write; a store failure is one line and a retry at the next due tick.
 // Once the inbox store's marker lists `digests` (fleet-state-2-2), the write is a row on
-// the hub (hub-records.mjs putRecord, kind `digest`, key the project) and no store commit;
+// the hub (hub-records.ts putRecord, kind `digest`, key the project) and no store commit;
 // a hub that is down or too old is that same failed-write line, the state unchanged.
 // Before that cutover, a step given MIRROR (the dispatcher's) puts the row on a configured
-// hub too after the store write (hub-records.mjs mirrorLines, RISA-2933), so the console,
+// hub too after the store write (hub-records.ts mirrorLines, RISA-2933), so the console,
 // which reads the hub only, has it; a hub that can't serve leaves the store file the only
 // record, and a failed put is one more line, the write itself done.
 //
@@ -56,7 +56,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { inboxStore } from "../config/config.mjs";
-import { mirrorLines, putRecord } from "../store/hub-records.mjs";
+import { mirrorLines, putRecord } from "../store/hub-records.ts";
 import { storeNameOf } from "./peers.mjs";
 
 /** The digest's format version. */

@@ -1,14 +1,14 @@
-// The review rates (skeptic-rates.mjs) over fictional skeptic records, and risa
+// The review rates (skeptic-rates.ts) over fictional skeptic records, and risa
 // metrics printing them from a record folder.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { skepticRates } from "./skeptic-rates.mjs";
+import { skepticRates } from "./skeptic-rates.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const METRICS = fileURLToPath(new URL("./metrics.mjs", import.meta.url));
+const METRICS = fileURLToPath(new URL("./metrics.ts", import.meta.url));
 
 const plan = (topic, pass, at = "2026-12-07T10:00:00Z") => ({ kind: "plan", verdict: "go", topic, pass, at });
 const override = (at) => ({ kind: "code", verdict: "override", topic: "t", round: null, at });

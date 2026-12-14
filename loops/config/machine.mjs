@@ -21,7 +21,7 @@
 // and `claudeConfigDir` (the Claude Code config folder its sessions use: one
 // absolute path, or one per role). Unknown keys are errors, so a typo can't hide.
 // `flavor` (optional, top level): the flavor pack the machine's sessions wear,
-// one of flavor.mjs's FLAVORS (`starfleet`, the default, or `none`).
+// one of flavor.ts's FLAVORS (`starfleet`, the default, or `none`).
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
 // absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
@@ -108,7 +108,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
-import { FLAVORS } from "../prompts/flavor.mjs";
+import { FLAVORS } from "../prompts/flavor.ts";
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */
 export const MACHINE_NAME = "machine.json";

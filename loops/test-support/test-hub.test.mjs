@@ -3,7 +3,7 @@
 // rows and is its own copy.
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { connect } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 

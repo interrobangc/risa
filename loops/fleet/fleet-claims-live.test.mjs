@@ -1,5 +1,5 @@
 // `risa fleet claims` after the claims cutover (RISA-1350): with the marker naming "claims"
-// (live-backend.mjs) the view lists the hub's claims, not the store's frozen
+// (live-backend.ts) the view lists the hub's claims, not the store's frozen
 // fleet-claims.json; with the hub down, the dispatcher's cached list and its age; before
 // the cutover, the store's file. The hub is faked as the dispatcher's tests fake it (an
 // injected call), and the CLI runs once against a hub that doesn't answer.
@@ -12,9 +12,9 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
 import { cacheNote, claimsListed } from "./fleet.mjs";
 import { releaseClaim } from "./claim-release.ts";
-import { HubDown, connect } from "../store/hub-db.mjs";
-import { OPS } from "../store/hub-ops.mjs";
-import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.mjs";
+import { HubDown, connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

@@ -379,7 +379,7 @@ case $kind in
       # One node start reads all the fields (RISA-3586): the default output's Stack,
       # Model and Repo lines. A wrong field (an unknown Model) refuses with its error.
       fields_err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-fields.XXXXXX")
-      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" <<<"$plan_text" 2>"$fields_err"); then
+      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.ts" "$n" <<<"$plan_text" 2>"$fields_err"); then
         grep '^error' "$fields_err" >&2 || true
         rm -f "$fields_err"
         exit 1
@@ -572,7 +572,22 @@ progress "making the worktree $dir"
 if [[ -n $plan_detached ]]; then
   git -C "$main" worktree add --detach "$dir" "$base"
 elif git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
-  echo "branch $branch exists: checking it out (base $base ignored)"
+  if [[ $kind == hotfix ]]; then
+    # A failed earlier open can leave hotfix/<name> on an old base (RISA-2197): with
+    # nothing of its own it moves to the base; with commits of its own it stays, and
+    # the line says how far behind it is. Slices, plans and reviews resume as before.
+    hf_ahead=$(git -C "$main" rev-list --count "$base..$branch")
+    hf_behind=$(git -C "$main" rev-list --count "$branch..$base")
+    if ((hf_behind > 0 && hf_ahead == 0)); then
+      git -C "$main" branch -f "$branch" "$base" ||
+        { echo "could not move $branch to $base" >&2; exit 1; }
+      echo "$branch was $hf_behind commit(s) behind $base with nothing of its own: moved to $base"
+      hf_moved=1
+    elif ((hf_behind > 0)); then
+      echo "$branch has $hf_ahead commit(s) of its own and is $hf_behind commit(s) behind $base: kept as is; its land will merge $base"
+    fi
+  fi
+  [[ -n ${hf_moved:-} ]] || echo "branch $branch exists: checking it out (base $base ignored)"
   git -C "$main" worktree add "$dir" "$branch"
 else
   # A side's slice (--plan-file) reads the caller's plan, so its forward waits until here.

@@ -9,7 +9,7 @@
 //     tables has a merge SHA, or a State of merged, landed or done, or a
 //     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
 //       - each backticked repo path in its body exists on <ref> (default dev,
-//         else origin/dev): a word with a file extension (`slice-fields.mjs`;
+//         else origin/dev): a word with a file extension (`slice-fields.ts`;
 //         a bare name or a path's tail, `prompts/slice.sh`, matches any file it
 //         ends), or one with a slash whose first part is a top-level entry
 //         (`loops/`);
@@ -51,7 +51,7 @@
 //     one missing from its file passes when `tsconfig.json` on <ref> holds it
 //     (a config key, RISA-2161); a slice merely naming `tsconfig.json` exempts
 //     nothing else. Line-number
-//     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
+//     anchors (`file.mjs ~158`) are warnings (slice-fields.ts lineAnchors):
 //     name the function instead.
 //     Also each backticked identifier not beside a path, when code-shaped
 //     (camelCase, snake_case, a call `fn()` or a dotted name, its last name at
@@ -73,6 +73,9 @@
 //     Also each unmerged slice's budget (check-plan.ts planBudget: its Build
 //     files, only those in <ref>'s tree or named new, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
+//     Also each RISA- id an unmerged slice's Build header names that a subject
+//     on <ref> already names, unless its body says what is there (a commit sha,
+//     "on main", "on the base"): a warning (earlierCommits, RISA-2186).
 //     A path the repo's .gitignore ignores (it or a folder it is under, past a
 //     symlink too: a generated `.risa-types/x.mjs`) is not checked against
 //     <ref>: it prints as "ignored, not checked", one line a slice (RISA-2730).
@@ -83,7 +86,7 @@
 //     (after the anchor lines; the plan `check-plan --plan` refuses), 2 on a
 //     usage error.
 //
-// Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, warningLines,
+// Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, earlierCommits, warningLines,
 // missLines, ignoredLines, foreignLines, summaryLine) take text and a view of the base's files; the CLI
 // reads the plan and asks git (the base's files and, once, its commit subjects;
 // a git failure leaves just the tables).
@@ -91,7 +94,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
+import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.ts";
 import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
@@ -451,8 +454,34 @@ export function checkAnchors({
       if (!base.grep(symbolWord(id)))
         warnings.push({ slice: n, text: `\`${id}\` is found nowhere in the tree: removed or renamed?` });
     }
+    for (const text of earlierCommits(body, subjects)) warnings.push({ slice: n, text });
   });
   return { checked, misses, warnings, ignored, otherRepo };
+}
+
+/**
+ * The ids a slice's Build header names (`**Build (RISA-a; also RISA-b):**`), each
+ * one some line of `subjects` already names, unless the body says what is there
+ * (a commit sha, "on main", "on the base"): a warning each (RISA-2186).
+ */
+export function earlierCommits(body: string, subjects: string) {
+  if (!subjects) return [];
+  const header = /^\*\*Build\b(.*?)\*\*/m.exec(body);
+  if (!header) return [];
+  if (/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/.test(body) || /\bon (?:main|the base)\b/i.test(body)) return [];
+  const ids = [...new Set(header[1].match(/\bRISA-\d+\b/g) ?? [])];
+  const lines = subjects.split(/\r?\n/);
+  const out: string[] = [];
+  for (const id of ids) {
+    const re = new RegExp(`\\b${id}(?!\\d)`);
+    const subject = lines.find((l) => re.test(l));
+    if (!subject) continue;
+    const cut = subject.length > 80 ? `${subject.slice(0, 79)}…` : subject;
+    out.push(
+      `${id} already has a commit on the base (${cut}): run \`git show\` on it and say in the Build what is on main and the part that still fails, or drop the item`,
+    );
+  }
+  return out;
 }
 
 /**

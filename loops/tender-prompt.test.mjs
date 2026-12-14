@@ -32,7 +32,7 @@ beforeAll(() => {
       "landing/cross.ts",
       "config/machine.mjs",
       "prompts/flavor-line.ts",
-      "prompts/doc.mjs",
+      "prompts/doc.ts",
     ].map((f) => `loops/${f}`),
     extra: ["prompt.sh", "shared/lib.sh"],
   });

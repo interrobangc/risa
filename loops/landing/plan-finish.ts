@@ -5,7 +5,8 @@
 // began (skeptics.mjs planVerdict: used or not, of any age) is a pass-1 `go` or
 // `findings` (applied, then landed), any pass-2 record (the narrow pass after a
 // redesign: there is no third), or a `send-back` with the row flagged `hold` (records
-// written before the one pass). A pass-1 `redesign` refuses: run the narrow second
+// written before the one pass) or one an ask used (its `usedAt`: the user was asked, so a
+// hold lifted before the land doesn't refuse it, RISA-2196). A pass-1 `redesign` refuses: run the narrow second
 // pass (the brief's `--earlier`, recorded `--pass 2`) first. A record with no pass is
 // pass 1. A store topic's
 // (planHome "store": the store holds its PRD or plan)
@@ -57,7 +58,7 @@ const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 /** The CLI's exit code for a card refusal (land.sh records it under the cause `card`). */
 export const CARD_EXIT = 3;
 
-/** A thrown hub failure (hub-db.mjs's HubDown or HubOld), by name: the card couldn't be read. */
+/** A thrown hub failure (hub-db.ts's HubDown or HubOld), by name: the card couldn't be read. */
 const hubFailed = (e: unknown) => e instanceof Error && (e.name === "HubDown" || e.name === "HubOld");
 
 /** Run the backlog in REPO; its stdout, or throws with its stderr. */
@@ -181,7 +182,7 @@ export function finishPlan({
     pass === 2 ||
     verdict?.verdict === "go" ||
     verdict?.verdict === "findings" ||
-    (verdict?.verdict === "send-back" && flags.includes("hold"));
+    (verdict?.verdict === "send-back" && (flags.includes("hold") || Boolean(verdict.usedAt)));
   if (draft && !passes) {
     if (verdict?.verdict === "redesign")
       return {
@@ -191,7 +192,7 @@ export function finishPlan({
       };
     const said = !verdict
       ? "no plan skeptic verdict since its draft began"
-      : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, and the row isn't held`;
+      : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, the row isn't held and no ask used it`;
     return {
       ok: false,
       code: "draft-no-verdict",

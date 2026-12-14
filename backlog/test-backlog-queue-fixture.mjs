@@ -27,9 +27,9 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { connect, migrate } from "../loops/store/hub-db.mjs";
-import { OPS } from "../loops/store/hub-ops.mjs";
-import { hubCall } from "../loops/store/hub.mjs";
+import { connect, migrate } from "../loops/store/hub-db.ts";
+import { OPS } from "../loops/store/hub-ops.ts";
+import { hubCall } from "../loops/store/hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";

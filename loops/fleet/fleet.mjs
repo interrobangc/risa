@@ -27,12 +27,12 @@
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
 // (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write); once the
-// claims live on the hub (live-backend.mjs), both go to the hub, the view falling back to
+// claims live on the hub (live-backend.ts), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
 // (fleet-queue.mjs), from the store's last fetched copy. Once the marker lists `digests`
 // (fleet-state-2-2), the view, the brief and `answer` read the digests from the hub
-// (hub-records.mjs listRecords), a status file left in the store ignored; a hub that can't
+// (hub-records.ts listRecords), a status file left in the store ignored; a hub that can't
 // serve them is one line, exit 1 (FleetError), and so is any other HubDown or HubOld the
 // command meets (the queue's reads). Once it lists `answers`, the view lists the answers
 // from the hub (answers.list) and `answer` files one there (answers.add) after addAnswer's
@@ -107,9 +107,9 @@ import { machineName } from "./home.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { HubDown, HubOld } from "../store/hub-db.mjs";
-import { dropRecord, listRecords } from "../store/hub-records.mjs";
-import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.mjs";
+import { HubDown, HubOld } from "../store/hub-db.ts";
+import { dropRecord, listRecords } from "../store/hub-records.ts";
+import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { readyCli } from "../dispatch/ready.mjs";
 import {
@@ -1101,7 +1101,7 @@ function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
  * Every machine record, read or with its problem, by file name: before the cutover the
  * store's files (FETCH: fetch first); with `machines` in the marker the hub's rows, each
  * under the file name it would have. A hub that can't serve is a FleetError naming it.
- * OPTS inject the hub call, its env and log (hub-records.mjs).
+ * OPTS inject the hub call, its env and log (hub-records.ts).
  * @param {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} store
  * @param {boolean} fetch
  * @param {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
