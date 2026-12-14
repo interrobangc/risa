@@ -40,6 +40,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
       kind: "release",
       why: "an older dispatcher restarts through <root>/loops/dispatch.mjs",
     },
+    "loops/cost/usage.mjs": {
+      kind: "release",
+      why: "Claude's status line and stop hook run this path with plain node (context-settings.json)",
+    },
   });
 
 /** git ARGS in REPO, its stdout; throws on a failure. */

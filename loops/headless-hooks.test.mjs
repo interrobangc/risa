@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.mjs";
 import { sessionPidFor } from "./sessions/heartbeat.mjs";
-import { runStatusLine } from "./cost/usage.mjs";
+import { runStatusLine } from "./cost/usage.ts";
 import { childEnv } from "./test-support/test-env.mjs";
 
 const PID = 99_999_998;

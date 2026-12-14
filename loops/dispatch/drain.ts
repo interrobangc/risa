@@ -24,7 +24,7 @@ import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.mjs";
-import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.mjs";
+import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";

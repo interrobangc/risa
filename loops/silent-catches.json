@@ -76,7 +76,7 @@
   "loops/cost/cost.ts": 10,
   "loops/cost/escapes.ts": 1,
   "loops/cost/token-price.ts": 1,
-  "loops/cost/usage.mjs": 3,
+  "loops/cost/usage.ts": 3,
   "loops/dispatch/drain-core.mjs": 2,
   "loops/dispatch/job-agent.mjs": 10,
   "loops/dispatch/job-tick.mjs": 8,
