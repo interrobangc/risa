@@ -55,7 +55,7 @@ import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.ts";
-import type { SessionRecord } from "../sessions/sessions.mjs";
+import type { SessionRecord } from "../sessions/sessions.ts";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */

@@ -20,7 +20,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
 import { readRunLog } from "../asks/report.mjs";
 import { foldLabel } from "../asks/signal.mjs";
-import { processOf } from "../sessions/sessions.mjs";
+import { processOf } from "../sessions/sessions.ts";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 

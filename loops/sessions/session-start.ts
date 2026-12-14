@@ -10,7 +10,7 @@
 //     [--names <name> <kind> <remote> <project> <role>]
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
-// (sessions.mjs claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
+// (sessions.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
 // exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
 // permission-mode (machine.ts; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
@@ -71,7 +71,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
   steps.push({
     step: "claim",
     run: async () => {
-      const { claimPending, defaultDir } = await import("./sessions.mjs");
+      const { claimPending, defaultDir } = await import("./sessions.ts");
       const pid = Number(p);
       if (!Number.isInteger(pid) || pid <= 0) return { code: 2, out: `bad pid ${p}` };
       if (begunWord !== undefined && !/^\d+$/.test(begunWord))

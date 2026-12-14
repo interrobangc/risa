@@ -207,7 +207,7 @@ beforeAll(async () => {
     STUB_STATE: state,
     // session.sh's pidfile (mktemp in $TMPDIR) goes in the test's dir, removed with it
     // although afterAll kills session.sh before its EXIT trap can remove the file. The
-    // dir itself, so the records' folder is still in the temp dir (sessions.mjs's guard).
+    // dir itself, so the records' folder is still in the temp dir (sessions.ts's guard).
     TMPDIR: root,
     SAMPLE_STACK_STATE: join(root, "stack-state"),
   };

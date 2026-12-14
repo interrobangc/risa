@@ -103,7 +103,7 @@
         "loops/sessions/rotate.sh",
         "loops/sessions/session-names.ts",
         "loops/sessions/session.sh",
-        "loops/sessions/sessions.mjs",
+        "loops/sessions/sessions.ts",
         "loops/sessions/slice-handoff.ts",
         "loops/sessions/slice-context.ts",
         "loops/sessions/watch.ts"

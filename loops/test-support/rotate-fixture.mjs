@@ -237,7 +237,7 @@ export function useRotateRepo() {
     tabEnv = {
       PATH: `${tabBin}:${env.PATH}`,
       RISA_ITERM_APP: join(root, "iTerm.app"),
-      SESSIONS_MJS: scripts("sessions/sessions.mjs"),
+      SESSIONS_MJS: scripts("sessions/sessions.ts"),
     };
   }, scaledWait(60_000));
   afterAll(() => removeTemp(root));

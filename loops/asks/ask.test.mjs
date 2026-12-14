@@ -882,7 +882,7 @@ describe("the go-between (asks-relay)", () => {
     mkdirSync(sessionsDir, { recursive: true });
     env.RISA_ASKS_DIR = dir;
     env.RISA_SESSIONS_DIR = sessionsDir;
-    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.mjs
+    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.ts
     // defaultDir) is RISA_MAIN's, never the real main checkout's from `git worktree list` (RISA-3059).
     env.RISA_MAIN = dirname(loopsDir);
   });

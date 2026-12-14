@@ -40,7 +40,7 @@ import {
   runs,
   wrappedAs,
   writeRecord,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
@@ -58,7 +58,7 @@ export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type TickProcesses = (() => ProcessTable) & { stale: () => void };
 
 /**
- * One tick's process table (RISA-3006): READ (`ps -A`, sessions.mjs processTable) on the first
+ * One tick's process table (RISA-3006): READ (`ps -A`, sessions.ts processTable) on the first
  * call, the same table after, so a tick runs ps -A once however many steps read it, and none
  * when no step does. A failed read throws the same error on every call. `stale()`, called by a
  * step that ends or rotates a session (RISA-3046), drops the table: the next call reads it
@@ -587,7 +587,7 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
 }
 
 /**
- * The names in SESSIONS with a live start claim (sessions.mjs pendingPid) and no record among
+ * The names in SESSIONS with a live start claim (sessions.ts pendingPid) and no record among
  * RECORDED: a first session.sh still on its way to claude (RISA-1961).
  */
 function startingUnrecorded(sessions: string, recorded: Set<string>) {

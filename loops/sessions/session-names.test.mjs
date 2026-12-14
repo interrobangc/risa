@@ -85,7 +85,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"));
   copyLoops(main, {
     roots: [
-      "sessions/sessions.mjs",
+      "sessions/sessions.ts",
       "sessions/session-names.ts",
       "sessions/captain.ts",
       "config/host.ts",

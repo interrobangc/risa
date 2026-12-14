@@ -33,7 +33,7 @@
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, default .loops/.sessions of
 // the main checkout):
-//   node sessions.mjs set <name> key=value…   merge fields into the record (made
+//   node sessions.ts set <name> key=value…   merge fields into the record (made
 //                                             if missing); pid and exit are
 //                                             numbers, auto, managed,
 //                                             plain and rotating booleans; key= removes
@@ -45,27 +45,27 @@
 //                                             --release <pid> (after it) then drops
 //                                             the start claim PID holds (session.sh's
 //                                             record and release in one step)
-//   node sessions.mjs get <name> [<key>]      the record as JSON, or with KEY that
+//   node sessions.ts get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
 //                                             unset; a hotfix's `by`) (exit 1: none)
-//   node sessions.mjs list [--json]           every record, live or ended
-//   node sessions.mjs live <name>             its pid when live (exit 1 if not)
-//   node sessions.mjs mark-dead <name>        records `ended` (now) on a record with none
+//   node sessions.ts list [--json]           every record, live or ended
+//   node sessions.ts live <name>             its pid when live (exit 1 if not)
+//   node sessions.ts mark-dead <name>        records `ended` (now) on a record with none
 //                                             whose session is known dead (liveState);
 //                                             any other stays as it is (RISA-3500)
-//   node sessions.mjs ancestor [<pid>]        the ancestor claude's pid (from the
+//   node sessions.ts ancestor [<pid>]        the ancestor claude's pid (from the
 //                                             CLI's parent by default; exit 1: none)
-//   node sessions.mjs self [<name>]           the calling session: "<pid> record"
+//   node sessions.ts self [<name>]           the calling session: "<pid> record"
 //                                             when NAME's record is live, else
 //                                             "<pid> ancestor" (exit 1: neither)
-//   node sessions.mjs target <name> [--twins] the process `end <name>` ends
+//   node sessions.ts target <name> [--twins] the process `end <name>` ends
 //                                             (endTarget): "<pid> record" (then
 //                                             with --twins "<pid> twin" per twin), or
 //                                             "<pid> reopened <stale pid>" (the
 //                                             record is set to that pid first);
 //                                             exit 4: it has ended; exit 1: refused,
 //                                             saying why
-//   node sessions.mjs caller                  the live record of the calling shell's
+//   node sessions.ts caller                  the live record of the calling shell's
 //                                             ancestor claude: "<name>\t<kind>\t<pid>\t<topic>"
 //                                             (exit 1, saying why: no ancestor, or
 //                                             it has no live record); with none,
@@ -73,7 +73,7 @@
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
-//   node sessions.mjs claim <name> <pid> [--alone start|rotation]
+//   node sessions.ts claim <name> <pid> [--alone start|rotation]
 //                                             the start claim (RISA-1961): wrapper PID
 //                                             (session.sh's own) takes <name>.pending,
 //                                             before its slow steps; exit 3, naming
@@ -83,8 +83,8 @@
 //                                             with --alone also for any live session or
 //                                             rotation under way, saying which (startHolder;
 //                                             `rotation`: the rotation's own start)
-//   node sessions.mjs release <name> <pid>    drops the claim while PID holds it
-//   node sessions.mjs pending <name>          the pid of a live wrapper still starting
+//   node sessions.ts release <name> <pid>    drops the claim while PID holds it
+//   node sessions.ts pending <name>          the pid of a live wrapper still starting
 //                                             NAME (exit 1: none)
 // The claude name is basename($RISA_CLAUDE_BIN), default claude (host.ts).
 //
@@ -120,26 +120,57 @@ export const START_CONFIRM_MS = 3 * 60_000;
 export const ROTATING_GRACE_MS = 5 * 60_000;
 
 /** ps's etime ([[dd-]hh:]mm:ss) in seconds, or null when it doesn't parse. */
-export function parseEtime(/** @type {string} */ s) {
+export function parseEtime(s: string | undefined): number | null {
   const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/.exec(s ?? "");
   if (!m) return null;
   const [, d = "0", h = "0", mi, se] = m;
   return ((Number(d) * 24 + Number(h)) * 60 + Number(mi)) * 60 + Number(se);
 }
 
-/**
- * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
- *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, rotatingAt?: string, ended?: string, exit?: number,
- *   bye?: string, removing?: string, persona?: string, role?: string, session?: string, release?: string, by?: string,
- *   lander?: string, landerBack?: number, bgId?: string, plain?: boolean }} SessionRecord
- */
+export type SessionRecord = {
+  pid?: number;
+  kind?: string;
+  topic?: string;
+  started?: string;
+  command?: string;
+  model?: string;
+  remote?: string;
+  dir?: string;
+  auto?: boolean;
+  managed?: boolean;
+  rotating?: boolean;
+  rotatingAt?: string;
+  ended?: string;
+  exit?: number;
+  bye?: string;
+  removing?: string;
+  persona?: string;
+  role?: string;
+  session?: string;
+  release?: string;
+  by?: string;
+  lander?: string;
+  landerBack?: number;
+  bgId?: string;
+  plain?: boolean;
+  /** any other field a `set` wrote (key=value) */
+  [key: string]: unknown;
+};
+
+/** ps -A's rows by pid: each process's parent and command line. */
+type ProcTable = Map<number, { ppid: number; args: string }>;
+
+/** A process's start, as ps gives it. */
+type Proc = { startedMs: number };
 
 /**
- * @param {SessionRecord} record
- * @param {{ startedMs: number } | null} proc the record's pid's process, or null when there is none
- * @param {number} now
+ * PROC is the record's pid's process, or null when there is none.
  */
-export function isLive(record, proc, now = Date.now()) {
+export function isLive(
+  record: SessionRecord | null | undefined,
+  proc: Proc | null | undefined,
+  now = Date.now(),
+): boolean {
   if (!record || record.ended || !record.pid || !proc) return false;
   const started = Date.parse(record.started ?? "");
   if (Number.isNaN(started) || started > now + START_SLACK_MS) return false;
@@ -147,19 +178,14 @@ export function isLive(record, proc, now = Date.now()) {
 }
 
 /** Whether a ps command line runs NAME: as the command, or as the script of an interpreter. */
-export function runs(/** @type {string} */ args, /** @type {string} */ name) {
+export function runs(args: string, name: string): boolean {
   const words = (args ?? "").trim().split(/\s+/).slice(0, 2);
   return words.some((w) => basename(w) === name);
 }
 
-/**
- * @param {number} pid where the walk starts (not itself a candidate)
- * @param {Map<number, { ppid: number, args: string }>} table every process
- * @param {string} name
- * @returns {number | null}
- */
-export function ancestorClaude(pid, table, name) {
-  const seen = new Set();
+/** The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every process. */
+export function ancestorClaude(pid: number, table: ProcTable, name: string): number | null {
+  const seen = new Set<number>();
   let p = table.get(pid)?.ppid;
   while (p && p > 1 && !seen.has(p)) {
     seen.add(p);
@@ -172,7 +198,7 @@ export function ancestorClaude(pid, table, name) {
 }
 
 /** The session name a `session.sh <name> …` command line runs (as the command or bash's script), or null. */
-export function wrapperName(/** @type {string} */ args) {
+export function wrapperName(args: string): string | null {
   const words = (args ?? "").trim().split(/\s+/);
   const shell = /^(ba|z|da)?sh$/.test(basename(words[0] ?? ""));
   const i =
@@ -187,12 +213,9 @@ export function wrapperName(/** @type {string} */ args) {
 /**
  * The name of the session.sh nearest above PID, or null when there is none or
  * another claude comes first (PID is then a process inside some session, not its claude).
- * @param {number} pid
- * @param {Map<number, { ppid: number, args: string }>} table
- * @param {string} claude
  */
-export function wrappedAs(pid, table, claude) {
-  const seen = new Set();
+export function wrappedAs(pid: number, table: ProcTable, claude: string): string | null {
+  const seen = new Set<number>();
   let p = table.get(pid)?.ppid;
   while (p && p > 1 && !seen.has(p)) {
     seen.add(p);
@@ -226,18 +249,30 @@ export function wrappedAs(pid, table, claude) {
  * A plain session's record (session.sh --plain) names any command, not a claude: its
  * live pid is the session's under `session.sh <name>` or in the record's dir, and a
  * claude the command itself runs is never taken for the session.
- *
- * @param {string} name
- * @param {SessionRecord | null} record
- * @param {{ live: boolean, table: Map<number, { ppid: number, args: string }>, claude: string,
- *   cwdOf: (pid: number) => string | null, caller?: number | null, twins?: boolean }} facts
- * @returns {{ pid: number, how: "record" | "reopened", twins?: number[] } | { ended: true } | { refuse: string }}
  */
-export function endTarget(name, record, { live, table, claude, cwdOf, caller = null, twins = false }) {
+export function endTarget(
+  name: string,
+  record: SessionRecord | null,
+  {
+    live,
+    table,
+    claude,
+    cwdOf,
+    caller = null,
+    twins = false,
+  }: {
+    live: boolean;
+    table: ProcTable;
+    claude: string;
+    cwdOf: (pid: number) => string | null;
+    caller?: number | null;
+    twins?: boolean;
+  },
+): { pid: number; how: "record" | "reopened"; twins?: number[] } | { ended: true } | { refuse: string } {
   const dir = record?.dir;
-  const isClaude = (/** @type {number} */ pid) => runs(table.get(pid)?.args ?? "", claude);
-  const inDir = (/** @type {number} */ pid) => !!dir && cwdOf(pid) === dir;
-  const ofSession = (/** @type {number} */ pid) =>
+  const isClaude = (pid: number) => runs(table.get(pid)?.args ?? "", claude);
+  const inDir = (pid: number) => !!dir && cwdOf(pid) === dir;
+  const ofSession = (pid: number) =>
     isClaude(pid) && (pid === caller || wrappedAs(pid, table, claude) === name || inDir(pid));
   const pid = record?.pid ?? 0;
   if (record?.plain) {
@@ -258,7 +293,7 @@ export function endTarget(name, record, { live, table, claude, cwdOf, caller = n
     return {
       refuse: `${name} has more than one live claude (pids ${[...new Set([...(recordOk ? [pid] : []), ...others])].join(", ")}): refusing to guess which to end; \`risa end ${name} --twins\` ends all but the recorded one`,
     };
-  if (others.length === 1) return { pid: /** @type {number} */ (others[0]), how: "reopened" };
+  if (others.length === 1) return { pid: others[0] as number, how: "reopened" };
   if (!live) return { ended: true };
   const row = table.get(pid);
   const what = !row
@@ -273,14 +308,14 @@ export function endTarget(name, record, { live, table, claude, cwdOf, caller = n
  * The record a claude with no live record adopts (RISA-1319: a session reopened
  * by hand after its record ended, so `rotate --self` finds itself). Of the
  * records whose dir is the claude's cwd: none live of another pid, and the
- * ended or dead ones all of one kind; the latest started of those. Never a guess.
- *
- * @param {number} pid the calling claude
- * @param {{ name: string, record: SessionRecord }[]} records
- * @param {{ cwd: string | null, live: (record: SessionRecord) => boolean }} facts
- * @returns {{ name: string } | { refuse: string } | { none: true }}
+ * ended or dead ones all of one kind; the latest started of those. Never a guess. PID is the
+ * calling claude.
  */
-export function adoptRecord(pid, records, { cwd, live }) {
+export function adoptRecord(
+  pid: number,
+  records: { name: string; record: SessionRecord }[],
+  { cwd, live }: { cwd: string | null; live: (record: SessionRecord) => boolean },
+): { name: string } | { refuse: string } | { none: true } {
   if (!cwd) return { none: true };
   const here = records.filter(({ record }) => record?.dir === cwd);
   const taken = here.filter(({ record }) => record.pid !== pid && live(record));
@@ -295,7 +330,7 @@ export function adoptRecord(pid, records, { cwd, live }) {
     return {
       refuse: `${cwd} has ended session records of more than one kind (${free.map((r) => `${r.name}: ${r.record.kind || "unknown"}`).join(", ")}): refusing to guess which to adopt`,
     };
-  const at = (/** @type {SessionRecord} */ r) => {
+  const at = (r: SessionRecord) => {
     const t = Date.parse(r.started ?? "");
     return Number.isNaN(t) ? -Infinity : t;
   };
@@ -303,14 +338,11 @@ export function adoptRecord(pid, records, { cwd, live }) {
   return { name: best.name };
 }
 
-/**
- * The live claude processes working in DIR (their cwd is DIR or under it), by pid.
- * @param {string} dir a real path
- * @param {{ table: Map<number, { ppid: number, args: string }>, cwdOf: (pid: number) => string | null,
- *   claude: string }} facts
- * @returns {number[]}
- */
-export function liveIn(dir, { table, cwdOf, claude }) {
+/** The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid. */
+export function liveIn(
+  dir: string,
+  { table, cwdOf, claude }: { table: ProcTable; cwdOf: (pid: number) => string | null; claude: string },
+): number[] {
   const root = dir.replace(/\/+$/, "");
   if (!root) return [];
   return [...table.keys()].filter((pid) => {
@@ -321,8 +353,8 @@ export function liveIn(dir, { table, cwdOf, claude }) {
 }
 
 /** PID's working directory (its real path), or null when it can't be read. */
-export function cwdOf(/** @type {number} */ pid) {
-  const real = (/** @type {string} */ p) => {
+export function cwdOf(pid: number): string | null {
+  const real = (p: string) => {
     try {
       return realpathSync(p);
     } catch {
@@ -340,10 +372,10 @@ export function cwdOf(/** @type {number} */ pid) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    const line = out.split("\n").find((l) => l.startsWith("n"));
+    const line = out.split("\n").find((l: string) => l.startsWith("n"));
     return line ? real(line.slice(1)) : null;
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as { status?: number; message?: string } | undefined;
     // lsof's exit 1 is a gone process (or one it may not read): anything else is a failed read.
     if (err?.status !== 1) console.error(`sessions: reading pid ${pid}'s directory failed: ${err?.message}`);
     return null;
@@ -351,36 +383,38 @@ export function cwdOf(/** @type {number} */ pid) {
 }
 
 /** ps -A's pid, ppid and command lines. */
-export function processTable() {
+export function processTable(): ProcTable {
   const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  /** @type {Map<number, { ppid: number, args: string }>} */
-  const table = new Map();
+  const table: ProcTable = new Map();
   for (const line of out.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (m) table.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] });
+    if (m) table.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] as string });
   }
   return table;
 }
 
-/** @typedef {{ state: "running", proc: { startedMs: number } } | { state: "gone" } | { state: "unknown", cause: string }} ProcessState */
+export type ProcessState =
+  { state: "running"; proc: Proc } | { state: "gone" } | { state: "unknown"; cause: string };
 
-/** ps with ARGS, its stdout (throws as execFileSync does). @param {string[]} args */
-const runPs = (args) => execFileSync("ps", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+/** What execFileSync throws when ps fails. */
+type PsError = { status?: number; stdout?: unknown; code?: string; signal?: string };
+
+/** ps with ARGS, its stdout (throws as execFileSync does). */
+const runPs = (args: string[]): string =>
+  execFileSync("ps", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 /**
  * One `ps` row's STAT and ETIME read as a process's state (RISA-3045: processProbe and
  * processesOf share it): a zombie is `gone`; a missing stat or an unreadable etime is
  * `unknown`; else `running`, its start NOW less the elapsed time.
- * @param {string | undefined} stat @param {string | undefined} etime @param {number} now
- * @returns {ProcessState}
  */
-export function psRowState(stat, etime, now) {
+export function psRowState(stat: string | undefined, etime: string | undefined, now: number): ProcessState {
   if (!stat) return { state: "unknown", cause: "ps gave a row with no state" };
   if (stat.startsWith("Z")) return { state: "gone" };
-  const secs = parseEtime(/** @type {string} */ (etime));
+  const secs = parseEtime(etime);
   if (secs === null) return { state: "unknown", cause: `ps gave an unreadable elapsed time (${etime})` };
   return { state: "running", proc: { startedMs: now - secs * 1000 } };
 }
@@ -391,16 +425,18 @@ export function psRowState(stat, etime, now) {
  * or a zombie; `unknown` with the CAUSE when ps itself failed (not spawned, killed, timed out,
  * another exit) or its output can't be read. processOf is its running case (null otherwise).
  * PS runs ps (a test's stand-in).
- * @param {number} pid @param {number} [now] @param {(args: string[]) => string} [ps]
- * @returns {ProcessState}
  */
-export function processProbe(pid, now = Date.now(), ps = runPs) {
+export function processProbe(
+  pid: number,
+  now = Date.now(),
+  ps: (args: string[]) => string = runPs,
+): ProcessState {
   if (!pid) return { state: "gone" };
   let out;
   try {
     out = ps(["-o", "stat=", "-o", "etime=", "-p", String(pid)]).trim();
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as PsError | undefined;
     if (err?.status === 1 && !String(err.stdout ?? "").trim()) return { state: "gone" };
     const how = err?.code ?? (err?.signal ? `signal ${err.signal}` : `exit ${err?.status}`);
     return { state: "unknown", cause: `ps failed (${how})` };
@@ -411,7 +447,7 @@ export function processProbe(pid, now = Date.now(), ps = runPs) {
 }
 
 /** The process PID, with its start time, or null when it doesn't exist (or is a zombie). */
-export function processOf(/** @type {number} */ pid, now = Date.now()) {
+export function processOf(pid: number, now = Date.now()): Proc | null {
   const p = processProbe(pid, now);
   return p.state === "running" ? p.proc : null;
 }
@@ -419,24 +455,24 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
 // Claude Code's daemon (RISA-3329): headless.ts runs its other commands; the row read
 // lives here so liveState needs no import of headless.ts (which imports this file).
 
-/**
- * @typedef {{ pid?: number, id?: string, sessionId?: string, name?: string, kind?: string,
- *   startedAt?: number, status?: string | null, state?: string, cwd?: string }} AgentRow
- */
+export type AgentRow = {
+  pid?: number;
+  id?: string;
+  sessionId?: string;
+  name?: string;
+  kind?: string;
+  startedAt?: number;
+  status?: string | null;
+  state?: string;
+  cwd?: string;
+};
 
-/** @typedef {{ bgId?: string | null, sessionId?: string, name?: string }} Want */
+export type Want = { bgId?: string | null; sessionId?: string; name?: string };
 
-/**
- * The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure.
- * @param {unknown} rows
- * @param {Want} want
- * @returns {AgentRow | null}
- */
-export function rowFor(rows, { bgId, sessionId, name }) {
+/** The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure. */
+export function rowFor(rows: unknown, { bgId, sessionId, name }: Want): AgentRow | null {
   if (!Array.isArray(rows)) return null;
-  const bg = /** @type {AgentRow[]} */ (rows).filter(
-    (r) => r && typeof r === "object" && r.kind === "background",
-  );
+  const bg = (rows as AgentRow[]).filter((r) => r && typeof r === "object" && r.kind === "background");
   if (bgId) {
     const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
     if (byBg) return byBg;
@@ -449,17 +485,15 @@ export function rowFor(rows, { bgId, sessionId, name }) {
   return null;
 }
 
-/**
- * Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure.
- * @param {Record<string, any> | null | undefined} record
- */
-export const isHeadless = (record) => record?.headless === true || record?.headless === "true";
+/** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */
+export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
+  record?.headless === true || record?.headless === "true";
 
 /** Claude Code's default config folder. */
 export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
 
 /** The host layer's choice for a recorded config folder: the default unsets the variable. */
-export const choiceOf = (/** @type {string | undefined} */ dir) =>
+export const choiceOf = (dir: string | undefined) =>
   !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
 
 /**
@@ -472,21 +506,24 @@ export const choiceOf = (/** @type {string | undefined} */ dir) =>
  * agentsCached, whose one call per config folder serves a whole pass over the records.
  * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
  * (RISA-3341).
- * @param {Record<string, any> | null | undefined} record
- * @param {{ rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown, since?: number }} [deps]
- * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
  */
-export function daemonPid(record, { rows = agentsCached, since } = {}) {
+export function daemonPid(
+  record: Record<string, any> | null | undefined,
+  {
+    rows = agentsCached,
+    since,
+  }: { rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown; since?: number } = {},
+): DaemonState {
   if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
   let list;
   try {
     list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since, passOf.get(record));
   } catch (e) {
-    return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
+    return { state: "unknown", cause: `claude agents failed: ${(e as Error)?.message ?? e}` };
   }
   const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
-  return row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0
-    ? { state: "live", pid: /** @type {number} */ (row.pid) }
+  return row && Number.isInteger(row.pid) && (row.pid as number) > 0
+    ? { state: "live", pid: row.pid as number }
     : { state: "gone" };
 }
 
@@ -494,31 +531,26 @@ export function daemonPid(record, { rows = agentsCached, since } = {}) {
 const ROWS_TTL_MS = 2000;
 /** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
 const PASS_TTL_MS = 60_000;
-/** @type {Map<string, { at: number, rows?: unknown, error?: unknown }>} */
-const rowsRead = new Map();
-/** When readRecords read each record it gave: the start of that record's pass. @type {WeakMap<object, number>} */
-const passOf = new WeakMap();
+const rowsRead = new Map<string, { at: number; rows?: unknown; error?: unknown }>();
+/** When readRecords read each record it gave: the start of that record's pass. */
+const passOf = new WeakMap<object, number>();
 
 /**
  * The SINCE that a read deciding RECORD has no row must meet (RISA-3341, RISA-3500): its pass's
  * start, so one read made after the records were read serves every dead one of them; now for a
  * record read alone.
- * @param {object | null | undefined} record
  */
-export const freshSince = (record) => (record && passOf.get(record)) ?? Date.now();
+export const freshSince = (record: object | null | undefined): number =>
+  (record && passOf.get(record)) ?? Date.now();
 
 /**
  * agentsStrict with pidless every row whose pid was gone when the read returned, its result (rows
  * or failure) kept per config folder: ROWS_TTL_MS, or PASS_TTL_MS for a record of the pass it was
  * made in (PASS, its start). A read made before SINCE is not used.
  */
-function agentsCached(
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number | undefined} */ since,
-  /** @type {number | undefined} */ pass,
-) {
+function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
-  let hit = rowsRead.get(key);
+  let hit: { at: number; rows?: unknown; error?: unknown } | undefined = rowsRead.get(key);
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
   if (!hit || Date.now() - hit.at > ttl || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now() };
@@ -536,17 +568,18 @@ function agentsCached(
 /**
  * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
  * record of the pass ask again, while a pid that goes after the read still does. As given when ps fails.
- * @param {unknown} rows
  */
-function runningRows(rows) {
+function runningRows(rows: unknown): unknown {
   if (!Array.isArray(rows)) return rows;
-  const procs = processesOf(rows.map((r) => r?.pid));
+  const procs = processesOf(rows.map((r: AgentRow | null | undefined) => r?.pid as number));
   if (!procs) return rows;
-  return rows.map((r) => (r?.pid && !procs.has(r.pid) ? { ...r, pid: undefined } : r));
+  return rows.map((r: AgentRow | null | undefined) =>
+    r?.pid && !procs.has(r.pid) ? { ...r, pid: undefined } : r,
+  );
 }
 
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
-function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
+function agentsStrict(env: NodeJS.ProcessEnv): unknown {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
@@ -558,15 +591,25 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
     throw new Error(
       `${r.stderr ?? ""}`
         .split("\n")
-        .find((l) => l.trim())
+        .find((l: string) => l.trim())
         ?.trim() || `exit ${r.status}`,
     );
   return JSON.parse(r.stdout);
 }
 
-/**
- * @typedef {{ state: "live", pid: number, startedMs: number } | { state: "dead" } | { state: "unknown", cause: string }} LiveState
- */
+export type LiveState =
+  { state: "live"; pid: number; startedMs: number } | { state: "dead" } | { state: "unknown"; cause: string };
+
+/** The daemon's answer for a record: the pid it runs it under, none, or a failed read. */
+type DaemonState = { state: "live"; pid: number } | { state: "gone" } | { state: "unknown"; cause: string };
+
+/** liveState's options: NOW, STARTLESS, and PROBE and DAEMON standing in for ps and the daemon (tests). */
+type LiveOpts = {
+  now?: number;
+  startless?: boolean;
+  probe?: (pid: number, now: number) => ProcessState;
+  daemon?: (record: any, opts?: { since?: number }) => DaemonState;
+};
 
 /**
  * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
@@ -585,15 +628,11 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
  * records makes one call, not one each (RISA-3500). A ps or daemon call that fails is `unknown` with
  * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
  * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
- * @param {SessionRecord | null | undefined} record
- * @param {{ now?: number, startless?: boolean, probe?: (pid: number, now: number) => ProcessState,
- *   daemon?: (record: any, opts?: { since?: number }) => { state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string } }} [opts]
- * @returns {LiveState}
  */
 export function liveState(
-  record,
-  { now = Date.now(), startless = false, probe = processProbe, daemon } = {},
-) {
+  record: SessionRecord | null | undefined,
+  { now = Date.now(), startless = false, probe = processProbe, daemon }: LiveOpts = {},
+): LiveState {
   if (!record || record.ended || !record.pid) return { state: "dead" };
   const p = probe(record.pid, now);
   if (p.state === "unknown") return p;
@@ -629,9 +668,9 @@ export function liveState(
 /**
  * liveState as a yes or no for a reader that shows or counts sessions: `unknown` reads as
  * live (a failed read is never taken for a dead session).
- * @param {SessionRecord | null | undefined} record @param {Parameters<typeof liveState>[1]} [opts]
  */
-export const recordLive = (record, opts) => liveState(record, opts).state !== "dead";
+export const recordLive = (record: SessionRecord | null | undefined, opts?: LiveOpts): boolean =>
+  liveState(record, opts).state !== "dead";
 
 /** The highest pid the platform gives (macOS's PID_MAX, Linux's PID_MAX_LIMIT); else none. */
 export const platformMaxPid = (platform = process.platform) =>
@@ -646,20 +685,21 @@ export const platformMaxPid = (platform = process.platform) =>
  * MAXPID, the platform's highest, is dropped before the call: it can't be live here, and
  * macOS's ps, given one, prints no rows and exits 1, every pid in the batch read as gone
  * (RISA-3093).
- * @param {number[]} pids @param {number} [now] @param {(args: string[]) => string} [ps]
- * @param {number} [maxPid]
- * @returns {Map<number, { startedMs: number }> | null}
  */
-export function processesOf(pids, now = Date.now(), ps = runPs, maxPid = platformMaxPid()) {
+export function processesOf(
+  pids: number[],
+  now = Date.now(),
+  ps: (args: string[]) => string = runPs,
+  maxPid = platformMaxPid(),
+): Map<number, Proc> | null {
   const list = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 0 && p <= maxPid))];
-  /** @type {Map<number, { startedMs: number }>} */
-  const found = new Map();
+  const found = new Map<number, Proc>();
   if (!list.length) return found;
   let out;
   try {
     out = ps(["-o", "pid=", "-o", "stat=", "-o", "etime=", "-p", list.join(",")]);
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as PsError | undefined;
     if (err?.status !== 1) return null;
     out = String(err.stdout ?? "");
   }
@@ -676,15 +716,20 @@ export function processesOf(pids, now = Date.now(), ps = runPs, maxPid = platfor
 /**
  * A lookup of PIDS's processes: processesOf's one ps call, else, when it fails, PROBE
  * (processOf) on each pid asked, WARN told once (a fallback leaves a trace).
- * @param {number[]} pids @param {number} [now]
- * @param {{ batch?: typeof processesOf, probe?: typeof processOf, warn?: (line: string) => void }} [deps]
- * @returns {(pid: number) => { startedMs: number } | null}
  */
 export function processLookup(
-  pids,
+  pids: number[],
   now = Date.now(),
-  { batch = processesOf, probe = processOf, warn = (l) => console.error(l) } = {},
-) {
+  {
+    batch = processesOf,
+    probe = processOf,
+    warn = (l) => console.error(l),
+  }: {
+    batch?: (pids: number[], now: number) => Map<number, Proc> | null;
+    probe?: (pid: number, now: number) => Proc | null;
+    warn?: (line: string) => void;
+  } = {},
+): (pid: number) => Proc | null {
   const procs = batch(pids, now);
   if (procs) return (pid) => procs.get(Number(pid)) ?? null;
   warn(`sessions: one ps for ${pids.length} pids failed: each probed alone`);
@@ -697,15 +742,19 @@ export function processLookup(
  * them (a moved headless session's daemon pid) is probed alone. When the one `ps` fails each
  * pid asked is probed alone, said once on stderr, so a read that fails stays `unknown`. PS
  * stands in for ps (tests).
- * @param {readonly { record: any }[]} records @param {number} [now]
- * @param {{ ps?: (args: string[]) => string, warn?: (line: string) => void }} [deps]
- * @returns {(pid: number, at: number) => ProcessState}
  */
-export function passProbe(records, now = Date.now(), { ps, warn = (line) => console.error(line) } = {}) {
+export function passProbe(
+  records: readonly { record: any }[],
+  now = Date.now(),
+  {
+    ps,
+    warn = (line) => console.error(line),
+  }: { ps?: (args: string[]) => string; warn?: (line: string) => void } = {},
+): (pid: number, at: number) => ProcessState {
   const pids = new Set(
     records.filter(({ record }) => record?.pid && !record.ended).map(({ record }) => Number(record.pid)),
   );
-  const alone = (/** @type {number} */ pid, /** @type {number} */ at) => processProbe(pid, at, ps);
+  const alone = (pid: number, at: number) => processProbe(pid, at, ps);
   const procs = processesOf([...pids], now, ps);
   if (!procs) {
     warn(`sessions: one ps for ${pids.size} pids failed: each probed alone`);
@@ -722,9 +771,9 @@ export function passProbe(records, now = Date.now(), { ps, warn = (line) => cons
 export const claudeName = () => hostClaudeName();
 
 /** The records' folder of the checkout whose main worktree is MAIN. */
-export const sessionsDirOf = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
+export const sessionsDirOf = (main: string): string => join(main, ".loops", ".sessions");
 
-export const defaultDir = () => {
+export const defaultDir = (): string => {
   if (process.env.RISA_SESSIONS_DIR) return process.env.RISA_SESSIONS_DIR;
   if (process.env.RISA_MAIN) return sessionsDirOf(process.env.RISA_MAIN);
   const here = dirname(fileURLToPath(import.meta.url));
@@ -738,8 +787,8 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** The rule a record's name follows, in words (isSessionName). */
 export const SESSION_NAME_RULE = "a letter or digit, then letters, digits, '.', '_' or '-'";
 /** Whether NAME can name a record (NAME's rule). */
-export const isSessionName = (/** @type {unknown} */ name) => typeof name === "string" && NAME.test(name);
-const fileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
+export const isSessionName = (name: unknown): name is string => typeof name === "string" && NAME.test(name);
+const fileOf = (dir: string, name: string) => {
   if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.json`);
 };
@@ -747,21 +796,20 @@ const fileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
 /**
  * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
  * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.
- * @returns {SessionRecord | null}
  */
-export function readRecordStrict(/** @type {string} */ dir, /** @type {string} */ name) {
+export function readRecordStrict(dir: string, name: string): SessionRecord | null {
   const f = fileOf(dir, name);
   if (!existsSync(f)) return null;
   return JSON.parse(readFileSync(f, "utf8"));
 }
 
-/** readRecordStrict with an unreadable record read as null; a bad NAME still throws. @returns {SessionRecord | null} */
-export function readRecord(/** @type {string} */ dir, /** @type {string} */ name) {
+/** readRecordStrict with an unreadable record read as null; a bad NAME still throws. */
+export function readRecord(dir: string, name: string): SessionRecord | null {
   fileOf(dir, name);
   try {
     return readRecordStrict(dir, name);
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code !== "ENOENT") console.error(`sessions: reading ${name}'s record failed: ${err?.message}`);
     return null;
   }
@@ -774,18 +822,18 @@ export function readRecord(/** @type {string} */ dir, /** @type {string} */ name
  * the record alone shows no session: the claim is what tells the opener, its tab retry and the
  * keep-alive that one is starting, and a second wrapper for the name exits on it.
  */
-const pendingFileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
+const pendingFileOf = (dir: string, name: string) => {
   if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.pending`);
 };
 
-/** NAME's claim as written, or null. @returns {{ pid: number, started: string } | null} */
-export function readPending(/** @type {string} */ dir, /** @type {string} */ name) {
+/** NAME's claim as written, or null. */
+export function readPending(dir: string, name: string): { pid: number; started: string } | null {
   try {
     const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
     return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code !== "ENOENT")
       console.error(`sessions: reading ${name}'s start claim failed: ${err?.message}`);
     return null;
@@ -794,11 +842,11 @@ export function readPending(/** @type {string} */ dir, /** @type {string} */ nam
 
 /** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
 export function pendingPid(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  procOf = processOf,
+  dir: string,
+  name: string,
+  procOf: (pid: number, now: number) => Proc | null = processOf,
   now = Date.now(),
-) {
+): number | null {
   const c = readPending(dir, name);
   return c && isLive({ pid: c.pid, started: c.started }, procOf(c.pid, now), now) ? c.pid : null;
 }
@@ -808,11 +856,11 @@ export function pendingPid(
  * else the file's mtime (a marking from before writeRecord stamped it); neither read: just now.
  */
 export function rotatingNow(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {SessionRecord | null | undefined} */ record,
+  dir: string,
+  name: string,
+  record: SessionRecord | null | undefined,
   now = Date.now(),
-) {
+): boolean {
   if (!record?.rotating) return false;
   let at = Date.parse(record.rotatingAt ?? "");
   if (Number.isNaN(at))
@@ -825,20 +873,19 @@ export function rotatingNow(
 }
 
 /** Which session RECORD names, the same one across a daemon restart (which changes its pid). */
-export const sessionIdOf = (/** @type {Record<string, any> | null | undefined} */ record) =>
+export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
   String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
 
 /**
  * What holds NAME now, in words, so that a start of it must start nothing (RISA-3511), or null:
  * a rotation under way (rotatingNow; not asked for the ROTATION's own start), a live session
  * (one that can't be read counts as live), or a wrapper other than PID still starting one.
- * @returns {string | null}
  */
 export function startHolder(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {{ rotation?: boolean, pid?: number }} */ { rotation = false, pid } = {},
-) {
+  dir: string,
+  name: string,
+  { rotation = false, pid }: { rotation?: boolean; pid?: number } = {},
+): string | null {
   const record = readRecord(dir, name);
   if (!rotation && rotatingNow(dir, name, record))
     return `${name} is being rotated (${record?.rotatingAt ? `since ${record.rotatingAt}, ` : ""}session ${sessionIdOf(record)}): its fresh session takes over`;
@@ -856,17 +903,16 @@ export function startHolder(
  * `why`), whenever it started: `rotation` is the rotation's own start, `start` any other.
  * BEGUN (RISA-1973) is PID's begin in ms as the wrapper read it itself (session.sh's start_t0),
  * used in place of ps's second-precision start when given.
- * @returns {{ ok: true } | { held: number, why?: string }}
  */
 export function claimPending(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {number} */ pid,
-  procOf = processOf,
+  dir: string,
+  name: string,
+  pid: number,
+  procOf: (pid: number, now: number) => Proc | null = processOf,
   now = Date.now(),
-  /** @type {"start" | "rotation" | undefined} */ alone = undefined,
-  /** @type {number | undefined} */ begun = undefined,
-) {
+  alone: "start" | "rotation" | undefined = undefined,
+  begun: number | undefined = undefined,
+): { ok: true } | { held: number; why?: string } {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
@@ -906,7 +952,7 @@ export function claimPending(
  * it; a fresh guard taken aside by mistake (another wrapper dropped the dead one and took a new
  * one in between) is linked back.
  */
-function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text, /** @type {number} */ pid) {
+function dropStaleGuard(guard: string, text: string, pid: number): void {
   const aside = `${guard}.${pid}.stale`;
   try {
     renameSync(guard, aside);
@@ -927,7 +973,7 @@ function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text,
  * Creates FILE holding BODY whole, or throws EEXIST when it exists: written to a temp file and
  * linked into place, so a reader never sees it empty and takes it for a dead claim.
  */
-function createWhole(/** @type {string} */ file, /** @type {string} */ body, /** @type {number} */ pid) {
+function createWhole(file: string, body: string, pid: number): void {
   const tmp = `${file}.${pid}.new`;
   writeFileSync(tmp, body);
   try {
@@ -940,16 +986,15 @@ function createWhole(/** @type {string} */ file, /** @type {string} */ body, /**
 /**
  * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
  * wrapper's.
- * @returns {{ ok: true } | { held: number }}
  */
 function takeClaim(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {number} */ pid,
-  /** @type {number} */ startedMs,
-  /** @type {typeof processOf} */ procOf,
-  /** @type {number} */ now,
-) {
+  dir: string,
+  name: string,
+  pid: number,
+  startedMs: number,
+  procOf: (pid: number, now: number) => Proc | null,
+  now: number,
+): { ok: true } | { held: number } {
   const f = pendingFileOf(dir, name);
   const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
   // A dead claim is replaced only under a guard (`<name>.pending.takeover`, made atomically):
@@ -961,7 +1006,7 @@ function takeClaim(
       createWhole(f, body, pid);
       return { ok: true };
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     const other = pendingPid(dir, name, procOf, now);
     if (other === pid) return { ok: true };
@@ -971,7 +1016,7 @@ function takeClaim(
       createWhole(guard, body, pid);
       guarded = true;
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     if (guarded) {
       try {
@@ -986,7 +1031,7 @@ function takeClaim(
       }
     }
     // Another wrapper holds the guard: wait for its claim. A guard whose holder is gone is dropped.
-    let holder = null;
+    let holder: { pid: number; started: string } | null = null;
     let text = "";
     try {
       text = readFileSync(guard, "utf8");
@@ -1004,17 +1049,13 @@ function takeClaim(
 }
 
 /** Drops NAME's claim while PID holds it; true when it did. */
-export function releasePending(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {number} */ pid,
-) {
+export function releasePending(dir: string, name: string, pid: number): boolean {
   if (readPending(dir, name)?.pid !== pid) return false;
   try {
     unlinkSync(pendingFileOf(dir, name));
     return true;
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code !== "ENOENT")
       console.error(`sessions: dropping ${name}'s start claim failed: ${err?.message}`);
     return false;
@@ -1022,22 +1063,21 @@ export function releasePending(
 }
 
 /** Every record in DIR, by name: one pass, whose records share one daemon read (freshSince). */
-export function readRecords(/** @type {string} */ dir) {
+export function readRecords(dir: string): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
-  const found = readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
+  const found: { name: string; record: SessionRecord }[] = readdirSync(dir)
+    .filter((f: string) => f.endsWith(".json"))
     .sort()
-    .map((f) => ({ name: f.slice(0, -5), record: readRecord(dir, f.slice(0, -5)) }))
-    .filter((r) => r.record !== null);
+    .map((f: string) => ({ name: f.slice(0, -5), record: readRecord(dir, f.slice(0, -5)) }))
+    .filter((r: { name: string; record: SessionRecord | null }) => r.record !== null);
   const at = Date.now();
   for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
   return found;
 }
 
 /** The fields a set's key=value words give (pid, exit: numbers; auto, managed, plain, rotating: booleans; key=: removed). */
-export function parseFields(/** @type {string[]} */ words) {
-  /** @type {Record<string, unknown>} */
-  const fields = {};
+export function parseFields(words: string[]): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
   for (const w of words) {
     const i = w.indexOf("=");
     if (i < 1) throw new Error(`set: key=value, not ${w}`);
@@ -1053,8 +1093,8 @@ export function parseFields(/** @type {string[]} */ words) {
 }
 
 /** P's real path, through its nearest existing ancestor when P doesn't exist yet. */
-const realish = (/** @type {string} */ p) => {
-  const rest = [];
+const realish = (p: string): string => {
+  const rest: string[] = [];
   let cur = resolve(p);
   while (!existsSync(cur)) {
     const up = dirname(cur);
@@ -1072,16 +1112,16 @@ const realish = (/** @type {string} */ p) => {
  * session.sh moves its TMPDIR (RISA-2522), else the OS temp dir.
  */
 export function liveDirRefusal(
-  /** @type {string} */ dir,
-  env = process.env,
-  tmp = env.RISA_TEST_TEMP || tmpdir(),
-) {
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  tmp: string = env.RISA_TEST_TEMP || tmpdir(),
+): string | null {
   if (!env.VITEST) return null;
   const real = realish(dir);
   if (!real.endsWith(`${sep}.loops${sep}.sessions`)) return null;
   const t = realish(tmp);
   if (real.startsWith(t.endsWith(sep) ? t : t + sep)) return null;
-  return `sessions.mjs: refusing to write session records into ${real} under Vitest: a test names a records' folder in a temp dir (B-871)`;
+  return `sessions.ts: refusing to write session records into ${real} under Vitest: a test names a records' folder in a temp dir (B-871)`;
 }
 
 /**
@@ -1091,17 +1131,17 @@ export function liveDirRefusal(
  * written and it returns null (the record belongs to a newer session).
  */
 export function writeRecord(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {Record<string, unknown>} */ fields,
-  /** @type {{ ifPid?: number }} */ { ifPid } = {},
-) {
+  dir: string,
+  name: string,
+  fields: Record<string, unknown>,
+  { ifPid }: { ifPid?: number } = {},
+): Record<string, unknown> | null {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
   const current = readRecord(dir, name);
   if (ifPid !== undefined && current?.pid !== ifPid) return null;
-  const next = { ...(current ?? {}), ...fields };
+  const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields) next.rotatingAt = fields.rotating ? new Date().toISOString() : undefined;
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
@@ -1113,26 +1153,26 @@ export function writeRecord(
 
 if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2);
-  const fail = (/** @type {string} */ msg, code = 1) => {
+  const fail: (msg: string, code?: number) => never = ((msg: string, code = 1) => {
     if (msg) console.error(msg);
     process.exit(code);
-  };
+  }) as (msg: string, code?: number) => never;
   try {
     const dir = defaultDir();
     // The record with the pid and start liveState found: a headless session the daemon moved
     // runs under its row's pid, never the record's stale one (rotate kills what this prints).
-    const liveRecord = (/** @type {string} */ name) => {
+    const liveRecord = (name: string) => {
       const r = readRecord(dir, name);
       const s = liveState(r);
       return r && s.state === "live"
         ? { ...r, pid: s.pid, started: new Date(s.startedMs).toISOString() }
         : null;
     };
-    const ancestor = (/** @type {number} */ from) => ancestorClaude(from, processTable(), claudeName());
+    const ancestor = (from: number) => ancestorClaude(from, processTable(), claudeName());
     switch (cmd) {
       case "set": {
         const [name, ...rest] = args;
-        if (!name) fail("usage: sessions.mjs set <name> [--if-pid <pid>] [--release <pid>] key=value…", 2);
+        if (!name) fail("usage: sessions.ts set <name> [--if-pid <pid>] [--release <pid>] key=value…", 2);
         let ifPid;
         if (rest[0] === "--if-pid") {
           ifPid = Number(rest[1]);
@@ -1165,7 +1205,7 @@ if (isMain(import.meta.url)) {
       case "get": {
         const r = args[0] ? readRecord(dir, args[0]) : null;
         if (!r) fail("");
-        if (args[1]) console.log(String(/** @type {Record<string, unknown>} */ (r)[args[1]] ?? ""));
+        if (args[1]) console.log(String((r as Record<string, unknown>)[args[1]] ?? ""));
         else console.log(JSON.stringify(r));
         break;
       }
@@ -1213,12 +1253,12 @@ if (isMain(import.meta.url)) {
         const name = args[0];
         const twins = args[1] === "--twins";
         if (!name || name.startsWith("-") || args.length > (twins ? 2 : 1))
-          fail("usage: sessions.mjs target <name> [--twins]", 2);
-        const r = readRecord(dir, /** @type {string} */ (name));
+          fail("usage: sessions.ts target <name> [--twins]", 2);
+        const r = readRecord(dir, name as string);
         if (!r) fail(`end: no session record ${name}`);
         const live = !!r && isLive(r, processOf(r.pid ?? 0));
         const table = processTable();
-        const t = endTarget(/** @type {string} */ (name), r, {
+        const t = endTarget(name as string, r, {
           live,
           table,
           claude: claudeName(),
@@ -1237,7 +1277,7 @@ if (isMain(import.meta.url)) {
           const started = new Date(proc ? proc.startedMs : Date.now())
             .toISOString()
             .replace(/\.\d{3}Z$/, "Z");
-          writeRecord(dir, /** @type {string} */ (name), {
+          writeRecord(dir, name as string, {
             pid: t.pid,
             started,
             ended: undefined,
@@ -1253,12 +1293,12 @@ if (isMain(import.meta.url)) {
         const p = ancestor(process.pid);
         if (!p) fail("this shell isn't under a claude process");
         const proc = processOf(p ?? 0);
-        const records = /** @type {{ name: string, record: SessionRecord }[]} */ (readRecords(dir));
+        const records = readRecords(dir);
         let hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
         if (!hit) {
           // A session reopened by hand after its record ended: adopt that record.
-          const a = adoptRecord(/** @type {number} */ (p), records, {
-            cwd: cwdOf(/** @type {number} */ (p)),
+          const a = adoptRecord(p as number, records, {
+            cwd: cwdOf(p as number),
             live: (r) => isLive(r, processOf(r.pid ?? 0)),
           });
           if ("refuse" in a) fail(`its claude (pid ${p}) has no live session record; ${a.refuse}`);
@@ -1275,7 +1315,7 @@ if (isMain(import.meta.url)) {
               removing: undefined,
             });
             console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
-            hit = { name: a.name, record: /** @type {SessionRecord} */ (record) };
+            hit = { name: a.name, record: record as SessionRecord };
           }
         }
         if (!hit) fail(`its claude (pid ${p}) has no live session record`);
@@ -1286,10 +1326,10 @@ if (isMain(import.meta.url)) {
       case "release": {
         const [name, p, ...flags] = args;
         const pid = Number(p);
-        if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.mjs ${cmd} <name> <pid>`, 2);
-        /** @type {string | undefined} */ let alone;
-        /** @type {number | undefined} */ let begun;
-        const claimUsage = "usage: sessions.mjs claim <name> <pid> [--alone start|rotation] [--begun <ms>]";
+        if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.ts ${cmd} <name> <pid>`, 2);
+        let alone: "start" | "rotation" | undefined;
+        let begun: number | undefined;
+        const claimUsage = "usage: sessions.ts claim <name> <pid> [--alone start|rotation] [--begun <ms>]";
         for (let i = 0; i < flags.length; i += 2) {
           const [flag, value] = [flags[i], flags[i + 1]];
           if (flag === "--alone" && (value === "start" || value === "rotation")) alone = value;
@@ -1298,15 +1338,7 @@ if (isMain(import.meta.url)) {
         }
         if (cmd === "release") releasePending(dir, name, pid);
         else {
-          const c = claimPending(
-            dir,
-            name,
-            pid,
-            processOf,
-            Date.now(),
-            /** @type {"start" | "rotation" | undefined} */ (alone),
-            begun,
-          );
+          const c = claimPending(dir, name, pid, processOf, Date.now(), alone, begun);
           if ("held" in c)
             fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);
         }
@@ -1319,7 +1351,7 @@ if (isMain(import.meta.url)) {
         break;
       }
       default:
-        fail("usage: sessions.mjs set|get|list|live|ancestor|self|target|caller|claim|release|pending …", 2);
+        fail("usage: sessions.ts set|get|list|live|ancestor|self|target|caller|claim|release|pending …", 2);
     }
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));

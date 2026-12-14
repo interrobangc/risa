@@ -74,8 +74,8 @@ import {
   readRecords,
   recordLive,
   runs,
-} from "./sessions.mjs";
-import type { SessionRecord } from "./sessions.mjs";
+} from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
@@ -84,7 +84,7 @@ export const DEFAULT_REQUEST_MODEL = "opus";
 export const DEFAULT_TASK_MODEL = "sonnet";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = ["researcher", "task"] as const;
-/** How long an opened request's session has to be confirmed started, from its openingAt (sessions.mjs's). */
+/** How long an opened request's session has to be confirmed started, from its openingAt (sessions.ts's). */
 export { START_CONFIRM_MS };
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
@@ -824,7 +824,7 @@ export const CONFIRM_LIVED_MS = 60_000;
 export const WATCH_LATE_MS = 15 * 60_000;
 
 export type WatchRecord = { name: string; record: SessionRecord; live: boolean };
-/** A start claim as written (sessions.mjs readPending), live while its wrapper is. */
+/** A start claim as written (sessions.ts readPending), live while its wrapper is. */
 export type WatchClaim = { name: string; pid: number; started: string; live: boolean };
 export type WatchDecision = {
   action: "confirm" | "wait" | "retry" | "fail";
@@ -961,7 +961,7 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
  * its session's record started at or after its doneAt and live, or ended with
  * exit 0, confirms it; such a record that ended otherwise fails it.
  * @param record the session's record
- * @param live whether that record is live (sessions.mjs recordLive)
+ * @param live whether that record is live (sessions.ts recordLive)
  */
 export function waitOutcome(
   r: SessionRequest,

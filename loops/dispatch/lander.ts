@@ -49,7 +49,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";

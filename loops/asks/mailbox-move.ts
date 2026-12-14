@@ -31,7 +31,7 @@ import {
 } from "./message-pickup.mjs";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
 import { releaseOf } from "../sessions/release-cycle.ts";
-import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
+import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.ts";
 

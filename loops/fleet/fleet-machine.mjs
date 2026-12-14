@@ -37,7 +37,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
-import { processProbe, readRecords, recordLive } from "../sessions/sessions.mjs";
+import { processProbe, readRecords, recordLive } from "../sessions/sessions.ts";
 
 /** The record's format version. */
 export const MACHINE_V = 1;
@@ -271,14 +271,14 @@ export function machinesNow({ store, now, hub, env, log }) {
 /**
  * The running orchestrator lanes on this machine: managed `prd` session records with a
  * live pid, over every repo the machine config lists (each one's `.loops/.sessions`); a headless
- * session the daemon moved counts (sessions.mjs recordLive, RISA-3355). PROC stands in for ps (tests).
+ * session the daemon moved counts (sessions.ts recordLive, RISA-3355). PROC stands in for ps (tests).
  * @param {import("../config/machine.ts").Machine | null} machine
  * @param {{ records?: (dir: string) => { name: string, record: any }[],
  *   proc?: (pid: number) => { startedMs: number } | null, now?: number }} [probes]
  * @returns {number}
  */
 export function runningLanes(machine, { records = readRecords, proc, now = Date.now() } = {}) {
-  /** @type {(pid: number, at: number) => import("../sessions/sessions.mjs").ProcessState} */
+  /** @type {(pid: number, at: number) => import("../sessions/sessions.ts").ProcessState} */
   const probe = proc
     ? (pid) => {
         const p = proc(pid);

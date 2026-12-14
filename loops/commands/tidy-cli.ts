@@ -28,7 +28,7 @@
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
+// each process's cwd (sessions.ts liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
 // .loops/.asks) is sorted by clearableAsks, which reads no hub. The release folders
@@ -68,7 +68,7 @@ import {
   readRecords,
   recordLive,
   writeRecord,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
@@ -1357,7 +1357,7 @@ export function act(
 }
 
 /**
- * Sets `ended` on a dead headless record's file (sessions.mjs writeRecord), only while its pid is
+ * Sets `ended` on a dead headless record's file (sessions.ts writeRecord), only while its pid is
  * the finding's and a second liveState, made now, still finds it dead: a session the daemon
  * resumed since the read stays open, and one that took the name again keeps its record.
  */

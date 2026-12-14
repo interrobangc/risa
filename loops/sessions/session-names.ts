@@ -37,7 +37,7 @@ import {
   shortLabel,
 } from "../prompts/flavor.ts";
 import type { Persona } from "../prompts/flavor.ts";
-import { defaultDir, readRecord } from "./sessions.mjs";
+import { defaultDir, readRecord } from "./sessions.ts";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
 const isMainBacklog = (name: string, kind: string) => name === CAPTAIN_SESSION && kind === "backlog";

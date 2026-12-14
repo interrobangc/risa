@@ -28,7 +28,7 @@ import { relink } from "./link-check.ts";
 import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, writeRecord } from "../sessions/sessions.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const RISA = join(HERE, "bin", "risa");

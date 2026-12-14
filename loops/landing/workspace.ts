@@ -53,7 +53,7 @@ import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../con
 import { servicesHere } from "../config/service-cli.ts";
 import { servicesPath } from "../config/service-config.ts";
 import { stateOf } from "../config/service-state.ts";
-import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.mjs";
+import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
   autostartState,

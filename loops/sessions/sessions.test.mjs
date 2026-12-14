@@ -1,4 +1,4 @@
-// Session records (sessions.mjs), the wrapper that writes them (session.sh) and
+// Session records (sessions.ts), the wrapper that writes them (session.sh) and
 // `pnpm prd end` (end-session.sh), against a throwaway repo with these scripts
 // copied in and a stub claude (RISA_CLAUDE_BIN). The stub is named
 // claude-stub, never claude, so no walk up from a test can find the real
@@ -42,7 +42,7 @@ import {
   wrappedAs,
   wrapperName,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
@@ -206,7 +206,7 @@ describe("the pure part", () => {
       [200, { ppid: 100, args: "/usr/local/bin/claude --continue" }],
       [300, { ppid: 200, args: "/bin/zsh -c pnpm prd end" }],
       [400, { ppid: 300, args: "bash loops/end-session.sh" }],
-      [500, { ppid: 400, args: "node sessions.mjs self" }],
+      [500, { ppid: 400, args: "node sessions.ts self" }],
     ]);
     expect(ancestorClaude(500, table, "claude")).toBe(200);
     // The starting process itself isn't a candidate; nothing above 200 runs claude.
@@ -266,7 +266,7 @@ describe("the pure part", () => {
   it("set --if-pid exits 3 and leaves the record on a stale pid, and writes on the matching one", () => {
     const dir = testTempDir("sessions-unit-");
     const node = (...a) =>
-      runShort("node", [join(HERE, "sessions.mjs"), "set", ...a], {
+      runShort("node", [join(HERE, "sessions.ts"), "set", ...a], {
         encoding: "utf8",
         env: { ...process.env, RISA_SESSIONS_DIR: dir },
       });
@@ -484,7 +484,7 @@ beforeAll(() => {
   copyLoops(main, {
     roots: [
       "commands/cli.ts",
-      "sessions/sessions.mjs",
+      "sessions/sessions.ts",
       "asks/message-pickup.mjs",
       "sessions/session-names.ts",
       "sessions/captain.ts",
@@ -585,7 +585,7 @@ async function setup({ onTestFinished }) {
     RISA_SESSIONS_DIR: "",
     RISA_END_WAIT: "",
     STUB_STATE: state,
-    SESSIONS_MJS: scripts("sessions/sessions.mjs"),
+    SESSIONS_MJS: scripts("sessions/sessions.ts"),
     FRONT: scripts("commands/cli.ts"),
     NODE: process.execPath,
   };
@@ -909,7 +909,7 @@ describe.concurrent("liveness", () => {
     const { sessions, state, scripts, stubPid, start } = await setup(context);
     const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
-    const node = (args) => start("node", [scripts("sessions/sessions.mjs"), ...args]).done;
+    const node = (args) => start("node", [scripts("sessions/sessions.ts"), ...args]).done;
     expect((await node(["live", "prd-t"])).stdout.trim()).toBe(String(stubPid()));
     process.kill(stubPid(), "SIGTERM");
     await s.done;
@@ -982,7 +982,7 @@ describe.concurrent("liveness", () => {
     const { state, stub, scripts, stubPid, start } = await setup(context);
     expect((await start(stub, [], { STUB_MODE: "ancestor" }).done).status).toBe(0);
     expect(readFileSync(join(state, "ancestor"), "utf8")).toBe(`${stubPid()}\nexit 0\n`);
-    const r = await start("node", [scripts("sessions/sessions.mjs"), "ancestor"]).done;
+    const r = await start("node", [scripts("sessions/sessions.ts"), "ancestor"]).done;
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
   });

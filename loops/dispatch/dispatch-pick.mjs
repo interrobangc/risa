@@ -121,7 +121,7 @@ import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
-import { ROTATING_GRACE_MS } from "../sessions/sessions.mjs";
+import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
 
 export { ROTATING_GRACE_MS, URGENT_TOPIC };
 

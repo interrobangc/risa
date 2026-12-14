@@ -62,7 +62,7 @@
 # command with only its last command exec'd (a leading cd and assignments as written),
 # so the .ran pid is the wrapper's. The opener waits up to RISA_OPEN_START_WAIT seconds
 # (default 20; 0: no wait, no launcher, the line typed as before) for the session's
-# record to show a new live pid (sessions.mjs live), still live RISA_OPEN_SETTLE seconds
+# record to show a new live pid (sessions.ts live), still live RISA_OPEN_SETTLE seconds
 # on (default 2; 0: at once). No .ran file in that wait: the launcher is revoked (lost to
 # the launcher's own rename means it ran) and the tab opened once more; again nothing,
 # and it exits 65 saying the tab opened (twice) but no session started. A .ran file gives
@@ -73,7 +73,7 @@
 # (<session>.log) since its wrapper began, or that it wrote none. The launcher exports the
 # opener's RISA_SESSIONS_DIR, so the tab's wrapper records where the opener waits. A session that starts and ends before it settles opens
 # no second tab: exit 66, the tab's session ended at once, with its exit code
-# (RISA-1633). A new start claim (session.sh's, sessions.mjs pending) counts as started
+# (RISA-1633). A new start claim (session.sh's, sessions.ts pending) counts as started
 # (RISA-1961) once the settle time (at least 3s) passes with it still held. With
 # --claim-wait <s>, the wait goes on, while a live wrapper holds the claim, up to s from
 # the claim for a settled live record. Either way a record that ends, or a claim whose
@@ -151,7 +151,7 @@ else
     command=$fallback how="a fresh session with the resume prompt"
     # session.sh's tab path doesn't clear the headless fields: without this the tab's
     # record would still read as headless (attached to, stopped through claude stop).
-    node "$bin/sessions/sessions.mjs" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
+    node "$bin/sessions/sessions.ts" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
       die "open: couldn't clear $session's headless record for its tab"
   fi
 fi
@@ -171,8 +171,8 @@ tab_line() {
 
 # A refusal: its reason, and 65 (no start), 66 (ended at once) or 67 (still starting).
 refuse() { echo "$2" >&2; exit "$1"; }
-pending_of() { node "$bin/sessions/sessions.mjs" pending "$wait_for" 2>/dev/null || true; }
-live_of() { node "$bin/sessions/sessions.mjs" live "$wait_for" 2>/dev/null || true; }
+pending_of() { node "$bin/sessions/sessions.ts" pending "$wait_for" 2>/dev/null || true; }
+live_of() { node "$bin/sessions/sessions.ts" live "$wait_for" 2>/dev/null || true; }
 
 # write_launcher → a new launcher for the command (the header's), its path in $launcher.
 launcher="" launches=0
@@ -278,8 +278,8 @@ started() {
       ((SECONDS < settled)) || return 0
     else
       seen=""
-      at=$(node "$bin/sessions/sessions.mjs" get "$wait_for" started 2>/dev/null) || at=""
-      if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions/sessions.mjs" get "$wait_for" ended 2>/dev/null) ]]; then
+      at=$(node "$bin/sessions/sessions.ts" get "$wait_for" started 2>/dev/null) || at=""
+      if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions/sessions.ts" get "$wait_for" ended 2>/dev/null) ]]; then
         return 2
       fi
       if [[ -n $claimer ]]; then
@@ -332,9 +332,9 @@ if ((print == 0)); then
   ((start_wait > 0)) || wait_for=""
   prior="" prior_start="" prior_claim=""
   if [[ -n $wait_for ]]; then
-    prior=$(node "$bin/sessions/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
-    prior_start=$(node "$bin/sessions/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
-    prior_claim=$(node "$bin/sessions/sessions.mjs" pending "$wait_for" 2>/dev/null) || prior_claim=""
+    prior=$(node "$bin/sessions/sessions.ts" live "$wait_for" 2>/dev/null) || prior=""
+    prior_start=$(node "$bin/sessions/sessions.ts" get "$wait_for" started 2>/dev/null) || prior_start=""
+    prior_claim=$(node "$bin/sessions/sessions.ts" pending "$wait_for" 2>/dev/null) || prior_claim=""
   fi
   if [[ -d $RISA_SESSIONS_DIR ]]; then
     find "$RISA_SESSIONS_DIR" -maxdepth 1 -type f \( -name '*.launch' -o -name '*.ran' -o -name '*.revoked' \) -mtime +0 -delete 2>/dev/null || true
@@ -365,7 +365,7 @@ if ((print == 0)); then
         ;;
       2)
         # It started and ended: another tab would run it again to the same end (RISA-1633).
-        code=$(node "$bin/sessions/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
+        code=$(node "$bin/sessions/sessions.ts" get "$wait_for" exit 2>/dev/null) || code=""
         refuse 66 "open: the tab titled $tab started $wait_for, but it ended at once (exit ${code:-unknown}), and the tab closed with it. Run the command yourself to see why: $command"
         ;;
       3) refuse 65 "open: the tab ran its line, but $wait_for didn't start: no start claim or record within ${start_wait}s of its run; its process${ran_pid:+ (pid $ran_pid)} was stopped; $(trace_of "$ran_pid"). Run the command yourself to see why: $command" ;;

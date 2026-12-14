@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { memoryOff, memoryOffSettings, sessionLines, sessionSettings } from "./config/host.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";

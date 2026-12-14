@@ -200,14 +200,14 @@ end_self=""
 here=$(pwd -P 2>/dev/null || true) real_dir=""
 [[ -n $gone ]] || real_dir=$(cd "$dir" && pwd -P)
 if [[ -n $real_dir ]] && [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
-  caller=$(node "$(dirname "$0")/../sessions/sessions.mjs" caller 2>/dev/null) || caller=""
+  caller=$(node "$(dirname "$0")/../sessions/sessions.ts" caller 2>/dev/null) || caller=""
   IFS=$'\t' read -r caller_name _ caller_pid _ <<<"$caller" || true
   if [[ -n $record && $record != hotfix-* && ${caller_name:-} == "$record" ]]; then
     end_self=$caller_pid
   else
     line="cd $main && $(tool_command prd) rm $name${force:+ --force}${keep:+ --keep-branch}"
     [[ -n $registry ]] || line+=" --no-registry"
-    if [[ -z $caller && ($record == prd-* || $record == plan-*) ]] && node "$(dirname "$0")/../sessions/sessions.mjs" ancestor >/dev/null 2>&1; then
+    if [[ -z $caller && ($record == prd-* || $record == plan-*) ]] && node "$(dirname "$0")/../sessions/sessions.ts" ancestor >/dev/null 2>&1; then
       line+=" && $(tool_command prd) end"
     fi
     die "rm: this shell is inside $name, which rm would delete under it; run instead: $line"
@@ -375,8 +375,8 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     node "$(dirname "$0")/../landing/landed.ts" held "$topic" <<<"$hot_rows" &&
     [[ $(git -C "$main" rev-list --count "$(parent_of "$branch")..$branch" 2>/dev/null) == 0 ]] &&
     [[ -z $(git -C "$dir" status --porcelain) ]] &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" live "prd-$topic" >/dev/null 2>&1 &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" live "plan-$topic" >/dev/null 2>&1; then
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" live "prd-$topic" >/dev/null 2>&1 &&
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" live "plan-$topic" >/dev/null 2>&1; then
     work_left="" held_free=$topic
   fi
   # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
@@ -413,7 +413,7 @@ fi
 # anyway) is then no death to the dispatcher's pick, which would reopen it. A reopen
 # (session.sh) clears it.
 if [[ -z $gone && -n $record && -f $loops/.sessions/$record.json ]]; then
-  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
+  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
     echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
 fi
 
@@ -557,8 +557,8 @@ esac
 # claude stop). A dead one's end is only recorded (RISA-3500: the daemon drops an idle
 # session's process before the rm), and a failed end never fails rm.
 if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]]; then
-  if ! RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" live "slice-$name" > /dev/null 2>&1; then
-    RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" mark-dead "slice-$name" ||
+  if ! RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.ts" live "slice-$name" > /dev/null 2>&1; then
+    RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.ts" mark-dead "slice-$name" ||
       echo "rm: couldn't record slice-$name's end" >&2
   elif said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
     echo "rm: ended slice-$name's session"

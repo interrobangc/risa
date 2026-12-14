@@ -3,7 +3,7 @@
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This is the one file that runs claude's background commands
 // (`--bg`, `agents --json`, `stop`, `attach`) or reads their output, except
-// sessions.mjs's daemonPid (liveState's read of `agents --json`, re-exported here,
+// sessions.ts's daemonPid (liveState's read of `agents --json`, re-exported here,
 // RISA-3329); every other file calls this CLI. The facts it relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
@@ -52,12 +52,12 @@
 //   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
 //       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
 //
-// In-process (runs `agents --json`; sessions.mjs's, re-exported):
+// In-process (runs `agents --json`; sessions.ts's, re-exported):
 //   daemonPid(record)             the pid the daemon runs a headless record's session
 //       under now (a daemon restart resumes its sessions under new pids, RISA-3321):
 //       live with it, gone (no row), or unknown (the call failed)
 //
-// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
+// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.ts launch <name> <kind> --display <d> -- <claude args…>
 //       makes the launch's UUID (launchId), writes its settings file (a slice's and a
@@ -125,11 +125,11 @@ import {
   readRecord,
   rowFor,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 
-import type { AgentRow, Want } from "./sessions.mjs";
+import type { AgentRow, Want } from "./sessions.ts";
 
-// The daemon's row read lives in sessions.mjs (liveState's, RISA-3329); importers keep this path.
+// The daemon's row read lives in sessions.ts (liveState's, RISA-3329); importers keep this path.
 export { daemonPid, isHeadless, rowFor };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -153,7 +153,7 @@ export const headlessSettingsFile = (dir: string, name: string): string => {
 /**
  * Whether the headless launch LAUNCHID of NAME is still in flight (RISA-3063): its session may
  * already run while its record isn't written (session.sh writes it only once launch has seen
- * the agents row). True while a live wrapper holds NAME's start claim (sessions.mjs pendingPid)
+ * the agents row). True while a live wrapper holds NAME's start claim (sessions.ts pendingPid)
  * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's. No
  * settings file is no launch; one that can't be read or parsed is said on WARN and read as none.
  */

@@ -230,7 +230,7 @@ import {
   readRecords,
   recordLive,
   passProbe,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";

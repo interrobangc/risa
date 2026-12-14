@@ -29,7 +29,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
-    "loops/sessions/sessions.mjs",
+    "loops/sessions/sessions.ts",
     "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",

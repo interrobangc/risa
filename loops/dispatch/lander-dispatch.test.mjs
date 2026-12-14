@@ -43,7 +43,7 @@ import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import { tickAll } from "./lander.ts";
 import { chooseCommand } from "../sessions/open-session.ts";
-import { readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, writeRecord } from "../sessions/sessions.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

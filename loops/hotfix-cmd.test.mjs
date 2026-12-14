@@ -33,7 +33,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { processOf } from "./sessions/sessions.mjs";
+import { processOf } from "./sessions/sessions.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
@@ -49,7 +49,7 @@ mkdir -p "$loops/hotfix-$2"
 echo "$*" >> "$loops/new.log"
 `;
 // open-session.sh: its --command line in a file; OPEN_FAILS=<code> fails the open with it
-// (124: iTerm2 didn't answer). LATE_CLAIM: a start claim (sessions.mjs pending) the tab's wrapper
+// (124: iTerm2 didn't answer). LATE_CLAIM: a start claim (sessions.ts pending) the tab's wrapper
 // writes half a second after the open fails, as a tab iTerm2 opened late would (RISA-1959).
 const OPEN_SH = `#!/usr/bin/env bash
 [[ -z \${LATE_CLAIM:-} ]] || { s=$(sed -n 's/.*--session \\([^ ]*\\).*/\\1/p' <<<"$*"); (sleep 0.5; printf '%s' "$LATE_CLAIM" > "$RISA_SESSIONS_DIR/$s.pending") </dev/null >/dev/null 2>&1 & }
@@ -108,7 +108,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     copyLoops(main, {
       roots: [
         "loops/commands/cli.ts",
-        "loops/sessions/sessions.mjs",
+        "loops/sessions/sessions.ts",
         "loops/config/machine.ts",
         "loops/config/config.ts",
       ],

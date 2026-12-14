@@ -8,7 +8,7 @@
 //                        [--planner <topic> <main checkout>]
 //       prints shell assignments for rotate-into.sh's eval: rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote (a field absent: empty); live_pid (the live session's pid, sessions.mjs
+//       remote (a field absent: empty); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when
 //       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
 //       planner_model (--planner's model, only when the record names none).
@@ -22,7 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.mjs";
+import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
 export function runThrough(planText: string) {
@@ -92,7 +92,7 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  *     `outstanding-runs`: those runs, ", "-joined;
  *   - `held`: the plan's held slices (rotate.ts heldSlices); `headless`: of the slice numbers given, those
  *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
- *   - `pid`: NAME's live pid (sessions.mjs live), empty when none; `auto`: its record's auto;
+ *   - `pid`: NAME's live pid (sessions.ts live), empty when none; `auto`: its record's auto;
  *   - `run-through`: 1 when the plan's _Status_ records the run-through mode;
  * shownFact gives the last line, `shown`.
  */

@@ -4,7 +4,7 @@
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
 // return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
 // (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
-// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.mjs, the dispatcher's
+// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.ts, the dispatcher's
 // --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
 //
 // loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
@@ -242,9 +242,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = (words: string[], stderr: "inherit" | "ignore" = "ignore") =>
-    nodeChild("sessions/sessions.mjs", words, h.dir, env, stderr);
+    nodeChild("sessions/sessions.ts", words, h.dir, env, stderr);
   const record = (words: string[]): boolean =>
-    shown("node", [join(LOOPS_DIR, "sessions/sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
+    shown("node", [join(LOOPS_DIR, "sessions/sessions.ts"), "set", session, ...words], h.dir, env) === 0;
   const backlog = (words: string[], stdout: "pipe" | "inherit" = "pipe") =>
     libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
   // `who=${by:-$(sessions get … by)}`: the record's starter; its read failing ends the command (errexit).

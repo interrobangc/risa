@@ -21,7 +21,7 @@ import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } 
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
 import { isHeadless } from "./headless.ts";
-import { readRecord } from "./sessions.mjs";
+import { readRecord } from "./sessions.ts";
 import { toolCmd } from "../config/config.ts";
 
 // hookDecision's loop limits (context.ts LOOP_SOFT, LOOP_HARD), for the reminder's words.

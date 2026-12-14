@@ -75,7 +75,7 @@ import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
 import { transcriptTail } from "../sessions/transcript-tail.ts";
-import { sessionsDirOf } from "../sessions/sessions.mjs";
+import { sessionsDirOf } from "../sessions/sessions.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
 
 /** Seconds between scans. */

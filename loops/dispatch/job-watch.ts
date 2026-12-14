@@ -328,7 +328,7 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
 
 /**
  * Whether the main backlog session is live in MAIN's records (coordinator-live.ts
- * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.mjs: a copy of
+ * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.ts: a copy of
  * the job modules without it has none, so the wake goes to the project mailbox.
  */
 const backlogLive = (main: string) => {

@@ -1,4 +1,4 @@
-// finish.ts's pure decision, sessions.mjs's liveIn on a stub process table,
+// finish.ts's pure decision, sessions.ts's liveIn on a stub process table,
 // and landedWithCode on a throwaway repo.
 import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.ts";
 import { planLeft, slicesLeft } from "./landed.ts";
-import { liveIn } from "../sessions/sessions.mjs";
+import { liveIn } from "../sessions/sessions.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");

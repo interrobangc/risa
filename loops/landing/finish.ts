@@ -39,7 +39,7 @@
 //     the trunk and with code past it (landed.ts's tailOf `code`): { [topic]:
 //     { sha } }. The caller leaves standing topics out, as for landedTopics.
 //   - gatherFinish(topic, opts): the facts, from git, the registry, the session
-//     records, the process table (sessions.mjs liveIn), the heartbeat folder and
+//     records, the process table (sessions.ts liveIn), the heartbeat folder and
 //     the landing journals.
 //
 // CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
@@ -83,7 +83,7 @@ import {
   trunkFactsAt,
   workItemsLeft,
 } from "./landed.ts";
-import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.mjs";
+import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 

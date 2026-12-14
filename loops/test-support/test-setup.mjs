@@ -12,7 +12,7 @@
 // is another such folder, so a send's outbox and the hub outage files land there while HOME
 // is still the account's (RISA-1863, RISA-2220); RISA_MAIN is a folder under that test home no
 // checkout is at (MAIN_IN_HOME), so no test reaches the real main checkout through
-// sessions.mjs defaultDir (RISA-3656, RISA-3665); and a session's, a job's and git's
+// sessions.ts defaultDir (RISA-3656, RISA-3665); and a session's, a job's and git's
 // repository variables are gone (RISA-3564, RISA-3572); git reads a global config under the
 // test home, never the machine's, naming the fixture's identity as CI's does (RISA-2478). A test that wants another config, a
 // machine config, its own store or its own main sets its own.

@@ -1,9 +1,9 @@
 // coordinator-live: whether a coordinator is live (agent-roles). A module of its own,
-// importing sessions.mjs alone, so the context hook (context.ts) loads it without the
+// importing sessions.ts alone, so the context hook (context.ts) loads it without the
 // hub's modules; coordinator.ts re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
 // (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
-import { readRecord, recordLive } from "./sessions.mjs";
+import { readRecord, recordLive } from "./sessions.ts";
 
 /** The coordinator's record name and kind. */
 export const COORDINATOR = "coordinator";

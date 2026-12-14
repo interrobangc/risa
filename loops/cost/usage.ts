@@ -46,7 +46,7 @@ import { span } from "../asks/asks.mjs";
 import { updateRecord } from "../sessions/context.ts";
 import { claudeAccount, claudeInput } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
-import { readRecord } from "../sessions/sessions.mjs";
+import { readRecord } from "../sessions/sessions.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */

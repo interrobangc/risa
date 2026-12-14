@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
@@ -21,7 +21,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 /** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
 const SCRIPTS = {
   roots: [
-    "sessions/sessions.mjs",
+    "sessions/sessions.ts",
     "sessions/session-names.ts",
     "sessions/captain.ts",
     "config/host.ts",

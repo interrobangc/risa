@@ -39,7 +39,7 @@
 //     a record from an older default never holds it there; --no-pin keeps this release:
 //       cd <main> && <this checkout>/bin/risa --no-pin inbox --dir <dir> [--managed]
 //
-// A session whose session.sh is still starting (its start claim, sessions.mjs pending,
+// A session whose session.sh is still starting (its start claim, sessions.ts pending,
 // RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
 // A live one is refused too (a live headless one is attached to): a prd or plan session
 // as much as the rest, so a resume and a fresh start never run two orchestrators on one
@@ -113,9 +113,9 @@ import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
-import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
+import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
-import type { SessionRecord } from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {

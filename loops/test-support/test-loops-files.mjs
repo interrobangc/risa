@@ -58,7 +58,7 @@ export const DISPATCH_ROOTS = [
  */
 export const SESSION_SH = {
   roots: [
-    "sessions/sessions.mjs",
+    "sessions/sessions.ts",
     "sessions/session-names.ts",
     "sessions/captain.ts",
     "config/host.ts",

@@ -19,7 +19,7 @@ import { hostname } from "node:os";
 import { deliverLocal } from "../asks/message.mjs";
 import { ownMailbox } from "../asks/messages.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { sessionsDirOf } from "../sessions/sessions.mjs";
+import { sessionsDirOf } from "../sessions/sessions.ts";
 import { shipRequestName } from "./tag-proposal.ts";
 
 /** The notice's message, as the writer takes it. */

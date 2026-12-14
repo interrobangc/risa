@@ -24,7 +24,7 @@ import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { processTable } from "../sessions/sessions.mjs";
+import { processTable } from "../sessions/sessions.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";

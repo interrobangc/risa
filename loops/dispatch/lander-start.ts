@@ -33,7 +33,7 @@ import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/m
 import { runLogPath } from "../landing/run-log.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
-import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
 
 export const steps = {};
 export const jobSteps = {};

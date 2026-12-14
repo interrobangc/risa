@@ -106,7 +106,7 @@
 // its window ends (one timer, to the earliest end, closed with the watch) or when the
 // tender or the coordinator is gone at a read. --done takes any undone message.
 //
-// --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
+// --console's `to` is a session's record name (sessions.ts isSessionName; console-direct),
 // resolved by consoleTarget over the main checkout's records: `backlog` files in the
 // backlog session's own folder (messages.mjs backlogMailbox), which only it reads, and
 // `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
@@ -225,7 +225,7 @@ import {
   readRecordStrict,
   readRecords,
   passProbe,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
@@ -1509,7 +1509,7 @@ export function namelessTest(name) {
 /**
  * The live test of the session a wait is for (RISA-2744): null without WHO (no session
  * name); else a check, run on each pass, that WHO's record in MAIN's records folder is still
- * the one it started as and live by the reading `risa status` uses (sessions.mjs isLive: not
+ * the one it started as and live by the reading `risa status` uses (sessions.ts isLive: not
  * ended, its pid running since its start). The record is keyed on WHO's name: with no
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
@@ -1524,7 +1524,7 @@ export function namelessTest(name) {
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
  * daemon's row for it (headless.ts daemonPid) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
- * once it goes (RISA-3321), all by the shared reader (sessions.mjs liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
+ * once it goes (RISA-3321), all by the shared reader (sessions.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -1615,7 +1615,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    // The shared reader (sessions.mjs liveState, RISA-3329): a headless session the daemon
+    // The shared reader (sessions.ts liveState, RISA-3329): a headless session the daemon
     // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
     const read = moved
       ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }

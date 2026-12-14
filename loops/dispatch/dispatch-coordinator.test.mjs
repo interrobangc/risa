@@ -128,7 +128,7 @@ describe("the coordinator's keep-alive tick", () => {
 
   it("opens none with a live coordinator record", () => {
     mkdirSync(sessions, { recursive: true });
-    // A live coordinator: this test's own process, started when it did (sessions.mjs isLive).
+    // A live coordinator: this test's own process, started when it did (sessions.ts isLive).
     writeFileSync(
       join(sessions, "coordinator.json"),
       JSON.stringify({

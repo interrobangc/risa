@@ -31,7 +31,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { hookTurn } from "./context.ts";
-import { processOf } from "./sessions.mjs";
+import { processOf } from "./sessions.ts";
 
 const spawned = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (load) => {
