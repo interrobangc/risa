@@ -27,7 +27,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../loops/fleet/home.mjs";
 import { MAX_QUEUED } from "../loops/asks/messages.mjs";
 import { entries, outboxDir, put } from "../loops/asks/outbox.mjs";
-import { MARKER_FILE, markerText } from "../loops/store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../loops/store/live-backend.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
 import { unnoticed } from "../loops/test-support/hub-notice.ts";
 import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";

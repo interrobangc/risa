@@ -47,9 +47,9 @@ import {
   parseLedger,
   parseRanks,
 } from "./fleet-records.mjs";
-import { HubDown, HubOld } from "../store/hub-db.mjs";
-import { listRecords } from "../store/hub-records.mjs";
-import { liveBackend } from "../store/live-backend.mjs";
+import { HubDown, HubOld } from "../store/hub-db.ts";
+import { listRecords } from "../store/hub-records.ts";
+import { liveBackend } from "../store/live-backend.ts";
 
 /**
  * @typedef {{ name: string, main: string | null, backlog: string | null,
@@ -234,7 +234,7 @@ export const unserved = (e) =>
   e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
 
 /**
- * The hub's lines (live-backend.mjs viaHub's, on a change of its state), kept rather than
+ * The hub's lines (live-backend.ts viaHub's, on a change of its state), kept rather than
  * printed: the one line a command fails with carries the last one's why.
  * @type {string[]}
  */

@@ -310,7 +310,7 @@ async function signalsCommand(args: string[]) {
       checkout: opt("--checkout"),
     });
     if (!run) return;
-    // Loaded only here: the summary's readers (check-budget.ts, metrics.mjs) need none of the report's modules.
+    // Loaded only here: the summary's readers (check-budget.ts, metrics.ts) need none of the report's modules.
     const { signalReport } = await import("./asks/signal.mjs");
     for (const s of checkSignals(run)) signalReport({ source: "check", ...s });
   } catch {

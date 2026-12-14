@@ -1,4 +1,4 @@
-// The flavor packs (flavor.mjs, the line and CLI flavor-line.ts): the pools, the stable persona, the admiral draw,
+// The flavor packs (flavor.ts, the line and CLI flavor-line.ts): the pools, the stable persona, the admiral draw,
 // the label and prompt line, the machine config's key, and the CLI.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import {
   sessionPersona,
   shortLabel,
   shortRank,
-} from "./flavor.mjs";
+} from "./flavor.ts";
 import { flavorLine, packLine } from "./flavor-line.ts";
 import { machineProblems } from "../config/machine.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

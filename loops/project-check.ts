@@ -33,7 +33,7 @@ import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.mjs";
-import { DocError, roleDoc } from "./prompts/doc.mjs";
+import { DocError, roleDoc } from "./prompts/doc.ts";
 import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.mjs";
 import { timeGate } from "./time-gate.ts";
 

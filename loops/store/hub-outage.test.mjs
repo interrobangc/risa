@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { HubDown, HubOld } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.ts";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

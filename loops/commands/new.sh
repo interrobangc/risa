@@ -379,7 +379,7 @@ case $kind in
       # One node start reads all the fields (RISA-3586): the default output's Stack,
       # Model and Repo lines. A wrong field (an unknown Model) refuses with its error.
       fields_err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-fields.XXXXXX")
-      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" <<<"$plan_text" 2>"$fields_err"); then
+      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.ts" "$n" <<<"$plan_text" 2>"$fields_err"); then
         grep '^error' "$fields_err" >&2 || true
         rm -f "$fields_err"
         exit 1

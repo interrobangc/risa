@@ -2,7 +2,7 @@
 // ~/.risa/hub-dumps, and once a day on the hub's machine by the state tender.
 //
 // - dump({ url, dir, run, now, tools }): pg_dump in custom format, by absolute path, the
-//   password only in the child's environment (pg-tools.mjs pgEnv), into a temporary file
+//   password only in the child's environment (pg-tools.ts pgEnv), into a temporary file
 //   renamed to `<db>-<YYYYMMDD>-<HHMMSS>.dump` (local time) once the tool exits 0; then
 //   the files of that pattern past the newest KEEP are deleted, nothing else. Folder 0700,
 //   file 0600. A failure removes the temporary file and returns the tool's line.
@@ -46,7 +46,7 @@ import { machineName } from "../fleet/home.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import type { Machine } from "../config/machine.mjs";
-import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
+import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.ts";
 
 /** How many dumps are kept. */
 export const KEEP = 7;

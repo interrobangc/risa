@@ -378,7 +378,7 @@ describe("commands/new.sh slice and the committed plan", () => {
       ]);
       const reads = readFileSync(log, "utf8")
         .split("\n")
-        .filter((l) => l.includes("slice-fields.mjs"));
+        .filter((l) => l.includes("slice-fields.ts"));
       return { ...r, reads };
     };
 

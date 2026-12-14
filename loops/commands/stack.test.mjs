@@ -142,7 +142,7 @@ echo "$?" > "$STUB_STATE/code"
   copyLoops(main, {
     roots: [
       "commands/cli.ts",
-      "prompts/slice-fields.mjs",
+      "prompts/slice-fields.ts",
       "config/config.mjs",
       "landing/run-log.mjs",
       "shared/is-main.mjs",

@@ -23,7 +23,7 @@
 // reads as a running row, its landed claim on a non-standing row as a done row; a standing
 // row ignores a landed claim, and this machine's own claims are left to its own records.
 // claimsNow reads the store's last fetched copy (no network). With the marker naming
-// "claims" (live-backend.mjs), the wrappers and claimsNow go to the hub instead (below).
+// "claims" (live-backend.ts), the wrappers and claimsNow go to the hub instead (below).
 
 import { branchKinds } from "../config/config.mjs";
 import {
@@ -35,7 +35,7 @@ import {
   saveClaims,
   thisMachine,
   viaHub,
-} from "../store/live-backend.mjs";
+} from "../store/live-backend.ts";
 
 /** The claims file's store name. */
 export const CLAIMS_FILE = "fleet-claims.json";
@@ -238,7 +238,7 @@ function writeClaims(store, edit, message) {
 
 // ---- the backend switch (fleet-state, RISA-1325) ---------------------------------
 //
-// Each wrapper and claimsNow ask live-backend.mjs liveBackend(store, "claims"): on "git"
+// Each wrapper and claimsNow ask live-backend.ts liveBackend(store, "claims"): on "git"
 // they do as above; on "hub" the wrappers run claims.edit and claimsNow claims.list (the
 // list saved to the cache) through viaHub. With the hub down or old, a wrapper writes
 // nothing and returns NOT_WRITTEN (no holder: homeStep starts nothing, saying no claim was

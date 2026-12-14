@@ -23,7 +23,7 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { loadConfig } from "../config/config.mjs";
-import { namesOf } from "../prompts/flavor.mjs";
+import { namesOf } from "../prompts/flavor.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -31,7 +31,7 @@ import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 
-/** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
+/** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 export const ADMIRALS = namesOf("backlog");
 /** The name session.sh shows claude for a session (session-names.mjs). */
 export const shown = (name, kind, remote) =>

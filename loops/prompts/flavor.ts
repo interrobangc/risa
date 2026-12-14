@@ -9,8 +9,7 @@
 // keeps it out of questions, options, commands, commits, files and whatever an
 // agent reads, and the session record keeps its bare name.
 //
-// The flavor line and the CLI (persona, label, line) are flavor-line.ts's: this module
-// imports nothing .ts, since a project's node_modules copy reaches it (machine.mjs).
+// The flavor line and the CLI (persona, label, line) are flavor-line.ts's.
 
 /** The roles a pack names. */
 export const ROLES = Object.freeze([
@@ -24,19 +23,24 @@ export const ROLES = Object.freeze([
   "researcher",
 ]);
 
-/** @typedef {{ rank: string, name: string }} Persona */
+export type Persona = { rank: string; name: string };
 /**
  * A pack: how to address the user, the log a session's narration of its own work reads
  * as (none: a plain report voice), each role's pool, and each rank's short form (the
  * session name's, session-names.mjs; written as the name shows it, `Adm`).
- * @typedef {{ address: string, log?: string, roles: Record<string, readonly Persona[]>, short: Record<string, string> }} Pack
  */
+export type Pack = {
+  address: string;
+  log?: string;
+  roles: Record<string, readonly Persona[]>;
+  short: Record<string, string>;
+};
 
-/** One rank for every name. @param {string} rank @param {string[]} names */
-const ranked = (rank, names) => Object.freeze(names.map((name) => Object.freeze({ rank, name })));
+/** One rank for every name. */
+const ranked = (rank: string, names: string[]) =>
+  Object.freeze(names.map((name) => Object.freeze({ rank, name })));
 
-/** @type {Readonly<Record<string, Pack>>} */
-export const PACKS = Object.freeze({
+export const PACKS: Readonly<Record<string, Pack>> = Object.freeze({
   starfleet: Object.freeze({
     // A high-ranking officer, not President.
     address: "Fleet Admiral",
@@ -325,29 +329,28 @@ export const FLAVORS = Object.freeze(Object.keys(PACKS));
 /** The flavor with no machine config, or one that names none. */
 export const DEFAULT_FLAVOR = "starfleet";
 
-/** The pack for FLAVOR (an unknown one reads as none). @param {string} flavor */
-export const packOf = (flavor) => PACKS[flavor] ?? PACKS.none;
+/** The pack for FLAVOR (an unknown one reads as none). */
+export const packOf = (flavor: string) => PACKS[flavor] ?? PACKS.none;
 
 /**
  * The machine's flavor: the machine config's `flavor`, else the default.
- * @param {{ flavor?: string } | null | undefined} machine what loadMachineConfig gave
+ * `machine` is what loadMachineConfig gave.
  */
-export const flavorOf = (machine) =>
+export const flavorOf = (machine: { flavor?: string } | null | undefined) =>
   machine?.flavor && FLAVORS.includes(machine.flavor) ? machine.flavor : DEFAULT_FLAVOR;
 
 /** ROLE's pool under FLAVOR: its entries, empty for none or a role it doesn't name. */
-export const poolOf = (/** @type {string} */ role, flavor = DEFAULT_FLAVOR) =>
+export const poolOf = (role: string, flavor = DEFAULT_FLAVOR) =>
   Object.hasOwn(packOf(flavor).roles, role) ? packOf(flavor).roles[role] : Object.freeze([]);
 
 /** ROLE's names under FLAVOR. */
-export const namesOf = (/** @type {string} */ role, flavor = DEFAULT_FLAVOR) =>
-  poolOf(role, flavor).map((p) => p.name);
+export const namesOf = (role: string, flavor = DEFAULT_FLAVOR) => poolOf(role, flavor).map((p) => p.name);
 
-/** A stable 32-bit hash (FNV-1a) of TEXT. @param {string} text */
-function hash(text) {
+/** A stable 32-bit hash (FNV-1a) of TEXT. */
+function hash(text: string) {
   let h = 0x811c9dc5;
   for (const ch of text) {
-    h ^= /** @type {number} */ (ch.codePointAt(0));
+    h ^= ch.codePointAt(0)!;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h;
@@ -359,11 +362,13 @@ function hash(text) {
  * wear, RISA-1063: captain.mjs's machineHeld) has it, the next entry after it that
  * HELD hasn't; the hashed one when HELD has them all. Null under none or for a
  * role the pack doesn't name.
- * @param {string} role @param {string} sessionName
- * @param {Iterable<string>} [held]
- * @returns {Persona | null}
  */
-export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR, held = []) {
+export function personaFor(
+  role: string,
+  sessionName: string,
+  flavor = DEFAULT_FLAVOR,
+  held: Iterable<string> = [],
+): Persona | null {
   const pool = poolOf(role, flavor);
   if (!pool.length) return null;
   const start = hash(String(sessionName)) % pool.length;
@@ -384,11 +389,13 @@ export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR, held = []
  * (drawAdmiral; one word, not the bare `backlog`), worn with its own pool entry's rank
  * (a mixed-rank pool), or the pool's first rank for a name off the pool (an old captain's);
  * every other role's comes from personaFor (stepping past HELD). Null under none or for no persona.
- * @param {string} role @param {string} name
- * @param {Iterable<string>} [held]
- * @returns {Persona | null}
  */
-export function sessionPersona(role, name, flavor = DEFAULT_FLAVOR, held = []) {
+export function sessionPersona(
+  role: string,
+  name: string,
+  flavor = DEFAULT_FLAVOR,
+  held: Iterable<string> = [],
+): Persona | null {
   if (role !== "backlog") return personaFor(role, name, flavor, held);
   const pool = poolOf(role, flavor);
   const rank = (pool.find((p) => p.name === name) ?? pool[0])?.rank;
@@ -400,11 +407,13 @@ export function sessionPersona(role, name, flavor = DEFAULT_FLAVOR, held = []) {
  * backlog pool, never LAST, nor one HELD names (admirals other live sessions on the
  * machine wear, RISA-1063) while one is free; under none (an empty pool), the bare
  * `backlog`. RANDOM is a source of numbers in [0, 1) (Math.random; tests pass a fixed one).
- * @param {string | null | undefined} last
- * @param {() => number} [random]
- * @param {Iterable<string>} [held]
  */
-export function drawAdmiral(last, random = Math.random, flavor = DEFAULT_FLAVOR, held = []) {
+export function drawAdmiral(
+  last: string | null | undefined,
+  random: () => number = Math.random,
+  flavor = DEFAULT_FLAVOR,
+  held: Iterable<string> = [],
+) {
   const taken = new Set(held);
   const all = namesOf("backlog", flavor).filter((n) => n !== last);
   const free = all.filter((n) => !taken.has(n));
@@ -414,24 +423,23 @@ export function drawAdmiral(last, random = Math.random, flavor = DEFAULT_FLAVOR,
   return pool[Math.min(Math.max(i, 0), pool.length - 1)];
 }
 
-/** `Rank Name`, or "" for no persona. @param {Persona | null | undefined} persona */
-export const label = (persona) => (persona ? `${persona.rank} ${persona.name}` : "");
+/** `Rank Name`, or "" for no persona. */
+export const label = (persona: Persona | null | undefined) =>
+  persona ? `${persona.rank} ${persona.name}` : "";
 
-/** RANK's short form under FLAVOR (`Adm`), else RANK itself. @param {string} rank */
-export const shortRank = (rank, flavor = DEFAULT_FLAVOR) =>
+/** RANK's short form under FLAVOR (`Adm`), else RANK itself. */
+export const shortRank = (rank: string, flavor = DEFAULT_FLAVOR) =>
   Object.hasOwn(packOf(flavor).short, rank) ? packOf(flavor).short[rank] : rank;
 
-/** `Abbr Name` (`Adm Morrow`), the session name's; "" for no persona. @param {Persona | null | undefined} persona */
-export const shortLabel = (persona, flavor = DEFAULT_FLAVOR) =>
+/** `Abbr Name` (`Adm Morrow`), the session name's; "" for no persona. */
+export const shortLabel = (persona: Persona | null | undefined, flavor = DEFAULT_FLAVOR) =>
   persona ? `${shortRank(persona.rank, flavor)} ${persona.name}` : "";
 
 /**
  * The persona a label reads as under FLAVOR, either form (`Admiral Morrow`, `Adm Morrow`):
  * its rank a pack rank or a rank's short form, its name one word; else null.
- * @param {string} text
- * @returns {Persona | null}
  */
-export function personaOfLabel(text, flavor = DEFAULT_FLAVOR) {
+export function personaOfLabel(text: string, flavor = DEFAULT_FLAVOR): Persona | null {
   const pack = packOf(flavor);
   const m = /^(.+) ([A-Za-z]+)$/.exec(text.trim());
   if (!m) return null;

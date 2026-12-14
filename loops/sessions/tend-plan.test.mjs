@@ -1,7 +1,7 @@
 // sessions/tend.ts: tendPlan's steps over stub facts. `tend` through the front door is tend.test.mjs.
 import { describe, expect, it } from "vitest";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { NUDGE_MIN, formatPlan, mailTeller, markState, tendPlan, tenderLive } from "./tend.ts";
 
 const NOW = Date.parse("2026-11-29T03:00:00Z");

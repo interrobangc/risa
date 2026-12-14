@@ -110,7 +110,7 @@ describe("ts-hook", () => {
       const runs = readFileSync(log, "utf8").trim().split("\n");
       const after = runs.filter((l) => !l.includes("landing/pin.mjs"));
       const ran = after.map((l) => l.split("|")[0]).join("\n");
-      for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/prompts/doc.mjs"])
+      for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/prompts/doc.ts"])
         expect(ran).toContain(f);
       for (const l of after) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
     }

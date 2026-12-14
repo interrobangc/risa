@@ -106,7 +106,7 @@ describe("entry point guards", () => {
     const files = sources();
     expect(files.has("loops/dispatch/main.ts")).toBe(true);
     expect(files.has("loops/commands/cli.ts")).toBe(true);
-    expect(files.has("loops/shared/run-group.mjs")).toBe(true);
+    expect(files.has("loops/shared/run-group.ts")).toBe(true);
   });
 
   describe("on a temp tree", () => {

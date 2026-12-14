@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # prompts/slice.sh: prompt.sh slice <topic> <n> [--continue], the prompt an
-# orchestrator gives a slice agent; its fields come from slice-fields.mjs.
+# orchestrator gives a slice agent; its fields come from slice-fields.ts.
 # Sourced by prompt.sh after shared.sh and topic.sh, with $topic set. The
 # slice's section, its wave's intro and what it cites from the PRD are embedded
 # at the end (slice-brief.ts), so the agent never reads the whole plan or PRD.
@@ -20,7 +20,7 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
   { [[ $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
-fields_cli=$(dirname "$0")/prompts/slice-fields.mjs
+fields_cli=$(dirname "$0")/prompts/slice-fields.ts
 # One node start reads the fields (RISA-3505): stdout and stderr serve the refusals,
 # fields, warnings, stack and model below.
 fields_err=$(mktemp "${TMPDIR:-/tmp}/slice-fields.XXXXXX")

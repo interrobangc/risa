@@ -1,5 +1,5 @@
 // check-hook.sh reads its slice's Check field once (RISA-3774): each of its readers ran in a
-// subshell and started slice-fields.mjs of its own. On the sample project, a stub `node` on
+// subshell and started slice-fields.ts of its own. On the sample project, a stub `node` on
 // the PATH counts the starts.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ const PLAN =
   "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n";
 
 // One check in MODE on slice branch part/t/3, its TMPDIR a fresh one: its result, and the
-// times it started `slice-fields.mjs … --get check`.
+// times it started `slice-fields.ts … --get check`.
 const check = (/** @type {string} */ mode) => {
   const tmp = testTempDir("check-field-reads-");
   const repo = join(tmp, "repo");
@@ -27,7 +27,7 @@ const check = (/** @type {string} */ mode) => {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "node"),
-    `#!/bin/sh\ncase "$*" in *slice-fields.mjs*"--get check") echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
+    `#!/bin/sh\ncase "$*" in *slice-fields.ts*"--get check") echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
   );
   chmodSync(join(bin, "node"), 0o755);
   const { RISA_CONFIG: _, ...env } = process.env;
@@ -40,7 +40,7 @@ const check = (/** @type {string} */ mode) => {
   return { status: r.status, out: String(r.stdout), err: String(r.stderr), starts };
 };
 
-it("starts slice-fields.mjs --get check once in a slice check (RISA-3774)", () => {
+it("starts slice-fields.ts --get check once in a slice check (RISA-3774)", () => {
   const r = check("slice");
   expect(r.status, r.err).toBe(0);
   // the field was read: its file ran through commands.testFile, not the project's check

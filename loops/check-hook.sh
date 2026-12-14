@@ -47,7 +47,7 @@
 # tests never import the module.
 #
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
-# slice names test files (its `Check:` field, slice-fields.mjs) in a config that
+# slice names test files (its `Check:` field, slice-fields.ts) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
 # project's check without its tests: typecheck, lint, format; unset, commands.typecheck)
 # and then commands.testFile with those files appended (steps `static` and
@@ -71,7 +71,7 @@
 # running its changed scripts, those wait for the wave's CI run (the guard tests
 # stay), with a line, the run marked capped (RISA-1802). A Check file the project's quarantine
 # list (paths.quarantine) names runs its quarantined tests only when the slice is
-# their fix (RISA-1409, narrowed by RISA-3054): the slice's Build (slice-fields.mjs
+# their fix (RISA-1409, narrowed by RISA-3054): the slice's Build (slice-fields.ts
 # --get build) names an entry's id (as written, or with the backlog's id prefix
 # or former one), or the slice's own changes against BASE change the entry's test
 # file. The check says so and exports RISA_QUARANTINE_RUN, those files
@@ -187,7 +187,7 @@ config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
 }
-# slice_get FIELD → the slice's FIELD (slice-fields.mjs --get: check, build, …)
+# slice_get FIELD → the slice's FIELD (slice-fields.ts --get: check, build, …)
 # as written (empty for none), when this is a slice check on a slice branch whose
 # plan reads; false otherwise.
 slice_get() {
@@ -197,7 +197,7 @@ slice_get() {
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
-  node "$here/prompts/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
+  node "$here/prompts/slice-fields.ts" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
 }
 # read_slice_field: the slice's Check field into `check_field` and slice_get's code into
 # `check_field_rc`, once for the whole check (RISA-3774): its readers below run in
@@ -545,7 +545,7 @@ hold_quarantined() {
   q_entries=$(quarantined "$@")
   [[ -n $q_entries ]] || return 0
   if ! prd_quick; then
-    q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.mjs --get build)"
+    q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.ts --get build)"
   fi
   if ! q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") ||
     { [[ $mode == slice ]] && ! q_changed=$(slice_own_changes "$top" "$base" <<< "$q_changed"); }; then

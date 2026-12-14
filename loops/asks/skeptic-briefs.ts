@@ -1,12 +1,10 @@
 // The skeptics' briefs: each part's words in prompts/code-read/skeptic.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
-// records (skeptics.mjs), which a project's node_modules copy reaches (fleet/fleet.mjs,
-// landing/landed.mjs) and Node strips no types there: that module imports nothing .ts, so
-// the Markdown reader (prompt-text.ts) is here. asks/skeptic.ts is the command line.
+// records (skeptics.mjs). asks/skeptic.ts is the command line.
 import { liveHot, toolCmd } from "../config/config.mjs";
-import { sectionOf } from "../prompts/doc.mjs";
+import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
+import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";
 import type { RunningHot } from "./card-gate.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
 import {

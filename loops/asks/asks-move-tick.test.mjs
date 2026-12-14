@@ -33,7 +33,7 @@ import {
   setClock,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { outageFile } from "../store/hub-outage.ts";
 import { freshHub } from "../test-support/test-hub.ts";

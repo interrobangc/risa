@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR } from "../loops/store/hub-db.mjs";
+import { MIGRATIONS_DIR } from "../loops/store/hub-db.ts";
 import { LEASE_MS } from "../loops/landing/land-queue.ts";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
 import { childEnv } from "../loops/test-support/test-env.mjs";

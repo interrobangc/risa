@@ -16,9 +16,9 @@
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
 //   opts.shell false skips this, for a fixture that keeps a script's modules out on
 //   purpose (commands/ls.test.mjs: the Node status parts print nothing when missing).
-//   A module a reached module spawns by a literal path (`new URL("./hub-ops.mjs",
-//   import.meta.url)`) joins too, and its imports follow (RISA-1817: store/hub.mjs's hubCall
-//   spawns store/hub-ops.mjs, which a fixture tick needs on every hub call, though no
+//   A module a reached module spawns by a literal path (`new URL("./hub-ops.ts",
+//   import.meta.url)`) joins too, and its imports follow (RISA-1817: store/hub.ts's hubCall
+//   spawns store/hub-ops.ts, which a fixture tick needs on every hub call, though no
 //   import of the dispatcher's may name it); a script named so is followed as above. A
 //   path built from a variable, or one in a comment, never counts.
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:

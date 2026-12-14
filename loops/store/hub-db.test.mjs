@@ -1,4 +1,4 @@
-// The hub's database module and migrator (loops/store/hub-db.mjs), on PGlite.
+// The hub's database module and migrator (loops/store/hub-db.ts), on PGlite.
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import {
   openPglite,
   schemaOf,
   versionBelow,
-} from "./hub-db.mjs";
+} from "./hub-db.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -183,8 +183,8 @@ describe("connect", () => {
 
   it("imports with no node_modules, and connect there rejects with HubDown naming the install", () => {
     const dir = testTempDir("hub-db-bare-");
-    copyLoops(dir, { roots: ["loops/store/hub-db.mjs"] });
-    const script = `import("./loops/store/hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
+    copyLoops(dir, { roots: ["loops/store/hub-db.ts"] });
+    const script = `import("./loops/store/hub-db.ts").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
     const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
       cwd: dir,
@@ -199,7 +199,7 @@ describe("connect", () => {
 
   it("a package there that fails to load: HubDown names its real error, not a missing install (RISA-3731)", () => {
     const dir = testTempDir("hub-db-broken-");
-    copyLoops(dir, { roots: ["loops/store/hub-db.mjs"] });
+    copyLoops(dir, { roots: ["loops/store/hub-db.ts"] });
     const pkg = join(dir, "node_modules", "postgres");
     mkdirSync(pkg, { recursive: true });
     writeFileSync(
@@ -207,7 +207,7 @@ describe("connect", () => {
       JSON.stringify({ name: "postgres", type: "module", main: "index.js" }),
     );
     writeFileSync(join(pkg, "index.js"), "export default function (\n");
-    const script = `import("./loops/store/hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
+    const script = `import("./loops/store/hub-db.ts").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
     const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
       cwd: dir,

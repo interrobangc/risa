@@ -29,7 +29,7 @@ import {
   projectFolder,
   runThrough,
 } from "./open-session.ts";
-import { namesOf } from "../prompts/flavor.mjs";
+import { namesOf } from "../prompts/flavor.ts";
 import { requestLine } from "./session-requests.ts";
 import { shellWord } from "./start-arms.ts";
 import "../test-support/config-fixture.mjs";
@@ -37,7 +37,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-/** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
+/** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
 
 const SESSION_SH = "/o/loops/sessions/session.sh";

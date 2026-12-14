@@ -207,7 +207,7 @@ describe("the code hash reads the code folders (ddd-dispatch-context-2)", () => 
     const r = tree();
     try {
       const h = codeHash(r);
-      put(r, { "loops/shared/run-group.mjs": "1" });
+      put(r, { "loops/shared/run-group.ts": "1" });
       expect(codeHash(r)).not.toBe(h);
     } finally {
       rmSync(r, { recursive: true, force: true });

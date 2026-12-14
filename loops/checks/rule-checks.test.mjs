@@ -358,6 +358,27 @@ describe("nodeModulesTs", () => {
     expect(whys(`/** @typedef {import("./check-plan.ts").T} T */\n${HOOK}\n${LOAD}`)).toEqual([]);
   });
 
+  // mjs-to-ts-folders-1: ci/ci-runs.mjs, outside loops/, names the hook from ci/.
+  it("ends the walk at a ci/ door that loads the hook by its path from ci/", () => {
+    const DOOR = "ci/ci-runs.mjs";
+    const paths = (door) =>
+      nodeModulesTs(
+        repo({
+          "package.json": `{"exports":{"./${DOOR}":"./${DOOR}"}}`,
+          "loops/run.sh": 'node "$here/tooling-lint.mjs"\n',
+          [DOOR]: door,
+          "ci/ci-io.mjs": 'import "../loops/x.ts";',
+          "loops/x.ts": TS,
+        }),
+        RUN,
+      ).map((f) => f.path);
+    const LOAD = 'const io = await import("./ci-io.mjs");';
+    expect(paths(`await import("../loops/commands/ts-hook.mjs");\n${LOAD}`)).toEqual([]);
+    expect(paths(LOAD)).toEqual([`./${DOOR}`]);
+    // the loops/ doors' path, read from ci/, is no hook
+    expect(paths(`await import("./commands/ts-hook.mjs");\n${LOAD}`)).toEqual([`./${DOOR}`]);
+  });
+
   it("ends on a start cycle and reports no start missing on disk", () => {
     const dir = repo({
       ...LINT,

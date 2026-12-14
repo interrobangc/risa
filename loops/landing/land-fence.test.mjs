@@ -20,9 +20,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.mjs";
-import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.mjs";
-import { HubDown, HubOld, connect } from "../store/hub-db.mjs";
-import { OPS } from "../store/hub-ops.mjs";
+import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { HubDown, HubOld, connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { check, run } from "./land-fence.ts";
 import {
   root,
@@ -202,7 +202,7 @@ describe("check", () => {
 describe("land.sh's landing check", () => {
   useLandRepo();
 
-  const HUB_OPS = fileURLToPath(new URL("../store/hub-ops.mjs", import.meta.url));
+  const HUB_OPS = fileURLToPath(new URL("../store/hub-ops.ts", import.meta.url));
   const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
   // The hub client packages at their real folders (pnpm's versioned .pnpm/ copies), read once:
   // the copy links these, never the checkout's live top-level links, which an install

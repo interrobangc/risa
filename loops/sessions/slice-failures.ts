@@ -147,7 +147,7 @@ const onlyTimedOut = (r: Run) =>
 export const ALONE_LIMIT_MS = 480_000;
 /** The load at which the tests' limits reach their cap, five times (test-limits.mjs). */
 const LONGEST_LIMITS_LOAD = "45";
-const RUN_GROUP = fileURLToPath(new URL("../shared/run-group.mjs", import.meta.url));
+const RUN_GROUP = fileURLToPath(new URL("../shared/run-group.ts", import.meta.url));
 
 type FileResult = { name: string; status: string; assertionResults?: { status: string }[] };
 

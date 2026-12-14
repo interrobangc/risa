@@ -19,7 +19,7 @@ import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "../config/config.mjs";
-import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
@@ -1191,7 +1191,7 @@ describe("ask --card with many dead headless records (RISA-3422)", () => {
 const fs = require("node:fs");
 const real = cp.execFileSync;
 cp.execFileSync = function (file, args, opts) {
-  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.mjs")))
+  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.ts")))
     fs.appendFileSync(${JSON.stringify(ops)}, JSON.parse(opts.input).op + "\\n");
   return real.apply(this, arguments);
 };

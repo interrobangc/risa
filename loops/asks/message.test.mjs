@@ -12,7 +12,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
 import {
   MAX_TEXT,
@@ -895,9 +895,9 @@ describe("message --console to a session (console-direct)", () => {
       // Before: a fetch and ten reads (the homes, the files, the marker, peersOf's again).
       expect(fetches(calls)).toBe(0);
       expect(calls.length).toBeLessThanOrEqual(3);
-      // The one node child is the drain's hub call (hub.mjs hubCall's hub-ops.mjs), as before:
+      // The one node child is the drain's hub call (hub.ts hubCall's hub-ops.ts), as before:
       // twelve children before (a fetch, ten reads, the hub call), four now.
-      expect(children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
+      expect(children).toEqual([expect.stringMatching(/hub-ops\.ts$/)]);
       expect(calls.length + children.length).toBeLessThanOrEqual(4);
     });
 
@@ -913,7 +913,7 @@ describe("message --console to a session (console-direct)", () => {
       const later = counted(s, "a fictional note after the cutover");
       expect(later.r.status).toBe(0);
       expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note after the cutover" }]);
-      expect(later.children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
+      expect(later.children).toEqual([expect.stringMatching(/hub-ops\.ts$/)]);
     });
   });
 });

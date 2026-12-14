@@ -89,7 +89,7 @@ fill prd_prefix "$prd_prefix"
 fill slice_prefix "$slice_prefix"
 fill plan_prefix "$plan_prefix"
 fill hotfix_prefix "$hotfix_prefix"
-# role_doc ROLE → the doc command that prints a role's doc (doc.mjs: the generic doc and
+# role_doc ROLE → the doc command that prints a role's doc (doc.ts: the generic doc and
 # the project's additions, or its replacement), for a value. A prompt names a role's doc
 # only by this command, never by its path; the markdown writes it out.
 role_doc() {
@@ -106,10 +106,10 @@ role_file() {
 }
 # fix_topics_section → the section fix-topics-own, for a prompt whose markdown prints the fix
 # topics rule. A project whose backlog additions have a "## Fix topics" section (read as
-# doc.mjs reads them) has its own, which replace the generic list, so the rule points
+# doc.ts reads them) has its own, which replace the generic list, so the rule points
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_section() {
-  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
+  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.ts" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
   fi
 }

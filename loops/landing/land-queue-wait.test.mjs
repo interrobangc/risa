@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.mjs";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
-import { OPS } from "../store/hub-ops.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { LEASE_MS } from "./land-queue.ts";
 import { main } from "./land-queue-cli.ts";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
