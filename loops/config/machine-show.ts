@@ -20,9 +20,12 @@ const USAGE = `usage: risa machine show   the machine config with every URL's pa
 
 /** TEXT with each URL's password and each `password=` value replaced by `***`. */
 export function maskSecrets(text: string): string {
-  return text
-    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@"'`]*):[^\s@/"'`]*@/gi, "$1:***@")
-    .replace(/([?&]password=)[^&\s"'`]*/gi, "$1***");
+  return (
+    text
+      // greedy to the token's last `@`: a password may hold any punctuation, and masking too much is safe
+      .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):\S*@/gi, "$1:***@")
+      .replace(/([?&]password=)[^&#]*/gi, "$1***")
+  );
 }
 
 /** VALUE with every string in it masked (maskSecrets), keys and shape kept. */
@@ -40,7 +43,7 @@ export function machineCommand(
   env: Record<string, string | undefined> = process.env,
 ): { out: string; err: string; code: number } {
   const [verb, ...rest] = args;
-  if (verb === "--help" || verb === "-h") return { out: USAGE, err: "", code: 0 };
+  if (args.some((a) => a === "--help" || a === "-h")) return { out: USAGE, err: "", code: 0 };
   if (verb !== "show" || rest.length) return { out: "", err: USAGE, code: 2 };
   const path = machineConfigPath(env);
   if (!path || !existsSync(path))

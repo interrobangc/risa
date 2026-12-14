@@ -129,6 +129,9 @@ describe("pinTarget", () => {
     });
     const older = release(home, "v0.1.0");
     expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "types" })).toEqual({ kind: "none" });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "machine" })).toEqual({
+      kind: "none",
+    });
     expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "status" })).toEqual({
       kind: "run",
       root: older,

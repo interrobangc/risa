@@ -36,6 +36,15 @@ describe("risa machine show", () => {
     );
   });
 
+  it("masks a password holding URL punctuation whole", () => {
+    for (const pw of ["don't-tell", "a:b@c", 'q"x`y', "sl/ash"]) {
+      const url = `postgres://fleet:${pw}@hub:5432/fleet`;
+      const got = show({ hub: { url, alt: `postgres://hub/fleet?password=${pw}` } });
+      expect(got.out).not.toContain(pw);
+      expect(JSON.parse(got.out).hub.url).toMatch(/^postgres:\/\/fleet:\*\*\*@/);
+    }
+  });
+
   it("names only the path of a file that isn't JSON", () => {
     const path = join(testTempDir("machine-show-"), "machine.json");
     writeFileSync(path, '{ "hub": { "url": "postgres://f:pw2@h/f" ');

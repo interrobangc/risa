@@ -85,11 +85,13 @@ export function readRefusal(path: string, env: Env = process.env): string | null
 const operands = (words: string[], at: number) =>
   words.slice(at + 1).map((w) => (/^\d*<(?!<)/.test(w) ? w.replace(/^\d*</, "") : w));
 
-/** Whether a jq call's ARGS print the file whole or its hub: no filter, `.`, or one naming the hub. */
+/**
+ * Whether a jq call's ARGS print the file whole or its hub: no filter, or any word that is `.` or
+ * names the hub. Any word, not the first: an option's value (`--indent 2 .`) would hide the filter.
+ */
 function jqPrintsHub(args: string[], env: Env): boolean {
   const plain = args.filter((a) => !a.startsWith("-") && !isMachineFile(a, env));
-  const filter = plain[0];
-  return filter === undefined || filter.trim() === "." || HUB.test(filter);
+  return plain.length === 0 || plain.some((a) => a.trim() === "." || HUB.test(a));
 }
 
 /** Whether a grep call's ARGS print the hub's line: a pattern naming it, or one matching every line. */

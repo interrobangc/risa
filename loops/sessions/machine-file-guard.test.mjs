@@ -32,6 +32,7 @@ describe("bashRefusal", () => {
       "jq . ~/.risa/machine.json",
       "jq ~/.risa/machine.json",
       "jq -r .hub.url $HOME/.risa/machine.json",
+      "jq --indent 2 . ~/.risa/machine.json",
       "less /Users/sample/.risa/machine.json",
       "head -50 ~/.risa/machine.json | cat",
       "cat < ~/.risa/machine.json",
