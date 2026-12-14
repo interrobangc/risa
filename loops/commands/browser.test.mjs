@@ -779,7 +779,7 @@ describe("a run not yet holding its lease", SLOW, () => {
 describe("a take while every browser lease is held", SLOW, () => {
   // Both leases held by a live holder (a sleep this test started).
   const holdBoth = () => {
-    const sleeper = spawn("sleep", ["120"], { detached: true, stdio: "ignore" });
+    const sleeper = spawnGroup("sleep", ["120"], { stdio: "ignore" });
     groups.add(sleeper.pid);
     for (const n of [1, 2]) {
       mkdirSync(join(env.RISA_BROWSER_LEASES, String(n)), { recursive: true });
@@ -791,10 +791,9 @@ describe("a take while every browser lease is held", SLOW, () => {
   };
   // extra → { r, out() }: a one-check run started with extra env, its output so far.
   const begin = (extra) => {
-    const r = spawn("bash", [BROWSER, "specpass"], {
+    const r = spawnGroup("bash", [BROWSER, "specpass"], {
       cwd: repo,
       env: { ...env, RISA_BROWSER_POLL: "0.5", ...extra },
-      detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     groups.add(r.pid);
