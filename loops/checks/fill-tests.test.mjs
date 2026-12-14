@@ -1,7 +1,7 @@
 // The affected tests that fill a capped slice check's places left (RISA-3746): which, and how
 // many. check-hook-cap.test.mjs proves the hook hands them the cap's places and the bound.
 import { describe, expect, it } from "vitest";
-import { fillTests, nearestTests } from "./fill-tests.ts";
+import { fillTests, nearestOrder, nearestTests } from "./fill-tests.ts";
 
 // direct imports core.mjs; able and cheap reach it through one module, deep through two.
 const importing = (/** @type {string} */ file, /** @type {string} */ from) => ({
@@ -65,5 +65,17 @@ describe("nearestTests (RISA-3535)", () => {
     const rest = [DIRECT, "src/run.test.mjs"];
     const changed = ["src/core.mjs", "src/run.sh"];
     expect(nearestTests(changed, rest, SOURCES, { room: 1, seconds })).toEqual(["src/run.test.mjs"]);
+  });
+});
+
+describe("nearestOrder (RISA-3839)", () => {
+  it("is every test nearest first, the order nearestTests keeps them in", () => {
+    const rest = [...REST, "src/direct.test.mjs"];
+    const order = nearestOrder(["src/core.mjs"], rest, SOURCES, { seconds });
+    expect(order).toEqual(["src/direct.test.mjs", CHEAP, ABLE, DEEP, Z]);
+    for (const room of [1, 2, 3, 5])
+      expect(nearestTests(["src/core.mjs"], rest, SOURCES, { room, seconds })).toEqual(
+        order.slice(0, room).sort(),
+      );
   });
 });

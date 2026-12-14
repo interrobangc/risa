@@ -1,7 +1,7 @@
 // check-budget.ts: the check's budget and silence limit from the passing runs
 // of its mode and branch kind. Fictional runs only.
 import { spawnSync } from "node:child_process";
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -11,8 +11,9 @@ import {
   expectedSeconds,
   filesThatFit,
   hardLimit,
+  localSeconds,
 } from "./check-budget.ts";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { runShort, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -225,6 +226,106 @@ describe("filesThatFit (RISA-3535)", () => {
     expect(filesThatFit([...ten.slice(1), ...runs([100, 100])], query)).toBeNull();
     expect(filesThatFit(ten, { ...query, load: null })).toBeNull();
     expect(filesThatFit(ten, { ...query, load: 0 })).toBeNull();
+  });
+});
+
+describe("filesThatFit by the picked files' own seconds (RISA-3839)", () => {
+  const ten = runs([90, 100, 100, 110, 120], { filesRun: 10 }); // 10 s a file locally, at load 10
+  // CI's table: a median of 2 s a file, so 5 s locally a CI second; the picked files take 3 s
+  // there (15 s here), slower than the median.
+  const slow = Array.from({ length: 40 }, (_, i) => `loops/slow-${i}.test.mjs`);
+  const seconds = {
+    ...Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`loops/quick-${i}.test.mjs`, 2])),
+    ...Object.fromEntries(slow.map((f) => [f, 3])),
+  };
+  const local = localSeconds(seconds, 10);
+  /** The seconds the first N picked files take at SCALE. */
+  const spent = (picks, n, scale) =>
+    [...picks.must, ...picks.rest].slice(0, n).reduce((s, f) => s + local(f) * scale, 0);
+
+  it("scales a file's CI seconds by the samples' rate over the table's median, the rate for one it lacks", () => {
+    expect(local("loops/slow-0.test.mjs")).toBe(15);
+    expect(local("loops/quick-0.test.mjs")).toBe(10);
+    expect(local("loops/unknown.test.mjs")).toBe(10);
+    expect(localSeconds({ ...seconds, "loops/skipped.test.mjs": 0 }, 10)("loops/skipped.test.mjs")).toBe(10);
+    expect(localSeconds({}, 10)("loops/slow-0.test.mjs")).toBe(10);
+  });
+
+  it("takes fewer files than count times the median when the picked are slower, staying under the cutoff at the load", () => {
+    const picks = { must: slow.slice(0, 2), rest: slow.slice(2), seconds };
+    for (const [load, scale] of [
+      [10, 1],
+      [20, 2],
+    ]) {
+      const byCount = filesThatFit(ten, { ...query, load }, 360);
+      const f = filesThatFit(ten, { ...query, load }, 360, picks);
+      expect(f).toMatchObject({ limit: 360, by: "cutoff", scale });
+      expect(f.files).toBeLessThan(byCount.files);
+      expect(spent(picks, f.files, scale)).toBeLessThanOrEqual(360);
+      expect(spent(picks, f.files + 1, scale)).toBeGreaterThan(360);
+    }
+    expect(filesThatFit(ten, query, 360, picks)).toMatchObject({ files: 24 });
+    expect(filesThatFit(ten, { ...query, load: 20 }, 360, picks)).toMatchObject({ files: 12 });
+  });
+
+  it("estimates a file the table lacks at the median rate", () => {
+    const unknown = Array.from({ length: 50 }, (_, i) => `loops/new-${i}.test.mjs`);
+    expect(filesThatFit(ten, query, 360, { must: [], rest: unknown, seconds })).toMatchObject({ files: 36 });
+    // 10 s for the unknown Check file, then 15 s each: 23 of the rest.
+    const mixed = { must: ["loops/new-0.test.mjs"], rest: slow, seconds };
+    expect(filesThatFit(ten, query, 360, mixed)).toMatchObject({ files: 24 });
+  });
+
+  it("keeps the files the check must run, whatever they cost, and adds the rest in order while they fit", () => {
+    const must = slow.slice(0, 30); // 450 s
+    expect(filesThatFit(ten, query, 360, { must, rest: slow.slice(30), seconds })).toMatchObject({
+      files: 30,
+    });
+    // the first of the rest passing the cutoff stops it, though a cheaper one follows
+    const rest = [...slow.slice(0, 23), "loops/big.test.mjs", "loops/quick-0.test.mjs"];
+    const big = { ...seconds, "loops/big.test.mjs": 100 };
+    expect(filesThatFit(ten, query, 360, { must: [], rest, seconds: big })).toMatchObject({ files: 23 });
+  });
+
+  it("shrinks nothing with too few samples, as now", () => {
+    const few = [...ten.slice(1), ...runs([100, 100])];
+    expect(filesThatFit(few, query, 360, { must: [], rest: slow, seconds })).toBeNull();
+    expect(filesThatFit(ten, { ...query, load: null }, 360, { must: [], rest: slow, seconds })).toBeNull();
+  });
+
+  it("is the CLI's --fit given --repo, --must and --rest", () => {
+    const root = realpathSync(tempDir("check-budget-fit-"));
+    try {
+      const log = join(root, "log");
+      const line = ["2026-11-01T10:00:00Z", "wt", "slice/x/1", "slice", "", "100", "10", "10", "0", "10"];
+      writeFileSync(log, `${line.join("\t")}\n`.repeat(5));
+      mkdirSync(join(root, "ci"));
+      writeFileSync(join(root, "ci/test-times.json"), JSON.stringify({ files: seconds }));
+      const fit = (...more) =>
+        runShort(
+          "node",
+          [join(HERE, "check-budget.ts"), "--fit", "1", "--mode", "slice", "--branch", "slice/y/2"].concat([
+            "--log",
+            log,
+            "--load",
+            "10",
+            ...more,
+          ]),
+          {
+            encoding: "utf8",
+            env: { ...process.env, RISA_CHECK_LIMIT: "" },
+          },
+        ).stdout.trim();
+      const [byCount, rate, scale, limit] = fit().split(" ");
+      expect([rate, scale]).toEqual(["10.0", "1.00"]);
+      const files = Number(limit) / 10;
+      expect(byCount).toBe(String(files));
+      const own = fit("--repo", root, "--must", slow[0], "--rest", slow.slice(1).join(" ")).split(" ");
+      expect(own[0]).toBe(String(Math.min(40, Math.floor(Number(limit) / 15))));
+      expect(own.slice(1)).toEqual([rate, scale, limit, expect.stringMatching(/^(hard|cutoff)$/)]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
