@@ -1197,7 +1197,7 @@ run_gate() {
     [[ $tier != none ]] || tooling_gate
     return 0
   fi
-  local out code=0 tip0 key value land_ok="" kind="" ran="" at="" pid every=${RISA_LAND_WATCH:-30} waited=0
+  local out code=0 tip0 key value land_ok="" kind="" ran="" at="" passed="" pid every=${RISA_LAND_WATCH:-30} waited=0
   tip0=$(git -C "$main" rev-parse "$branch")
   gate_base=$(git -C "$main" rev-parse "$drift_ref")
   watch_seen=$gate_base
@@ -1237,6 +1237,7 @@ run_gate() {
     case $key in
       land) land_ok=$value ;; kind) kind=$value ;; ranTier) ran=$value ;;
       commit) at=$value ;; run) gate_run=$value ;; flakes) gate_flakes=$value ;;
+      trunkPassed) passed=$value ;;
     esac
   done < "$out"
   rm -f "$out"
@@ -1249,18 +1250,22 @@ run_gate() {
     # trunk may have fixed what failed (in a file the branch doesn't touch, so no
     # sync was due), so land syncs once and the gate tests the synced tip
     # (gate_then_unsynced). One sync per red: synced already, it refuses as before;
-    # --fixes and RISA_UNSYNCED=off never land on a red's sync.
-    if [[ $kind == file && $land_syncs == 0 && -z $fixes && ${RISA_UNSYNCED:-} != off ]] &&
+    # --fixes and RISA_UNSYNCED=off never land on a red's sync. Nor does a failure the
+    # verdict's own trunk comparison passed (trunkPassed, RISA-3845): the trunk's tip
+    # didn't fix it, so it refuses at once, naming that run.
+    local unfixed=""
+    [[ -z $passed ]] || unfixed="; its failing tests pass on $drift_ref's tip (run $passed), so a sync can't fix them"
+    if [[ $kind == file && -z $passed && $land_syncs == 0 && -z $fixes && ${RISA_UNSYNCED:-} != off ]] &&
       [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
       resync_why="the $tier gate failed on a tip that lacks $drift_ref's changes"
       echo "the $tier gate refused $branch on a tip that lacks $drift_ref's changes (run $gate_run): syncing once, then the gate on the synced tip"
       return 0
     fi
-    echo "the $tier gate refused $branch: nothing landed" >&2
+    echo "the $tier gate refused $branch$unfixed: nothing landed" >&2
     refuse_cause=ci
     ((code != 1)) || refuse_cause=brake
     [[ $kind != time ]] && ((code != 6)) || refuse_cause=time-gate
-    refuse_why="the $tier gate refused $branch (${kind:-no verdict}): nothing landed"
+    refuse_why="the $tier gate refused $branch (${kind:-no verdict})$unfixed: nothing landed"
     exit "$((code == 0 ? 5 : code))"
   fi
   [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || {
