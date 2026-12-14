@@ -178,8 +178,8 @@ function fixture({ stub = false } = {}) {
   copyLoops(repo, {
     roots: [
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
-      "loops/landing/install.mjs",
-      "loops/landing/pin.mjs",
+      "loops/landing/install.ts",
+      "loops/landing/pin.ts",
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
     ],

@@ -1,13 +1,13 @@
 // The hooks of a headless session (RISA-438): the heartbeat, the size watch and the
-// status line take the session's pid from its record (heartbeat.mjs sessionPidFor)
+// status line take the session's pid from its record (heartbeat.ts sessionPidFor)
 // when the daemon's environment has none. Fictional records in temporary folders: no
 // real session, transcript or .loops.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { runHook } from "./sessions/context.mjs";
-import { sessionPidFor } from "./sessions/heartbeat.mjs";
+import { runHook } from "./sessions/context.ts";
+import { sessionPidFor } from "./sessions/heartbeat.ts";
 import { runStatusLine } from "./cost/usage.ts";
 import { childEnv } from "./test-support/test-env.mjs";
 

@@ -19,7 +19,7 @@
 // session.sh draws the persona for its display name before that record exists.
 // With every name held, the draw is today's. No machine config: nothing is held.
 //
-// CLI: node captain.mjs next   a new captain for the main backlog session,
+// CLI: node captain.ts next   a new captain for the main backlog session,
 //                              unlike its record's remote (RISA_SESSIONS_DIR)
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -36,7 +36,10 @@ import {
   sessionPersona,
 } from "../prompts/flavor.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
+import type { Machine } from "../config/machine.ts";
+import type { Persona } from "../prompts/flavor.ts";
+import type { SessionRecord } from "./sessions.ts";
+import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -56,7 +59,7 @@ export const CAPTAINS = Object.freeze([
 export const CAPTAIN_SESSION = "backlog";
 
 /** The machine's flavor; a machine config that doesn't load reads as the default. */
-export function machineFlavor() {
+export function machineFlavor(): string {
   try {
     return flavorOf(loadMachineConfig());
   } catch {
@@ -65,12 +68,12 @@ export function machineFlavor() {
 }
 
 /** Whether NAME is one the main backlog session has gone by: a backlog name of any pack, or a captain from before the packs. */
-export const isCaptain = (/** @type {unknown} */ name) =>
+export const isCaptain = (name: unknown): name is string =>
   typeof name === "string" &&
   (CAPTAINS.includes(name) || FLAVORS.some((f) => namesOf("backlog", f).includes(name)));
 
 /** The machine config, or null when there is none or it doesn't load. */
-function machineOrNull() {
+function machineOrNull(): Machine | null {
   try {
     return loadMachineConfig();
   } catch (e) {
@@ -79,8 +82,8 @@ function machineOrNull() {
   }
 }
 
-/** A path with its symlinks resolved, when it exists. @param {string} p */
-const real = (p) => {
+/** A path with its symlinks resolved, when it exists. */
+const real = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {
@@ -93,34 +96,37 @@ const real = (p) => {
  * main backlog's admiral (its Remote Control name), a researcher's (a backlog
  * session with role researcher) the researcher role's hashed one, none for another
  * backlog session, else its role's hashed one; null for none.
- * @param {string} name @param {import("./sessions.mjs").SessionRecord} record
  */
-export function wornBy(name, record, flavor = DEFAULT_FLAVOR) {
+export function wornBy(name: string, record: SessionRecord, flavor: string = DEFAULT_FLAVOR): string | null {
   if (typeof record?.persona === "string" && record.persona) return record.persona;
   const kind = record?.kind ?? "";
   if (kind === "backlog" && record.role === "researcher")
     return personaFor("researcher", name, flavor)?.name ?? null;
   if (kind === "backlog")
-    return name === CAPTAIN_SESSION && isCaptain(record.remote)
-      ? /** @type {string} */ (record.remote)
-      : null;
+    return name === CAPTAIN_SESSION && isCaptain(record.remote) ? (record.remote as string) : null;
   return ROLES.includes(kind) ? (personaFor(kind, name, flavor)?.name ?? null) : null;
 }
 
 /**
  * The names the live sessions of every repo the machine config lists wear
  * (wornBy), but SELF's (its records' folder and name). No machine config: none.
- * @param {{ machine?: import("../config/machine.ts").Machine | null,
- *   self?: { dir: string, name: string } | null,
- *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean, flavor?: string }} [facts]
- *   MACHINE (default: the machine config's), LIVE (default: the record's pid is its process)
- * @returns {string[]}
+ * FACTS: MACHINE (default: the machine config's), LIVE (default: the record's pid is its process)
  */
-export function machineHeld({ machine = machineOrNull(), self = null, live = recordLive, flavor } = {}) {
+export function machineHeld({
+  machine = machineOrNull(),
+  self = null,
+  live = recordLive,
+  flavor,
+}: {
+  machine?: Machine | null;
+  self?: { dir: string; name: string } | null;
+  live?: (record: SessionRecord) => boolean;
+  flavor?: string;
+} = {}): string[] {
   if (!machine) return [];
   const mine = self ? real(self.dir) : null;
-  const held = new Set();
-  const seen = new Set();
+  const held = new Set<string>();
+  const seen = new Set<string>();
   for (const repo of machine.repos) {
     const dir = join(repo.path, ".loops", ".sessions");
     const at = real(dir);
@@ -137,7 +143,7 @@ export function machineHeld({ machine = machineOrNull(), self = null, live = rec
 }
 
 /** The calling session's records' folder (RISA_SESSIONS_DIR, else RISA_MAIN's), or null. */
-const ownSessions = () =>
+const ownSessions = (): string | null =>
   process.env.RISA_SESSIONS_DIR ||
   (process.env.RISA_MAIN ? join(process.env.RISA_MAIN, ".loops", ".sessions") : null);
 
@@ -147,13 +153,18 @@ const ownSessions = () =>
  * other live session holds it, else the hashed one stepped past the names held
  * (machineHeld). A stepped persona is kept in the session's own record (when it has
  * one), so it stays the same for the session's life; one back on the hash clears it.
- * @param {string} role @param {string} name
- * @param {{ sessions?: string | null, machine?: import("../config/machine.ts").Machine | null,
- *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean }} [facts]
- *   SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
- * @returns {import("../prompts/flavor.ts").Persona | null}
+ * FACTS: SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
  */
-export function machinePersona(role, name, flavor = machineFlavor(), facts = {}) {
+export function machinePersona(
+  role: string,
+  name: string,
+  flavor: string = machineFlavor(),
+  facts: {
+    sessions?: string | null;
+    machine?: Machine | null;
+    live?: (record: SessionRecord) => boolean;
+  } = {},
+): Persona | null {
   if (role === "backlog") return sessionPersona(role, name, flavor);
   const sessions = facts.sessions === undefined ? ownSessions() : facts.sessions;
   const held = machineHeld({
@@ -163,8 +174,7 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
     flavor,
   });
   if (!held.length && !sessions) return personaFor(role, name, flavor);
-  /** @type {import("./sessions.mjs").SessionRecord | null} */
-  let record;
+  let record: SessionRecord | null;
   try {
     record = sessions ? readRecord(sessions, name) : null;
   } catch {
@@ -191,12 +201,15 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
  * The persona the ROLE session NAME's record keeps when it wears P: P's name when
  * that is a name off its hash in the role's pool, else undefined (the hash needs
  * no keeping; the backlog's admiral lives in its remote). session.sh writes it into
- * a starting session's first record (session-names.mjs start, RISA-1064), so the
+ * a starting session's first record (session-names.ts start, RISA-1064), so the
  * other sessions' draws (machineHeld) read the stepped one from the start.
- * @param {string} role @param {string} name @param {import("../prompts/flavor.ts").Persona | null | undefined} p
- * @returns {string | undefined}
  */
-export function keptPersona(role, name, p, flavor = machineFlavor()) {
+export function keptPersona(
+  role: string,
+  name: string,
+  p: Persona | null | undefined,
+  flavor: string = machineFlavor(),
+): string | undefined {
   if (role === "backlog" || !p?.name) return undefined;
   if (p.name === personaFor(role, name, flavor)?.name) return undefined;
   return poolOf(role, flavor).some((q) => q.name === p.name) ? p.name : undefined;
@@ -208,25 +221,29 @@ export function keptPersona(role, name, p, flavor = machineFlavor()) {
  * in [0, 1) (Math.random; tests pass a fixed one, so the choice is deterministic).
  */
 export function pickCaptain(
-  /** @type {string | null | undefined} */ last,
-  /** @type {() => number} */ random = Math.random,
-  flavor = machineFlavor(),
-  /** @type {Iterable<string>} */ held = [],
+  last: string | null | undefined,
+  random: () => number = Math.random,
+  flavor: string = machineFlavor(),
+  held: Iterable<string> = [],
 ) {
   return drawAdmiral(last, random, flavor, held);
 }
 
 /** The main backlog session's last name: its record's Remote Control name, when that is one it has gone by. */
-export function lastCaptain(/** @type {string} */ sessions) {
+export function lastCaptain(sessions: string): string | null {
   const remote = readRecord(sessions, CAPTAIN_SESSION)?.remote;
-  return isCaptain(remote) ? /** @type {string} */ (remote) : null;
+  return isCaptain(remote) ? remote : null;
 }
 
 /**
  * A new captain for the main backlog session, unlike the one its record holds and
  * the ones other live sessions on the machine wear (machineHeld).
  */
-export function nextCaptain(/** @type {string} */ sessions, random = Math.random, flavor = machineFlavor()) {
+export function nextCaptain(
+  sessions: string,
+  random: () => number = Math.random,
+  flavor: string = machineFlavor(),
+) {
   const held = machineHeld({ self: { dir: sessions, name: CAPTAIN_SESSION }, flavor });
   return pickCaptain(lastCaptain(sessions), random, flavor, held);
 }
@@ -234,7 +251,7 @@ export function nextCaptain(/** @type {string} */ sessions, random = Math.random
 if (isMain(import.meta.url)) {
   const [cmd] = process.argv.slice(2);
   if (cmd !== "next") {
-    console.error("usage: captain.mjs next");
+    console.error("usage: captain.ts next");
     process.exit(2);
   }
   console.log(nextCaptain(process.env.RISA_SESSIONS_DIR || defaultDir()));

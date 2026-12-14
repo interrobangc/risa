@@ -1,8 +1,8 @@
 // metrics.ts: the summary, flake rate, find rate and usual time from fictional
 // fixture logs (old flake and check lines included), malformed lines counted and
 // skipped, and --since; the landing refusals by cause, with the permission denials
-// landing/land-denials.mjs reads from fictional transcripts, and landing/land.sh's cause on a fixture
-// landing (test-support/land-fixture.mjs); a logged other read by its why (landing/refusal-cause.mjs). The
+// landing/land-denials.ts reads from fictional transcripts, and landing/land.sh's cause on a fixture
+// landing (test-support/land-fixture.mjs); a logged other read by its why (landing/refusal-cause.ts). The
 // CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
 import {
@@ -18,10 +18,10 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { projectFolder } from "../config/host.ts";
-import { landDenials, projectFolders, readDenials } from "../landing/land-denials.mjs";
+import { landDenials, projectFolders, readDenials } from "../landing/land-denials.ts";
 import { branch as landBranch, commit, git, root, repo, useLandRepo } from "../test-support/land-fixture.mjs";
 import { branchKind, checkName, formatSummary, landings, loadData, summarize, usualTime } from "./metrics.ts";
-import { causeOfWhy } from "../landing/refusal-cause.mjs";
+import { causeOfWhy } from "../landing/refusal-cause.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

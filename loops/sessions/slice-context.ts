@@ -1,30 +1,30 @@
 #!/usr/bin/env node
 // A headless slice's context hook (RISA-912): the command RISA_CONTEXT_HOOK names for a
-// session of kind `slice` (headless.mjs settingsFor). Like context.mjs's hook it feeds
+// session of kind `slice` (headless.ts settingsFor). Like context.ts's hook it feeds
 // the heartbeat on every event and sizes the transcript on a finished call, with
 // hookDecision's loop rule (soft 175k, hard 300k, one reminder per 25k between them);
 // its reminder is the slice's own (sliceReminder), for a slice that rotates into a
 // fresh headless session of itself rather than handing back to its orchestrator.
 //
 // It acts only for the record of RISA_SESSION_NAME when that is a headless slice whose
-// `sessionId` is the input's `session_id` (heartbeat.mjs sessionPidFor's rule for the
+// `sessionId` is the input's `session_id` (heartbeat.ts sessionPidFor's rule for the
 // pid). A helper's call (an input with `agent_id`) feeds the heartbeat and is never
 // sized here. It never fails the call: any error exits 0 with no output, one line on stderr.
 //
 //   node slice-context.ts hook         the hook (stdin: the hook input)
-//   node slice-context.ts <args...>    any other subcommand: context.mjs <args...>
+//   node slice-context.ts <args...>    any other subcommand: context.ts <args...>
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
-import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.ts";
+import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
-import { isHeadless } from "./headless.mjs";
-import { readRecord } from "./sessions.mjs";
+import { isHeadless } from "./headless.ts";
+import { readRecord } from "./sessions.ts";
 import { toolCmd } from "../config/config.ts";
 
-// hookDecision's loop limits (context.mjs LOOP_SOFT, LOOP_HARD), for the reminder's words.
+// hookDecision's loop limits (context.ts LOOP_SOFT, LOOP_HARD), for the reminder's words.
 const SOFT = 175_000;
 const HARD = 300_000;
 
@@ -96,7 +96,7 @@ if (isMain(import.meta.url)) {
     }
     process.exit(0);
   }
-  const r = spawnSync(process.execPath, [new URL("./context.mjs", import.meta.url).pathname, ...args], {
+  const r = spawnSync(process.execPath, [new URL("./context.ts", import.meta.url).pathname, ...args], {
     stdio: "inherit",
   });
   process.exit(r.status ?? 1);

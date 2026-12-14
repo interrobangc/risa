@@ -130,7 +130,7 @@ function gitConfigIn(home, identity) {
  * The tests' environment from ENV (a new object; ENV is untouched): RISA_CONFIG is the
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
  * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
- * link (landing/link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
+ * link (landing/link-check.ts's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
@@ -146,7 +146,7 @@ function gitConfigIn(home, identity) {
  * ~/.risa; without it, an inherited value is dropped. An inherited RISA_MAIN is dropped too;
  * with `main`, RISA_MAIN is that folder, or with `main: true` MAIN_IN_HOME under `home` (a
  * test home, else the OS temp folder): never a real checkout, so a test that unsets
- * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.mjs defaultDir), not the
+ * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.ts defaultDir), not the
  * real main checkout's through `git worktree list` (RISA-3656). The core's test setup arms it
  * (RISA-3665): a fixture that copies loops/ into a temp repo names its own main in its child's
  * env. With `home`, git reads no machine config: GIT_CONFIG_GLOBAL is GIT_CONFIG_IN_HOME under

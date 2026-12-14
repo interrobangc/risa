@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
 import type { Facts, LockFacts } from "./inventory.ts";
-import { listRecords } from "../landing/land-journal.mjs";
+import { listRecords } from "../landing/land-journal.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 
@@ -331,7 +331,7 @@ export function collectFacts({
       /* a record being written */
     }
 
-  // Landings cut off midway (landing/land-journal.mjs): one record each.
+  // Landings cut off midway (landing/land-journal.ts): one record each.
   const landings = listRecords(env.RISA_LANDING_DIR || join(loops, ".landing")).map((r) => ({
     branch: String(r.branch ?? ""),
     path: String(r.path ?? ""),

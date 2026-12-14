@@ -11,7 +11,7 @@
 //     next ` NAME=` or the line's end (so a value may hold spaces), and a later word
 //     wins over an earlier one: the environment follows the command's arguments.
 //   - claudeProcesses(table, name): the pids of processTable()'s rows that run claude
-//     (sessions.mjs runs) with no claude ancestor: a session, not its subprocesses.
+//     (sessions.ts runs) with no claude ancestor: a session, not its subprocesses.
 //   - scanSessions({ machine, repos, … }): one session fact per such process, the
 //     PRD's shape { pid, startedAt, account, project, name, kind, topic, dir, state,
 //     since, risa } (every field present, null when unknown). Pure over its readers:
@@ -21,7 +21,7 @@
 //       record   a session record in any repo's .loops/.sessions whose pid is the
 //                process's and that is live by isLive (so a reused pid isn't it);
 //                the latest started on a tie; else a headless record the daemon moved
-//                to the process (sessions.mjs liveState's pid, RISA-3355). Gives project (the repo's), name,
+//                to the process (sessions.ts liveState's pid, RISA-3355). Gives project (the repo's), name,
 //                kind, topic, dir and risa: true; none: all null, risa: false
 //       state    the record's own heartbeat (pid equal to the process's) by
 //                sessions/activity.ts's rule: working or waiting on the user is `busy`,
@@ -35,7 +35,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "../sessions/activity.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import {
@@ -49,8 +49,8 @@ import {
   processTable,
   readRecords,
   runs,
-} from "../sessions/sessions.mjs";
-import type { SessionRecord } from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
+import type { SessionRecord } from "../sessions/sessions.ts";
 
 export type SessionFact = {
   pid: number;

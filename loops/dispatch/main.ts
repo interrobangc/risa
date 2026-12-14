@@ -43,7 +43,7 @@
 //   - a start or plan of a kind the machine config's `headless` lists (machine.ts
 //     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
 //     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
-//     session (headless.mjs). One that exits non-zero opens the tab line as above, its
+//     session (headless.ts). One that exits non-zero opens the tab line as above, its
 //     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
@@ -68,7 +68,7 @@
 // plan's worktree made on that tick is removed (commands/rm.sh); one line is logged and
 // a later tick tries again. So is one whose commands/new.sh failed after making it.
 //
-// After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
+// After the keep-alive, the release cycle (release-cycle.ts, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the target's (cycleTarget: the linked release
 // for an unpinned repo, else launchBin's), and whose role's prompt renders differently there, is
 // ended and reopened in the background, its keep-alive entry given the start grace (a
@@ -105,7 +105,7 @@
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no
-// claude at all (a headless record, RISA-438, is ended by `headless.mjs stop <name>`, never
+// claude at all (a headless record, RISA-438, is ended by `headless.ts stop <name>`, never
 // a signal to its pid, here, at the account swap's end and at the end before a resume; a
 // tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
@@ -170,12 +170,12 @@
 // tab and lock) on the target's dispatch.mjs, so it never runs old code past one tick
 // (B-809). Its launches don't wait for that: each start, plan, reopen, resume,
 // keep-alive, requested session and rotate runs the scripts of the release the project
-// pins at launch time (launchBin, landing/pin.mjs's pinTarget), so a pin moved by this tick's
+// pins at launch time (launchBin, landing/pin.ts's pinTarget), so a pin moved by this tick's
 // pickup, or a release whose code hashes the same as the last, still launches the
 // pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
 // .dispatch.json (`code`), and `status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
-// landing/pin.mjs's warning when the project pins another risa than the release it runs
+// landing/pin.ts's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
 // Each tick, not while limited, it pushes a headless session's question (RISA-438: the
@@ -305,7 +305,7 @@ import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.mjs";
 import { canOpenTabs, tabsHost } from "../config/host.ts";
-import { pinWarningAt } from "../landing/pin.mjs";
+import { pinWarningAt } from "../landing/pin.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
 import {
@@ -462,7 +462,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
 }
 
 /**
- * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (landing/pin.mjs's
+ * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (landing/pin.ts's
  * warning that the project pins another risa than the release running) when there is one.
  */
 export const startLines = (head: string, pin: string | null) => (pin ? [head, pin] : [head]);

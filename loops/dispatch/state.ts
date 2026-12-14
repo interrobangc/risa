@@ -112,7 +112,7 @@ export function undeliveredIds(main: string, env = process.env) {
 
 /**
  * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
- * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
+ * with (session-names.ts), so keep-alive doesn't take another project's session for this one's
  * (RISA-1230); null when the config can't be read.
  */
 export function projectName(env = process.env) {

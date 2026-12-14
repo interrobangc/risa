@@ -144,9 +144,9 @@ echo "$?" > "$STUB_STATE/code"
       "commands/cli.ts",
       "prompts/slice-fields.ts",
       "config/config.ts",
-      "landing/run-log.mjs",
+      "landing/run-log.ts",
       "shared/is-main.mjs",
-      "sessions/sessions.mjs",
+      "sessions/sessions.ts",
       "config/host.ts",
       "cost/cost.ts",
     ]
@@ -574,7 +574,7 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
           STUB_STATE: stubState(),
           STUB_CWD: cwd,
           STUB_RECORD: record ?? "",
-          SESSIONS_MJS: join(main, "loops/sessions/sessions.mjs"),
+          SESSIONS_MJS: join(main, "loops/sessions/sessions.ts"),
           RM_SH: join(main, "loops/commands/rm.sh"),
         },
       });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Codex's review of a branch's open PR into dev: the verdict on its current
-# head (landing/codex-review.mjs) and the open findings. A clean verdict carries over
+# head (landing/codex-review.ts) and the open findings. A clean verdict carries over
 # a dev merge that leaves the PR's diff alone (the three rules there), and
 # commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
 # even while Codex reviews the new head, so a sync needs no new wait; --again
@@ -40,7 +40,7 @@
 #
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
-# Each answer on a head goes to the run log once (landing/run-log.mjs), for prd metrics.
+# Each answer on a head goes to the run log once (landing/run-log.ts), for prd metrics.
 # Out of credits files the user one report per outage, and a real review after
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale (and --again without
@@ -48,7 +48,7 @@
 # answered with its usage-limit comment), 5 no environment (Codex answered that
 # the repo has no environment at Codex: not a review, so no run-log answer nor
 # credits mark, RISA-2279), 75 when --wait times out, 3 for
-# too long to read whole (landing/codex-review.mjs's too-long: never clean) or
+# too long to read whole (landing/codex-review.ts's too-long: never clean) or
 # anything else (no open PR, gh failing, a bad argument). A call with a --reply
 # or --resolve and neither --wait nor --again exits 0 once its acts succeed,
 # whatever the verdict: the acts are what it asked for (RISA-1996).
@@ -112,8 +112,8 @@ field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFile
 # carries over dev merges and docs-only commits (docs_re), unless --again asked
 # for a review of this head.
 codex_verdict() {
-  if ((again)); then node "$(dirname "$0")/codex-review.mjs" "$@"; return; fi
-  node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
+  if ((again)); then node "$(dirname "$0")/codex-review.ts" "$@"; return; fi
+  node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
 }
 
 # verdict → sets raw (the PR's state), v (the verdict's JSON) and state.
@@ -192,7 +192,7 @@ if [[ -n $wait ]]; then
   done
 fi
 
-# The run log (landing/run-log.mjs): Codex's answer on this head, once per PR and head
+# The run log (landing/run-log.ts): Codex's answer on this head, once per PR and head
 # however often it's polled (an out-of-credits answer apart). Never fails.
 case $state in
   clean | findings | out-of-credits)

@@ -1,4 +1,4 @@
-// `sessions.mjs caller` adopting an ended record (RISA-1319): a session reopened
+// `sessions.ts caller` adopting an ended record (RISA-1319): a session reopened
 // by hand after its record ended finds itself, so `rotate --self` works. The pure
 // choice (adoptRecord), then the CLI under a stub claude named claude-stub, never
 // claude, so no walk up from a test finds the real claude it may run under.
@@ -6,10 +6,10 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { adoptRecord } from "./sessions/sessions.mjs";
+import { adoptRecord } from "./sessions/sessions.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
-const SESSIONS = fileURLToPath(new URL("./sessions/sessions.mjs", import.meta.url));
+const SESSIONS = fileURLToPath(new URL("./sessions/sessions.ts", import.meta.url));
 const DIR = "/work/risa";
 const rec = (/** @type {Record<string, unknown>} */ r) => ({ kind: "backlog", dir: DIR, ...r });
 const liveOf = (/** @type {number[]} */ pids) => (/** @type {{ pid?: number, ended?: string }} */ r) =>
@@ -67,7 +67,7 @@ describe("adoptRecord", () => {
   });
 });
 
-describe("sessions.mjs caller", () => {
+describe("sessions.ts caller", () => {
   /** Runs `caller` from a stub claude working in WORK, with records in SESSIONS_DIR. */
   const caller = (
     /** @type {string} */ root,

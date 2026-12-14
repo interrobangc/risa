@@ -18,7 +18,7 @@ import {
   swapGraceMs,
 } from "./drain-core.mjs";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { listRecords as listLandings } from "../landing/land-journal.mjs";
+import { listRecords as listLandings } from "../landing/land-journal.ts";
 import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";

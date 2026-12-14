@@ -1,5 +1,5 @@
 // The heartbeat: what each agent of a recorded session is doing, from the
-// context hook (the session settings file runs `context.mjs hook` on PreToolUse,
+// context hook (the session settings file runs `context.ts hook` on PreToolUse,
 // PostToolUse, PostToolUseFailure, SubagentStop, Stop, UserPromptSubmit and
 // Notification). Each
 // tool call records its start and end, so a started, unfinished call is a running
@@ -83,48 +83,69 @@
 // subagent's call tags nothing; a failed append leaves the record, so the next retries.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { updateRecord } from "./context.mjs";
+import { updateRecord } from "./context.ts";
 import { claudeInput } from "../config/host.ts";
-import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.mjs";
-import { writeRecord } from "./sessions.mjs";
+import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
+import { writeRecord } from "./sessions.ts";
+
+/** What a hook input stands for (heartbeatEvent). */
+export type HeartbeatEvent = {
+  type: "start" | "end" | "stop" | "prompt" | "wake" | "notify";
+  agent: string | null;
+  agentType: string | null;
+  tool: string | null;
+  id: string | null;
+  command: string | null;
+  worktrees: string[];
+  cwdWorktree: string | null;
+  transcript: string | null;
+  prompted: boolean;
+  background: boolean;
+  failed: boolean;
+  taskId: string | null;
+  launched: boolean;
+  agentCall: { label: string | null; type: string | null; model: string | null } | null;
+  closes: { toolUseIds: string[]; taskIds: string[] };
+  stopTask: string | null;
+};
 
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;
 const COMMAND_CHARS = 200;
 
-export const heartbeatDirOf = (/** @type {string} */ sessionsDir) => join(dirname(sessionsDir), ".heartbeat");
+export const heartbeatDirOf = (sessionsDir: string): string => join(dirname(sessionsDir), ".heartbeat");
 
 /** A prompt no person typed: a task notification (a background job's or command's
  * wake-up), another session's or an agent's message, or another system tag. */
 const NOT_TYPED =
   /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
 
-const str = (/** @type {unknown} */ v) => (typeof v === "string" && v.trim() !== "" ? v : null);
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
 
 /** The tags a task notification names, each occurrence (one wake may carry several). */
-const tagsIn = (/** @type {string} */ text, /** @type {string} */ tag) =>
+const tagsIn = (text: string, tag: string): string[] =>
   [...text.matchAll(new RegExp(`<${tag}>\\s*([^<\\s]+)\\s*</${tag}>`, "g"))].map((m) => m[1]);
 
 /** Whether a tool input's run_in_background is set (the host may send it as a string). */
-const inBackground = (/** @type {any} */ toolInput) =>
+const inBackground = (toolInput: any): boolean =>
   toolInput?.run_in_background === true || toolInput?.run_in_background === "true";
 
 /** The text of a tool response: a string, or the text of its content blocks. */
-function responseText(/** @type {unknown} */ response) {
+function responseText(response: unknown): string {
   if (typeof response === "string") return response;
-  const blocks = Array.isArray(response) ? response : /** @type {any} */ (response)?.content;
+  const blocks = Array.isArray(response) ? response : (response as any)?.content;
   if (typeof blocks === "string") return blocks;
   if (!Array.isArray(blocks)) return "";
   return blocks
-    .map((b) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : ""))
+    .map((b: any) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : ""))
     .join("\n");
 }
 
 /** The task id a background launch's response names (a Bash's backgroundTaskId, an
  * Agent's agentId, or an `agentId: <id>` line in its text), or null. */
-function taskIdOf(/** @type {unknown} */ response) {
+function taskIdOf(response: unknown): string | null {
   if (!response) return null;
-  const r = /** @type {any} */ (response);
+  const r = response as any;
   const id = typeof response === "object" ? (r.backgroundTaskId ?? r.agentId ?? r.taskId) : null;
   if (typeof id === "string" && id) return id;
   return /\bagentId:\s*([\w-]+)/.exec(responseText(response))?.[1] ?? null;
@@ -133,9 +154,9 @@ function taskIdOf(/** @type {unknown} */ response) {
 /** Whether an Agent call's response says it launched async (RISA-1392: a host may run
  * every agent async with no run_in_background input): a status naming async, a launch
  * or the background, or a text saying it launched; never a finished one. */
-function launchedAsync(/** @type {unknown} */ response) {
+function launchedAsync(response: unknown): boolean {
   if (!response) return false;
-  const status = typeof response === "object" ? /** @type {any} */ (response).status : null;
+  const status = typeof response === "object" ? (response as any).status : null;
   if (typeof status === "string") {
     if (/async|launch|background/i.test(status)) return true;
     if (/complete|fail|error|done|finish/i.test(status)) return false;
@@ -145,29 +166,29 @@ function launchedAsync(/** @type {unknown} */ response) {
 
 /** Whether a Notification of KIND waits on the user: a permission prompt or a dialog
  * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
-export const waitsOnUser = (/** @type {unknown} */ kind) =>
+export const waitsOnUser = (kind: unknown): boolean =>
   typeof kind === "string" && (kind === "permission_prompt" || /(?:^|_)dialog$/.test(kind));
 
 /** Whether RUNNING (a record's unfinished calls) holds an AskUserQuestion. Pure. */
-const asking = (/** @type {Record<string, { tool?: string }>} */ running) =>
+const asking = (running: Record<string, { tool?: string }>): boolean =>
   Object.values(running).some((c) => c?.tool === "AskUserQuestion");
 
 /** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
-export const typedPrompt = (/** @type {unknown} */ prompt) =>
+export const typedPrompt = (prompt: unknown): prompt is string =>
   typeof prompt === "string" && prompt.trim() !== "" && !NOT_TYPED.test(prompt);
 
-const nameOk = (/** @type {string} */ n) => /^[\w][\w.-]*$/.test(n);
-const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const nameOk = (n: string): boolean => /^[\w][\w.-]*$/.test(n);
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The worktree names under LOOPS that TEXT mentions (`<loops>/<name>`), in order. */
-export function worktreesIn(/** @type {string} */ text, /** @type {string} */ loops) {
+export function worktreesIn(text: string, loops: string): string[] {
   if (typeof text !== "string" || !loops) return [];
   const re = new RegExp(`${escape(loops.replace(/\/+$/, ""))}/([^/\\s'"\`;&|)]+)`, "g");
   return [...text.matchAll(re)].map((m) => m[1]).filter(nameOk);
 }
 
 /** The worktree a cwd is in: a name under LOOPS, "main" for the main checkout, else null. */
-export function worktreeOfCwd(/** @type {string} */ cwd, /** @type {string} */ loops) {
+export function worktreeOfCwd(cwd: string, loops: string): string | null {
   if (typeof cwd !== "string" || !loops) return null;
   const [name] = worktreesIn(`${cwd}/`, loops);
   if (name) return name;
@@ -176,32 +197,25 @@ export function worktreeOfCwd(/** @type {string} */ cwd, /** @type {string} */ l
 }
 
 /** The paths a tool call names: its file and notebook paths, a search path, a Bash command. */
-function pathsOf(/** @type {any} */ toolInput) {
+function pathsOf(toolInput: any): string {
   if (!toolInput || typeof toolInput !== "object") return "";
   return ["file_path", "notebook_path", "path", "command", "cwd"]
     .map((k) => toolInput[k])
-    .filter((v) => typeof v === "string")
+    .filter((v: unknown) => typeof v === "string")
     .join("\n");
 }
 
 /**
  * The event a hook input stands for, or null for anything else. Pure. A session's own
  * UserPromptSubmit no person typed is a wake; a Notification that waits on the user
- * (waitsOnUser) is a notify, any other Notification null.
- * @param {any} input the hook's JSON input
- * @param {string} loops the main checkout's .loops
- * @returns {{ type: "start" | "end" | "stop" | "prompt" | "wake" | "notify", agent: string | null, agentType: string | null,
- *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
- *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
- *   failed: boolean, taskId: string | null, launched: boolean, agentCall: { label: string | null, type: string | null, model: string | null } | null,
- *   closes: { toolUseIds: string[], taskIds: string[] }, stopTask: string | null } | null}
+ * (waitsOnUser) is a notify, any other Notification null. INPUT: the hook's JSON
+ * input; LOOPS: the main checkout's .loops.
  */
-export function heartbeatEvent(input, loops) {
+export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null {
   if (!input || typeof input !== "object") return null;
   const c = claudeInput(input);
   if (!c) return null;
-  /** @type {"start" | "end" | "stop" | "prompt" | "wake" | "notify" | undefined} */
-  let type = /** @type {any} */ (
+  let type = (
     {
       PreToolUse: "start",
       PostToolUse: "end",
@@ -210,8 +224,8 @@ export function heartbeatEvent(input, loops) {
       Stop: "stop",
       UserPromptSubmit: "prompt",
       Notification: "notify",
-    }[String(c.event)]
-  );
+    } as Record<string, HeartbeatEvent["type"]>
+  )[String(c.event)];
   if (!type) return null;
   const rawAgent = c.agent;
   if (rawAgent && !/^[\w-]+$/.test(rawAgent)) return null;
@@ -221,7 +235,7 @@ export function heartbeatEvent(input, loops) {
   if (type === "notify" && !waitsOnUser(c.notificationType)) return null;
   // A session's own Stop has no agent; a SubagentStop always names one.
   if (c.event === "SubagentStop" && !rawAgent) return null;
-  const toolInput = /** @type {any} */ (c.toolInput);
+  const toolInput: any = c.toolInput;
   const command =
     c.tool === "Bash" && typeof toolInput?.command === "string"
       ? toolInput.command.replace(/\s+/g, " ").trim().slice(0, COMMAND_CHARS)
@@ -234,7 +248,7 @@ export function heartbeatEvent(input, loops) {
     id: c.toolUseId,
     command,
     worktrees: type === "start" || type === "end" ? worktreesIn(pathsOf(toolInput), loops) : [],
-    cwdWorktree: worktreeOfCwd(/** @type {string} */ (c.cwd), loops),
+    cwdWorktree: worktreeOfCwd(c.cwd as string, loops),
     transcript: rawAgent ? null : (c.transcript ?? null),
     // The user was there: a typed prompt, or a poll the session's own call put to them answered.
     prompted: type === "prompt" || (!rawAgent && c.event === "PostToolUse" && c.tool === "AskUserQuestion"),
@@ -242,9 +256,7 @@ export function heartbeatEvent(input, loops) {
     // foreground call Claude Code moved there past its timeout (RISA-2261).
     background:
       inBackground(toolInput) ||
-      (type === "end" &&
-        c.tool === "Bash" &&
-        !!str(/** @type {any} */ (input.tool_response)?.backgroundTaskId)),
+      (type === "end" && c.tool === "Bash" && !!str(input.tool_response?.backgroundTaskId)),
     failed: c.event === "PostToolUseFailure",
     taskId: type === "end" ? taskIdOf(input.tool_response) : null,
     // An Agent call's end that says it launched async: background whatever its input said.
@@ -259,10 +271,10 @@ export function heartbeatEvent(input, loops) {
         : null,
     // The background work a task notification reports done.
     closes:
-      type === "wake" && /<task-notification>/.test(/** @type {string} */ (c.prompt))
+      type === "wake" && /<task-notification>/.test(c.prompt as string)
         ? {
-            toolUseIds: tagsIn(/** @type {string} */ (c.prompt), "tool-use-id"),
-            taskIds: tagsIn(/** @type {string} */ (c.prompt), "task-id"),
+            toolUseIds: tagsIn(c.prompt as string, "tool-use-id"),
+            taskIds: tagsIn(c.prompt as string, "task-id"),
           }
         : { toolUseIds: [], taskIds: [] },
     // The session's own TaskStop: the agent (or task) it stopped, by id.
@@ -271,37 +283,37 @@ export function heartbeatEvent(input, loops) {
 }
 
 /** The id a session's own successful TaskStop names (task_id, else shell_id), or null. */
-function stopTaskOf(/** @type {any} */ c, /** @type {string} */ rawAgent, /** @type {any} */ toolInput) {
+function stopTaskOf(c: any, rawAgent: string, toolInput: any): string | null {
   if (rawAgent || c.tool !== "TaskStop" || c.event !== "PostToolUse") return null;
   const id = toolInput?.task_id ?? toolInput?.shell_id;
   return typeof id === "string" && /^[\w-]+$/.test(id) ? id : null;
 }
 
 /** MAP with only its newest MAX_RUNNING entries (by `at`). Mutates and returns it. */
-function capped(/** @type {Record<string, { at: string }>} */ map) {
+function capped<T extends { at: string }>(map: Record<string, T>): Record<string, T> {
   const keys = Object.keys(map).sort((a, b) => String(map[a].at).localeCompare(String(map[b].at)));
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RUNNING))) delete map[k];
   return map;
 }
 
 /** The name SEEN counts most (the first to reach it on a tie), or null. */
-const mostSeen = (/** @type {Record<string, number>} */ seen) =>
+const mostSeen = (seen: Record<string, number>): string | null =>
   Object.entries(seen).reduce(
-    (/** @type {[string, number] | null} */ best, e) => (!best || e[1] > best[1] ? e : best),
+    (best: [string, number] | null, e) => (!best || e[1] > best[1] ? e : best),
     null,
   )?.[0] ?? null;
 
 /**
- * The record after EVENT. Pure.
- * @param {any} current the record, or null
- * @param {NonNullable<ReturnType<typeof heartbeatEvent>>} event
- * @param {{ session: string, pid: number, now: number }} facts
+ * The record after EVENT. Pure. CURRENT: the record, or null.
  */
-export function applyHeartbeat(current, event, { session, pid, now }) {
+export function applyHeartbeat(
+  current: any,
+  event: HeartbeatEvent,
+  { session, pid, now }: { session: string; pid: number; now: number },
+): any {
   const at = new Date(now).toISOString();
   const base = current?.pid === pid ? current : null;
-  /** @type {any} */
-  const r = {
+  const r: any = {
     session,
     pid,
     agent: event.agent,
@@ -360,15 +372,14 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     else {
       // No id to match: the oldest unfinished call of the same tool ends.
       const k = Object.keys(r.running)
-        .filter((k) => r.running[k].tool === event.tool)
-        .sort((a, b) => String(r.running[a].at).localeCompare(String(r.running[b].at)))[0];
+        .filter((k: string) => r.running[k].tool === event.tool)
+        .sort((a: string, b: string) => String(r.running[a].at).localeCompare(String(r.running[b].at)))[0];
       if (k) delete r.running[k];
     }
     const sub = event.id ? r.subagents[event.id] : undefined;
-    if (sub && (event.failed || !(sub.background || event.launched)))
-      delete r.subagents[/** @type {string} */ (event.id)];
+    if (sub && (event.failed || !(sub.background || event.launched))) delete r.subagents[event.id as string];
     else if (sub)
-      r.subagents[/** @type {string} */ (event.id)] = {
+      r.subagents[event.id as string] = {
         ...sub,
         background: true,
         taskId: event.taskId ?? sub.taskId ?? null,
@@ -391,11 +402,10 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
 
 /**
  * The session's pid for a hook INPUT, by the rule above, or null when the hook isn't
- * the recorded session's. Pure.
- * @param {NodeJS.ProcessEnv} env @param {any} record the session's record, or null
- * @param {unknown} input the hook's input, raw or parsed
+ * the recorded session's. Pure. RECORD: the session's record, or null; INPUT: the hook's
+ * input, raw or parsed.
  */
-export function sessionPidFor(env, record, input) {
+export function sessionPidFor(env: NodeJS.ProcessEnv, record: any, input: unknown): number | null {
   if (!record || typeof record !== "object") return null;
   const pid = Number(record.pid);
   if (!Number.isInteger(pid) || pid <= 0) return null;
@@ -418,10 +428,12 @@ const TAGGED = new Set([...STANDING, "hotfix", "side", "recovery"]);
  * The `session-claude` event's fields for a hook INPUT of RECORD (named NAME), or
  * null when it tags nothing: not a tagged kind (TAGGED), a subagent's call, no session id or
  * transcript, or the id the record has already tagged. Pure.
- * @param {any} record @param {string} name @param {unknown} input
- * @returns {{ sessionKind: string, name: string, id: string, transcript: string } | null}
  */
-export function claudeTag(record, name, input) {
+export function claudeTag(
+  record: any,
+  name: string,
+  input: unknown,
+): { sessionKind: string; name: string; id: string; transcript: string } | null {
   if (!record || typeof record !== "object" || !TAGGED.has(record.kind)) return null;
   const c = claudeInput(input);
   if (!c || c.agent || !c.sessionId || !c.transcript) return null;
@@ -435,9 +447,8 @@ export function claudeTag(record, name, input) {
  * Tags the live session's Claude id (claudeTag), for a hook whose pid sessionPidFor
  * gave: appends the event, then stores `claudeTagged` while the record is still PID's.
  * Returns whether it stored. Never throws.
- * @param {unknown} input @param {NodeJS.ProcessEnv} env @param {any} record @param {number} pid
  */
-export function tagClaude(input, env, record, pid) {
+export function tagClaude(input: unknown, env: NodeJS.ProcessEnv, record: any, pid: number): boolean {
   try {
     const name = env.RISA_SESSION_NAME;
     const sessions = env.RISA_SESSIONS_DIR;
@@ -451,7 +462,7 @@ export function tagClaude(input, env, record, pid) {
       try {
         text = readFileSync(log, "utf8");
       } catch (e) {
-        const err = /** @type {any} */ (e);
+        const err = e as any;
         // No log there (the write failed): nothing was stored, and a later call tries again.
         if (err?.code !== "ENOENT" && err?.code !== "ENOTDIR")
           console.error(`heartbeat: reading the run log for ${name}'s claude id failed: ${err?.message}`);
@@ -468,11 +479,14 @@ export function tagClaude(input, env, record, pid) {
 
 /**
  * The hook's heartbeat write for one input. Returns whether it wrote. Throws on
- * anything unreadable (the caller swallows it).
- * @param {any} input @param {NodeJS.ProcessEnv} env @param {number} now
- * @param {{ pid: number } | null} session the live session's record
+ * anything unreadable (the caller swallows it). SESSION: the live session's record.
  */
-export function recordHeartbeat(input, env, now, session) {
+export function recordHeartbeat(
+  input: any,
+  env: NodeJS.ProcessEnv,
+  now: number,
+  session: { pid: number } | null,
+): boolean {
   const name = env.RISA_SESSION_NAME;
   const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
@@ -483,7 +497,7 @@ export function recordHeartbeat(input, env, now, session) {
   const dir = join(heartbeatDirOf(sessions), name);
   const file = join(dir, `${event.agent ?? "session"}.json`);
   mkdirSync(dir, { recursive: true });
-  updateRecord(file, (current) => {
+  updateRecord(file, (current: any) => {
     // A new session under this name: its old agents' records go.
     if (!event.agent && current && current.pid !== pid) {
       for (const f of readdirSync(dir))
@@ -500,20 +514,18 @@ export function recordHeartbeat(input, env, now, session) {
 /**
  * A TaskStop's agent (FILE, while it is PID's) stopped: stoppedAt now, nothing running,
  * not waiting. A missing or unreadable record writes nothing.
- * @param {string} file @param {number} pid @param {number} now
  */
-function stopAgent(file, pid, now) {
-  /** @type {any} */
-  let peek;
+function stopAgent(file: string, pid: number, now: number): void {
+  let peek: any;
   try {
     peek = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as any;
     if (err?.code !== "ENOENT") console.error(`heartbeat: reading ${file} failed: ${err?.message}`);
     return;
   }
   if (peek?.pid !== pid) return;
-  updateRecord(file, (current) =>
+  updateRecord(file, (current: any) =>
     current?.pid === pid
       ? { ...current, stoppedAt: new Date(now).toISOString(), running: {}, waitingAt: null }
       : current,
@@ -523,34 +535,29 @@ function stopAgent(file, pid, now) {
 /**
  * A subagent's event on its session's own record (FILE, while it is PID's): a waiting
  * notify sets waitingAt, anything else clears it. Writes only when that changes it.
- * @param {string} file @param {number} pid @param {boolean} waiting @param {number} now
  */
-function sessionWaiting(file, pid, waiting, now) {
-  /** @type {any} */
-  let peek;
+function sessionWaiting(file: string, pid: number, waiting: boolean, now: number): void {
+  let peek: any;
   try {
     peek = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as any;
     if (err?.code !== "ENOENT") console.error(`heartbeat: reading ${file} failed: ${err?.message}`);
     return;
   }
   if (peek?.pid !== pid || (!waiting && !peek.waitingAt)) return;
-  updateRecord(file, (current) =>
+  updateRecord(file, (current: any) =>
     current?.pid === pid ? { ...current, waitingAt: waiting ? new Date(now).toISOString() : null } : current,
   );
 }
 
 /**
  * The newest promptAt among SESSIONS' own records whose pid is that session's (the
- * caller names the live ones: sessions.mjs isLive), or null.
- * @param {string} heartbeatDir
- * @param {{ name: string, pid: number }[]} sessions
- * @returns {string | null}
+ * caller names the live ones: sessions.ts isLive), or null.
  */
-export function lastPrompt(heartbeatDir, sessions) {
+export function lastPrompt(heartbeatDir: string, sessions: { name: string; pid: number }[]): string | null {
   const pids = new Map(sessions.map((s) => [s.name, Number(s.pid)]));
-  let best = null;
+  let best: string | null = null;
   let bestMs = -Infinity;
   for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.has(s) && pids.get(s) === pid)) {
     if (r.agent || typeof r.promptAt !== "string") continue;
@@ -563,26 +570,24 @@ export function lastPrompt(heartbeatDir, sessions) {
 /**
  * Every heartbeat record of every session (each with `session` and `agent`), the
  * stale ones too; `live(session, pid)` filters.
- * @param {string} heartbeatDir
- * @param {(session: string, pid: number) => boolean} [live]
  */
-export function readHeartbeats(heartbeatDir, live = () => true) {
-  /** @type {any[]} */
-  const out = [];
-  /** @type {import("node:fs").Dirent[]} */
-  let sessions;
+export function readHeartbeats(
+  heartbeatDir: string,
+  live: (session: string, pid: number) => boolean = () => true,
+): any[] {
+  const out: any[] = [];
+  let sessions: { name: string }[];
   try {
-    sessions = readdirSync(heartbeatDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    sessions = readdirSync(heartbeatDir, { withFileTypes: true }).filter((d: any) => d.isDirectory());
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as any;
     if (err?.code !== "ENOENT") console.error(`heartbeat: listing ${heartbeatDir} failed: ${err?.message}`);
     return out;
   }
   for (const s of sessions) {
-    /** @type {string[]} */
-    let files;
+    let files: string[];
     try {
-      files = readdirSync(join(heartbeatDir, s.name)).filter((f) => f.endsWith(".json"));
+      files = readdirSync(join(heartbeatDir, s.name)).filter((f: string) => f.endsWith(".json"));
     } catch {
       // fallback: the session's folder went since the listing
       continue;

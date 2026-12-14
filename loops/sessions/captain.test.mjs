@@ -1,4 +1,4 @@
-// The main backlog session's name (captain.mjs): the pack's admirals, the pure pick, the record it reads, the CLI.
+// The main backlog session's name (captain.ts): the pack's admirals, the pure pick, the record it reads, the CLI.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,10 +14,10 @@ import {
   nextCaptain,
   pickCaptain,
   wornBy,
-} from "./captain.mjs";
+} from "./captain.ts";
 import { namesOf, personaFor } from "../prompts/flavor.ts";
-import { startName } from "./session-names.mjs";
-import { processOf, readRecord, writeRecord } from "./sessions.mjs";
+import { startName } from "./session-names.ts";
+import { processOf, readRecord, writeRecord } from "./sessions.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -138,7 +138,7 @@ describe("the last captain, from the backlog record", () => {
     const dir = join(root, "b");
     writeRecord(dir, "backlog", { kind: "backlog", remote: "Komack" });
     for (let i = 0; i < 5; i++) {
-      const r = spawnSync("node", [join(HERE, "captain.mjs"), "next"], {
+      const r = spawnSync("node", [join(HERE, "captain.ts"), "next"], {
         encoding: "utf8",
         env: { ...process.env, RISA_SESSIONS_DIR: dir },
       });
@@ -147,7 +147,7 @@ describe("the last captain, from the backlog record", () => {
       expect(ADMIRALS).toContain(c);
       expect(c).not.toBe("Komack");
     }
-    expect(spawnSync("node", [join(HERE, "captain.mjs")], { encoding: "utf8" }).status).toBe(2);
+    expect(spawnSync("node", [join(HERE, "captain.ts")], { encoding: "utf8" }).status).toBe(2);
   });
 
   it("the CLI under a machine config's none prints the bare backlog", () => {
@@ -155,7 +155,7 @@ describe("the last captain, from the backlog record", () => {
     const machine = join(root, "machine-none.json");
     writeFileSync(machine, JSON.stringify({ flavor: "none", repos: [] }));
     writeRecord(dir, "backlog", { kind: "backlog", remote: "backlog" });
-    const r = spawnSync("node", [join(HERE, "captain.mjs"), "next"], {
+    const r = spawnSync("node", [join(HERE, "captain.ts"), "next"], {
       encoding: "utf8",
       env: { ...process.env, RISA_SESSIONS_DIR: dir, RISA_MACHINE_CONFIG: machine },
     });
@@ -171,7 +171,7 @@ describe("names held on the machine (RISA-1063)", () => {
   const sessionsOf = (/** @type {string} */ repo) => join(repo, ".loops", ".sessions");
   const machine = { path: join(machineRoot, "machine.json"), repos: [{ path: repoA }, { path: repoB }] };
   writeFileSync(join(root, "machine-two.json"), JSON.stringify({ repos: machine.repos }));
-  // A record live for sessions.mjs's isLive: this process, at its start.
+  // A record live for sessions.ts's isLive: this process, at its start.
   const self = processOf(process.pid);
   const live = { pid: process.pid, started: new Date(self?.startedMs ?? Date.now()).toISOString() };
   const saved = process.env.RISA_MACHINE_CONFIG;
@@ -267,7 +267,7 @@ describe("names held on the machine (RISA-1063)", () => {
     const hashed = /** @type {{ name: string }} */ (personaFor("hotfix", name)).name;
     const mine = sessionsOf(repoA);
     writeRecord(sessionsOf(repoB), name, { kind: "hotfix", ...live });
-    // session.sh's draw, before the record exists (session-names.mjs start).
+    // session.sh's draw, before the record exists (session-names.ts start).
     process.env.RISA_MACHINE_CONFIG = configThree;
     process.env.RISA_SESSIONS_DIR = mine;
     const started = startName({ name, kind: "hotfix", remote: name, project: "harbor" }, "starfleet");

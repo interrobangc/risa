@@ -63,7 +63,7 @@
 //                                (RISA-1877; an unresolvable sha refuses);
 //                                a refusal exits 2. A `--by user` from a backlog-kind
 //                                session (RISA_SESSION_NAME, else RISA_SESSION: `backlog`,
-//                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.mjs
+//                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.ts
 //                                coordinatorLiveIn over RISA_SESSIONS_DIR, else the main checkout's records; unreadable:
 //                                none) is refused too (RISA-1779). The record keeps `by` and `for`; a
 //                                coordinator's report names them and is filed a notice
@@ -99,12 +99,12 @@ import { createAsk } from "../asks/asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { compareVersions } from "./link-check.mjs";
+import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
-import { sessionsDirOf } from "../sessions/sessions.mjs";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
+import { sessionsDirOf } from "../sessions/sessions.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
@@ -489,19 +489,19 @@ async function starterCheck(
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
  * while one is live (asks.mjs goBetweenLive over the asks folder's sessions, each read by
- * sessions.mjs recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
+ * sessions.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
 export async function headlessPush(
   asks: string,
   live: Pick<
-    NonNullable<Parameters<typeof import("../sessions/sessions.mjs").recordLive>[1]>,
+    NonNullable<Parameters<typeof import("../sessions/sessions.ts").recordLive>[1]>,
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
   const { factsPaths, goBetweenLive } = await import("../asks/asks.mjs");
-  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const now = Date.now();
-  let sessions = [];
+  let sessions: { name: string; kind?: string; live: boolean }[] = [];
   try {
     sessions = readRecords(factsPaths(asks).sessionsDir).map(
       ({ name, record }: { name: string; record: any }) => ({

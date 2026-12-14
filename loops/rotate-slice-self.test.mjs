@@ -1,6 +1,6 @@
 // A headless slice rotates itself (RISA-912): `rotate --self --brief <f>` from a
 // slice worktree whose slice-<topic>-<n> record is the calling session's live
-// headless one stops it (headless.mjs stop) and starts a fresh one through
+// headless one stops it (headless.ts stop) and starts a fresh one through
 // sessions/slice-session.ts start --continue, the brief first; any other slice shell is
 // refused as before; a fresh start that fails leaves its refusal. Against
 // test-support/rotate-fixture.mjs's throwaway repo, with a stub prompt.sh and a stub claude
@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.ts";
-import { claimPending, processOf } from "./sessions/sessions.mjs";
+import { claimPending, processOf } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {

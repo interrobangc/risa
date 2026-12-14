@@ -1,6 +1,6 @@
 // The standing sweep (cost-measure-3, RISA-1546): the backlog, inbox, coordinator and
 // tender sessions' spend into the hub's cost rows. Their Claude ids are tagged in the run
-// log by their hooks (heartbeat.mjs: `session-claude` { sessionKind, name, id,
+// log by their hooks (heartbeat.ts: `session-claude` { sessionKind, name, id,
 // transcript }); the sweep reads the tagged transcripts, and each one's
 // subagents/agent-*.jsonl, changed since its last run, and puts their rows under topic =
 // the session kind, each with `kind` (the same) and `subagent`, line `orchestration` or
@@ -29,7 +29,7 @@
 //   or one below cost-kinds throws (HubDown, HubOld) and leaves the stamp, so the next run
 //   reads the same files again (the put is an upsert by message id).
 //
-// The paths, per checkout (sweepPaths): the run log is the hooks' (landing/run-log.mjs runLogPath:
+// The paths, per checkout (sweepPaths): the run log is the hooks' (landing/run-log.ts runLogPath:
 // RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
 // the lock .cost-sweep.lock beside the run log. `cost.ts ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
@@ -60,7 +60,7 @@ import { folderTopic, hubConfigured, parseTranscript } from "./cost.ts";
 import { claudeProjects, projectFolder } from "../config/host.ts";
 import { putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { appendEvent, runLogPath } from "../landing/run-log.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.ts";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;

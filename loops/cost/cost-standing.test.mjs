@@ -28,7 +28,7 @@ import {
   sweepStanding,
 } from "./cost-standing.ts";
 import { writeLedger } from "./cost.ts";
-import { claudeTag } from "../sessions/heartbeat.mjs";
+import { claudeTag } from "../sessions/heartbeat.ts";
 import { projectFolder } from "../config/host.ts";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
@@ -602,8 +602,8 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
         ...SESSION_SH.roots,
         "loops/cost/cost.ts",
         "loops/store/hub-ops.ts",
-        "loops/sessions/context.mjs",
-        "loops/sessions/headless.mjs",
+        "loops/sessions/context.ts",
+        "loops/sessions/headless.ts",
       ],
       extra: SESSION_SH.extra,
     });
@@ -709,7 +709,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     const set = runGroup(
       process.execPath,
       [
-        join(tool, "loops/sessions/sessions.mjs"),
+        join(tool, "loops/sessions/sessions.ts"),
         "set",
         "side-bg",
         "kind=side",
@@ -727,7 +727,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
       tool_name: "Bash",
       tool_input: { command: "ls" },
     });
-    runGroup(process.execPath, [join(tool, "loops/sessions/context.mjs"), "hook"], {
+    runGroup(process.execPath, [join(tool, "loops/sessions/context.ts"), "hook"], {
       input,
       encoding: "utf8",
       env: bg,

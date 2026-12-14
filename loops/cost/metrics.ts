@@ -1,6 +1,6 @@
 // metrics [--since <date>] [--json]: how runs are going, from three logs
 // in the main checkout's .loops/:
-//   the run log      .run-log.jsonl (landing/run-log.mjs): slices, landings, browser
+//   the run log      .run-log.jsonl (landing/run-log.ts): slices, landings, browser
 //                    results, Codex verdicts
 //   the check log    .check-times.log (check-times.ts): every check
 //   the flake log    .browser-flakes.log (commands/browser.sh): each browser check that
@@ -12,9 +12,9 @@
 // failures, budget stops, silence stops, time breaches), the flake rate by check and overall, and how many reviewed
 // heads Codex had findings on (out-of-credits answers apart), and the landings
 // refused: the rate and a count per cause (land-end's cause; one logged other with a
-// why is read again from it by landing/refusal-cause.mjs; an older event with no cause counts
+// why is read again from it by landing/refusal-cause.ts; an older event with no cause counts
 // as before causes; a landing call Claude Code's permission layer denied, read from the
-// project's transcripts by landing/land-denials.mjs, counts as an attempt refused for
+// project's transcripts by landing/land-denials.ts, counts as an attempt refused for
 // permission). Malformed lines
 // are counted and skipped. usualTime answers "how long does this kind of work
 // usually take", for the check budget and the watch.
@@ -37,8 +37,8 @@ import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
 import { claudeProjects, projectFolder } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { projectFolders, readDenials } from "../landing/land-denials.mjs";
-import { causeOfWhy } from "../landing/refusal-cause.mjs";
+import { projectFolders, readDenials } from "../landing/land-denials.ts";
+import { causeOfWhy } from "../landing/refusal-cause.ts";
 import { formatRates, readSkepticRates } from "./skeptic-rates.ts";
 
 /** A run log event: the fields this module reads, besides its time and kind. */
@@ -151,7 +151,7 @@ function parseChecks(text: string) {
   return { runs, skipped };
 }
 
-/** The three logs, parsed, and the denied landing calls (landing/land-denials.mjs), as given. */
+/** The three logs, parsed, and the denied landing calls (landing/land-denials.ts), as given. */
 export function loadData({
   runLog = "",
   checkLog = "",

@@ -4,9 +4,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.mjs";
-import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
-import { sessionLabel } from "../sessions/session-names.mjs";
-import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
+import { sessionLabel } from "../sessions/session-names.ts";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {
@@ -21,7 +21,7 @@ import {
   stuckWatched,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
@@ -43,7 +43,7 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.mjs";
+import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../asks/message.mjs";

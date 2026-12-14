@@ -18,11 +18,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
-import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
+import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.ts";
 import { label, personaFor, poolOf, shortLabel } from "../prompts/flavor.ts";
 import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.ts";
-import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
+import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -85,9 +85,9 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"));
   copyLoops(main, {
     roots: [
-      "sessions/sessions.mjs",
-      "sessions/session-names.mjs",
-      "sessions/captain.mjs",
+      "sessions/sessions.ts",
+      "sessions/session-names.ts",
+      "sessions/captain.ts",
       "config/host.ts",
       "config/machine.ts",
       "config/config.ts",

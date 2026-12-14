@@ -35,11 +35,11 @@ import {
   verdictLine,
   verdictText,
   withTestTimes,
-} from "./codex-review.mjs";
-import { applyInMerge } from "./sync-changelog.mjs";
+} from "./codex-review.ts";
+import { applyInMerge } from "./sync-changelog.ts";
 import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
+const CLI = new URL("./codex-review.ts", import.meta.url).pathname;
 const path = (name) => new URL(`../codex-review.fixtures/${name}.json`, import.meta.url).pathname;
 const fixture = (name) => JSON.parse(readFileSync(path(name), "utf8"));
 
@@ -1196,7 +1196,7 @@ describe("CI's lists", () => {
   // hand-off of them to lib.sh is config.test.mjs's dump case.
   it("no copy of config.ts's CI list keys spells them all", () => {
     // A copy is a line naming every key (the old list's shape); a single key's read is fine.
-    for (const file of ["codex-review.mjs", "../commands/arms-checkout.ts", "../shared/lib.sh"]) {
+    for (const file of ["codex-review.ts", "../commands/arms-checkout.ts", "../shared/lib.sh"]) {
       const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       const copies = text.split("\n").filter((line) => CI_LIST_KEYS.every((key) => line.includes(key)));
       expect(copies, file).toEqual([]);

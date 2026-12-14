@@ -27,17 +27,21 @@ node_major() {
   v=${v%%.*}
   [[ $v =~ ^[0-9]+$ ]] && printf '%s' "$v" || true
 }
-# `risa install <version>` (loops/landing/install.mjs) goes first, before anything loads a
+# `risa install <version>` (loops/landing/install.ts) goes first, before anything loads a
 # config or follows a pin: it must run in a project whose pinned release is missing. It
 # runs once, on the nvm Node 24 when the PATH's is older (RISA-2147): its .ts steps need
-# one, and a second run after a half-done first (a clone, a relink) would be wrong.
+# one, and a second run after a half-done first (a clone, a relink) would be wrong. From a
+# node_modules install, where Node strips no types and refuses a .ts entry before any of its
+# code runs, it preloads the ts hook itself, as the NODE_OPTIONS block below does for the rest.
 if [[ ${pre[0]:-} == install ]]; then
   install_major=$(node_major)
   if [[ -n $install_major ]] && ((install_major < 24)); then
     install_dir=$(node "$root/loops/config/host.mjs" node-dir 24 2>/dev/null || true)
     [[ -z $install_dir ]] || export PATH=$install_dir:$PATH
   fi
-  exec node "$root/loops/landing/install.mjs" "${pre[@]}"
+  install_hook=()
+  [[ $root != */node_modules/* ]] || install_hook=(--import "$root/loops/commands/ts-hook.mjs")
+  exec node ${install_hook[@]+"${install_hook[@]}"} "$root/loops/landing/install.ts" "${pre[@]}"
 fi
 # Node's compile cache (RISA-2585): every node this command starts, itself and its
 # children, reads its modules compiled (and stripped of types) from the cache after the

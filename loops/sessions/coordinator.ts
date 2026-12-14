@@ -32,10 +32,11 @@ import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
-import { readRecords, recordLive } from "./sessions.mjs";
-import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
+import { readRecords, recordLive } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
+import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.ts";
 
-// The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
+// The live test lives in coordinator-live.ts (sessions.ts alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
 /**
@@ -49,18 +50,17 @@ export const HUB_RESUMED = "resumed (the hub's pause is lifted)";
  * `dispatch --resume`), or the line of a tick that found the hub's pause lifted
  * (HUB_RESUMED), first in its entry or indented under it, at the
  * entry's stamp; null with none or no log. Reads only.
- * @param {string} log
  */
-export function lastResume(log) {
-  let text;
+export function lastResume(log: string): number | null {
+  let text: string;
   try {
     text = readFileSync(log, "utf8");
   } catch (e) {
-    const err = /** @type {NodeJS.ErrnoException} */ (e);
+    const err = e as NodeJS.ErrnoException;
     if (err.code !== "ENOENT") console.error(`coordinator: ${log} wasn't read: ${err.message}`);
     return null; // no log: no resume
   }
-  let at = null;
+  let at: number | null = null;
   let entry = NaN; // the stamp of the entry a line is in
   for (const line of text.split("\n")) {
     const [, stamp, said] = /^(\S*) +(.*)$/.exec(line) ?? [];
@@ -71,7 +71,7 @@ export function lastResume(log) {
   return at;
 }
 
-const hhmm = (/** @type {number} */ ms) => {
+const hhmm = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
@@ -81,15 +81,18 @@ const hhmm = (/** @type {number} */ ms) => {
  * each note (id, age, text), one written before RESUMED (the dispatcher's last resume, ms)
  * marked history, not an order (RISA-2576: a fresh coordinator paused a resumed dispatcher on
  * an old note); `notes: none` with none, and with NOTES null `notes: no hub configured`. Pure.
- * @param {boolean} live @param {{ id: number, text: string, at: string }[] | null} notes @param {number} now
- * @param {{ list?: boolean, resumed?: number | null }} [opts]
  */
-export function formatNotes(live, notes, now, { list = false, resumed = null } = {}) {
+export function formatNotes(
+  live: boolean,
+  notes: { id: number; text: string; at: string }[] | null,
+  now: number,
+  { list = false, resumed = null }: { list?: boolean; resumed?: number | null } = {},
+): string {
   const head = `coordinator: ${live ? "live" : "none"}`;
   if (notes === null) return `${head}\nnotes: no hub configured`;
   if (!notes.length) return `${head}\nnotes: none`;
   if (!list) return `${head}\nnotes: ${notes.length} open (--notes to list)`;
-  const mark = (/** @type {string} */ at) =>
+  const mark = (at: string) =>
     resumed !== null && Date.parse(at) < resumed
       ? `  (before the dispatcher's resume at ${hhmm(resumed)}: history, not an order)`
       : "";
@@ -99,16 +102,16 @@ export function formatNotes(live, notes, now, { list = false, resumed = null } =
 }
 
 /** The session facts of the records in DIR (name, kind, live). */
-function sessionsIn(/** @type {string} */ dir) {
+function sessionsIn(dir: string): { name: string; kind?: string; live: boolean }[] {
   const now = Date.now();
   try {
-    return readRecords(dir).map(({ name, record }) => ({
+    return readRecords(dir).map(({ name, record }: { name: string; record: SessionRecord }) => ({
       name,
       kind: record.kind,
       live: recordLive(record, { now }),
     }));
   } catch (e) {
-    console.error(`coordinator: the sessions in ${dir} weren't read: ${/** @type {Error} */ (e).message}`);
+    console.error(`coordinator: the sessions in ${dir} weren't read: ${(e as Error).message}`);
     return []; // an unreadable sessions folder: none live
   }
 }
@@ -117,11 +120,10 @@ const USAGE = `usage: ${toolCmd.prd} coordinator [--notes|--json] | note <textâ€
 
 /**
  * The CLI; returns the exit code.
- * @param {string[]} argv @param {NodeJS.ProcessEnv} [procEnv]
  */
-export function main(argv, procEnv = process.env) {
+export function main(argv: string[], procEnv: NodeJS.ProcessEnv = process.env): number {
   let mainDir = process.cwd();
-  const args = [];
+  const args: string[] = [];
   for (let i = 0; i < argv.length; i++)
     if (argv[i] === "--main" && i + 1 < argv.length) mainDir = argv[++i];
     else args.push(argv[i]);
@@ -129,9 +131,9 @@ export function main(argv, procEnv = process.env) {
   const env = hubEnv(procEnv);
   const url = String(env[HUB_VAR] ?? "");
   const project = () => storeNameOf(loadConfigOrExit("coordinator", { env: procEnv }).config);
-  const call = (/** @type {string} */ op, /** @type {any} */ a) => hubCall(op, a, { env });
-  const failed = (/** @type {unknown} */ e) => {
-    const err = /** @type {Error} */ (e);
+  const call = (op: string, a: any) => hubCall(op, a, { env });
+  const failed = (e: unknown) => {
+    const err = e as Error;
     const why = redact(err?.message ?? String(e));
     console.error(
       e instanceof HubDown || e instanceof HubOld
@@ -184,7 +186,7 @@ export function main(argv, procEnv = process.env) {
   }
   const sessionsDir = procEnv.RISA_SESSIONS_DIR || join(mainDir, ".loops", ".sessions");
   const live = coordinatorLive({ sessions: sessionsIn(sessionsDir) });
-  let notes = null;
+  let notes: { id: number; text: string; at: string }[] | null = null;
   if (url)
     try {
       notes = call("notes.list", { project: project() });

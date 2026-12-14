@@ -21,12 +21,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
-import { lastLanding } from "../landing/landed.mjs";
+import { lastLanding } from "../landing/landed.ts";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../asks/report.mjs";
-import { appendEvent, runLogPath } from "../landing/run-log.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { planAnswer } from "../../backlog/plan-copy.mjs";
 

@@ -5,6 +5,7 @@ import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from "node:
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import { nodeModulesCopy } from "../test-support/node-modules-copy.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const bin = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "risa");
@@ -12,7 +13,7 @@ const print = (name) => `console.log(["${name}", ...process.argv.slice(2)].join(
 const STUBS = {
   "loops/commands/launch.ts": "process.exit(1);\n",
   "loops/config/host.mjs": "",
-  "loops/landing/install.mjs": print("installer"),
+  "loops/landing/install.ts": print("installer"),
   "loops/store/db-cli.ts": `if (process.env.SHOW_CACHE) console.log(process.env.NODE_COMPILE_CACHE);
 else ${print("database")}`,
 };
@@ -74,4 +75,17 @@ test("the compile cache is this session's own, never another session's default; 
   expect(cacheFrom(ownCache, inner)).toBe(ownCache);
   const chosen = join(sessions, "prd-a", "chosen", "node-compile-cache");
   expect(cacheFrom(chosen)).toBe(chosen);
+});
+
+// Under node_modules Node strips no types and refuses a .ts entry before its code runs, and
+// the install branch runs before bin/risa preloads the ts hook for the rest: it loads the hook itself.
+test("install from a project's node_modules loads its entry as from the repo", () => {
+  const copy = nodeModulesCopy(["bin/risa", "loops/landing/install.ts"]);
+  const usage = (risa) => {
+    const r = runGroup(risa, ["install", "--help"], { encoding: "utf8" });
+    return [r.status, r.stdout, r.stderr];
+  };
+  const direct = usage(bin);
+  expect([direct[0], direct[2]]).toEqual([0, ""]);
+  expect(usage(join(copy, "bin", "risa"))).toEqual(direct);
 });

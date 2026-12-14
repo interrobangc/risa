@@ -9,7 +9,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {
@@ -20,12 +20,12 @@ import {
   landedTopics,
   withTickMemo,
   workItemsLeft,
-} from "../landing/landed.mjs";
+} from "../landing/landed.ts";
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../config/host.ts";
-import { isHeadless } from "../sessions/headless.mjs";
+import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
@@ -40,7 +40,7 @@ import {
   runs,
   wrappedAs,
   writeRecord,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
@@ -49,7 +49,7 @@ import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { PickSession } from "./dispatch-pick.mjs";
 import type { Drain } from "./drain-core.mjs";
 
-/** A tick's scope for the landed guard's trunk facts (landed.mjs withTickMemo, RISA-3585). */
+/** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
@@ -58,7 +58,7 @@ export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type TickProcesses = (() => ProcessTable) & { stale: () => void };
 
 /**
- * One tick's process table (RISA-3006): READ (`ps -A`, sessions.mjs processTable) on the first
+ * One tick's process table (RISA-3006): READ (`ps -A`, sessions.ts processTable) on the first
  * call, the same table after, so a tick runs ps -A once however many steps read it, and none
  * when no step does. A failed read throws the same error on every call. `stale()`, called by a
  * step that ends or rotates a session (RISA-3046), drops the table: the next call reads it
@@ -139,7 +139,7 @@ export function supersededOf(
 /**
  * Before a launch of SESSION (a start, plan or reopen), ends the earlier sessions it
  * supersedes (supersededOf), so one topic never has two orchestrators: a headless one
- * through `headless.mjs stop`, any other with TERM, its record marked ended (only while it
+ * through `headless.ts stop`, any other with TERM, its record marked ended (only while it
  * still names that pid). Returns false, ending nothing, when one is running a call: the
  * launch waits a tick, as finish does.
  */
@@ -254,7 +254,7 @@ export function worktreesOf(main: string) {
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landing/landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
+ * Finish's rule (landing/landed.ts workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
  * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
  * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
@@ -587,7 +587,7 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
 }
 
 /**
- * The names in SESSIONS with a live start claim (sessions.mjs pendingPid) and no record among
+ * The names in SESSIONS with a live start claim (sessions.ts pendingPid) and no record among
  * RECORDED: a first session.sh still on its way to claude (RISA-1961).
  */
 function startingUnrecorded(sessions: string, recorded: Set<string>) {

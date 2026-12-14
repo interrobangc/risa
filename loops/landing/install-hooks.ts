@@ -1,6 +1,6 @@
 // A project's install steps (RISA-1801): each machine repo whose config names
 // `hooks.install` runs it at the end of every `risa install` without `--no-link`
-// (install.mjs), in the repo's main checkout (the machine config's repo path), with an
+// (install.ts), in the repo's main checkout (the machine config's repo path), with an
 // env holding none of the caller's `RISA_*` or `CLAUDE*` keys and RISA_INSTALL_VERSION
 // set. Pure cores (installSteps, hookEnv) and one runner with the spawn injected
 // (runInstallSteps); a failed step never fails the install: its line says so.

@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
@@ -31,13 +31,13 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
-    "loops/sessions/sessions.mjs",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/sessions.ts",
+    "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
-    "loops/sessions/captain.mjs",
+    "loops/sessions/captain.ts",
     "loops/prompts/flavor-line.ts",
-    "loops/sessions/session-names.mjs",
+    "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
@@ -68,11 +68,11 @@ const SESSION = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "slice-T-2",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
 };
 const handoffHook = (/** @type {any} */ entry) =>
-  entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.mjs/.test(h.command));
+  entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.ts/.test(h.command));
 
 describe("settingsFor a slice", () => {
   it("keeps the prd base's hooks and status line, adds the hand-off Stop hook beside the base's", () => {
@@ -85,7 +85,7 @@ describe("settingsFor a slice", () => {
     expect(s.hooks.Stop.slice(0, -1)).toEqual(base.hooks.Stop);
     const added = s.hooks.Stop.at(-1);
     expect(handoffHook(added)).toBe(true);
-    expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.mjs" .*\|\| true$/);
+    expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.ts" .*\|\| true$/);
     expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "sessions", "slice-context.ts"));
     expect(s.env).toMatchObject({ RISA_SESSION_NAME: "slice-T-2", RISA_SESSION_PID: "" });
     // The base itself is left as it was.
@@ -95,7 +95,7 @@ describe("settingsFor a slice", () => {
   it("gives a prd neither, and still refuses a backlog", () => {
     const s = settingsFor("prd", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.mjs");
+    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.ts");
     expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });

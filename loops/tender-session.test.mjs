@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -35,11 +35,11 @@ const HERE = new URL(".", import.meta.url).pathname;
 // it names (copyLoops adds what they import).
 const ROOTS = [
   "config/config.ts",
-  "sessions/sessions.mjs",
+  "sessions/sessions.ts",
   "config/host.ts",
-  "sessions/captain.mjs",
+  "sessions/captain.ts",
   "config/machine.ts",
-  "sessions/session-names.mjs",
+  "sessions/session-names.ts",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
@@ -61,7 +61,7 @@ beforeAll(() => {
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
     if (existsSync(join(FIXTURE_CONFIG, "..", f)))
       copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
-  // The release session.sh records for a tender (RISA-1559: release-cycle.mjs compares it).
+  // The release session.sh records for a tender (RISA-1559: release-cycle.ts compares it).
   writeFileSync(
     join(project, "package.json"),
     JSON.stringify({ name: "risa", version: "9.8.7", type: "module" }),
@@ -115,7 +115,7 @@ describe("session.sh tender", () => {
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 2)).toEqual(["--settings", SETTINGS]);
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.ts"));
     expect(seen.RISA_SESSION_NAME).toBe("tender");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });

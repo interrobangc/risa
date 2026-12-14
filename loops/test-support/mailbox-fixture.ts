@@ -10,7 +10,7 @@ import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTEXT = join(HERE, "..", "sessions", "context.mjs");
+const CONTEXT = join(HERE, "..", "sessions", "context.ts");
 /** The front of `message` and `messages` (asks/message.mjs). */
 export const CLI = join(HERE, "..", "asks", "message.mjs");
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test

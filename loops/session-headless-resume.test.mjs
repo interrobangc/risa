@@ -2,7 +2,7 @@
 // by the stuck watch (RISA-1313): its command is `claude --bg <prompt>`, with no
 // --continue or --resume of claude's, so session.sh records a `reopened` marker
 // (the resume's time) that reopenedAtOf reads first; a fresh headless start
-// clears it. session.sh runs against a stub headless.mjs that logs its args and
+// clears it. session.sh runs against a stub headless.ts that logs its args and
 // prints a record's fields, as the real launcher does once its row is listed.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
@@ -21,9 +21,9 @@ const HERE = new URL(".", import.meta.url).pathname;
 /** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
 const SCRIPTS = {
   roots: [
-    "sessions/sessions.mjs",
-    "sessions/session-names.mjs",
-    "sessions/captain.mjs",
+    "sessions/sessions.ts",
+    "sessions/session-names.ts",
+    "sessions/captain.ts",
     "config/host.ts",
     "config/machine.ts",
     "config/config.ts",
@@ -85,7 +85,7 @@ beforeEach(() => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
-  writeFileSync(join(tool, "loops/sessions/headless.mjs"), STUB);
+  writeFileSync(join(tool, "loops/sessions/headless.ts"), STUB);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
   env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: "claude", STUB_STATE: state };

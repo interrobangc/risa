@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../prompts/flavor.ts";
 import { MIN_CLAUDE, skepticAgents } from "../asks/skeptic-agents.ts";
-import { processOf, writeRecord } from "./sessions.mjs";
+import { processOf, writeRecord } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -373,9 +373,9 @@ describe("session.sh's temp folder (RISA-2522)", () => {
 });
 
 describe("session.sh's start steps (RISA-1963)", () => {
-  /** Runs FN with the tool copy's session-names.mjs replaced by SOURCE (its startNamed, the start's answer), then puts the real one back. */
+  /** Runs FN with the tool copy's session-names.ts replaced by SOURCE (its startNamed, the start's answer), then puts the real one back. */
   const withNames = (/** @type {string} */ source, /** @type {() => ReturnType<typeof runGroup>} */ fn) => {
-    const names = join(tool, "loops/sessions/session-names.mjs");
+    const names = join(tool, "loops/sessions/session-names.ts");
     const real = readFileSync(names, "utf8");
     writeFileSync(names, source);
     try {
@@ -386,7 +386,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
   };
 
   it("a start step that never answers ends at its bound, says so, and the session still starts; the trace times each step", () => {
-    // The tool's session-names.mjs marks that it was entered, then never answers.
+    // The tool's session-names.ts marks that it was entered, then never answers.
     const mark = join(state, "names-entered");
     const r = withNames(
       `import { writeFileSync } from "node:fs";\nexport function startNamed() {\n  writeFileSync(${JSON.stringify(mark)}, "");\n  return new Promise(() => setInterval(() => {}, 1 << 30));\n}\n`,
@@ -410,7 +410,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 
   it("a start step that fails keeps its stderr in the trace, and the start says it stopped (RISA-2308)", () => {
-    // The tool's session-names.mjs fails with a reason.
+    // The tool's session-names.ts fails with a reason.
     const r = withNames(
       `export function startNamed() {\n  throw new Error("names: the flavor file is gone");\n}\n`,
       () =>
@@ -430,7 +430,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 
   it("a stop of the script's own (die) names its reason in the trace (RISA-2311)", () => {
-    // The tool's session-names.mjs answers nothing: no name to go by, so the start stops.
+    // The tool's session-names.ts answers nothing: no name to go by, so the start stops.
     const r = withNames(`export const startNamed = () => ({ display: "", persona: "" });\n`, () =>
       runGroup(
         "bash",
@@ -731,7 +731,7 @@ describe("session.sh with a stand-in claude and a real checkout's records folder
       `#!/usr/bin/env bash\nif [[ $1 == --version ]]; then echo "${MIN_CLAUDE} (Claude Code)"; exit 0; fi\n${STUB.split("\n").slice(1).join("\n")}`,
     );
     chmodSync(join(bin, "claude"), 0o755);
-    // VITEST dropped too: sessions.mjs's own Vitest-only guard would refuse the record otherwise.
+    // VITEST dropped too: sessions.ts's own Vitest-only guard would refuse the record otherwise.
     const r = start({ PATH: `${bin}:${env.PATH}` }, ["RISA_CLAUDE_BIN", "VITEST"]);
     expect(r.stderr).not.toMatch(/RISA-2310/);
     expect(r.status).toBe(0);

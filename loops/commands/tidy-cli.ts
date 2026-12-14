@@ -26,9 +26,9 @@
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (dispatch/job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
-// and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landing/landed.mjs and
+// and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
+// each process's cwd (sessions.ts liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
 // .loops/.asks) is sorted by clearableAsks, which reads no hub. The release folders
@@ -53,7 +53,7 @@ import { quarantineLines } from "../../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../../ci/outstanding.mjs";
 import { collectFacts, parentOf } from "./inventory-facts.ts";
 import { landedWithCode } from "../landing/finish.ts";
-import { landedTopics } from "../landing/landed.mjs";
+import { landedTopics } from "../landing/landed.ts";
 import {
   claudeName,
   cwdOf as cwdOfPid,
@@ -68,7 +68,7 @@ import {
   readRecords,
   recordLive,
   writeRecord,
-} from "../sessions/sessions.mjs";
+} from "../sessions/sessions.ts";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
@@ -78,9 +78,9 @@ import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
-import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
+import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { pinIn } from "../landing/pin.mjs";
+import { pinIn } from "../landing/pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -393,7 +393,7 @@ export function newestMtime(path: string) {
  * mtime in its tree is past SESSION_TMP_SECS, with whether a live or rotating session
  * of its name runs in any repo on the machine (names aren't project-qualified: risa's
  * and caretook's backlog share one). The machine's repos come from its config
- * (landing/link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
+ * (landing/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
  */
 export function collectSessionTmp({
@@ -1357,7 +1357,7 @@ export function act(
 }
 
 /**
- * Sets `ended` on a dead headless record's file (sessions.mjs writeRecord), only while its pid is
+ * Sets `ended` on a dead headless record's file (sessions.ts writeRecord), only while its pid is
  * the finding's and a second liveState, made now, still finds it dead: a session the daemon
  * resumed since the read stays open, and one that took the name again keeps its record.
  */

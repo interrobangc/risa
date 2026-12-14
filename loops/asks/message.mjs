@@ -72,7 +72,7 @@
 // the watch's first event, and for at most WATCH_SETTLE_MS after arming, it reads every
 // WATCH_SETTLE_POLL_MS whatever the interval: mail filed while the watch is still starting
 // fires no event (RISA-3741).
-// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the project
+// While a coordinator is live (coordinator.ts coordinatorLiveIn) it is the project
 // mailbox's one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
 // `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main checkout's
 // .loops/.sessions) takes a project batch only while no coordinator is live, checked before
@@ -88,7 +88,7 @@
 // The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
 // the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
 // live), or from a sender that belongs to the backlog session (RISA-2211: a job, side
-// session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.mjs
+// session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.ts
 // backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
 // `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
 // as the main backlog session reads that folder first, coordinator live or not: a message
@@ -106,7 +106,7 @@
 // its window ends (one timer, to the earliest end, closed with the watch) or when the
 // tender or the coordinator is gone at a read. --done takes any undone message.
 //
-// --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
+// --console's `to` is a session's record name (sessions.ts isSessionName; console-direct),
 // resolved by consoleTarget over the main checkout's records: `backlog` files in the
 // backlog session's own folder (messages.mjs backlogMailbox), which only it reads, and
 // `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
@@ -225,10 +225,10 @@ import {
   readRecordStrict,
   readRecords,
   passProbe,
-} from "../sessions/sessions.mjs";
-import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
-import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+} from "../sessions/sessions.ts";
+import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
+import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.ts";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -538,7 +538,7 @@ function addressFacts(main, own, env) {
 
 /**
  * Whether the live session NAME (its RECORD in SESSIONS) sits idle (RISA-3762): its own
- * heartbeat record (heartbeat.mjs, under its record's pid) reads `idle` by activity.ts
+ * heartbeat record (heartbeat.ts, under its record's pid) reads `idle` by activity.ts
  * activityOf's rule (read here, as no .ts module is imported here) with no call (a Bash
  * command, an ask), no background command (a `messages --wait` among them) and no subagent in
  * flight: its idle start, SINCE (`stoppedAt`, else `firstAt`). No heartbeat, an unreadable one
@@ -1513,22 +1513,22 @@ export function namelessTest(name) {
 /**
  * The live test of the session a wait is for (RISA-2744): null without WHO (no session
  * name); else a check, run on each pass, that WHO's record in MAIN's records folder is still
- * the one it started as and live by the reading `risa status` uses (sessions.mjs isLive: not
+ * the one it started as and live by the reading `risa status` uses (sessions.ts isLive: not
  * ended, its pid running since its start). The record is keyed on WHO's name: with no
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
  * a caller with a name but no record at that read is refused: the wait ends at once, so it
  * never adopts a same-named record made later (RISA-2824). Except a headless session's own
  * first wait, which may start before session.sh writes its record (RISA-3063): while its
- * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
+ * launch is in flight (headless.ts launchInFlight: the start claim live and the launch's
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
  * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
  * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
- * daemon's row for it (headless.mjs daemonPid) is asked, and a running pid there keeps the
+ * daemon's row for it (headless.ts daemonPid) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
- * once it goes (RISA-3321), all by the shared reader (sessions.mjs liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
+ * once it goes (RISA-3321), all by the shared reader (sessions.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -1619,7 +1619,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    // The shared reader (sessions.mjs liveState, RISA-3329): a headless session the daemon
+    // The shared reader (sessions.ts liveState, RISA-3329): a headless session the daemon
     // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
     const read = moved
       ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }
@@ -1978,7 +1978,7 @@ const lineOf = (e) => (e instanceof Error ? e.message : String(e)).replace(/\s+/
  * and done (another reader may have taken one: only those this call stamped are printed);
  * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
  * message in it is printed even when done by now, as the session's hook marks done what it
- * finds stamped (context.mjs mailFor), printed or not.
+ * finds stamped (context.ts mailFor), printed or not.
  * @param {string} own @param {number} [now] @param {Map<string, any>} [unsure]
  */
 export function takeOwn(own, now = Date.now(), unsure = new Map()) {

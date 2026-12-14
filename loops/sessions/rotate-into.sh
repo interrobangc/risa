@@ -28,7 +28,7 @@
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
 # <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
 # refuses before anything ends: a task never rotates.
-# The main one (backlog) reopens under a new captain's name (captain.mjs): the
+# The main one (backlog) reopens under a new captain's name (captain.ts): the
 # --captain its opener titled the tab with, else one drawn here, unlike the last.
 # The inbox session (its live record at that pid, too) reopens through the release's
 # `bin/risa --no-pin inbox` in its recorded directory, on the inbox's own model
@@ -50,7 +50,7 @@
 #    session, never --continue. session.sh clears rotating as it starts.
 #
 # A headless orchestrator (RISA-438: its record marked headless, at that pid)
-# rotates into a headless one, with no tab of its own. Step 2 is `headless.mjs
+# rotates into a headless one, with no tab of its own. Step 2 is `headless.ts
 # stop <name>` (claude stop <bgId> under the record's config folder; it writes
 # ended), then a wait of up to RISA_ROTATE_WAIT seconds for the old pid to go
 # (KILL after it). Step 3 runs `session.sh <name> --headless` with the same
@@ -136,7 +136,7 @@ fi
 
 [[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
-sessions() { node "$bin/sessions/sessions.mjs" "$@"; }
+sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
 # The record, its live pid, run-through, the brief's check and a planner's model, read in one
 # node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>, live_pid, plan_auto,
@@ -163,8 +163,8 @@ role=""
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
 [[ $rec_managed == true ]] && managed=1
-# A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
-# Its pid is the record's, or the one the daemon moved it to (sessions.mjs live resolves it).
+# A headless orchestrator's record at that pid: its end is headless.ts stop's, not a signal's.
+# Its pid is the record's, or the one the daemon moved it to (sessions.ts live resolves it).
 headless=""
 [[ ($kind == prd || $kind == slice || $kind == plan) && $rec_headless == true ]] &&
   [[ $rec_pid == "$old" || $live_pid == "$old" ]] && headless=1
@@ -219,7 +219,7 @@ esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
-  node "$bin/sessions/headless.mjs" stop "$name" ||
+  node "$bin/sessions/headless.ts" stop "$name" ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
   kill -TERM "$old" 2>/dev/null || true
@@ -300,7 +300,7 @@ if [[ $kind == backlog ]]; then
   model=$rec_model remote=$rec_remote
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
-    remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
+    remote=${captain:-$(node "$bin/sessions/captain.ts" next 2>/dev/null || echo backlog)}
   fi
   # The prompt names the captain (flavor-line.ts's line); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote

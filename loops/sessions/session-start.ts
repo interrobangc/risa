@@ -10,12 +10,12 @@
 //     [--names <name> <kind> <remote> <project> <role>]
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
-// (sessions.mjs claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
+// (sessions.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
 // exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
 // permission-mode (machine.ts; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
 // claude-session (host.ts sessionLines; 2 on a failure) and session-names
-// (session-names.mjs startNamed: the display name, then the persona). Each writes
+// (session-names.ts startNamed: the display name, then the persona). Each writes
 // <step>.out (its answer), <step>.err (its failure's words, also on stderr) and last
 // <step>.code ("<exit> <ms>"); a step that fails ends the run, but for the names, the last.
 // The step modules load on use, after the claim. Exit 0 once the steps ran.
@@ -71,7 +71,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
   steps.push({
     step: "claim",
     run: async () => {
-      const { claimPending, defaultDir } = await import("./sessions.mjs");
+      const { claimPending, defaultDir } = await import("./sessions.ts");
       const pid = Number(p);
       if (!Number.isInteger(pid) || pid <= 0) return { code: 2, out: `bad pid ${p}` };
       if (begunWord !== undefined && !/^\d+$/.test(begunWord))
@@ -172,7 +172,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
       step: "session-names",
       run: async () => {
         const [n = "", kind = "", remote = "", project = "", role = ""] = names;
-        const { startNamed } = await import("./session-names.mjs");
+        const { startNamed } = await import("./session-names.ts");
         const named = await startNamed({ name: n, kind, remote, project, role });
         return { code: 0, out: `${named.display}\n${named.persona}` };
       },

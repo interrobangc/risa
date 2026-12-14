@@ -19,7 +19,7 @@ import { entries, outboxDir } from "./outbox.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
-import { processOf } from "../sessions/sessions.mjs";
+import { processOf } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";

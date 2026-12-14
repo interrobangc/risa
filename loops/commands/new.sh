@@ -594,7 +594,7 @@ else
   [[ $kind != slice || -z $plan_file ]] || forward_prd_base
   git -C "$main" worktree add -b "$branch" "$dir" "$base"
 fi
-# The run log (landing/run-log.mjs): a slice's start, for the metrics command. Never fails.
+# The run log (landing/run-log.ts): a slice's start, for the metrics command. Never fails.
 [[ $kind != slice ]] || run_log slice-start "name=$name" "branch=$branch" "slice:=$n" "base=$base"
 cd "$dir"
 # A store topic's slice: the store's plan and PRD into the worktree (`plans pull`,

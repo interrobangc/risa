@@ -6,7 +6,7 @@
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
-# (with plain true, which `end` reads: sessions.mjs endTarget), the trace, the temp folder and
+# (with plain true, which `end` reads: sessions.ts endTarget), the trace, the temp folder and
 # the exec as the recorded pid are the same; it adds no flag, reads none of the command's
 # args (no model, conversation id or Remote Control name), asks no version, permission mode or
 # skeptic agents, and skips the host's claude-session (so the account and settings are left as
@@ -15,36 +15,36 @@
 #
 # --alone (a slice's launcher, RISA-3511; the opener's tender and coordinator, RISA-2123): exit 3, starting nothing, while the name has a live
 # session, another start or (but for the rotation's own start) a rotation under way, whenever
-# it began: asked once the start claim is held (sessions.mjs claim --alone).
+# it began: asked once the start claim is held (sessions.ts claim --alone).
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
-# .loops/.sessions/<name>.json (sessions.mjs): at start pid, kind, topic,
+# .loops/.sessions/<name>.json (sessions.ts): at start pid, kind, topic,
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
-# claude gets it qualified, session-names.mjs), dir (where it runs), auto and
+# claude gets it qualified, session-names.ts), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
 # conversation id, below), role (--role, a backlog kind's researcher or task:
 # which prompt a rotation renders; written blank on every start without it, so a
 # later session under the name never keeps an old role), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # release (every kind's: this tool folder's package.json version, which a new
-# release's cycle compares, release-cycle.mjs, RISA-1559, and tidy keeps while the
+# release's cycle compares, release-cycle.ts, RISA-1559, and tidy keeps while the
 # session lives; empty when it can't be read),
 # clearing rotating, ended, selfEnded (end-session.sh) and exit, and handedOff
 # (sessions/bye.ts: the worktrees and
 # branches a session handed off) on a fresh start, not a continued one (claude's
 # --continue or --resume, or --headless --resume), whose hand-off still stands
 # (RISA-1635); when it exits, ended and exit, but
-# only while the record's pid is still this session's (sessions.mjs set
+# only while the record's pid is still this session's (sessions.ts set
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
 # record stays until commands/rm.sh removes the worktree. A second start under the name
 # while the first is still starting (its wrapper live, its record not yet
-# written) exits at once, before claude: the start claim (sessions.mjs claim,
+# written) exits at once, before claude: the start claim (sessions.ts claim,
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
 # --headless (RISA-438; plan, prd, slice, side and hotfix only, RISA-912, RISA-1202, RISA-2298): the same steps up
-# to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
+# to the launch, then a Claude Code background session (headless.ts launch: `claude --bg`,
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
 # not this script's, which is gone at once), started (that pid's start, from
@@ -55,10 +55,10 @@
 # status line and an env block: the daemon's environment wins over this
 # script's; a slice's are the prd kind's plus its hand-off Stop hook and its
 # own context hook, a side's the prd kind's plus its job result Stop hook,
-# headless.mjs settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
-# with headless.mjs's one line (an untrusted folder, no row in time), with no
+# headless.ts settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
+# with headless.ts's one line (an untrusted folder, no row in time), with no
 # record written. A headless session's end is not this script's to record:
-# isLive reads its pid, and `headless.mjs stop` writes ended. --headless
+# isLive reads its pid, and `headless.ts stop` writes ended. --headless
 # --resume: a dead headless record woken with its conversation and saved
 # options; the only claude arg is the prompt, this script adds no --settings,
 # --name or Remote Control name of its own (any other flag starts a copy
@@ -361,7 +361,7 @@ done
 # fresh hotfix is given an id (--session-id); one named by --session-id or
 # --resume <id> keeps that; --continue leaves the record's.
 claude_session="" want_session_id=false prev=""
-# Headless, --bg picks the id and the record keeps the row's (headless.mjs launch, RISA-3012).
+# Headless, --bg picks the id and the record keeps the row's (headless.ts launch, RISA-3012).
 if [[ $kind == hotfix ]] && ! $headless && ! $plain; then
   want_session_id=true
   for a in "$@"; do
@@ -386,10 +386,10 @@ host_kind=$kind
 [[ $kind != coordinator ]] || host_kind=backlog
 
 # The start claim and every read-only answer, in one Node start (RISA-3588). The claim
-# (sessions.mjs claim, RISA-1961) comes first, before every slow step: from here to the
+# (sessions.ts claim, RISA-1961) comes first, before every slow step: from here to the
 # record's write just before the exec the wrapper can stall for minutes, and the record
 # alone shows no session, so the opener's tab retry and the keep-alive read the claim
-# (sessions.mjs pending) as a session starting. A second wrapper for the name, while another
+# (sessions.ts pending) as a session starting. A second wrapper for the name, while another
 # live one holds the claim or has started its session since this one began, exits here,
 # before it reaches claude (--alone: exit 3, also for any live session or rotation, RISA-3511).
 # The claim goes as the record is written (the child below, or the headless record), else
@@ -410,7 +410,7 @@ if ! $resume && ! $plain; then
   # so. Then the definitions as JSON, given as --agents after the prompt (below, once the
   # record's command is taken) unless the args carry their own. Neither for --headless
   # --resume: its saved options keep the launch's, and any flag on that resume starts a copy
-  # without them (headless.mjs).
+  # without them (headless.ts).
   $given_mode || ask+=(--mode)
   [[ -n ${RISA_CLAUDE_BIN:-} ]] || ask+=(--claude-version "$claude_bin")
   $given_agents || ask+=(--agents)
@@ -464,7 +464,7 @@ if [[ -n $ans_node_code ]]; then start_node=$ans_node_out; else start_node=$(nod
 [[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) || old_node_stop "$start_node"
 unset start_node
 
-release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
+release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.ts" release "$name" "$1" 2> /dev/null || true; }
 wrapper_pid=$$
 # A start that exits before claude says so in the trace, with its exit (RISA-2308).
 start_stopped() { ((!$1)) || start_line "stopped (exit $1) before claude"; }
@@ -545,7 +545,7 @@ if $want_session_id; then
   fi
 fi
 session_field=${claude_session:+"session=$claude_session"}
-# The release every session starts on (release-cycle.mjs, RISA-1559; tidy keeps a live
+# The release every session starts on (release-cycle.ts, RISA-1559; tidy keeps a live
 # session's, RISA-2112): empty when unreadable.
 answer release "the record's release is left empty"
 release_field="release=$ans_out"
@@ -558,12 +558,12 @@ for a in "$@"; do
   case $a in --continue | -c | --resume | -r | --resume=*) handed_field="" ;; esac
 done
 
-# The name the outside sees (session-names.mjs; the only place names are
+# The name the outside sees (session-names.ts; the only place names are
 # qualified): `<name> (<project>)`, led by `<Abbr> <Name> · ` for a persona; the main
 # backlog's shows `backlog (<project>)` and the admiral it was given. It replaces
 # claude's --remote-control name and goes as its --name too, unless the args carry
 # one. The record's remote keeps the name as given.
-# The same draw gives the persona the first record keeps (session-names.mjs start:
+# The same draw gives the persona the first record keeps (session-names.ts start:
 # one stepped off its hash, else none), so the machine's other sessions read the
 # stepped one from the start (RISA-1064).
 display="" persona_field=""
@@ -578,7 +578,7 @@ if [[ -n $remote ]]; then
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
-  # Headless, the launcher gives the --name (headless.mjs launch --display).
+  # Headless, the launcher gives the --name (headless.ts launch --display).
   has_name=$headless
   for a in "$@"; do
     case $a in --name | --name=* | -n) has_name=true ;; esac
@@ -604,7 +604,7 @@ if [[ -n $remote ]]; then
   set -- "${out[@]}"
 fi
 
-# The main backlog session's display name carries its admiral (captain.mjs, given
+# The main backlog session's display name carries its admiral (captain.ts, given
 # as its --remote-control): the tab's title too, which Claude Code is told not to
 # retitle. A session it starts doesn't inherit that.
 if [[ -n ${RISA_CAPTAIN_TITLE:-} ]]; then unset RISA_CAPTAIN_TITLE CLAUDE_CODE_DISABLE_TERMINAL_TITLE; fi
@@ -634,11 +634,11 @@ now_ms() {
 # or left as it is when nothing names one), the settings its kind runs with
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
 # account (the dispatcher's headroom pick) opens every launch of it. The context watch
-# (context.mjs) comes in through those settings:
+# (context.ts) comes in through those settings:
 # orchestrators, planners, backlog, tender, coordinator and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it. The tender goes as the role backlog: the backlog
-# session's settings and account (its limits are context.mjs's for its record).
+# session's settings and account (its limits are context.ts's for its record).
 # The coordinator goes the same way. Where it runs goes too: the host records that folder
 # trusted in that account's .claude.json first (host.ts trustFolder, RISA-2675), so no
 # session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
@@ -672,7 +672,7 @@ if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
 elif [[ -n $hooks || $kind == side ]] && ! $headless; then
-  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.mjs
+  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
   # A pin or a dev checkout `risa` doesn't link to keeps this release's.
@@ -744,7 +744,7 @@ fi
 # RISA_TMP_ROOT else ~/.risa/tmp, the one path the Claude settings allow (README,
 # _Session temp files_), so no session waits on a prompt to write /tmp. Claude gets it
 # as TMPDIR and as CLAUDE_CODE_TMPDIR (its own scratchpad) at the exec below, or
-# through its settings headless (headless.mjs); this script's own steps keep the
+# through its settings headless (headless.ts); this script's own steps keep the
 # inherited TMPDIR. Made 0700, as Claude Code asks of its folder; one that can't be
 # made leaves claude the inherited ones and says so.
 # Node's compile cache moves with it (RISA-3915): a default inherited from whoever started
@@ -776,11 +776,11 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}")
     kept=(model="$model" remote="$remote" reopened= handedOff= "$role_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/sessions/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- "$@") || exit 1
   start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
-  node "$bin/sessions/sessions.mjs" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
+  node "$bin/sessions/sessions.ts" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
     dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= plain= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
@@ -816,14 +816,14 @@ RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 18 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
   echo "session.sh: $name never started; its record is left as it is" >&2
 else
   rc=0
-  node "$bin/sessions/sessions.mjs" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?
+  node "$bin/sessions/sessions.ts" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?
   if ((rc == 3)); then
     echo "session.sh: $name's record belongs to a newer session now; its end (pid $pid) isn't recorded" >&2
   elif ((rc)); then

@@ -1,7 +1,7 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
 // its store folder, backlog/memory-retired.mjs) gets `autoMemoryEnabled: false` in the
 // settings each seam hands its claude: session.sh's (host.ts sessionLines) and a headless
-// launch's settings file (headless.mjs). A temp bare repo is the store, a fixture project
+// launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub
 // claude records its arguments. Nothing reads ~/.claude, ~/.risa or a real store.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { memoryOff, memoryOffSettings, sessionLines, sessionSettings } from "./config/host.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -18,7 +18,7 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-t
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HOST = new URL("./config/host.ts", import.meta.url).pathname;
-const HEADLESS = new URL("./sessions/headless.mjs", import.meta.url).pathname;
+const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

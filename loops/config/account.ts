@@ -47,7 +47,7 @@
 //                                        make NAME current (no name: the other account with
 //                                        the lowest reading, swapTarget); the sessions still
 //                                        on the old one are told to hand off by the context
-//                                        hook (context.mjs, handOffLine), and a rotation or a
+//                                        hook (context.ts, handOffLine), and a rotation or a
 //                                        new start opens on the new one
 import {
   existsSync,
@@ -565,9 +565,9 @@ export function autoSwapState(state: AccountState | null, decision: SwapDecision
  * how a session of KIND hands off; null for a kind with no hand-off here (a loop, a
  * hand-opened session). Pure but for the configured names. KIND: the session record's (prd,
  * plan, backlog or inbox); TOPIC: a prd's or planner's topic; INBOX: the inbox session's own
- * rotate command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
+ * rotate command (context.ts inboxRotate), else plain `rotate --self`; LANE: the session's own
  * record account moved (laneAccountStep), not the machine's; STORE: a planner's topic is a
- * store topic (context.mjs storeTopic), saved with `plans save`, not committed.
+ * store topic (context.ts storeTopic), saved with `plans save`, not committed.
  */
 export function handOffLine(
   kind: string,
@@ -766,11 +766,11 @@ export function useText(from: Account | null, to: Account): string {
 type UnpinFolder = { repo: string | null; dir: string };
 
 /**
- * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.mjs
+ * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.ts
  * defaultDir) first, then each repo the machine config lists (its main checkout's
- * `.loops/.sessions`, sessions.mjs sessionsDirOf), the account being machine-wide. A repo
+ * `.loops/.sessions`, sessions.ts sessionsDirOf), the account being machine-wide. A repo
  * whose own claudeConfigDir pins it doesn't follow the swap, and one with no records' folder
- * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.mjs
+ * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.ts
  * liveDirRefusal reads) only a listed repo inside its temp dir (RISA_TEST_TEMP, else the OS one) joins; RISA_SESSIONS_DIR,
  * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
  * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
@@ -815,7 +815,7 @@ export function unpinFolders({
 /**
  * The CLI's clearLaneAccounts over each folder unpinFolders names, and a line per repo naming
  * the lanes it unpinned. No records' folder: nothing. Under Vitest a real checkout's
- * `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused, each folder checked before any
+ * `.loops/.sessions` (sessions.ts liveDirRefusal) is refused, each folder checked before any
  * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
  * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
  */
@@ -823,7 +823,7 @@ async function unpinLanes(account: string, at: string, machine: Machine | null):
   let folders: UnpinFolder[];
   let refusals: string[];
   try {
-    const sessions = await import("../sessions/sessions.mjs");
+    const sessions = await import("../sessions/sessions.ts");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
     refusals = folders.flatMap((f) => sessions.liveDirRefusal(f.dir) || []);
   } catch {

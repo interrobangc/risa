@@ -46,7 +46,7 @@
 //       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
 //       failed: <why>; spawn its agent as usual` and exits 1. While another session holds the
-//       slice (live, starting, or a rotation under way within the grace; sessions.mjs
+//       slice (live, starting, or a rotation under way within the grace; sessions.ts
 //       startHolder) it starts nothing, prints `nothing started: <which>; spawn no agent for
 //       this slice` and exits 3 (RISA-3511): asked as it begins, again after the prompt (which
 //       waits for a slice slot, minutes), and under the start claim (session.sh --alone).
@@ -57,11 +57,11 @@
 //       reads it (RISA-2275). prompt.sh's stderr is this command's as it is written: a
 //       --continue prompt's slot wait shows while it waits (RISA-3527).
 //   node slice-session.ts restart <topic> <n> [--was <id>]
-//       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
+//       `headless.ts stop <name>` (a stop that fails on a live session exits 1),
 //       then `start --continue`. A rotation under way, or a live session other than ID (what
 //       `holder` printed as the command began, empty: none), is left alone as start does, exit 3
 //   node slice-session.ts holder <topic> <n>
-//       the id of the slice's live session (sessions.mjs sessionIdOf), or an empty line
+//       the id of the slice's live session (sessions.ts sessionIdOf), or an empty line
 //   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
@@ -99,7 +99,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
@@ -112,8 +112,8 @@ import {
   sessionIdOf,
   startHolder,
   writeRecord,
-} from "./sessions.mjs";
-import { handoffPath } from "./slice-handoff.mjs";
+} from "./sessions.ts";
+import { handoffPath } from "./slice-handoff.ts";
 import {
   codeBlockerBrief,
   REDO_WHYS,
@@ -213,7 +213,7 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). Pure. */
+/** Whether RECORD is a headless session's: headless.ts's, the one copy (RISA-3103). Pure. */
 export { isHeadless };
 
 /**
@@ -473,7 +473,7 @@ function start(
 function stopHeadless(w: ReturnType<typeof where>) {
   const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
   if (!isHeadless(record)) return;
-  const s = spawnSync("node", [join(HERE, "headless.mjs"), "stop", w.name], {
+  const s = spawnSync("node", [join(HERE, "headless.ts"), "stop", w.name], {
     env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

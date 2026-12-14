@@ -12,7 +12,7 @@
 # its tab closes when the session ends (a tab the opener made execs it).
 #
 # A record's pid is ended only once it checks out as that session's claude
-# (sessions.mjs target): under `session.sh <name>`, or running in the record's
+# (sessions.ts target): under `session.sh <name>`, or running in the record's
 # dir. A reopen the record doesn't name (its pid stale) ends the one live claude
 # under `session.sh <name>` instead, and the record takes its pid; anything
 # else (a pid that isn't the session's, two live sessions) is refused (B-810).
@@ -26,7 +26,7 @@
 # (stopped through claude, never signalled) has none to end.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
-# the caller's own) is never signalled: `headless.mjs stop <name>` stops it
+# the caller's own) is never signalled: `headless.ts stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
 # its end. A dead one isn't running.
 #
@@ -52,18 +52,18 @@ if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1; else (($# <= 1)) || die
 # checked NAME → "<pid> <how>" for NAME's record, once its pid checks out (exit 4: it has ended).
 checked() {
   local out rc=0
-  out=$(node "$bin/sessions/sessions.mjs" target "$1") || rc=$?
+  out=$(node "$bin/sessions/sessions.ts" target "$1") || rc=$?
   ((rc == 0)) || return "$rc"
   case $out in
     *" record") echo "${out%% *} its record" ;;
     *" reopened "*) echo "${out%% *} the live session.sh $1 (its record's pid ${out##* } was stale)" ;;
-    *) die "end: unexpected answer from sessions.mjs target: $out" ;;
+    *) die "end: unexpected answer from sessions.ts target: $out" ;;
   esac
 }
 # headless NAME → whether NAME's record is a headless session's.
 headless() {
   node -e 'const r = JSON.parse(process.argv[1] || "{}"); process.exit(r.headless === true || r.headless === "true" ? 0 : 1)' \
-    "$(node "$bin/sessions/sessions.mjs" get "$1" 2>/dev/null || true)"
+    "$(node "$bin/sessions/sessions.ts" get "$1" 2>/dev/null || true)"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -86,15 +86,15 @@ end_items() {
 # ids at the end (selfEndItems, RISA-3324: the dispatcher's snapshot; none read, the field goes,
 # so an earlier end's ids never pass for this one's). It never fails the end.
 mark_self() {
-  node "$bin/sessions/sessions.mjs" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" selfEndItems="$(end_items "$1")" > /dev/null 2>&1 ||
+  node "$bin/sessions/sessions.ts" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" selfEndItems="$(end_items "$1")" > /dev/null 2>&1 ||
     echo "warning: couldn't mark $1's record as ended by itself" >&2
   return 0
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
-  node "$bin/sessions/sessions.mjs" live "$1" > /dev/null 2>&1 || {
+  node "$bin/sessions/sessions.ts" live "$1" > /dev/null 2>&1 || {
     # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
-    node "$bin/sessions/sessions.mjs" mark-dead "$1" ||
+    node "$bin/sessions/sessions.ts" mark-dead "$1" ||
       echo "warning: couldn't record $1's end" >&2
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
@@ -102,7 +102,7 @@ stop_headless() {
   }
   # Say it first: stopping the caller's own session may take this output with it.
   echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.mjs" stop "$1" || exit 1
+  node "$bin/sessions/headless.ts" stop "$1" || exit 1
   drop_mailbox "$1"
   exit 0
 }
@@ -110,10 +110,10 @@ case ${1:-} in -h | --help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;
 name=${1:-}
 
 if [[ -n $twins ]]; then
-  [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
+  [[ -n $(node "$bin/sessions/sessions.ts" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
   ! headless "$name" || die "end: $name is a headless session: it is stopped through claude, never signalled, so --twins has nothing to end; $usage"
   rc=0
-  out=$(node "$bin/sessions/sessions.mjs" target "$name" --twins) || rc=$?
+  out=$(node "$bin/sessions/sessions.ts" target "$name" --twins) || rc=$?
   ((rc != 4)) || {
     echo "$name isn't running (its record says it has ended): no twins to end"
     exit 0
@@ -132,10 +132,10 @@ if [[ -n $twins ]]; then
 fi
 
 if [[ -n $name ]]; then
-  [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
+  [[ -n $(node "$bin/sessions/sessions.ts" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
   # Its own session, named: the record's pid is this shell's ancestor claude.
-  own=$(node "$bin/sessions/sessions.mjs" ancestor 2> /dev/null || true)
-  [[ -z $own || $own != "$(node "$bin/sessions/sessions.mjs" get "$name" pid 2> /dev/null)" ]] || mark_self "$name"
+  own=$(node "$bin/sessions/sessions.ts" ancestor 2> /dev/null || true)
+  [[ -z $own || $own != "$(node "$bin/sessions/sessions.ts" get "$name" pid 2> /dev/null)" ]] || mark_self "$name"
   ! headless "$name" || stop_headless "$name"
   rc=0
   found=$(checked "$name") || rc=$?
@@ -154,7 +154,7 @@ else
       "$plan_prefix"* | "$hotfix_prefix"*) session=$here ;;
     esac
   fi
-  found=$(node "$bin/sessions/sessions.mjs" self ${session:+"$session"}) ||
+  found=$(node "$bin/sessions/sessions.ts" self ${session:+"$session"}) ||
     die "end: no session to end: no live record${session:+ for $session}, and this shell isn't under a claude process"
   pid=${found%% *}
   if [[ ${found#* } == record ]]; then
@@ -165,7 +165,7 @@ else
     pid=${found%% *} how=${found#* }
   else
     # The ancestor may be a headless session whose record names its pid.
-    caller=$(node "$bin/sessions/sessions.mjs" caller 2>/dev/null || true)
+    caller=$(node "$bin/sessions/sessions.ts" caller 2>/dev/null || true)
     [[ -z $caller ]] || mark_self "${caller%%$'\t'*}"
     if [[ -n $caller ]] && headless "${caller%%$'\t'*}"; then stop_headless "${caller%%$'\t'*}"; fi
     name="this shell's claude" how="the calling shell's ancestor"

@@ -19,7 +19,7 @@
 //   - commits on no remote and not in the trunk (prd, plan, hotfix);
 //   - the role's worktrees and unmerged branches still out (prd: the PRD and
 //     its slices; plan; hotfix). A prd session whose own worktree is gone reads
-//     its branch past its last landing (landing/landed.mjs tailOf) and its registry
+//     its branch past its last landing (landing/landed.ts tailOf) and its registry
 //     row instead: a branch with nothing past the landing but its own plan
 //     counts as landed; Markdown past it is open (rm lands it), code is open,
 //     and a landed branch whose row isn't done (nor standing) is open;
@@ -29,7 +29,8 @@
 //     worktree's, or one under the session's claude;
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
-//     context.mjs, which restart under a new pid on each tool call; nor the
+//     context.ts (an older release's context.mjs), which restart under a new pid
+//     on each tool call; nor the
 //     harness's own git wrapper: its helpers and fsmonitor daemon; nor the
 //     session's own watcher, `risa tend --watch` or `risa asks --watch`, its
 //     long-running listener rather than unfinished work);
@@ -75,17 +76,18 @@ import {
   readRecords,
   recordLive,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
- * (loops/context-settings.json: context-link.sh, context.mjs), or one whose command opens
- * with the settings' guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older
- * release's `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
+ * (loops/context-settings.json: context-link.sh, context.ts; an older release's context.mjs,
+ * still running in a session started on it), or one whose command opens with the settings'
+ * guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older release's
+ * `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
  */
 const CONTEXT_HOOK =
-  /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
+  /(?:^|[\s/"'])(?:context-link\.sh|context\.(?:mjs|ts))(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
 
 /**
  * A shell running the Claude Code harness's own git: its wrapper (`sh -c 'exec 3<&0; "$@" &
@@ -483,7 +485,7 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
   let kind: string;
   let commits: number;
   try {
-    const { tailOf } = await import("../landing/landed.mjs");
+    const { tailOf } = await import("../landing/landed.ts");
     ({ kind, commits } = tailOf(main, branch, trunk, topic));
   } catch {
     commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);

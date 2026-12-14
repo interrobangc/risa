@@ -180,7 +180,7 @@ export const routes: Route[] = [
   script("end", "sessions", "loops/sessions/end-session.sh", { gone: true }),
   node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/sessions/rotate.sh", { help: "self" }),
-  node("context", "sessions", "loops/sessions/context.mjs"),
+  node("context", "sessions", "loops/sessions/context.ts"),
   node("session", "sessions", "loops/sessions/session-requests.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
@@ -199,7 +199,7 @@ export const routes: Route[] = [
   ts("check", "checks", "loops/commands/arms-checkout.ts", { notices: true }),
   ts("sync", "commands", "loops/commands/arms-checkout.ts", { notices: true }),
   node("tend", "sessions", "loops/sessions/tend.ts", { defaults: [asksDir], gone: true }),
-  node("coordinator", "sessions", "loops/sessions/coordinator.mjs", { main: "after" }),
+  node("coordinator", "sessions", "loops/sessions/coordinator.ts", { main: "after" }),
   ts("ask", "asks", "loops/commands/arms.ts", { gone: true }),
   ts("asks", "asks", "loops/commands/arms.ts", { gone: true }),
   ts("answer", "asks", "loops/commands/arms.ts", { gone: true }),

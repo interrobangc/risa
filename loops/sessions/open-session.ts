@@ -39,7 +39,7 @@
 //     a record from an older default never holds it there; --no-pin keeps this release:
 //       cd <main> && <this checkout>/bin/risa --no-pin inbox --dir <dir> [--managed]
 //
-// A session whose session.sh is still starting (its start claim, sessions.mjs pending,
+// A session whose session.sh is still starting (its start claim, sessions.ts pending,
 // RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
 // A live one is refused too (a live headless one is attached to): a prd or plan session
 // as much as the rest, so a resume and a fresh start never run two orchestrators on one
@@ -79,9 +79,9 @@
 // and carry on). A fresh one has its resume prompt already; a hotfix gets none.
 //
 // A headless record (session.sh --headless, RISA-438; plan and prd only) is
-// chosen for apart (headless.mjs is the one file that runs claude's background
+// chosen for apart (headless.ts is the one file that runs claude's background
 // commands, so its CLI gives the attach line and session.sh its resume mode):
-//   - live: mode `attach`, the command `headless.mjs attach-line <name>`'s line
+//   - live: mode `attach`, the command `headless.ts attach-line <name>`'s line
 //     (open-session.sh opens it in a tab, or prints it with --print);
 //   - dead, not rotating, its configDir the folder the session now gets (the host
 //     layer's choice for its kind) and a transcript of its sessionId under that
@@ -106,16 +106,16 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./headless.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
+import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
-import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
+import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
-import type { SessionRecord } from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
@@ -220,7 +220,7 @@ export function carryOnPrompt(
   });
 }
 
-/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). */
+/** Whether RECORD is a headless session's: headless.ts's, the one copy (RISA-3103). */
 export { isHeadless };
 
 /**
@@ -370,7 +370,7 @@ export function chooseCommand({
  * whatever its record says. Both start `--alone start` (RISA-2123): a second start of
  * either exits 3 while the name is live or already starting.
  * The main backlog session (backlog) comes back under a new captain's name
- * (captain.mjs: CAPTAIN, else one unlike its record's remote), which is also
+ * (captain.ts: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
  */
 export function chooseMainCommand({
@@ -579,7 +579,7 @@ const ownMain = () => {
 /**
  * A headless record's facts (HeadlessFacts): live by its pid; the folder its kind
  * now gets (host.ts); its sessionId's transcript under that folder's projects
- * (PROJECTS when given, the tests' stand-in); a live one's attach line from headless.mjs.
+ * (PROJECTS when given, the tests' stand-in); a live one's attach line from headless.ts.
  */
 function headlessFacts(
   name: string,
@@ -595,7 +595,7 @@ function headlessFacts(
   const attachLine = live
     ? execFileSync(
         process.execPath,
-        [fileURLToPath(new URL("./headless.mjs", import.meta.url)), "attach-line", name],
+        [fileURLToPath(new URL("./headless.ts", import.meta.url)), "attach-line", name],
         {
           encoding: "utf8",
           env: { ...process.env, RISA_SESSIONS_DIR: sessions },

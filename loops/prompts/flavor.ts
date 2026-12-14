@@ -27,7 +27,7 @@ export type Persona = { rank: string; name: string };
 /**
  * A pack: how to address the user, the log a session's narration of its own work reads
  * as (none: a plain report voice), each role's pool, and each rank's short form (the
- * session name's, session-names.mjs; written as the name shows it, `Adm`).
+ * session name's, session-names.ts; written as the name shows it, `Adm`).
  */
 export type Pack = {
   address: string;
@@ -359,7 +359,7 @@ function hash(text: string) {
 /**
  * The persona for a ROLE session named SESSIONNAME: the role's pool entry a stable
  * hash of the name picks, or, when HELD (names other live sessions on the machine
- * wear, RISA-1063: captain.mjs's machineHeld) has it, the next entry after it that
+ * wear, RISA-1063: captain.ts's machineHeld) has it, the next entry after it that
  * HELD hasn't; the hashed one when HELD has them all. Null under none or for a
  * role the pack doesn't name.
  */

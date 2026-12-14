@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A headless slice's hand-off writer (RISA-912): its Stop hook (headless.mjs settingsFor
+// A headless slice's hand-off writer (RISA-912): its Stop hook (headless.ts settingsFor
 // adds it for kind `slice`). At the end of each turn it writes the turn's last message to
 // the slice's hand-off file, which the orchestrator's watch wakes on:
 //
@@ -43,18 +43,18 @@
 // `firstFinalAt` the `at` of the slice's first final hand-off, kept by later writes
 // (RISA-2666: the watch counts a mark after it as an act on a hand-off).
 //
-//   node slice-handoff.mjs     the hook (stdin: the Stop hook's input)
+//   node slice-handoff.ts      the hook (stdin: the Stop hook's input)
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { readRecord } from "./sessions.mjs";
+import { readRecord } from "./sessions.ts";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
 const HEADER_LINES = 5;
 
 /** TEXT's first five non-blank lines, as headerLine reads them. Pure. */
-const headerLines = (/** @type {string} */ text) =>
+const headerLines = (text: string) =>
   text
     .split("\n")
     .filter((l) => l.trim() !== "")
@@ -62,7 +62,7 @@ const headerLines = (/** @type {string} */ text) =>
     .map(headerLine);
 
 /** The number in a header LINE that is a hand-off line (`hand-off: slice <n>`), or null. Pure. */
-const lineSlice = (/** @type {string} */ line) => {
+const lineSlice = (line: string) => {
   const m = /^hand-off: slice (\d+)(?:$|[^\w.-])/.exec(line);
   return m ? m[1] : null;
 };
@@ -74,7 +74,7 @@ const lineSlice = (/** @type {string} */ line) => {
  * (`Hand-off: slice 6 (CI fix)`, a fix round's; RISA-3389), not more of a number or name
  * (`slice 22`, `slice 2-1`). Pure.
  */
-export function isFinal(/** @type {unknown} */ text, /** @type {number | string} */ n) {
+export function isFinal(text: unknown, n: number | string) {
   if (typeof text !== "string") return false;
   const want = String(n).trim();
   return headerLines(text).some((l) => lineSlice(l) === want);
@@ -84,7 +84,7 @@ export function isFinal(/** @type {unknown} */ text, /** @type {number | string}
  * The slice number TEXT's own hand-off line names (the first `Hand-off: slice <n>` among
  * its first five non-blank lines, as isFinal reads them), or null (RISA-3186). Pure.
  */
-export function handoffSlice(/** @type {unknown} */ text) {
+export function handoffSlice(text: unknown) {
   if (typeof text !== "string") return null;
   for (const l of headerLines(text)) {
     const n = lineSlice(l);
@@ -94,7 +94,7 @@ export function handoffSlice(/** @type {unknown} */ text) {
 }
 
 /** LINE without its heading marks, bold and trailing punctuation, lower-cased. Pure. */
-const headerLine = (/** @type {string} */ line) =>
+const headerLine = (line: string) =>
   line
     .trim()
     .replace(/^#+\s*/, "")
@@ -105,44 +105,37 @@ const headerLine = (/** @type {string} */ line) =>
     .toLowerCase();
 
 /** Slice N's hand-off file in the main checkout MAINDIR. Pure. */
-export const handoffPath = (
-  /** @type {string} */ mainDir,
-  /** @type {string} */ topic,
-  /** @type {number | string} */ n,
-) => join(mainDir, ".loops", ".handoffs", topic, `${n}.json`);
+export const handoffPath = (mainDir: string, topic: string, n: number | string) =>
+  join(mainDir, ".loops", ".handoffs", topic, `${n}.json`);
 
 /** Slice N's hand-off, parsed, or null when there is none or it can't be read (which says so on stderr). */
-export function readHandoff(
-  /** @type {string} */ mainDir,
-  /** @type {string} */ topic,
-  /** @type {number | string} */ n,
-) {
+export function readHandoff(mainDir: string, topic: string, n: number | string): any {
   const file = handoffPath(mainDir, topic, n);
   try {
     const v = JSON.parse(readFileSync(file, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch (e) {
-    if (/** @type {any} */ (e)?.code !== "ENOENT")
+    if ((e as any)?.code !== "ENOENT")
       console.error(`slice-handoff: can't read ${file}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
 
 /** The topic and number of a slice record NAME (`slice-<topic>-<n>`), or null. Pure. */
-export function sliceOfName(/** @type {string} */ name, /** @type {any} */ record = null) {
+export function sliceOfName(name: string, record: any = null) {
   const m = /^slice-(.+)-(\d+)$/.exec(name);
   if (!m) return null;
   return { topic: typeof record?.topic === "string" && record.topic ? record.topic : m[1], n: Number(m[2]) };
 }
 
 /** The text of a transcript entry's content: a string, or its text blocks joined. Pure. */
-const textOf = (/** @type {unknown} */ content) =>
+const textOf = (content: unknown) =>
   typeof content === "string"
     ? content
     : Array.isArray(content)
       ? content
-          .filter((b) => b && b.type === "text" && typeof b.text === "string")
-          .map((b) => b.text)
+          .filter((b: any) => b && b.type === "text" && typeof b.text === "string")
+          .map((b: any) => b.text)
           .join("\n")
       : "";
 
@@ -150,8 +143,8 @@ const textOf = (/** @type {unknown} */ content) =>
  * A subagent transcript's (JSONL TEXT) entries, unreadable lines and the API request
  * records (`api-request…`: copies of messages sent, not new ones) skipped. Pure.
  */
-const entriesOf = (/** @type {string} */ text) =>
-  text.split("\n").flatMap((line) => {
+const entriesOf = (text: string): any[] =>
+  text.split("\n").flatMap((line): any[] => {
     if (!line.trim()) return [];
     try {
       const v = JSON.parse(line);
@@ -171,7 +164,7 @@ const entriesOf = (/** @type {string} */ text) =>
  * file (`Your full brief is in the file /tmp/x.txt`, RISA-1352's m281) is matched by the
  * agent's Read of that file: its result holds the slice prompt. Pure.
  */
-export function subagentSlice(/** @type {string} */ text, /** @type {string} */ topic) {
+export function subagentSlice(text: string, topic: string) {
   return promptSlice(text, topic, true);
 }
 
@@ -181,23 +174,19 @@ export function subagentSlice(/** @type {string} */ text, /** @type {string} */ 
  * never by a worktree alone, which a skeptic's or a helper's brief names too (RISA-1484).
  * Pure.
  */
-export function ownSlice(/** @type {string} */ text, /** @type {string} */ topic) {
+export function ownSlice(text: string, topic: string) {
   return promptSlice(text, topic, false);
 }
 
 /** The first user message of a subagent transcript's ENTRIES, as text. Pure. */
-const firstPrompt = (/** @type {any[]} */ entries) =>
+const firstPrompt = (entries: any[]) =>
   textOf(entries.find((e) => e.type === "user" || e.message?.role === "user")?.message?.content);
 
 /** TOPIC escaped for a RegExp. Pure. */
-const escaped = (/** @type {string} */ topic) => topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escaped = (topic: string) => topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** subagentSlice (WORKTREE) or ownSlice (not). Pure. */
-function promptSlice(
-  /** @type {string} */ text,
-  /** @type {string} */ topic,
-  /** @type {boolean} */ worktree,
-) {
+function promptSlice(text: string, topic: string, worktree: boolean) {
   const entries = entriesOf(text);
   const prompt = firstPrompt(entries);
   if (!prompt || !topic) return null;
@@ -207,7 +196,7 @@ function promptSlice(
     ...(worktree ? [new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`)] : []),
     new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
   ];
-  const match = (/** @type {string} */ s) => {
+  const match = (s: string) => {
     for (const re of res) {
       const m = re.exec(s);
       if (m) return Number(m[1]);
@@ -221,13 +210,8 @@ function promptSlice(
  * The slice the brief file a subagent's PROMPT points at names (MATCH), from the result
  * of the agent's first Read of a path the prompt names, or null. Pure.
  */
-function briefSlice(
-  /** @type {any[]} */ entries,
-  /** @type {string} */ prompt,
-  /** @type {(s: string) => number | null} */ match,
-) {
-  /** @type {Set<string>} */
-  const reads = new Set();
+function briefSlice(entries: any[], prompt: string, match: (s: string) => number | null) {
+  const reads = new Set<string>();
   for (const e of entries) {
     const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
     if (e.message?.role === "assistant") {
@@ -253,21 +237,25 @@ function briefSlice(
  * "handback"`; one followed by more work, a resumed agent's, is stale), else LAST (the
  * hook's last_assistant_message) or its last assistant text (`via: "text"`). Pure.
  */
-export function reportOf(/** @type {string} */ text, /** @type {unknown} */ last = "") {
+export function reportOf(
+  text: string,
+  last: unknown = "",
+): { text: string; via: "handback" | "text" } | null {
   const assistant = entriesOf(text).filter((e) => e.message?.role === "assistant");
-  const blocksOf = (/** @type {any} */ e) => (Array.isArray(e.message.content) ? e.message.content : []);
+  const blocksOf = (e: any) => (Array.isArray(e.message.content) ? e.message.content : []);
   for (let i = assistant.length - 1; i >= 0; i--) {
     const call = [...blocksOf(assistant[i])]
       .reverse()
       .find(
-        (b) =>
+        (b: any) =>
           b?.type === "tool_use" && b.name === "SubagentHandback" && typeof b.input?.message === "string",
       );
     if (!call) continue;
     const after = assistant
       .slice(i + 1)
       .some(
-        (e) => textOf(e.message.content).trim() !== "" || blocksOf(e).some((b) => b?.type === "tool_use"),
+        (e) =>
+          textOf(e.message.content).trim() !== "" || blocksOf(e).some((b: any) => b?.type === "tool_use"),
       );
     if (!after) return { text: call.input.message, via: "handback" };
     break;
@@ -281,10 +269,10 @@ export function reportOf(/** @type {string} */ text, /** @type {unknown} */ last
 }
 
 /** A tool result's text: a string, or its text blocks joined. Pure. */
-const resultText = (/** @type {any} */ b) => textOf(b?.content);
+const resultText = (b: any) => textOf(b?.content);
 
 /** The background task a tool result's text starts, or null. Pure. */
-const startedTask = (/** @type {string} */ t) =>
+const startedTask = (t: string) =>
   /^Command running in background with ID: ([\w-]+)/.exec(t)?.[1] ??
   /^Command was moved to the background \(ID: ([\w-]+)\)/.exec(t)?.[1] ??
   /^Monitor started \(task ([\w-]+)/.exec(t)?.[1] ??
@@ -299,9 +287,8 @@ const startedTask = (/** @type {string} */ t) =>
  * it (`<task-id>…</task-id>` with a `<status>`, in a user message or a queued command's
  * attachment) and no TaskStop of it. Pure.
  */
-export function backgroundOut(/** @type {string} */ text) {
-  /** @type {Set<string>} */
-  const out = new Set();
+export function backgroundOut(text: string) {
+  const out = new Set<string>();
   for (const e of entriesOf(text)) {
     const role = e.message?.role ?? (e.type === "attachment" ? "user" : e.type);
     const content = e.message?.content;
@@ -338,7 +325,7 @@ export function backgroundOut(/** @type {string} */ text) {
 }
 
 /** Writes BODY to FILE atomically (a temp file, then rename). */
-function writeAtomic(/** @type {string} */ file, /** @type {unknown} */ body) {
+function writeAtomic(file: string, body: unknown) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`);
@@ -352,10 +339,10 @@ function writeAtomic(/** @type {string} */ file, /** @type {unknown} */ body) {
  * or null (not a SubagentStop, not an orchestrator, not a slice's agent, no report).
  */
 export function runSubagentHandoff(
-  /** @type {any} */ input,
-  /** @type {any} */ record,
-  /** @type {string} */ name,
-  /** @type {string} */ sessions,
+  input: any,
+  record: any,
+  name: string,
+  sessions: string,
   now = Date.now(),
 ) {
   if (!input || typeof input !== "object" || input.hook_event_name !== "SubagentStop") return null;
@@ -371,11 +358,11 @@ export function runSubagentHandoff(
         ? join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`)
         : null;
   if (!transcript) return null;
-  let text;
+  let text: string;
   try {
     text = readFileSync(transcript, "utf8");
   } catch (e) {
-    if (/** @type {any} */ (e)?.code !== "ENOENT")
+    if ((e as any)?.code !== "ENOENT")
       console.error(`slice-handoff: can't read ${transcript}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
@@ -427,19 +414,14 @@ const EARLIER = 3;
  * (RISA-3010): OLD's `{ at, text }` and its own `earlier`, newest first, at most three,
  * when both are final with the same head; else none. Pure.
  */
-function earlierOf(/** @type {any} */ old, /** @type {boolean} */ final, /** @type {string | null} */ head) {
+function earlierOf(old: any, final: boolean, head: string | null) {
   if (!final || old?.final !== true || !head || old.head !== head) return {};
   const kept = Array.isArray(old.earlier) ? old.earlier : [];
   return { earlier: [{ at: old.at ?? null, text: old.text ?? "" }, ...kept].slice(0, EARLIER) };
 }
 
 /** Whether slice N has no final hand-off newer than TREE's last commit (a non-final may write). */
-function staleFinal(
-  /** @type {string} */ mainDir,
-  /** @type {string} */ topic,
-  /** @type {number | string} */ n,
-  /** @type {string} */ tree,
-) {
+function staleFinal(mainDir: string, topic: string, n: number | string, tree: string) {
   const old = readHandoff(mainDir, topic, n);
   if (old?.final !== true) return true;
   const committed = Number(git(tree, ["log", "-1", "--format=%ct", "HEAD"])) * 1000;
@@ -447,7 +429,7 @@ function staleFinal(
   return Number.isFinite(committed) && at < committed;
 }
 
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
+const git = (cwd: string, args: string[]): string | null => {
   try {
     return execFileSync("git", ["-C", cwd, ...args], {
       encoding: "utf8",
@@ -463,11 +445,15 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
  * The hook: writes the hand-off file for this Stop input, when it is the recorded
  * headless slice's own. Returns the file written, or null. Throws on unreadable input.
  */
-export function runHandoffHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+export function runHandoffHook(
+  raw: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+): string | null {
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !sessions) return null;
-  const record = /** @type {any} */ (readRecord(sessions, name));
+  const record: any = readRecord(sessions, name);
   if (!record || record.kind !== "slice" || (record.headless !== true && record.headless !== "true"))
     return null;
   const slice = sliceOfName(name, record);

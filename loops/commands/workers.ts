@@ -1,7 +1,7 @@
 // The worker reader: each worker's facts, for `status` and the watch.
 // A worker is a worktree under the main checkout's .loops with what works in it:
 //
-//   agents     its heartbeat records (heartbeat.mjs) of live sessions: each agent's
+//   agents     its heartbeat records (heartbeat.ts) of live sessions: each agent's
 //              first and last call, its stop, its started and unfinished calls
 //   running    the commands under way: each unfinished call, and each live process
 //              whose working directory is in the worktree (a background command;
@@ -26,8 +26,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { parseEtime } from "../sessions/sessions.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { parseEtime } from "../sessions/sessions.ts";
 import { branchKinds } from "../config/config.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 

@@ -4,7 +4,7 @@
 //   tend [--json]                     first line `tender: live` or `tender: none` (a live
 //                                     record named `tender`, kind `tender`), second line
 //                                     `coordinator: live` or `coordinator: none`
-//                                     (coordinator-live.mjs coordinatorLive); then each item:
+//                                     (coordinator-live.ts coordinatorLive); then each item:
 //                                     its step, key, session and ask, the line to run or send,
 //                                     and why; last, a `watchdog:` line when the autostart
 //                                     job runs another release's watchdog (RISA-1436).
@@ -83,7 +83,7 @@ import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks/asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
-import { coordinatorLive } from "./coordinator-live.mjs";
+import { coordinatorLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -96,7 +96,7 @@ import {
   tickAgeS,
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { COORDINATOR } from "./coordinator-live.mjs";
+import { COORDINATOR } from "./coordinator-live.ts";
 import {
   REPORT_MIN,
   leftToTender,
@@ -106,7 +106,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../asks/messages.mjs";
-import { liveState, readRecords, passProbe } from "./sessions.mjs";
+import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.ts";
@@ -441,7 +441,7 @@ const mailbox = mailTeller();
 async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
-  let sessions = [];
+  let sessions: { name: string; kind?: string; live: boolean }[] = [];
   let liveRecords: LiveRecord[] = [];
   try {
     const read = readRecords(p.sessions);

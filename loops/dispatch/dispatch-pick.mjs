@@ -102,7 +102,7 @@
 //      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order, but URGENT_TOPIC starts first (rule 5).
 //      `hold`, `done`, `idle` and spent rows are never picked.
-//   8. A landed topic (facts.landed, landing/landed.mjs's landedTopics: its last
+//   8. A landed topic (facts.landed, landing/landed.ts's landedTopics: its last
 //      landing is in dev with only docs past it and no slice left in its
 //      plan) is never started or reopened, whatever its row says: the guard
 //      beside the `done` flag (B-431: planner-3 landed with its row still
@@ -121,7 +121,7 @@ import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
-import { ROTATING_GRACE_MS } from "../sessions/sessions.mjs";
+import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
 
 export { ROTATING_GRACE_MS, URGENT_TOPIC };
 

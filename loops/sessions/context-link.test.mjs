@@ -14,7 +14,7 @@ const FAILURE = "context: the kill guard failed, the call is allowed: Error: fak
 
 /** A fake hook in DIR that prints DECISION and, with `fail`, FAILURE on stderr. */
 function fakeHook(/** @type {string} */ dir, /** @type {boolean} */ fail) {
-  const f = join(dir, "context.mjs");
+  const f = join(dir, "context.ts");
   writeFileSync(
     f,
     `process.stdout.write(${JSON.stringify(JSON.stringify(DECISION))});\n` +
@@ -50,7 +50,7 @@ describe("context-link.sh hook mode", () => {
     "keeps the failure line and names the hook on stderr when its output is %s, not a JSON object",
     (printed) => {
       const dir = testTempDir("ctx-link");
-      const hook = join(dir, "context.mjs");
+      const hook = join(dir, "context.ts");
       writeFileSync(
         hook,
         `process.stdout.write(${JSON.stringify(printed)});\nprocess.stderr.write(${JSON.stringify(FAILURE)} + "\\n");\n`,

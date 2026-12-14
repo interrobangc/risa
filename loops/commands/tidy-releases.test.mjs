@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP, tidy } from "./tidy.ts";
 import { removeRelease } from "./tidy-cli.ts";
-import { processOf } from "../sessions/sessions.mjs";
+import { processOf } from "../sessions/sessions.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isHeadless } from "../sessions/headless.mjs";
+import { isHeadless } from "../sessions/headless.ts";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -270,7 +270,7 @@ export const headlessNames = (g: { records: { name: string; record: Record<strin
 
 /**
  * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
- * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
+ * `headless.ts stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
  * a signal to its pid; any other one's PID gets SIGNAL.
  */
 export function endSession(
@@ -279,7 +279,7 @@ export function endSession(
   s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
 ) {
   if (s.headless) {
-    const r = run("node", [join(HERE, "sessions", "headless.mjs"), "stop", s.name], {
+    const r = run("node", [join(HERE, "sessions", "headless.ts"), "stop", s.name], {
       cwd: p.main,
       env: { ...env, RISA_SESSIONS_DIR: p.sessions },
     });

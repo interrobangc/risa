@@ -16,12 +16,12 @@
 // It never reruns a merge, and it aborts a merge only when MERGE_HEAD is the
 // recorded tip.
 //
-//   node land-journal.mjs step <file> <step> [key=value…]   record the step (atomic)
-//   node land-journal.mjs fields <file>                     the record, key\0value\0…
-//   node land-journal.mjs decide <file> [--merge-head SHA] [--dev-has 0|1]
+//   node land-journal.ts step <file> <step> [key=value…]   record the step (atomic)
+//   node land-journal.ts fields <file>                     the record, key\0value\0…
+//   node land-journal.ts decide <file> [--merge-head SHA] [--dev-has 0|1]
 //       [--origin-has 0|1] [--pr open|merged|closed|unknown] [--running 0|1]
 //       → four lines: the action, the step to finish from, 1 to abort the merge, why
-//   node land-journal.mjs list <dir>                        the records, as JSON
+//   node land-journal.ts list <dir>                        the records, as JSON
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
@@ -29,27 +29,38 @@ import { isMain } from "../shared/is-main.mjs";
 export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "splits", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "splits", "end"];
 
-/** The steps of a landing's path. @param {string} path */
-export const stepsOf = (path) => (path === "pr" ? PR_STEPS : path === "local" ? LOCAL_STEPS : null);
+/** The steps of a landing's path. */
+export const stepsOf = (path: string): string[] | null =>
+  path === "pr" ? PR_STEPS : path === "local" ? LOCAL_STEPS : null;
 
-/**
- * @typedef {{ branch?: string, path?: string, tip?: string, step?: string, [key: string]: unknown }} Record
- * @typedef {object} Facts
- * @property {string|null} [mergeHead]   the main checkout's MERGE_HEAD, or null
- * @property {boolean} [devHas]          the local dev holds the recorded tip
- * @property {boolean|null} [originHas]  origin/dev holds it (null: unknown)
- * @property {"open"|"merged"|"closed"|"unknown"|null} [pr]  the PR's state (the PR path)
- * @property {boolean} [running]         the landing (or a resume) that wrote it is still alive
- * @typedef {{ action: "finish"|"undo"|"done"|"ask", why: string, from?: string, abort?: boolean }} Decision
- */
+export type JournalRecord = {
+  branch?: string;
+  path?: string;
+  tip?: string;
+  step?: string;
+  [key: string]: unknown;
+};
+export type Facts = {
+  /** the main checkout's MERGE_HEAD, or null */
+  mergeHead?: string | null;
+  /** the local dev holds the recorded tip */
+  devHas?: boolean;
+  /** origin/dev holds it (null: unknown) */
+  originHas?: boolean | null;
+  /** the PR's state (the PR path) */
+  pr?: "open" | "merged" | "closed" | "unknown" | null;
+  /** the landing (or a resume) that wrote it is still alive */
+  running?: boolean;
+};
+export type Decision = {
+  action: "finish" | "undo" | "done" | "ask";
+  why: string;
+  from?: string;
+  abort?: boolean;
+};
 
-/**
- * What a resume does with a landing's record, given what git and GitHub say.
- * @param {Record|null} record
- * @param {Facts} facts
- * @returns {Decision}
- */
-export function decide(record, facts) {
+/** What a resume does with a landing's record, given what git and GitHub say. */
+export function decide(record: JournalRecord | null, facts: Facts): Decision {
   if (!record) return { action: "done", why: "no landing journal: nothing was cut off" };
   const steps = stepsOf(String(record.path ?? ""));
   if (!steps) return { action: "ask", why: `the journal names an unknown path (${String(record.path)})` };
@@ -115,26 +126,27 @@ export function decide(record, facts) {
   };
 }
 
-/** The record in FILE, or null when there is none or it can't be read. @param {string} file */
-export function readRecord(file) {
+/** The record in FILE, or null when there is none or it can't be read. */
+export function readRecord(file: string): JournalRecord | null {
   try {
     const r = JSON.parse(readFileSync(file, "utf8"));
     return r && typeof r === "object" && !Array.isArray(r) ? r : null;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`land-journal: reading ${file} failed: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`land-journal: reading ${file} failed: ${(e as Error).message}`);
     return null;
   }
 }
 
 /**
  * Record STEP in FILE, with extra fields, atomically (a temp file renamed in).
- * @param {string} file
- * @param {string} step
- * @param {{ [key: string]: string }} fields
- * @param {Date} now
  */
-export function recordStep(file, step, fields = {}, now = new Date()) {
+export function recordStep(
+  file: string,
+  step: string,
+  fields: { [key: string]: string } = {},
+  now: Date = new Date(),
+): JournalRecord {
   const before = readRecord(file) ?? { started: now.toISOString() };
   const next = { ...before, ...fields, step, at: now.toISOString() };
   mkdirSync(dirname(file), { recursive: true });
@@ -144,17 +156,16 @@ export function recordStep(file, step, fields = {}, now = new Date()) {
   return next;
 }
 
-/** Every record in DIR (each *.json), with its file. @param {string} dir */
-export function listRecords(dir) {
-  /** @type {string[]} */
-  let names;
+/** Every record in DIR (each *.json), with its file. */
+export function listRecords(dir: string): (JournalRecord & { file: string })[] {
+  let names: string[];
   try {
     names = readdirSync(dir)
-      .filter((f) => f.endsWith(".json"))
+      .filter((f: string) => f.endsWith(".json"))
       .sort();
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`land-journal: listing ${dir} failed: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`land-journal: listing ${dir} failed: ${(e as Error).message}`);
     return [];
   }
   return names.flatMap((f) => {
@@ -168,8 +179,7 @@ function main() {
   if (cmd === "step") {
     const [step, ...pairs] = rest;
     if (!file || !step) throw new Error("step <file> <step> [key=value…]");
-    /** @type {{ [key: string]: string }} */
-    const fields = {};
+    const fields: { [key: string]: string } = {};
     for (const p of pairs) {
       const i = p.indexOf("=");
       if (i > 0) fields[p.slice(0, i)] = p.slice(i + 1);
@@ -177,17 +187,16 @@ function main() {
     recordStep(file, step, fields);
   } else if (cmd === "fields") {
     const r = readRecord(file);
-    if (!r) process.exit(1);
+    if (!r) return process.exit(1);
     for (const [k, v] of Object.entries(r)) process.stdout.write(`${k}\0${String(v ?? "")}\0`);
   } else if (cmd === "decide") {
-    /** @type {Facts} */
-    const facts = {};
+    const facts: Facts = {};
     for (let i = 0; i < rest.length; i += 2) {
       const v = rest[i + 1] ?? "";
       if (rest[i] === "--merge-head") facts.mergeHead = v || null;
       else if (rest[i] === "--dev-has") facts.devHas = v === "1";
       else if (rest[i] === "--origin-has") facts.originHas = v === "" ? null : v === "1";
-      else if (rest[i] === "--pr") facts.pr = /** @type {Facts["pr"]} */ (v || "unknown");
+      else if (rest[i] === "--pr") facts.pr = (v || "unknown") as Facts["pr"];
       else if (rest[i] === "--running") facts.running = v === "1";
     }
     const d = decide(readRecord(file), facts);

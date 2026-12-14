@@ -8,7 +8,7 @@
 // for the no-progress limit), stopped (its stop recorded), unknown (no heartbeat
 // names the worktree). Actions: none, handoff, nudge, restart, skeptic.
 //
-// Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
+// Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.ts
 // readHandoff; none for a slice with no worktree), a headless slice's Stop hook's or,
 // for a subagent slice, its orchestrator's SubagentStop's (RISA-1352). Either is final only
 // with its own `Hand-off: slice <n>` line (RISA-1484; a subagent's also with no background
@@ -101,7 +101,7 @@
 // live it reads as before. A headless slice whose session is gone (record ended, or its
 // host gone) with no final hand-off of HEAD is one too, with no check record needed, with
 // or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
-// One whose record is marked rotating within the grace (sessions.mjs rotatingNow, RISA-3511)
+// One whose record is marked rotating within the grace (sessions.ts rotatingNow, RISA-3511)
 // is ok, with no action but its hand-off: its fresh session is on its way.
 //
 // Never acted on, but for a hand-off to read (above): a worker running a command or holding
@@ -156,12 +156,12 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { restartLine } from "./headless.mjs";
+import { restartLine } from "./headless.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.ts";
-import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.mjs";
+import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
-import { isFinal, readHandoff } from "./slice-handoff.mjs";
+import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";

@@ -123,7 +123,7 @@ export const GIT_FLOOR = "2.28";
 
 /**
  * `machine.ts check`'s exit when its only problems are a backup account's links (a
- * skip, a missing link, a missing folder): the machine's own folders, which landing/install.mjs
+ * skip, a missing link, a missing folder): the machine's own folders, which landing/install.ts
  * passes on and a release's smoke notes without failing (RISA-1521).
  */
 export const ACCOUNT_LINKS_EXIT = 3;
@@ -172,7 +172,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const absPath = (v: unknown): boolean => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
-/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.mjs HEADLESS_KINDS). */
+/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.ts HEADLESS_KINDS). */
 const HEADLESS_KINDS = ["plan", "prd", "slice", "side"] as const;
 
 /** The highest machine-wide lane cap `lanes` may set. */

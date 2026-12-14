@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
-import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
+import { isLive, processOf, writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -54,7 +54,7 @@ describe("chooseCommand for a headless record", () => {
       ...over,
     });
 
-  it("attaches to a live one, by headless.mjs's attach line", () => {
+  it("attaches to a live one, by headless.ts's attach line", () => {
     const line = "CLAUDE_CONFIG_DIR=/acct/project claude attach cefb5bdd";
     const c = choose({ headless: { ...dead, live: true, attachLine: line } });
     expect(c).toMatchObject({ mode: "attach", command: line, session: "plan-T" });
@@ -148,13 +148,13 @@ cat > /dev/null
 const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
-    "loops/sessions/sessions.mjs",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/sessions.ts",
+    "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
-    "loops/sessions/captain.mjs",
+    "loops/sessions/captain.ts",
     "loops/prompts/flavor-line.ts",
-    "loops/sessions/session-names.mjs",
+    "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
     "loops/sessions/open-session.ts",
     "loops/sessions/planner-model.ts",

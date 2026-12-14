@@ -42,14 +42,14 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's loops/: the job command and what the tab path runs (open-session.sh,
-// session.sh, end-session.sh, host.ts, session-names.mjs, account.ts), with the
+// session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
     "loops/dispatch/job.mjs",
     "loops/dispatch/job-agent-prompt.ts",
-    "loops/sessions/headless.mjs",
-    "loops/sessions/session-names.mjs",
+    "loops/sessions/headless.ts",
+    "loops/sessions/session-names.ts",
     "loops/config/account.ts",
     "loops/config/machine.ts",
     "loops/asks/message-pickup.mjs",
@@ -269,7 +269,7 @@ describe("risa job agent", () => {
     mkdirSync(join(root, "fake"));
     writeFileSync(join(root, "fake/session.sh"), '"$FAKE_CLAUDE" & wait\n');
     // A fake wrapper that writes its claude's record, and records its end 2 s after it exits
-    // (session.sh's end write, slow under load). Whole each time, as sessions.mjs writes it
+    // (session.sh's end write, slow under load). Whole each time, as sessions.ts writes it
     // (a temp file, then mv): the cases poll it, and a write in place reads empty (RISA-3875).
     mkdirSync(join(root, "fake-slow"));
     writeFileSync(
@@ -498,7 +498,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       jobs: c.jobs,
       machine: c.env.RISA_MACHINE_CONFIG,
     });
-    expect(call.hook).toMatch(/context\.mjs$/);
+    expect(call.hook).toMatch(/context\.ts$/);
     expect(call.args).not.toContain("--bg");
     expect(call.args.at(-3)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];

@@ -15,7 +15,7 @@ const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor
   await import("./ci-io.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
-const { topicOfBranch } = await import("../loops/landing/run-log.mjs");
+const { topicOfBranch } = await import("../loops/landing/run-log.ts");
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io

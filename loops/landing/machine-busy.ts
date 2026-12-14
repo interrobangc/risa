@@ -4,24 +4,27 @@
 // `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
 // merely naming it as an argument, RISA-1983): a landing holds a check lease only around
 // its checks, so its process counts on its own. A test fixture running `land.sh` itself
-// still counts, which only puts a move off. `risa install` asks it right before its relink (install.mjs), and so does
+// still counts, which only puts a move off. `risa install` asks it right before its relink (install.ts), and so does
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { machineRepos } from "./link-check.mjs";
+import { machineRepos } from "./link-check.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+/** An environment: process.env or a test's. */
+type Env = Record<string, string | undefined>;
+
 /** The highest numbered check slot folder under ROOT, or 0. */
-const topSlot = (/** @type {string} */ root) => {
+const topSlot = (root: string): number => {
   try {
     return Math.max(
       0,
       ...readdirSync(join(root, "check"))
-        .filter((n) => /^\d+$/.test(n))
+        .filter((n: string) => /^\d+$/.test(n))
         .map(Number),
     );
   } catch {
@@ -32,24 +35,23 @@ const topSlot = (/** @type {string} */ root) => {
 
 /**
  * `lease.sh holders check`'s output for each lease root: RISA_LEASE_ROOT when set, else
- * each machine repo's (link-check.mjs machineRepos: a repo's leases live in its main
+ * each machine repo's (link-check.ts machineRepos: a repo's leases live in its main
  * checkout's .loops/.lease); "" for a root it can't read. With RISA_LEASE_ROOT set,
  * lease.sh counts no load-free slots (its test mode), so it would list only the shared
  * and short ones and miss a check in slot 4 or 5 (RISA-1873): RISA_CHECK_SLOTS is raised
  * to the highest slot folder there, so every slot that exists is listed.
- * @param {Record<string, string | undefined>} env
  */
-const leaseHolders = (env) => {
+const leaseHolders = (env: Env): string => {
   let roots = env.RISA_LEASE_ROOT ? [env.RISA_LEASE_ROOT] : [];
   if (!roots.length) roots = [...new Set(machineRepos(env))].map((repo) => join(repo, ".loops", ".lease"));
   return roots
-    .map((root) => {
+    .map((root: string) => {
       const r = spawnSync("bash", [join(HERE, "..", "lease.sh"), "holders", "check"], {
-        env: /** @type {NodeJS.ProcessEnv} */ ({
+        env: {
           ...env,
           RISA_LEASE_ROOT: root,
           RISA_CHECK_SLOTS: String(Math.max(topSlot(root), Number(env.RISA_CHECK_SLOTS) || 2)),
-        }),
+        } as NodeJS.ProcessEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 10_000,
@@ -67,13 +69,10 @@ const leaseHolders = (env) => {
  * with spaces, so a script path holding one (`/a/My Projects/loops/land.sh`) reads the
  * same as a program naming a path (`/usr/bin/vim loops/land.sh`): a spaced path counts
  * only when it is absolute and EXISTS finds it.
- * @param {string} line
- * @param {(path: string) => boolean} [exists]
- * @returns {boolean}
  */
-export function isLandCommand(line, exists = existsSync) {
+export function isLandCommand(line: string, exists: (path: string) => boolean = existsSync): boolean {
   const cmd = line.trim().replace(/^\d+\s+/, "");
-  const runs = (/** @type {string} */ rest) => {
+  const runs = (rest: string) => {
     const path = /^(.*?(?:^|\/)land\.sh)(?: |$)/.exec(rest)?.[1];
     return !!path && (!/\s/.test(path) || (path.startsWith("/") && exists(path)));
   };
@@ -86,13 +85,11 @@ export function isLandCommand(line, exists = existsSync) {
  * pgrep's flags for `pid full-command-line` lines on PLATFORM: procps (Linux) lists
  * only the process name with -l and the full command line with -a; BSD (macOS) lists
  * the full line with -fl, where -a means ancestors.
- * @param {string} platform
- * @returns {string}
  */
-export const pgrepFullLineFlags = (platform) => (platform === "linux" ? "-fa" : "-fl");
+export const pgrepFullLineFlags = (platform: string): string => (platform === "linux" ? "-fa" : "-fl");
 
 /** The `land.sh` processes other than this one, one `pid command` line each. */
-const landProcs = () => {
+const landProcs = (): string[] => {
   const r = spawnSync("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -101,8 +98,8 @@ const landProcs = () => {
   if (r.status !== 0) return [];
   return (r.stdout ?? "")
     .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid && isLandCommand(l));
+    .map((l: string) => l.trim())
+    .filter((l: string) => l && Number(l.split(/\s+/)[0]) !== process.pid && isLandCommand(l));
 };
 
 /**
@@ -110,17 +107,17 @@ const landProcs = () => {
  * first live holder HOLDERS lists (its `lease N:` or old path lines; a stale one is
  * left out: the next taker takes it over), else `a landing runs: <process>` for the
  * first process PROCS names.
- * @param {{ env?: Record<string, string | undefined>,
- *   holders?: (env: Record<string, string | undefined>) => string,
- *   procs?: (env: Record<string, string | undefined>) => string[] }} [opts]
- * @returns {string | null}
  */
-export function machineBusy({ env = process.env, holders = leaseHolders, procs = landProcs } = {}) {
-  let text;
+export function machineBusy({
+  env = process.env,
+  holders = leaseHolders,
+  procs = landProcs,
+}: { env?: Env; holders?: (env: Env) => string; procs?: (env: Env) => string[] } = {}): string | null {
+  let text: string;
   try {
     text = holders(env) ?? "";
   } catch (e) {
-    console.error(`machine-busy: couldn't read the check lease holders: ${/** @type {Error} */ (e).message}`);
+    console.error(`machine-busy: couldn't read the check lease holders: ${(e as Error).message}`);
     text = "";
   }
   const held = text
@@ -128,12 +125,11 @@ export function machineBusy({ env = process.env, holders = leaseHolders, procs =
     .map((l) => /^\s+((?:lease \d+|old path)[^:]*):\s*(.*)$/.exec(l))
     .find((m) => m && !/^stale\b/.test(m[2]));
   if (held) return `a check runs: ${held[2].trim()}`;
-  /** @type {string[]} */
-  let landings;
+  let landings: string[];
   try {
     landings = procs(env) ?? [];
   } catch (e) {
-    console.error(`machine-busy: couldn't list the landing processes: ${/** @type {Error} */ (e).message}`);
+    console.error(`machine-busy: couldn't list the landing processes: ${(e as Error).message}`);
     landings = [];
   }
   return landings.length ? `a landing runs: ${landings[0]}` : null;
@@ -142,9 +138,7 @@ export function machineBusy({ env = process.env, holders = leaseHolders, procs =
 /**
  * Install's busy check, the one both `risa install`'s relink and a failed upgrade's
  * rollback relink run: null with RISA_BUSY_CHECK=off, else machineBusy over ENV.
- * @param {Record<string, string | undefined>} env
- * @returns {string | null}
  */
-export function installBusy(env) {
+export function installBusy(env: Env): string | null {
   return env.RISA_BUSY_CHECK === "off" ? null : machineBusy({ env });
 }

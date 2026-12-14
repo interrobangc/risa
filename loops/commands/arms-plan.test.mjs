@@ -2,7 +2,7 @@
 // door (`node loops/commands/cli.ts`), and one of each command's (BOTH) through bin/risa too, which
 // must print the same: that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
-// prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
+// prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.ts (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.mjs and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
@@ -35,7 +35,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 const PLAN_P = "repo/.loops/plan-p";
 const RELEASE = "home/.risa/releases/v9.9.9";
 /** @type {[string, string]} */
-const RAN_CAPTAIN = ["sessions/captain.mjs", "repo"];
+const RAN_CAPTAIN = ["sessions/captain.ts", "repo"];
 /** @type {[string, string]} */
 const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
 /** @type {[string, string]} */
@@ -113,7 +113,7 @@ function stubTool(/** @type {string} */ tool) {
   put("prompt.sh", PROMPT);
   put("sessions/open-session.sh", START);
   put("sessions/session.sh", START);
-  put("sessions/captain.mjs", CAPTAIN);
+  put("sessions/captain.ts", CAPTAIN);
   put("sessions/planner-model.ts", PLANNER);
 }
 
@@ -344,7 +344,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "opus"],
-      ran: [["sessions/captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
+      ran: [["sessions/captain.ts", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
     },
     args: ["plan"],
     at: "wt",

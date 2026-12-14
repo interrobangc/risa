@@ -8,7 +8,7 @@
 //                        [--planner <topic> <main checkout>]
 //       prints shell assignments for rotate-into.sh's eval: rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote (a field absent: empty); live_pid (the live session's pid, sessions.mjs
+//       remote (a field absent: empty); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when
 //       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
 //       planner_model (--planner's model, only when the record names none).
@@ -17,12 +17,12 @@
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
 //       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
-//       Nothing loaded at the top loads the namer (session-names.mjs; context.mjs, which rotate.ts
+//       Nothing loaded at the top loads the namer (session-names.ts; context.ts, which rotate.ts
 //       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.mjs";
+import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
 export function runThrough(planText: string) {
@@ -92,7 +92,7 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  *     `outstanding-runs`: those runs, ", "-joined;
  *   - `held`: the plan's held slices (rotate.ts heldSlices); `headless`: of the slice numbers given, those
  *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
- *   - `pid`: NAME's live pid (sessions.mjs live), empty when none; `auto`: its record's auto;
+ *   - `pid`: NAME's live pid (sessions.ts live), empty when none; `auto`: its record's auto;
  *   - `run-through`: 1 when the plan's _Status_ records the run-through mode;
  * shownFact gives the last line, `shown`.
  */
@@ -150,7 +150,7 @@ export async function rotationFacts({
   let held = "";
   try {
     // Loaded here, never at the top: rotate-into.sh's start stays light.
-    const { sliceStates } = await import("../landing/landed.mjs");
+    const { sliceStates } = await import("../landing/landed.ts");
     held = (sliceStates(planText) ?? [])
       .filter((r) => /^held\b/i.test(r.state))
       .map((r) => r.slice)
@@ -181,7 +181,7 @@ export async function rotationFacts({
 
 /**
  * rotationFacts' last line, `shown`: the display name NAME (a prd session, as its own Remote
- * Control name) wears in PROJECT (session-names.mjs display), empty without a project or on a
+ * Control name) wears in PROJECT (session-names.ts display), empty without a project or on a
  * failure. Loaded only here and last: a namer that fails as it loads (even
  * exiting) costs the name alone, never the facts already written (RISA-1131).
  */
@@ -189,7 +189,7 @@ async function shownFact(name: string, project: string) {
   let shown = "";
   if (project)
     try {
-      const { startNamed } = await import("./session-names.mjs");
+      const { startNamed } = await import("./session-names.ts");
       shown = String(startNamed({ name, kind: "prd", remote: name, project, role: "" }).display);
     } catch {
       // fallback: no name; the lines keep their old wording

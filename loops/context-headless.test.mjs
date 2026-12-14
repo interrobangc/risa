@@ -1,5 +1,5 @@
 // `risa context` from a headless session's shell (RISA-1191): it carries no
-// RISA_SESSION_PID, so the session is found by heartbeat.mjs sessionPidFor's rule,
+// RISA_SESSION_PID, so the session is found by heartbeat.ts sessionPidFor's rule,
 // RISA_SESSION_ID against the headless record's sessionId. All sessions are fictional,
 // in a temp dir; no real record is touched.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { childEnv } from "./test-support/test-env.mjs";
 
-const CONTEXT = new URL("./sessions/context.mjs", import.meta.url).pathname;
+const CONTEXT = new URL("./sessions/context.ts", import.meta.url).pathname;
 // Past any pid the OS hands out, so no real process stands behind it.
 const PID = 99_999_998;
 const ID = "0f6c1d2e-headless-fixture";

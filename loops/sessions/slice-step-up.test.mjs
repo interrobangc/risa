@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { isFinal } from "./slice-handoff.mjs";
+import { isFinal } from "./slice-handoff.ts";
 import { recordRedo, redoBriefPath, redoPath } from "./slice-redo.ts";
 import { stepUp, StepUpRefusal } from "./slice-step-up.ts";
 

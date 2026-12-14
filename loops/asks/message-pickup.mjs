@@ -132,7 +132,7 @@ import {
   writeNote,
 } from "./messages.mjs";
 import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
-import { readRecords, recordLive, passProbe } from "../sessions/sessions.mjs";
+import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 
 /** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
 export const WATCH_SEC = 2;

@@ -22,13 +22,13 @@
 // the machine check, naming the command, the folder and the rerun, and links nothing
 // (RISA-1678).
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
-// machine config). It prints the folder, then relinks (RISA-1456; link-check.mjs's
+// machine config). It prints the folder, then relinks (RISA-1456; link-check.ts's
 // relink): a missing ~/.local/bin/risa, or one running an older installed release, is
 // pointed at the new folder (a pinned project runs its pin whatever the link says); a
 // newer one or a dev checkout's link is left, and the line says why. `--no-link` skips
 // it and prints the line that links it instead. Nothing else in ~/.local/bin is touched.
 // Right before the relink's write, the machine is checked for running work
-// (machine-busy.mjs machineBusy: a check lease holder, a landing process; RISA-1489):
+// (machine-busy.ts machineBusy: a check lease holder, a landing process; RISA-1489):
 // busy, the link is left, `link=waits: <why>` printed and the install exits 75, the
 // folder kept, so running it again links (RISA_BUSY_CHECK=off skips the check: a
 // test's, or a relink the user forces). A relink then reinstalls an installed
@@ -42,14 +42,14 @@
 // install and the machine move wait for a busy machine.
 // A relink then names each managed tender and coordinator on an older release in each
 // machine repo that runs the link with its work switch on, which that repo's dispatcher
-// cycles on its next tick (RISA-1559; release-cycle.mjs cycleAfterRelink), a line each.
+// cycles on its next tick (RISA-1559; release-cycle.ts cycleAfterRelink), a line each.
 // Last, on every run without `--no-link` (relinked, link left or waiting), each machine
 // repo's `hooks.install` runs in its main checkout (install-hooks.ts, RISA-1801): a line
 // each, a `warning=` line naming any that failed; the exit code is unchanged.
 // bin/risa routes here before it loads any config or resolves any pin, so it runs in a
 // project whose pinned release is the one missing.
 //
-//   node install.mjs install <version> [--from <url>] [--no-link]
+//   node install.ts install <version> [--from <url>] [--no-link]
 //     install=<folder> (or reused=<folder>), then link=relinked ~/.local/bin/risa: v<x> → v<version>
 //     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
 //     then, relinked, autostart=reinstalled <dir> (or autostart=none, =current <dir>,
@@ -72,14 +72,28 @@ const INSTALL_USAGE = `risa install <version> [--from <url>] [--no-link]
 /** A release version: 1.2.3, with an optional pre-release or build part. */
 const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
 
+/** An environment: process.env or a test's. */
+type Env = Record<string, string | undefined>;
+
+/** An optional peer and the version it pins ("" for none). */
+type Peer = { name: string; version: string };
+
 /**
  * Where VERSION installs and from what, or why it can't. VERSION takes or drops its
  * `v`; the source is FROM, else ORIGIN (the running tool's origin); neither: a
  * refusal naming `--from`. Pure.
- * @param {{ version?: string | null, from?: string | null, origin?: string | null, home: string }} opts
- * @returns {{ tag: string, folder: string, source: string } | { refusal: string }}
  */
-export function installPlan({ version, from, origin, home }) {
+export function installPlan({
+  version,
+  from,
+  origin,
+  home,
+}: {
+  version?: string | null;
+  from?: string | null;
+  origin?: string | null;
+  home: string;
+}): { tag: string; folder: string; source: string } | { refusal: string } {
   const bare = String(version ?? "")
     .trim()
     .replace(/^v/, "");
@@ -97,10 +111,9 @@ export function installPlan({ version, from, origin, home }) {
 /**
  * TAG's commit in `git ls-remote` OUTPUT: an annotated tag's peeled commit, else the
  * tag's own; null when the tag isn't there. Pure.
- * @param {string} output @param {string} tag
  */
-export function tagCommit(output, tag) {
-  let found = null;
+export function tagCommit(output: string, tag: string): string | null {
+  let found: string | null = null;
   for (const line of output.split("\n")) {
     const [sha, ref] = line.trim().split(/\s+/);
     if (ref === `refs/tags/${tag}^{}`) return sha;
@@ -110,7 +123,7 @@ export function tagCommit(output, tag) {
 }
 
 /** Git's own line for a failure: its first `fatal:` line, else its last line. */
-export const gitLine = (/** @type {string} */ stderr) => {
+export const gitLine = (stderr: string): string => {
   const lines = stderr
     .split("\n")
     .map((l) => l.trim())
@@ -118,8 +131,8 @@ export const gitLine = (/** @type {string} */ stderr) => {
   return lines.find((l) => l.startsWith("fatal:")) ?? lines.at(-1) ?? "git failed";
 };
 
-/** A path with its symlinks resolved, when it exists. @param {string} p */
-const real = (p) => {
+/** A path with its symlinks resolved, when it exists. */
+const real = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {
@@ -128,17 +141,17 @@ const real = (p) => {
   }
 };
 
-/** @param {string[]} args @param {string} [cwd] */
-const git = (args, cwd) => {
+/** Git with ARGS in CWD: whether it exited 0, its trimmed stdout, its stderr. */
+const git = (args: string[], cwd?: string): { ok: boolean; out: string; err: string } => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: r.stderr ?? "" };
 };
 
-/** @param {string} line @returns {never} */
-const refuse = (line) => {
+/** LINE on stderr, then exit 2. */
+function refuse(line: string): never {
   console.error(line);
-  process.exit(2);
-};
+  return process.exit(2) as never;
+}
 
 /**
  * The command, run in a release folder, that installs PEERS ({ name, version }) at
@@ -147,9 +160,8 @@ const refuse = (line) => {
  * (`--omit=dev` would then drop a peer also listed as a dev dependency), and
  * `--no-save --no-package-lock` write no package.json or lockfile there. The one
  * definition: hub-db.ts names the same command when the client is missing.
- * @param {{ name: string, version: string }[]} peers
  */
-export const peersCommand = (peers) => [
+export const peersCommand = (peers: Peer[]): string[] => [
   "npm",
   "install",
   "--prefix",
@@ -166,30 +178,28 @@ export const peersCommand = (peers) => [
  * The optional peers in DIR's package.json (`peerDependencies` marked optional in
  * `peerDependenciesMeta`), each with the version it pins; none when it has no
  * readable package.json.
- * @param {string} dir @returns {{ name: string, version: string }[]}
  */
-export function optionalPeers(dir) {
-  let pkg;
+export function optionalPeers(dir: string): Peer[] {
+  let pkg: any;
   try {
     pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(
-        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
-      );
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`install: reading ${join(dir, "package.json")} failed: ${(e as Error).message}`);
     return [];
   }
   const peers = pkg?.peerDependencies;
   if (!peers || typeof peers !== "object") return [];
   return Object.entries(peers)
     .filter(
-      ([name, version]) => typeof version === "string" && pkg.peerDependenciesMeta?.[name]?.optional === true,
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" && pkg.peerDependenciesMeta?.[entry[0]]?.optional === true,
     )
     .map(([name, version]) => ({ name, version }));
 }
 
 /** Whether DIR has NAME installed where Node finds it from loops/. */
-const hasPeer = (/** @type {string} */ dir, /** @type {string} */ name) =>
+const hasPeer = (dir: string, name: string): boolean =>
   existsSync(join(dir, "node_modules", name)) || existsSync(join(dir, "loops", "node_modules", name));
 
 /**
@@ -198,9 +208,8 @@ const hasPeer = (/** @type {string} */ dir, /** @type {string} */ name) =>
  * a `risa` command an agent may run; RISA-1678), then the peersCommand line with NAME's
  * pinned version (else the bare name) and DIR. With no version in DIR's package.json,
  * the npm line alone.
- * @param {string} dir @param {string} name
  */
-export function peerRepairLine(dir, name) {
+export function peerRepairLine(dir: string, name: string): string {
   const npm = peersCommand([optionalPeers(dir).find((p) => p.name === name) ?? { name, version: "" }]).join(
     " ",
   );
@@ -208,16 +217,14 @@ export function peerRepairLine(dir, name) {
   return version ? `run \`risa install ${version}\`, or \`${npm}\` in ${dir}` : `run \`${npm}\` in ${dir}`;
 }
 
-/** DIR's package.json version, or null. @param {string} dir */
-function releaseVersion(dir) {
+/** DIR's package.json version, or null. */
+function releaseVersion(dir: string): string | null {
   try {
     const v = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))?.version;
     return typeof v === "string" && VERSION.test(v) ? v : null;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(
-        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
-      );
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`install: reading ${join(dir, "package.json")} failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -225,10 +232,9 @@ function releaseVersion(dir) {
 /**
  * Whether this machine's hub is a `postgres:` URL (machine.ts hubUrlOf: RISA_HUB_URL,
  * else the machine config's hub.url, read with ENV). An unreadable machine config counts
- * as none: the machine check names it. Loaded here, not at the top, as link-check.mjs is.
- * @param {Record<string, string | undefined>} env
+ * as none: the machine check names it. Loaded here, not at the top, as link-check.ts is.
  */
-async function usesPostgresHub(env) {
+async function usesPostgresHub(env: Env): Promise<boolean> {
   const { hubUrlOf, loadMachineConfig } = await import("../config/machine.ts");
   let machine = null;
   try {
@@ -239,32 +245,35 @@ async function usesPostgresHub(env) {
   return /^postgres(ql)?:/.test(hubUrlOf(machine, env) ?? "");
 }
 
-/**
- * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, error?: Error & { code?: string } }} DepsRunner
- */
+/** installDeps' runner: npm's exit, or the error that kept it from running. */
+export type DepsRunner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd: string },
+) => { status: number | null; error?: Error & { code?: string } };
 
-/** @type {DepsRunner} npm's output goes to stderr: stdout carries install's own lines. */
-const runDeps = (cmd, args, { cwd }) => spawnSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
+/** npm's output goes to stderr: stdout carries install's own lines. */
+const runDeps: DepsRunner = (cmd, args, { cwd }) => spawnSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
 
 /**
  * Install the optional peers the release in DIR lacks: one peersCommand run in DIR for
  * all of them. A missing npm or a failed run logs one warning naming the command and
  * the folder, and never throws. RUN and LOG are injected for tests.
- * @param {string} dir
- * @param {{ run?: DepsRunner, log?: (line: string) => void }} [opts]
- * @returns {"none" | "present" | "installed" | "failed"}
  */
-export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) } = {}) {
+export function installDeps(
+  dir: string,
+  { run = runDeps, log = (l) => console.error(l) }: { run?: DepsRunner; log?: (line: string) => void } = {},
+): "none" | "present" | "installed" | "failed" {
   const peers = optionalPeers(dir);
   if (!peers.length) return "none";
   const missing = peers.filter((p) => !hasPeer(dir, p.name));
   if (!missing.length) return "present";
   const [cmd, ...args] = peersCommand(missing);
-  let r;
+  let r: ReturnType<DepsRunner>;
   try {
     r = run(cmd, args, { cwd: dir });
   } catch (e) {
-    r = { status: null, error: /** @type {Error} */ (e) };
+    r = { status: null, error: e as Error };
   }
   if (r.status === 0 && !r.error) return "installed";
   const why =
@@ -282,19 +291,25 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
 /** The exit code of an install that left the link for a busy machine (EX_TEMPFAIL). */
 export const BUSY_EXIT = 75;
 
-/**
- * @typedef {{ main: string | null, was?: string | null, current?: boolean }} AutostartJob
- * @typedef {(cmd: string, args: string[], opts: { cwd?: string, env: Record<string, string | undefined> }) => { status: number | null, stdout?: string, stderr?: string, error?: Error }} StepRunner
- */
+/** The installed autostart job: its project dir, the tool it ran, whether it runs the release. */
+export type AutostartJob = { main: string | null; was?: string | null; current?: boolean };
+
+/** reinstallAutostart's runner: the step's exit and output, or the error that kept it from running. */
+export type StepRunner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; env: Env },
+) => { status: number | null; stdout?: string; stderr?: string; error?: Error };
+
+/** reinstallAutostart's job reader for a release FOLDER. */
+type JobReader = (folder: string, env: Env) => Promise<AutostartJob | null> | AutostartJob | null;
 
 /**
  * The release's autostart installer under LOOPSDIR (a release's loops/ folder):
  * <loopsDir>/dispatch/autostart.ts when it exists, else <loopsDir>/autostart.mjs when
  * that exists, else null.
- * @param {string} loopsDir
- * @returns {string | null}
  */
-export function autostartScript(loopsDir) {
+export function autostartScript(loopsDir: string): string | null {
   for (const p of [join(loopsDir, "dispatch", "autostart.ts"), join(loopsDir, "autostart.mjs")])
     if (existsSync(p)) return p;
   return null;
@@ -307,21 +322,19 @@ export function autostartScript(loopsDir) {
  * a checkout's launcher doesn't follow the pin), so a relink reinstalls only
  * an old-form job (moving it to the new form), or null when none is installed, the host
  * has no autostart or FOLDER has no autostart installer.
- * @param {string} folder @param {Record<string, string | undefined>} env
- * @returns {Promise<AutostartJob | null>}
  */
-async function autostartJob(folder, env) {
+async function autostartJob(folder: string, env: Env): Promise<AutostartJob | null> {
   const script = autostartScript(join(folder, "loops"));
   if (!script) return null;
-  /** @type {any} */
-  const a = await import(pathToFileURL(script).href);
-  let w, text;
+  // A release's own installer, loaded by path: its shape is that release's.
+  const a: any = await import(pathToFileURL(script).href);
+  let w: { file: string; kind: string }, text: string;
   try {
     w = a.where(env);
     text = readFileSync(w.file, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`install: reading the autostart job failed: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`install: reading the autostart job failed: ${(e as Error).message}`);
     return null;
   }
   const main = a.jobMainOf(w.kind, text);
@@ -330,11 +343,10 @@ async function autostartJob(folder, env) {
   return { main, was: a.jobToolOf(w.kind, text) ?? w.file };
 }
 
-/** @type {StepRunner} */
-const runStep = (cmd, args, { cwd, env }) =>
+const runStep: StepRunner = (cmd, args, { cwd, env }) =>
   spawnSync(cmd, args, {
     cwd,
-    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
@@ -348,16 +360,16 @@ const runStep = (cmd, args, { cwd, env }) =>
  * the new release. Its line: `autostart=reinstalled <dir>`, `autostart=none` (no job),
  * `autostart=current <dir>` (it runs FOLDER's already) or `autostart=failed …`; never
  * throws: the install stands whatever the job does.
- * @param {string} folder
- * @param {{ env: Record<string, string | undefined>, job?: (folder: string, env: Record<string, string | undefined>) => Promise<AutostartJob | null> | AutostartJob | null, run?: StepRunner }} opts
- * @returns {Promise<string>}
  */
-export async function reinstallAutostart(folder, { env, job = autostartJob, run = runStep }) {
-  let j;
+export async function reinstallAutostart(
+  folder: string,
+  { env, job = autostartJob, run = runStep }: { env: Env; job?: JobReader; run?: StepRunner },
+): Promise<string> {
+  let j: AutostartJob | null;
   try {
     j = await job(folder, env);
   } catch (e) {
-    return `autostart=failed: can't read the autostart job: ${/** @type {Error} */ (e).message}`;
+    return `autostart=failed: can't read the autostart job: ${(e as Error).message}`;
   }
   if (!j) return "autostart=none";
   const script = autostartScript(join(folder, "loops"));
@@ -365,21 +377,21 @@ export async function reinstallAutostart(folder, { env, job = autostartJob, run 
   if (!j.main)
     return `autostart=failed: the job (${j.was ?? "another release's"}) names no project dir: run risa autostart install in it`;
   if (j.current) return `autostart=current ${j.main}`;
-  let r;
+  let r: ReturnType<StepRunner>;
   try {
     r = run(process.execPath, [script, "install", "--main", j.main], {
       cwd: existsSync(j.main) ? j.main : undefined,
       env,
     });
   } catch (e) {
-    r = { status: null, error: /** @type {Error} */ (e) };
+    r = { status: null, error: e as Error };
   }
   if (r.status === 0 && !r.error) return `autostart=reinstalled ${j.main}`;
   const tail =
     r.error?.message ??
     `${r.stderr ?? ""}\n${r.stdout ?? ""}`
       .split("\n")
-      .map((l) => l.trim())
+      .map((l: string) => l.trim())
       .filter(Boolean)
       .at(-1) ??
     `exit ${r.status ?? "on a signal"}`;
@@ -392,14 +404,20 @@ export async function reinstallAutostart(folder, { env, job = autostartJob, run 
  * HOME in it), BUSY (machineBusy's answer), JOB and STEP (reinstallAutostart's job
  * reader and runner) and HOOKTIMEOUTMS (each install step's timeout) are injected for tests. Resolves to the exit code: 0, or
  * BUSY_EXIT when a busy machine left the link (a refusal exits on its own).
- * @param {string[]} argv @param {string} tool
- * @param {{ home?: string, run?: DepsRunner, env?: Record<string, string | undefined>,
- *   busy?: (env: Record<string, string | undefined>) => string | null,
- *   job?: (folder: string, env: Record<string, string | undefined>) => Promise<AutostartJob | null> | AutostartJob | null,
- *   step?: StepRunner, hookTimeoutMs?: number }} [opts]
- * @returns {Promise<number>}
  */
-export async function install(argv, tool, opts = {}) {
+export async function install(
+  argv: string[],
+  tool: string,
+  opts: {
+    home?: string;
+    run?: DepsRunner;
+    env?: Env;
+    busy?: (env: Env) => string | null;
+    job?: JobReader;
+    step?: StepRunner;
+    hookTimeoutMs?: number;
+  } = {},
+): Promise<number> {
   const { home = process.env.HOME || homedir(), run } = opts;
   const noLink = argv.includes("--no-link");
   const args = argv.filter((a) => a !== "--no-link");
@@ -445,10 +463,10 @@ export async function install(argv, tool, opts = {}) {
     mkdirSync(dirname(folder), { recursive: true });
     const tmp = join(dirname(folder), `.${tag}.${process.pid}.tmp`);
     rmSync(tmp, { recursive: true, force: true });
-    const drop = (/** @type {string} */ line) => {
+    function drop(line: string): never {
       rmSync(tmp, { recursive: true, force: true });
-      refuse(line);
-    };
+      return refuse(line);
+    }
     const clone = git([
       "clone",
       "-q",
@@ -475,13 +493,13 @@ export async function install(argv, tool, opts = {}) {
       const theirs = existsSync(folder) ? git(["rev-parse", "HEAD"], folder).out : "";
       if (theirs !== want)
         drop(
-          `risa install: can't move the clone of ${tag} to ${folder}: ${existsSync(folder) ? `it is there at ${theirs.slice(0, 8) || "no commit"}: move it aside` : /** @type {Error} */ (e).message}`,
+          `risa install: can't move the clone of ${tag} to ${folder}: ${existsSync(folder) ? `it is there at ${theirs.slice(0, 8) || "no commit"}: move it aside` : (e as Error).message}`,
         );
       rmSync(tmp, { recursive: true, force: true });
       verb = "reused";
     }
   }
-  const env = opts.env ?? { ...process.env, HOME: home };
+  const env: Env = opts.env ?? { ...process.env, HOME: home };
   // A postgres hub can't run without the driver: a failed peers install links nothing
   // (RISA-1678); with no postgres hub it stays installDeps' warning.
   if (installDeps(folder, { run }) === "failed" && (await usesPostgresHub(env))) {
@@ -505,9 +523,9 @@ export async function install(argv, tool, opts = {}) {
   console.log(`${verb}=${folder}`);
   // Loaded here, not at the top: hub-db.ts imports this file, and a release copy
   // holding only the two (install-deps.test.mjs) must still load.
-  const { binLink, relink } = await import("./link-check.mjs");
+  const { binLink, relink } = await import("./link-check.ts");
   const link = noLink ? null : binLink(env);
-  const { installBusy } = await import("./machine-busy.mjs");
+  const { installBusy } = await import("./machine-busy.ts");
   const linked = link
     ? relink(link, folder, env, {
         before: () => (opts.busy ? opts.busy(env) : installBusy(env)),
@@ -518,9 +536,9 @@ export async function install(argv, tool, opts = {}) {
   if (linked.relinked) {
     // Relinked: the autostart job follows (RISA-1672); then each machine repo's managed
     // tender and coordinator on an older release is named; its dispatcher cycles it, pause
-    // and usage respected (RISA-1559; release-cycle.mjs).
+    // and usage respected (RISA-1559; release-cycle.ts).
     console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
-    const { cycleAfterRelink } = await import("../sessions/release-cycle.mjs");
+    const { cycleAfterRelink } = await import("../sessions/release-cycle.ts");
     cycleAfterRelink(folder, env, (l) => console.log(l));
   }
   // Last, whether it relinked, left the link or waits: the install steps (RISA-1801).
@@ -533,10 +551,9 @@ export async function install(argv, tool, opts = {}) {
  * `hooks.install` in its main checkout, with hookEnv's env and RISA_INSTALL_VERSION
  * VERSION; a line each, then a `warning=` line naming any that failed. Never throws:
  * a step's failure leaves the install's exit code alone.
- * @param {string} version @param {Record<string, string | undefined>} env @param {number} [timeoutMs]
  */
-async function runProjectSteps(version, env, timeoutMs) {
-  const { machineRepos, repoConfigs } = await import("./link-check.mjs");
+async function runProjectSteps(version: string, env: Env, timeoutMs?: number): Promise<void> {
+  const { machineRepos, repoConfigs } = await import("./link-check.ts");
   // By URL, not a literal specifier: store/hub-db.ts loads this module for its peer
   // repair line, so a project's node_modules copy of Risa reaches it, and Node won't strip
   // a .ts file's types there; this path runs only from a release folder (`risa install`),
@@ -570,11 +587,11 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   const end = args.indexOf("--");
   if (
     verb === "install" &&
-    (end === -1 ? args : args.slice(0, end)).some((a) => a === "--help" || a === "-h")
+    (end === -1 ? args : args.slice(0, end)).some((a: string) => a === "--help" || a === "-h")
   ) {
     console.log(INSTALL_USAGE);
     process.exit(0);
   }
-  if (verb !== "install") refuse("usage: landing/install.mjs install <version> [--from <url>] [--no-link]");
+  if (verb !== "install") refuse("usage: landing/install.ts install <version> [--from <url>] [--no-link]");
   process.exitCode = await install(args, join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 }

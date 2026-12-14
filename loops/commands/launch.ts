@@ -141,7 +141,7 @@ export function installMissing(
     executable: canRun,
   }: { root: string; run: InstallRunner; executable: (file: string) => boolean },
 ): { pin: Pin } | { refusal: string } {
-  const script = join(root, "loops", "landing", "install.mjs");
+  const script = join(root, "loops", "landing", "install.ts");
   let why: string;
   try {
     const r = run(process.execPath, [script, "install", missing.version, "--no-link"]);
@@ -184,7 +184,7 @@ async function launch(argv: string[]): Promise<void> {
   let warning = "";
   if (!noPin)
     try {
-      const { pinTarget } = await import("../landing/pin.mjs");
+      const { pinTarget } = await import("../landing/pin.ts");
       const t = pinTarget({ toolRoot: root, command: word });
       if (t.kind === "run")
         pin = { kind: "run", root: t.root, executable: executable(join(t.root, "bin", "risa")) };

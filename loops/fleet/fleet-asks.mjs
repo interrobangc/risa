@@ -31,8 +31,8 @@ import { machineName } from "./home.mjs";
 import { roleOfKind } from "../config/host.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
-import { readDisplayName } from "../sessions/session-names.mjs";
-import { defaultDir, isSessionName, readRecord } from "../sessions/sessions.mjs";
+import { readDisplayName } from "../sessions/session-names.ts";
+import { defaultDir, isSessionName, readRecord } from "../sessions/sessions.ts";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
@@ -95,7 +95,7 @@ export const resolveReply = (/** @type {string[] | undefined} */ options, /** @t
 /**
  * Who writes a fleet record from here (RISA-1840): ENV's machine, PROJECT, the session
  * and its role. The session is the one Risa started (RISA_SESSION_NAME, as session.sh
- * and headless.mjs set it), its role its record's kind (roleOfKind; the records folder
+ * and headless.ts set it), its role its record's kind (roleOfKind; the records folder
  * RISA_SESSIONS_DIR, else the checkout's); else RISA_SESSION, its role read from a
  * qualified name in either order (readDisplayName). The role is null with no session, or
  * one with no record whose name doesn't parse.

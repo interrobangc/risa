@@ -30,7 +30,7 @@
 // Watching never hurts the work: a write that fails returns false (the CLI
 // exits 0 and prints nothing), so no command fails or waits on it.
 //
-//   node run-log.mjs append [--log <file>] [--once <field,…>] <kind> [key=value | key:=<json>]…
+//   node run-log.ts append [--log <file>] [--once <field,…>] <kind> [key=value | key:=<json>]…
 //
 // The shell side is run_log in lib.sh: --log is $RISA_RUN_LOG, else the main
 // checkout's; its output and failures are dropped.
@@ -51,39 +51,43 @@ export const noRotation = new Set(["failed", "refused"]);
 /**
  * Where the run log is for ENV and the main checkout MAIN: RISA_RUN_LOG, else
  * .run-log.jsonl beside the sessions folder (RISA_SESSIONS_DIR: the inbox runs outside a
- * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.mjs) and the
+ * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.ts) and the
  * standing sweep (cost/cost-standing.ts) both find it here.
- * @param {NodeJS.ProcessEnv} env @param {string} [main]
  */
-export function runLogPath(env, main) {
+export function runLogPath(env: NodeJS.ProcessEnv, main?: string): string {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   if (env.RISA_SESSIONS_DIR) return join(dirname(env.RISA_SESSIONS_DIR), ".run-log.jsonl");
   return join(main ?? ".", ".loops/.run-log.jsonl");
 }
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
-export function topicOfBranch(branch) {
+export function topicOfBranch(branch: string | undefined): string | null {
   return branchKinds().topicOf(branch);
 }
 
 /** The event as it's written: time and kind first, a topic from its branch when it has none. */
-export function makeEvent(kind, fields = {}, now = new Date()) {
+export function makeEvent(
+  kind: string,
+  fields: Record<string, unknown> = {},
+  now: Date = new Date(),
+): Record<string, unknown> {
   const { time, topic, ...rest } = fields;
   return {
     time: time ?? now.toISOString(),
     kind,
-    topic: topic ?? topicOfBranch(rest.branch),
+    topic: topic ?? topicOfBranch(rest.branch as string | undefined),
     ...rest,
   };
 }
 
-const sameOn = (a, b, keys) => keys.every((k) => String(a[k] ?? "") === String(b[k] ?? ""));
+const sameOn = (a: Record<string, unknown>, b: Record<string, unknown>, keys: string[]) =>
+  keys.every((k) => String(a[k] ?? "") === String(b[k] ?? ""));
 
 /** Whether the log text already holds an event of this kind with the same values for keys. */
-export function holds(text, event, keys) {
+export function holds(text: string, event: Record<string, unknown>, keys: string[]): boolean {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    let e;
+    let e: Record<string, unknown> | null;
     try {
       e = JSON.parse(line);
     } catch {
@@ -97,12 +101,13 @@ export function holds(text, event, keys) {
 
 /**
  * Append one event. Never throws: false when the write failed or --once found it already.
- * @param {string} file
- * @param {string} kind
- * @param {Record<string, unknown>} [fields]
- * @param {{ once?: string[], now?: Date }} [options]
  */
-export function appendEvent(file, kind, fields = {}, { once = [], now } = {}) {
+export function appendEvent(
+  file: string | undefined,
+  kind: string | undefined,
+  fields: Record<string, unknown> = {},
+  { once = [], now }: { once?: string[]; now?: Date } = {},
+): boolean {
   try {
     if (!file || !kind) return false;
     const event = makeEvent(kind, fields, now);
@@ -125,8 +130,8 @@ export function appendEvent(file, kind, fields = {}, { once = [], now } = {}) {
 }
 
 /** key=value and key:=<json> arguments as fields; anything else is ignored. */
-export function parseFields(args) {
-  const fields = {};
+export function parseFields(args: string[]): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
   for (const a of args) {
     const m = /^([A-Za-z][\w-]*)(:?=)([\s\S]*)$/.exec(a);
     if (!m) continue;
@@ -147,7 +152,7 @@ if (isMain(import.meta.url)) {
     const args = process.argv.slice(2);
     if (args.shift() === "append") {
       let file = process.env.RISA_RUN_LOG;
-      let once = [];
+      let once: string[] = [];
       while (args[0]?.startsWith("--")) {
         const flag = args.shift();
         if (flag === "--log") file = args.shift() ?? file;

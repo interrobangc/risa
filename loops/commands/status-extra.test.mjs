@@ -18,7 +18,7 @@ import { LABEL, plist } from "../dispatch/autostart.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
-import { processOf } from "../sessions/sessions.mjs";
+import { processOf } from "../sessions/sessions.ts";
 import {
   removeTemp,
   runGroup,

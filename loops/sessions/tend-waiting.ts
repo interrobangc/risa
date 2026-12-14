@@ -1,12 +1,12 @@
 // Sessions stuck on the user (RISA-2524): the tender's `waiting` items. A session that
 // meets a permission prompt or a dialog waits, headless or in a tab nobody watches, until
 // someone answers it there; the context hook records when it began as its heartbeat's
-// waitingAt (heartbeat.mjs: a permission_prompt or *_dialog Notification, not idle_prompt
+// waitingAt (heartbeat.ts: a permission_prompt or *_dialog Notification, not idle_prompt
 // and none while the session's own AskUserQuestion call is open, RISA-2621), and nothing
 // else would tell anyone (one sat 8 hours).
 //
 //   - waitingSessions(sessionsDir, { now, proc, daemon, live }): each live recorded session
-//     (sessions.mjs liveState: a headless one the daemon moved too, RISA-3340) whose own
+//     (sessions.ts liveState: a headless one the daemon moved too, RISA-3340) whose own
 //     heartbeat record holds a waitingAt: { session, since }, oldest first; none from an
 //     unreadable sessions folder. A heartbeat is the session's under the record's pid or the
 //     pid liveState found it live under (a moved headless session's new one, RISA-3357), never
@@ -21,9 +21,9 @@
 //     new waitingAt is a new key.
 //     The tender's own wait is the dispatcher's (dispatch/tender-wait-step.ts, RISA-2530): a
 //     tender stopped on a prompt runs no tend, so its `to-user` item here is never the path.
-import { COORDINATOR } from "./coordinator-live.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { liveState, processOf, readRecords } from "./sessions.mjs";
+import { COORDINATOR } from "./coordinator-live.ts";
+import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
+import { liveState, processOf, readRecords } from "./sessions.ts";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
 export const WAIT_MIN = 5;

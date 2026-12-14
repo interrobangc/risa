@@ -1,6 +1,6 @@
 // The dispatcher's headless starts and ends (RISA-438): the machine config's `headless`,
 // sessionLine's --headless, and ticks on dispatch-fixture.mjs's throwaway repo with a
-// stub session.sh and prompt.sh, the real headless.mjs and a stub claude that logs its
+// stub session.sh and prompt.sh, the real headless.ts and a stub claude that logs its
 // arguments (nothing real is started). All projects and machines are fictional.
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -57,14 +57,14 @@ describe("sessionLine's --headless", () => {
 describe("the tick starts and ends headless sessions", () => {
   useDispatchRepo();
 
-  // session.sh: logs its arguments; STUB_SESSION_FAIL fails as headless.mjs launch does.
+  // session.sh: logs its arguments; STUB_SESSION_FAIL fails as headless.ts launch does.
   const SESSION_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/session.calls"
 [[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: Workspace not trusted" >&2; exit 1; }
 echo "started $1 headless"
 `;
   // claude: logs its arguments and the config folder it ran under; every command succeeds.
-  // The daemon's rows (sessions.mjs daemonPid): STUB_AGENTS, else none, so a headless record no
+  // The daemon's rows (sessions.ts daemonPid): STUB_AGENTS, else none, so a headless record no
   // ps reads live is dead, not unknown, and a live one needs its row (RISA-3458); a read, not an
   // act, so it isn't logged with the stops.
   const CLAUDE = `#!/usr/bin/env bash
@@ -72,7 +72,7 @@ echo "started $1 headless"
 echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
-    copyFileSync(join(HERE, "..", "sessions", "headless.mjs"), scripts("sessions/headless.mjs"));
+    copyFileSync(join(HERE, "..", "sessions", "headless.ts"), scripts("sessions/headless.ts"));
     writeFileSync(scripts("sessions/session.sh"), SESSION_SH);
     writeFileSync(scripts("prompt.sh"), `#!/usr/bin/env bash\necho "the prompt"\n`);
     writeFileSync(join(root, "claude-log"), CLAUDE);

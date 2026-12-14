@@ -23,7 +23,7 @@
 // or without an environment (RISA-3894):
 //   1. every commit since the reviewed head is a plain merge of dev: no
 //      conflict resolved (but CHANGELOG.md's Unreleased lines rebuilt as
-//      sync-changelog.mjs does), nothing added, no new work by the branch; with
+//      sync-changelog.ts does), nothing added, no new work by the branch; with
 //      --docs, or a commit of the branch's own changing only docs files;
 //   2. the PR's own diff against dev is the same as the reviewed one (patch id;
 //      with --docs, over the files that aren't docs); after plain merges, its
@@ -58,7 +58,7 @@
 // the head); any other open thread, a declined or current one, is replied to
 // and resolved before the verdict is clean; replies alone don't clear it.
 //
-//   node codex-review.mjs [file] [--line|--text] [--repo=<dir> --trunk=<ref>] [--docs=<regex>]
+//   node codex-review.ts [file] [--line|--text] [--repo=<dir> --trunk=<ref>] [--docs=<regex>]
 //     the PR's JSON on stdin when no file; prints the verdict as JSON (--line:
 //     one line; --text: the line and the findings, for people). With --repo
 //     and --trunk (a checkout holding the PR's commits, and dev's ref there) a
@@ -68,7 +68,7 @@ import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
 import { TABLE_FILE } from "../dispatch/load-gate.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { rebuildChangelog } from "./sync-changelog.mjs";
+import { rebuildChangelog } from "./sync-changelog.ts";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
 export const CODEX_LOGIN = "chatgpt-codex-connector";
@@ -93,12 +93,123 @@ const BADGE = /!\[P(\d)\s+Badge\]/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
 const NO_ENVIRONMENT = /create an environment for this repo/i;
 
+/** A GraphQL connection: its nodes and, where PR_QUERY asks, whether it has another page. */
+type Conn<T> = { nodes?: T[] | null; pageInfo?: { hasNextPage?: boolean } | null } | null | undefined;
+type Author = { login?: string | null } | null | undefined;
+type Commit = { oid?: string | null } | null | undefined;
+type PrComment = {
+  id?: string;
+  author?: Author;
+  body?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  url?: string;
+  userContentEdits?: Conn<{ editedAt?: string | null; diff?: string | null }>;
+};
+type ThreadComment = {
+  id?: string;
+  author?: Author;
+  body?: string | null;
+  url?: string;
+  createdAt?: string | null;
+  commit?: Commit;
+  originalCommit?: Commit;
+};
+type Thread = {
+  id?: string;
+  isResolved?: boolean;
+  isOutdated?: boolean;
+  path?: string;
+  line?: number | null;
+  originalLine?: number | null;
+  comments?: Conn<ThreadComment>;
+};
+type Review = {
+  id?: string;
+  author?: Author;
+  state?: string;
+  body?: string | null;
+  submittedAt?: string | null;
+  url?: string;
+  commit?: Commit;
+};
+type Reaction = { content?: string; createdAt?: string | null; user?: Author };
+
+/** The pullRequest node PR_QUERY reads. */
+export type PullRequest = {
+  number?: number | null;
+  url?: string | null;
+  state?: string;
+  headRefName?: string;
+  headRefOid?: string;
+  reviews?: Conn<Review>;
+  reviewThreads?: Conn<Thread>;
+  comments?: Conn<PrComment>;
+  reactions?: Conn<Reaction>;
+};
+
+/** Codex's code-review state line (`codex-review-state:v1`'s code_review). */
+type CodeReview = {
+  commit_sha?: string;
+  status?: string;
+  has_unresolved_findings?: boolean;
+  [key: string]: unknown;
+};
+
+/** summaryState's answer. */
+type Summary = CodeReview & { updatedAt: string | null; completedSha: string | null; cleanShas: string[] };
+
+/** An open Codex thread, as openFindings lists it. */
+export type Finding = {
+  path: string | undefined;
+  line: number | null;
+  priority: string | null;
+  body: string;
+  url: string | undefined;
+  threadId: string | undefined;
+  outdated: boolean;
+};
+
+/** The verdict (verdict, then carried). */
+export type Verdict = {
+  state: string;
+  findings: Finding[];
+  headSha: string | undefined;
+  reviewedSha: string | null;
+  earlierClean: string[];
+  reviewingSha: string | null;
+  summaryAt: string | null;
+  number: number | null;
+  url: string | null;
+  outOfCreditsAt?: string;
+  noEnvironmentAt?: string;
+  unread?: string;
+  askedAt?: string;
+  notCarried?: string;
+  carriedFrom?: string;
+  carriedOver?: string;
+  carriedLists?: string[];
+  carriedMap?: boolean;
+  carriedPairs?: boolean;
+};
+
+/** carryCheck's answer. */
+export type CarryReport = {
+  why: string | null;
+  merges: number;
+  docs: number;
+  lists: string[];
+  map: boolean;
+  pairs: boolean;
+  context: boolean;
+};
+
 /** Is this login Codex's (with or without the "[bot]" suffix)? */
-export function isCodex(login) {
+export function isCodex(login: unknown): boolean {
   return typeof login === "string" && login.replace(/\[bot\]$/, "") === CODEX_LOGIN;
 }
 
-const nodes = (conn) => conn?.nodes ?? [];
+const nodes = <T>(conn: Conn<T>): T[] => conn?.nodes ?? [];
 
 /**
  * Why the PR's state isn't read whole, or null: PR_QUERY reads one page of the
@@ -106,7 +217,7 @@ const nodes = (conn) => conn?.nodes ?? [];
  * another. A verdict that would be clean is too-long instead, and nothing
  * carries: a thread or comment past the page could be an open finding.
  */
-export function unreadPages(pr) {
+export function unreadPages(pr: PullRequest): string | null {
   if (pr.reviewThreads?.pageInfo?.hasNextPage) return "more than one page of review threads";
   const long = nodes(pr.reviewThreads).filter((t) => t.comments?.pageInfo?.hasNextPage).length;
   if (long) return `${long} review thread${long === 1 ? "" : "s"} with more than one page of comments`;
@@ -114,18 +225,20 @@ export function unreadPages(pr) {
 }
 
 /** Accept the full GraphQL response, its `data`, or the pullRequest node. */
-export function pullRequestOf(json) {
-  return json?.data?.repository?.pullRequest ?? json?.repository?.pullRequest ?? json;
+export function pullRequestOf(json: unknown): PullRequest {
+  type Wrapped = { pullRequest?: PullRequest } | null | undefined;
+  const j = json as { data?: { repository?: Wrapped } | null; repository?: Wrapped } | null | undefined;
+  return j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? (json as PullRequest);
 }
 
 /** The priority from a finding's badge (`![P1 Badge]` → "P1"), or null. */
-export function parsePriority(body) {
+export function parsePriority(body: string | null | undefined): string | null {
   const m = BADGE.exec(body ?? "");
   return m ? `P${m[1]}` : null;
 }
 
 /** A finding's title: its first line, without the badge markup or bold. */
-export function findingTitle(body) {
+export function findingTitle(body: string | null | undefined): string {
   const first = (body ?? "").split("\n").find((l) => l.trim()) ?? "";
   return first
     .replace(/<\/?sub>/g, "")
@@ -135,7 +248,7 @@ export function findingTitle(body) {
 }
 
 /** The code-review state in a summary comment's body, or null. */
-function stateIn(body) {
+function stateIn(body: string | null | undefined): CodeReview | null {
   try {
     return JSON.parse(STATE_LINE.exec(body ?? "")?.[1] ?? "null")?.code_review ?? null;
   } catch {
@@ -152,8 +265,10 @@ function stateIn(body) {
  * cleanShas are the commits whose latest finished review (this state or an
  * edit's) listed no findings, newest first (RISA-2003).
  */
-export function summaryState(pr) {
-  const summaries = nodes(pr.comments).filter((c) => isCodex(c.author?.login) && STATE_LINE.test(c.body));
+export function summaryState(pr: PullRequest): Summary | null {
+  const summaries = nodes(pr.comments).filter(
+    (c) => isCodex(c.author?.login) && STATE_LINE.test(c.body ?? ""),
+  );
   summaries.sort((a, b) =>
     String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)),
   );
@@ -164,9 +279,11 @@ export function summaryState(pr) {
   const edits = nodes(last.userContentEdits)
     .toSorted((a, b) => String(b.editedAt).localeCompare(String(a.editedAt)))
     .map((e) => stateIn(e.diff));
-  const finished = [code, ...edits].filter((c) => c?.status === "completed" && c.commit_sha);
+  const finished = [code, ...edits].filter(
+    (c): c is CodeReview & { commit_sha: string } => c?.status === "completed" && Boolean(c.commit_sha),
+  );
   // A commit's latest finished review decides: one reviewed clean, then again with findings, isn't clean.
-  const latest = new Map();
+  const latest = new Map<string, CodeReview>();
   for (const c of finished) if (!latest.has(c.commit_sha)) latest.set(c.commit_sha, c);
   return {
     ...code,
@@ -174,7 +291,7 @@ export function summaryState(pr) {
     completedSha: finished[0]?.commit_sha ?? null,
     cleanShas: [...latest.values()]
       .filter((c) => c.has_unresolved_findings === false)
-      .map((c) => c.commit_sha),
+      .map((c) => c.commit_sha as string),
   };
 }
 
@@ -182,18 +299,18 @@ export function summaryState(pr) {
  * The commit Codex last finished reviewing: the summary's (completedSha); with
  * no summary, its latest review's (a review with findings is a PR review).
  */
-function reviewedCommit(pr, summary) {
+function reviewedCommit(pr: PullRequest, summary: Summary | null): string | null {
   if (summary) return summary.completedSha;
   const reviews = nodes(pr.reviews).filter((r) => isCodex(r.author?.login) && r.commit?.oid);
   reviews.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
-  return reviews.at(-1)?.commit.oid ?? null;
+  return reviews.at(-1)?.commit?.oid ?? null;
 }
 
 /**
  * Is a Codex review running now (the summary says so, or its 👀 is on the PR)?
  * A "failed" review (out of credits, say) isn't running.
  */
-function running(pr, summary) {
+function running(pr: PullRequest, summary: Summary | null): boolean {
   if (summary?.status && !["completed", "failed"].includes(summary.status)) return true;
   return nodes(pr.reactions).some((r) => r.content === "EYES" && isCodex(r.user?.login));
 }
@@ -208,7 +325,7 @@ function running(pr, summary) {
  * tip) would be waiting though no review is coming (RISA-1580); a review that
  * really starts updates the summary ("running"), which counts.
  */
-export function outOfCreditsAt(pr) {
+export function outOfCreditsAt(pr: PullRequest): string | null {
   return latestCodexWord(pr, OUT_OF_CREDITS);
 }
 
@@ -217,7 +334,7 @@ export function outOfCreditsAt(pr) {
  * this repo"), if that is its latest word on the PR, else null: read as
  * outOfCreditsAt is (RISA-2279).
  */
-export function noEnvironmentAt(pr) {
+export function noEnvironmentAt(pr: PullRequest): string | null {
   return latestCodexWord(pr, NO_ENVIRONMENT);
 }
 
@@ -226,16 +343,16 @@ export function noEnvironmentAt(pr) {
  * own came after it (another comment, a summary update that isn't "failed", a
  * review), else null. Its 👀 doesn't count (outOfCreditsAt says why).
  */
-function latestCodexWord(pr, pattern) {
+function latestCodexWord(pr: PullRequest, pattern: RegExp): string | null {
   const codexComments = nodes(pr.comments).filter((c) => isCodex(c.author?.login));
-  const at = (c) => String(c.updatedAt ?? c.createdAt ?? "");
+  const at = (c: PrComment) => String(c.updatedAt ?? c.createdAt ?? "");
   const said = codexComments
     .filter((c) => pattern.test(c.body ?? ""))
     .map(at)
     .toSorted()
     .at(-1);
   if (!said) return null;
-  const counts = (c) => !pattern.test(c.body ?? "") && stateIn(c.body)?.status !== "failed";
+  const counts = (c: PrComment) => !pattern.test(c.body ?? "") && stateIn(c.body)?.status !== "failed";
   const other = [
     ...codexComments.filter(counts).map(at),
     ...nodes(pr.reviews)
@@ -255,7 +372,7 @@ const ASK = /^\s*@codex\s+review\b/i;
  * moves within seconds. A clean head asked again reads waiting until Codex
  * answers (RISA-2072).
  */
-export function unansweredAskAt(pr, summaryAt) {
+export function unansweredAskAt(pr: PullRequest, summaryAt: string | null | undefined): string | null {
   const ask = nodes(pr.comments)
     .filter((c) => !isCodex(c.author?.login) && ASK.test(c.body ?? ""))
     .map((c) => String(c.createdAt ?? ""))
@@ -278,7 +395,7 @@ export function unansweredAskAt(pr, summaryAt) {
  * Is Codex's state on the head clean: a completed review of headRefOid with
  * has_unresolved_findings false?
  */
-function headStateClean(pr) {
+function headStateClean(pr: PullRequest): boolean {
   const s = summaryState(pr);
   return (
     s?.status === "completed" &&
@@ -292,13 +409,13 @@ function headStateClean(pr) {
  * Codex's unresolved threads, as findings. An outdated one doesn't count when
  * Codex's state on the head is clean (headStateClean).
  */
-export function openFindings(pr) {
+export function openFindings(pr: PullRequest): Finding[] {
   const trustHead = headStateClean(pr);
   return nodes(pr.reviewThreads)
     .filter((t) => !t.isResolved && isCodex(nodes(t.comments)[0]?.author?.login))
     .filter((t) => !(trustHead && t.isOutdated))
     .map((t) => {
-      const first = nodes(t.comments)[0];
+      const first = nodes(t.comments)[0] as ThreadComment;
       return {
         path: t.path,
         line: t.line ?? t.originalLine ?? null,
@@ -331,13 +448,13 @@ export function openFindings(pr) {
  * reviewedSha is the commit of the review before it. This reads the PR's state
  * only: carried (below) adds the rule that needs the repository.
  */
-export function verdict(json) {
+export function verdict(json: unknown): Verdict {
   const pr = pullRequestOf(json);
   const headSha = pr.headRefOid;
   const summary = summaryState(pr);
   const reviewedSha = reviewedCommit(pr, summary);
   const isRunning = running(pr, summary);
-  const base = {
+  const base: Omit<Verdict, "state" | "findings"> = {
     headSha,
     reviewedSha,
     earlierClean: (summary?.cleanShas ?? []).filter((sha) => sha !== reviewedSha),
@@ -346,7 +463,7 @@ export function verdict(json) {
     number: pr.number ?? null,
     url: pr.url ?? null,
   };
-  const headReviewed = !isRunning && reviewedSha && reviewedSha === headSha;
+  const headReviewed = !isRunning && Boolean(reviewedSha) && reviewedSha === headSha;
   const limitAt = headReviewed ? null : outOfCreditsAt(pr);
   if (limitAt)
     return { state: "out-of-credits", findings: openFindings(pr), outOfCreditsAt: limitAt, ...base };
@@ -383,10 +500,10 @@ export const CONTEXT_MAP = "docs/context-map.json";
 export const CONTEXT_PAIRS = "loops/checks/context-pairs.json";
 
 /** A CONTEXT_PAIRS text without its counts, or null when it isn't one. */
-function pairsShape(text) {
+function pairsShape(text: string): string | null {
   try {
     const { allowed, ...rest } = JSON.parse(text);
-    if (!allowed || !Object.values(allowed).every(Number.isInteger)) return null;
+    if (!allowed || !Object.values(allowed as object).every(Number.isInteger)) return null;
     return JSON.stringify([rest, Object.keys(allowed)]);
   } catch {
     // fallback: not the list's JSON (conflict markers, or no file), so more than counts differ
@@ -397,16 +514,16 @@ function pairsShape(text) {
 /** The files beside docs that carry a review: the durations table and the context map. */
 export const CARRIED_FILES = Object.freeze([TEST_TIMES, CONTEXT_MAP]);
 
-const exact = (file) => `^${file.replace(/[.]/g, "\\.")}$`;
+const exact = (file: string): string => `^${file.replace(/[.]/g, "\\.")}$`;
 
 /** A docs rule (a RegExp source) widened to CARRIED_FILES (without MAP, only TEST_TIMES), which aren't docs elsewhere. */
-export const withTestTimes = (docs, map = true) =>
+export const withTestTimes = (docs: string, map = true): string =>
   `(?:${docs})|${CARRIED_FILES.filter((f) => map || f !== CONTEXT_MAP)
     .map(exact)
     .join("|")}`;
 
 /** Whether TRUNK in REPO has a context map: a project without one doesn't carry a change to it (RISA-2763). */
-export function mapOn(repo, trunk) {
+export function mapOn(repo: string, trunk: string): boolean {
   try {
     execFileSync("git", ["-C", repo, "cat-file", "-e", `${trunk}:${CONTEXT_MAP}`], { stdio: "ignore" });
     return true;
@@ -416,19 +533,18 @@ export function mapOn(repo, trunk) {
   }
 }
 
-const short = (sha) => (sha ? sha.slice(0, 7) : "none");
+const short = (sha: string | null | undefined): string => (sha ? sha.slice(0, 7) : "none");
 
 /**
  * CI's lists in CONFIG (the loaded one by default): the files a sync takes from the
  * trunk. A commit or merge taking only these (the trunk's copy), docs and the
  * durations table carries a review (RISA-2686). None when no config loads, saying
  * so on stderr (RISA-2717): no list then carries a go.
- * @returns {string[]}
  */
 export function ciListPaths(
-  config,
-  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
-) {
+  config?: Parameters<typeof getValue>[0],
+  warn = (line: string) => process.stderr.write(`${line}\n`),
+): string[] {
   let c = config;
   if (!c)
     try {
@@ -449,12 +565,11 @@ export function ciListPaths(
  * The files sync's drift test skips (CONFIG's DRIFT_SKIP_KEYS, the loaded config by
  * default: the backlog's files and CI's lists), the same keys lib.sh's trunk_drift reads.
  * None when no config loads, saying so on stderr: no file is skipped then.
- * @returns {string[]}
  */
 export function driftSkipped(
-  config,
-  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
-) {
+  config?: Parameters<typeof getValue>[0],
+  warn = (line: string) => process.stderr.write(`${line}\n`),
+): string[] {
   let c = config;
   if (!c)
     try {
@@ -486,47 +601,35 @@ export function driftSkipped(
  * sync's drift test skips (SKIPPED: driftSkipped; a CI list only in a copy taken from the
  * trunk) still carries, whatever its commits: the topic's own landing merge and backlog commits brought
  * in, or a hand merge changing nothing (RISA-3065).
- * @param {string} repo
- * @param {string} trunk
- * @param {string} reviewedSha
- * @param {string} headSha
- * @param {string} docs
- * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
  */
 export function carryRefusal(
-  repo,
-  trunk,
-  reviewedSha,
-  headSha,
-  docs,
-  { overlap = false, lists, skipped } = {},
-) {
+  repo: string,
+  trunk: string,
+  reviewedSha: string,
+  headSha: string,
+  docs: string,
+  { overlap = false, lists, skipped }: { overlap?: boolean; lists?: string[]; skipped?: string[] } = {},
+): string | null {
   return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists, skipped }).why;
 }
 
 /**
  * carryRefusal's whole answer, { why, merges, docs, lists, map } (carryCheck), for a
  * caller naming what the carry took (land-skeptic.ts's codeGo).
- * @param {string} repo
- * @param {string} trunk
- * @param {string} reviewedSha
- * @param {string} headSha
- * @param {string} docs
- * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
  */
 export function carryReport(
-  repo,
-  trunk,
-  reviewedSha,
-  headSha,
-  docs,
-  { overlap = false, lists, skipped } = {},
-) {
+  repo: string,
+  trunk: string,
+  reviewedSha: string,
+  headSha: string,
+  docs: string,
+  { overlap = false, lists, skipped }: { overlap?: boolean; lists?: string[]; skipped?: string[] } = {},
+): CarryReport {
   return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists, skipped);
 }
 
 /**
- * A merge's tree as sync-changelog.mjs leaves it: merge-tree's, with
+ * A merge's tree as sync-changelog.ts leaves it: merge-tree's, with
  * CHANGELOG.md rebuilt (rebuildChangelog) when that is the only file that
  * differs. True when the merge commit's tree is merge-tree's, or is that; a CI
  * list (takenFrom) may differ from merge-tree's where the merge took theirs' copy, and so may the context
@@ -536,18 +639,28 @@ export function carryReport(
  * in a code file still isn't. So may CONTEXT_PAIRS, where it differs from each side's
  * only in counts (countsOnly).
  */
-function plainMerge(git, run, sha, ours, theirs, lists, free, code, countsOnly) {
-  let tree;
+function plainMerge(
+  git: (...args: string[]) => string,
+  run: (args: string[], input?: string) => string,
+  sha: string,
+  ours: string,
+  theirs: string,
+  lists: Set<string>,
+  free: Set<string>,
+  code: (file: string) => boolean,
+  countsOnly: (from: string, to: string) => boolean,
+): boolean {
+  let tree: string;
   try {
-    tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
+    tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0] ?? "";
   } catch (e) {
     // A conflict (exit 1): the tree with conflict markers is still the first line.
-    tree = String(e.stdout ?? "").split("\n")[0];
+    tree = String((e as { stdout?: unknown }).stdout ?? "").split("\n")[0] ?? "";
     if (!/^[0-9a-f]{40,}$/.test(tree)) return false;
   }
   const mine = git("rev-parse", `${sha}^{tree}`);
   if (tree === mine) return true;
-  const blob = (rev, file) => {
+  const blob = (rev: string, file: string): string => {
     try {
       return git("rev-parse", "-q", "--verify", `${rev}:${file}`);
     } catch {
@@ -558,7 +671,7 @@ function plainMerge(git, run, sha, ours, theirs, lists, free, code, countsOnly) 
   const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
     .split("\0")
     .filter(
-      (file) =>
+      (file: string) =>
         file &&
         (code(file) || file === CHANGELOG) &&
         !free.has(file) &&
@@ -567,7 +680,7 @@ function plainMerge(git, run, sha, ours, theirs, lists, free, code, countsOnly) 
     );
   if (!differ.length) return true;
   if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
-  const show = (rev) => {
+  const show = (rev: string): string => {
     try {
       return run(["show", `${rev}:${CHANGELOG}`]);
     } catch {
@@ -585,10 +698,10 @@ function plainMerge(git, run, sha, ours, theirs, lists, free, code, countsOnly) 
 const CHANGELOG = "CHANGELOG.md";
 
 /** A failed git call's own words: its stderr's first line, else the error's message's. */
-function gitError(err) {
-  const e = /** @type {{ stderr?: string | Buffer, message?: string }} */ (err);
+function gitError(err: unknown): string {
+  const e = err as { stderr?: unknown; message?: string } | null;
   const text = String(e?.stderr ?? "").trim() || String(e?.message ?? err).trim();
-  return text.split("\n")[0];
+  return text.split("\n")[0] ?? "";
 }
 
 /**
@@ -605,24 +718,24 @@ function gitError(err) {
  * made the branch's change too); with none left, the head's code is the reviewed code.
  */
 function carryCheck(
-  repo,
-  trunk,
-  reviewedSha,
-  headSha,
-  docs,
+  repo: string,
+  trunk: string,
+  reviewedSha: string,
+  headSha: string,
+  docs: string | null | undefined,
   overlap = false,
-  lists = ciListPaths(),
-  skipped = driftSkipped(),
-) {
-  const run = (args, input) =>
+  lists: string[] = ciListPaths(),
+  skipped: string[] = driftSkipped(),
+): CarryReport {
+  const run = (args: string[], input?: string): string =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
       input,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 1 << 28,
     });
-  const git = (...args) => run(args).trim();
-  const ok = (...args) => {
+  const git = (...args: string[]): string => run(args).trim();
+  const ok = (...args: string[]): boolean => {
     try {
       run(args);
       return true;
@@ -634,13 +747,13 @@ function carryCheck(
   const counts = {
     merges: 0,
     docs: 0,
-    lists: /** @type {string[]} */ ([]),
+    lists: [] as string[],
     map: false,
     pairs: false,
     context: false,
   };
   // Set once both commits are known and the head builds on the reviewed one.
-  let sameCode = () => false;
+  let sameCode = (): boolean => false;
   // Whether the head's code is the reviewed code; git's error, when it couldn't compare,
   // goes into the refusal that then stands (RISA-3115).
   let carryError = "";
@@ -652,7 +765,7 @@ function carryCheck(
       return false;
     }
   };
-  const refuse = (why) => ({
+  const refuse = (why: string | null): CarryReport => ({
     why:
       why && carries()
         ? null
@@ -663,10 +776,10 @@ function carryCheck(
     lists: [...new Set(counts.lists)],
   });
   const listSet = new Set(lists);
-  const blob = (rev, file) =>
+  const blob = (rev: string, file: string): string =>
     ok("cat-file", "-e", `${rev}:${file}`) ? git("rev-parse", `${rev}:${file}`) : "";
   /** FILE at SHA is a CI list in a copy the trunk had since their merge base. */
-  const taken = (sha, file) => {
+  const taken = (sha: string, file: string): boolean => {
     if (!listSet.has(file)) return false;
     const mine = blob(sha, file);
     const base = git("merge-base", sha, trunk);
@@ -674,33 +787,34 @@ function carryCheck(
     return git("rev-list", `${base}..${trunk}`, "--", file)
       .split("\n")
       .filter(Boolean)
-      .some((c) => blob(c, file) === mine);
+      .some((c: string) => blob(c, file) === mine);
   };
   /** CONTEXT_PAIRS differs between the two commits, and only in its counts. */
-  const countsOnly = (from, to) => {
+  const countsOnly = (from: string, to: string): boolean => {
     if (blob(from, CONTEXT_PAIRS) === blob(to, CONTEXT_PAIRS)) return false;
     const [was, now] = [from, to].map((rev) =>
       blob(rev, CONTEXT_PAIRS) ? pairsShape(git("show", `${rev}:${CONTEXT_PAIRS}`)) : null,
     );
     return was !== null && was === now;
   };
-  const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
+  const some = (files: string[]): string =>
+    `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
     const rule = docs ? new RegExp(docs) : null;
     const mapped = mapOn(repo, trunk);
-    const code = (file) => !rule?.test(file) || (file === CONTEXT_MAP && !mapped);
-    const free = new Set(mapped && rule?.test(CONTEXT_MAP) ? [CONTEXT_MAP] : []);
-    const noteMap = (files) => {
+    const code = (file: string): boolean => !rule?.test(file) || (file === CONTEXT_MAP && !mapped);
+    const free = new Set<string>(mapped && rule?.test(CONTEXT_MAP) ? [CONTEXT_MAP] : []);
+    const noteMap = (files: string[]) => {
       if (free.size && files.includes(CONTEXT_MAP)) counts.map = true;
     };
     // A file of the PR's own diff at TIP that is code: not docs, nor a CI list taken from the trunk.
-    const ownCode = (tip) => (file) => code(file) && !taken(tip, file);
+    const ownCode = (tip: string) => (file: string) => code(file) && !taken(tip, file);
     for (const rev of [reviewedSha, headSha, trunk])
       if (!ok("cat-file", "-e", `${rev}^{commit}`))
         return refuse(`${rev === trunk ? rev : short(rev)} isn't in this checkout`);
     if (!ok("merge-base", "--is-ancestor", reviewedSha, headSha))
       return refuse(`the head doesn't build on ${short(reviewedSha)}`);
-    const names = (from, to) =>
+    const names = (from: string, to: string): string[] =>
       run(["diff", "--name-only", "--no-renames", "-z", from, to]).split("\0").filter(Boolean);
 
     // Last of all, a head whose code is the reviewed code carries: only docs and files sync's
@@ -711,7 +825,7 @@ function carryCheck(
       if (reviewedSha === headSha) return false;
       const skip = new Set(skipped);
       const changed = names(reviewedSha, headSha);
-      const reviewed = (file) =>
+      const reviewed = (file: string) =>
         !code(file) || (skip.has(file) && (!listSet.has(file) || taken(headSha, file)));
       if (!changed.every(reviewed)) return false;
       // The trunk side merged in since the review must hold no code either, as sync's drift
@@ -736,11 +850,11 @@ function carryCheck(
     const since = git("rev-list", "--parents", `${reviewedSha}..${headSha}`, "--not", trunk)
       .split("\n")
       .filter(Boolean)
-      .map((line) => line.split(" "));
+      .map((line: string) => line.split(" ") as string[]);
     if (!since.length) return refuse("no commits of the branch's own since the review");
-    for (const [sha, ...parents] of since) {
+    for (const [sha = "", ...parents] of since) {
       if ((rule || listSet.size) && parents.length === 1) {
-        const changed = names(parents[0], sha);
+        const changed = names(parents[0] as string, sha as string);
         const other = changed.filter(code).filter((file) => !taken(sha, file));
         if (other.length)
           return refuse(
@@ -751,13 +865,14 @@ function carryCheck(
         counts.docs++;
         continue;
       }
-      if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
+      const [first = "", second = ""] = parents;
+      if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", second, trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
-      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free, code, countsOnly))
+      if (!plainMerge(git, run, sha, first, second, listSet, free, code, countsOnly))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
-      const took = names(parents[0], sha);
+      const took = names(first, sha);
       counts.lists.push(...took.filter((file) => listSet.has(file)));
       noteMap(took);
       counts.merges++;
@@ -786,18 +901,18 @@ function carryCheck(
         ? ["--", ...[...aside].map((f) => `:(exclude,literal)${f}`)]
         : [];
     // --verbatim: a +/- line changed only in whitespace is a changed line (RISA-2626).
-    const patchId = (base, tip, ...opts) =>
+    const patchId = (base: string, tip: string, ...opts: string[]): string =>
       run(
         ["patch-id", "--verbatim"],
         run(["diff", "--no-ext-diff", "--no-color", ...opts, base, tip, ...paths]),
-      ).split(" ")[0];
+      ).split(" ")[0] ?? "";
     const idWas = left.length ? patchId(baseWas, reviewedSha) : "";
     if (left.length && !idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
     if (left.length && idWas !== patchId(baseNow, headSha)) {
       // A clean sync merge may only shift the hunks' context (a line the trunk added
       // beside a reviewed one): rule 1 held, so the branch's own +/- lines decide,
       // compared with no context (RISA-2947, a2086). Any changed +/- line still refuses.
-      const bare = (base, tip) => patchId(base, tip, "-U0");
+      const bare = (base: string, tip: string) => patchId(base, tip, "-U0");
       if (!counts.merges || bare(baseWas, reviewedSha) !== bare(baseNow, headSha))
         return refuse(`the PR's diff against ${trunk} changed`);
       counts.context = true;
@@ -823,8 +938,8 @@ function carryCheck(
  * every file changed between them (both sides of a rename) matches docs, the
  * caller's file rule (a RegExp source; land.sh passes lib.sh's docs_re).
  */
-export function docsRefusal(repo, docs, reviewedSha, headSha) {
-  const git = (...args) =>
+export function docsRefusal(repo: string, docs: string, reviewedSha: string, headSha: string): string | null {
+  const git = (...args: string[]): string =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -840,7 +955,7 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
     }
     const other = git("diff", "--name-only", "--no-renames", "-z", reviewedSha, headSha)
       .split("\0")
-      .filter((file) => file && !rule.test(file));
+      .filter((file: string) => file && !rule.test(file));
     if (other.length)
       return `${other[0]}${other.length > 1 ? ` and ${other.length - 1} more` : ""} changed since, not only docs`;
     return null;
@@ -865,7 +980,10 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  * carrying, notCarried is the latest review's refusal. Without repo and trunk
  * this is verdict().
  */
-export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
+export function carried(
+  json: unknown,
+  { repo, trunk, docs: docsOnly }: { repo?: string; trunk?: string; docs?: string } = {},
+): Verdict {
   const v = verdict(json);
   if (!repo || !trunk || !["stale", "waiting", "out-of-credits", "no-environment"].includes(v.state))
     return v;
@@ -875,12 +993,13 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   if (openFindings(pullRequestOf(json)).length) return v;
   const unread = unreadPages(pullRequestOf(json));
   if (unread) return { ...v, notCarried: `the review is too long to read whole (${unread})` };
-  const attempt = (from) => {
-    const seen = carryCheck(repo, trunk, from, v.headSha, docs);
-    let why = seen.why;
+  const head = v.headSha as string;
+  const attempt = (from: string) => {
+    const seen = carryCheck(repo, trunk, from, head, docs);
+    let why: string | null = seen.why;
     let over = !seen.docs ? "merges" : seen.merges ? "mixed" : "docs";
     if (why && docs) {
-      const docsWhy = docsRefusal(repo, docs, from, v.headSha);
+      const docsWhy = docsRefusal(repo, docs, from, head);
       if (docsWhy) why = `${why}; ${docsWhy}`;
       else [why, over] = [null, "docs"];
     }
@@ -899,7 +1018,7 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   }
   const { seen, why, over } = got;
   if (why) return { ...v, notCarried: why };
-  const clean = { ...v, state: "clean", findings: [], carriedFrom: got.from, carriedOver: over };
+  const clean: Verdict = { ...v, state: "clean", findings: [], carriedFrom: got.from, carriedOver: over };
   // The CI lists the carry took from the trunk, named in the line (RISA-2686).
   if (!why && seen.lists.length && !seen.why) clean.carriedLists = seen.lists;
   // The context map the carry took, named too (RISA-2711).
@@ -911,7 +1030,7 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
 }
 
 /** One line, for reports: "codex: clean on abc1234". */
-export function verdictLine(v) {
+export function verdictLine(v: Verdict): string {
   switch (v.state) {
     case "clean":
       if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
@@ -946,7 +1065,7 @@ export function verdictLine(v) {
 }
 
 /** The line, then one line per finding (priority, file:line, title, thread). */
-export function verdictText(v) {
+export function verdictText(v: Verdict): string {
   const lines = [verdictLine(v)];
   for (const f of v.findings) {
     lines.push(
@@ -959,8 +1078,9 @@ export function verdictText(v) {
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith("--"));
-  const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const file = args.find((a: string) => !a.startsWith("--"));
+  const option = (name: string) =>
+    args.find((a: string) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const v = carried(JSON.parse(readFileSync(file ?? 0, "utf8")), {
     repo: option("repo"),
     trunk: option("trunk"),

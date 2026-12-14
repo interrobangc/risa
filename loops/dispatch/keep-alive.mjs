@@ -13,7 +13,7 @@
 // starting it: its start claim, which dispatch.mjs reads as live, RISA-1961), a record `rotating` within
 // ROTATING_GRACE_MS, or a claude process with `--remote-control <kind>` (a
 // session opened by hand that has no record, or lost it to a newer one; for
-// backlog also a captain's name, captain.mjs, the main session's display name). An
+// backlog also a captain's name, captain.ts, the main session's display name). An
 // unreadable process list counts as live: two sessions under one Remote Control
 // name would fight over the main checkout.
 //
@@ -32,9 +32,9 @@
 // machine has one, whatever the other repos in the machine config (the on-demand
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
-import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.mjs";
+import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { runs } from "../sessions/sessions.mjs";
+import { runs } from "../sessions/sessions.ts";
 import { CLAUDE } from "../config/host.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
@@ -46,7 +46,7 @@ import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 export const MACHINE_TAG = "[A-Z]{2}-";
 
 /**
- * The persona a display name leads with (`Adm Ross · `, session-names.mjs, RISA-1039): the
+ * The persona a display name leads with (`Adm Ross · `, session-names.ts, RISA-1039): the
  * matchers skip it to the session's own name. The old order put it after the project.
  */
 export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
@@ -115,7 +115,7 @@ const asTime = (/** @type {number | string | null | undefined} */ t) =>
  * Whether a ps command line is a claude process under exactly this Remote
  * Control name (`backlog`, not `backlog-x` or `backlog - x`). A prompt that only
  * quotes the flag in backticks doesn't match. A name qualified with its project
- * (`Adm Morrow · backlog (risa)`, session-names.mjs) counts only for PROJECT, the
+ * (`Adm Morrow · backlog (risa)`, session-names.ts) counts only for PROJECT, the
  * config's `name` session.sh qualifies it with (RISA-1230); one with no suffix, or
  * no PROJECT given, matches as before.
  */

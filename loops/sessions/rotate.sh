@@ -44,7 +44,7 @@
 # close says the replan is dropped. A failed rm leaves the session running.
 #
 # Every run, once it knows the topic (with --self, the session), appends one
-# rotate event to the run log (landing/run-log.mjs): topic, name, outcome (opened, once
+# rotate event to the run log (landing/run-log.ts): topic, name, outcome (opened, once
 # the hand-off is confirmed: the opener's tab or printed command, and with --self
 # the hand-off seen to start; failed, with its line, when the opener fails or
 # --self's wait sees no start (RISA-1168); closed; replan; refused, with its
@@ -71,7 +71,7 @@
 # --self rotates the calling session, found by its ancestor claude pid among the
 # live records. A backlog session reopens fresh in the main checkout under the
 # same name, model and Remote Control (the main one, backlog, under a new
-# captain's name: captain.mjs); --brief puts the file at the top of the
+# captain's name: captain.ts); --brief puts the file at the top of the
 # new prompt (a file it can't use is refused before anything ends, and the file
 # is deleted once read). --brief-path prints where to write one. A backlog-<name>
 # whose record has role researcher reopens the same way, as a researcher (rotate-into.sh
@@ -93,7 +93,7 @@
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
 # headless (sessions/slice-session.ts live), and its own by the hooks' rule for an empty
-# pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
+# pid (heartbeat.ts sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
 # Its rotate-into.sh runs detached, with no tab (no one watches a headless
 # slice's), and it reopens through sessions/slice-session.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
@@ -103,7 +103,7 @@ bin=$(cd "$(dirname "$0")/.." && pwd)
 source "$bin/commands/stack-lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-# rotate_log OUTCOME [LINE] → the run's one rotate event (landing/run-log.mjs), once the topic or the
+# rotate_log OUTCOME [LINE] → the run's one rotate event (landing/run-log.ts), once the topic or the
 # session is known (log_name set); never fails.
 log_name="" log_topic=""
 rotate_log() {
@@ -121,21 +121,21 @@ refuse() {
 }
 
 # shown NAME KIND REMOTE → the name the fresh session NAME will wear on Remote Control, as
-# session.sh qualifies it (session-names.mjs display; REMOTE as rotate-into.sh passes it), quoted
+# session.sh qualifies it (session-names.ts display; REMOTE as rotate-into.sh passes it), quoted
 # for a line: ` as "<name>" on Remote Control`; "" when it can't be worked out, and the lines keep
 # their old wording: the rotation never fails over it (RISA-1131). The old session, still running,
 # never steps the fresh one's persona off its hash: the draw skips the record of NAME itself
-# (captain.mjs machineHeld), so this names the hash's one (or the one that record keeps), as
+# (captain.ts machineHeld), so this names the hash's one (or the one that record keeps), as
 # session.sh's draw will; the draw itself is session.sh's, unchanged.
 shown() {
   local d
-  d=$(node "$bin/sessions/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  d=$(node "$bin/sessions/session-names.ts" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
   [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
 }
 # record_remote NAME → the Remote Control name NAME's record keeps, or "".
 record_remote() {
   node -e 'try { const r = JSON.parse(process.argv[1]); if (typeof r.remote === "string") process.stdout.write(r.remote) } catch {}' \
-    "$(node "$bin/sessions/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
+    "$(node "$bin/sessions/sessions.ts" get "$1" 2>/dev/null || true)" 2>/dev/null || true
 }
 
 # detach LINE LOG → LINE run by bash in its own process session (a stop of this session's
@@ -270,18 +270,18 @@ open_tab() {
   rotate_log opened
 }
 
-# slice_caller <topic>/<n> → the calling session as `sessions.mjs caller` prints it
+# slice_caller <topic>/<n> → the calling session as `sessions.ts caller` prints it
 # ("<name>\tslice\t<pid>\t<topic>"), when it is that branch's headless slice: RISA_SESSION_NAME
 # is slice-<topic>-<n>, its record live and headless, and the session its own by the hooks'
-# rule (heartbeat.mjs sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
+# rule (heartbeat.ts sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
 slice_caller() {
   local t=${1%/*} n=${1##*/}
   [[ -n $t && $n =~ ^[0-9]+$ && ${RISA_SESSION_NAME:-} == "slice-$t-$n" ]] || return 1
   (cd "$main" && node "$bin/sessions/slice-session.ts" live "$t" "$n") >/dev/null 2>&1 || return 1
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
-    const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.mjs`);
-    const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.mjs`);
+    const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.ts`);
+    const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.ts`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
     if (!pid || record?.kind !== "slice") process.exit(1);
@@ -314,7 +314,7 @@ if [[ -n $self ]]; then
     caller=$(slice_caller "${branch#"$slice_prefix"}") ||
       die "rotate --self: refused on a slice branch: this shell carries its orchestrator's session (hand off to your orchestrator)"
   else
-    caller=$(node "$bin/sessions/sessions.mjs" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
+    caller=$(node "$bin/sessions/sessions.ts" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
   fi
   IFS=$'\t' read -r self_name self_kind self_pid self_topic <<<"$caller"
   log_name=$self_name
@@ -341,7 +341,7 @@ if [[ -n $self ]]; then
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a backlog session"
       # The record's role (session-roles, RISA-2082): a task is one short known run and never
       # rotates; a researcher reopens as a backlog session does, rotate-into carrying its role.
-      self_role=$(node "$bin/sessions/sessions.mjs" get "$self_name" role 2>/dev/null) || self_role=""
+      self_role=$(node "$bin/sessions/sessions.ts" get "$self_name" role 2>/dev/null) || self_role=""
       [[ $self_role != task ]] ||
         refuse "rotate --self: $self_name is a task session, which never rotates (one short known run, like a hotfix): finish the step in flight, tell the coordinator what is left (with none live, $prd_cmd ask --report), and end with $prd_cmd bye; nothing was ended"
       if [[ -n $brief_path ]]; then
@@ -358,8 +358,8 @@ if [[ -n $self ]]; then
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       title=""
       if [[ $self_name == backlog ]]; then
-        # The main backlog session's next one is a new captain (captain.mjs): its Remote Control name and tab title.
-        title=$(node "$bin/sessions/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
+        # The main backlog session's next one is a new captain (captain.ts): its Remote Control name and tab title.
+        title=$(node "$bin/sessions/captain.ts" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
       # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.
@@ -406,7 +406,7 @@ if [[ -n $self ]]; then
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" plan "${remote:-$self_name}")
       # A run-through planner asks no one: with no tab it may start headless (tab_hung).
-      [[ $(node "$bin/sessions/sessions.mjs" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
+      [[ $(node "$bin/sessions/sessions.ts" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a new planner of $self_topic opens$as (a fresh session, not a resume)."
       handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
@@ -519,7 +519,7 @@ fi
 # The record's live pid; the ancestor only from the topic's own worktree.
 if [[ -n $f_pid ]]; then
   pid=$f_pid how="its record"
-elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions/sessions.mjs" self 2>/dev/null); then
+elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions/sessions.ts" self 2>/dev/null); then
   pid=${found%% *} how="the calling shell's ancestor claude"
 elif [[ $here_topic == "$topic" ]]; then
   refuse "rotate: no session to end: no live record $name, and this shell isn't under a claude process"
@@ -531,14 +531,14 @@ fi
 # a fresh session would hold the lane idle. Its rm (from the main checkout, so no shell is left in
 # a removed directory) leaves the row standing, not done; then the session ends here.
 # Only after a landing: not mid-wave, and nothing but docs past the branch's last landing in the
-# trunk (landing/landed.mjs's tail, as commands/rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
+# trunk (landing/landed.ts's tail, as commands/rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
-    read -r tail_kind _ < <(node "$bin/landing/landed.mjs" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+    read -r tail_kind _ < <(node "$bin/landing/landed.ts" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in empty | plan | docs) landed=1 ;; esac
   fi
 fi

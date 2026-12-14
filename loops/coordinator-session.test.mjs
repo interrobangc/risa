@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions/sessions.mjs";
+import { writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -31,12 +31,12 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config/config.ts",
-  "loops/sessions/sessions.mjs",
+  "loops/sessions/sessions.ts",
   "loops/config/host.ts",
   "loops/shared/is-main.mjs",
-  "loops/sessions/captain.mjs",
+  "loops/sessions/captain.ts",
   "loops/prompts/flavor-line.ts",
-  "loops/sessions/session-names.mjs",
+  "loops/sessions/session-names.ts",
   "loops/config/machine.ts",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
@@ -115,7 +115,7 @@ describe("session.sh coordinator", () => {
     expect(r.status).toBe(0);
     expect(rec("coordinator")).toMatchObject({ kind: "coordinator", model: "opus" });
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.ts"));
     expect(seen.RISA_SESSION_NAME).toBe("coordinator");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });

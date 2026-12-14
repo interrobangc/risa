@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { machineBusy } from "./machine-busy.mjs";
+import { machineBusy } from "./machine-busy.ts";
 import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

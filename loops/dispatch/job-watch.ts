@@ -327,16 +327,16 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
 };
 
 /**
- * Whether the main backlog session is live in MAIN's records (coordinator-live.mjs
- * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.mjs: a copy of
+ * Whether the main backlog session is live in MAIN's records (coordinator-live.ts
+ * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.ts: a copy of
  * the job modules without it has none, so the wake goes to the project mailbox.
  */
 const backlogLive = (main: string) => {
   try {
-    const mod: typeof import("../sessions/coordinator-live.mjs") = require("../sessions/coordinator-live.mjs");
+    const mod: typeof import("../sessions/coordinator-live.ts") = require("../sessions/coordinator-live.ts");
     return mod.backlogLiveIn(join(main, ".loops", ".sessions"));
   } catch (e) {
-    // fallback: a copy of the job modules without coordinator-live.mjs has no backlog session
+    // fallback: a copy of the job modules without coordinator-live.ts has no backlog session
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
       console.error(
         `job-watch.ts: couldn't tell whether the backlog session is live: ${e instanceof Error ? e.message : String(e)}`,

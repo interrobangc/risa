@@ -6,7 +6,7 @@
 //   - finishDecision(facts): what to do with one topic:
 //       running  not landed, a standing topic (it never finishes), or landed with
 //                work left (RISA-1248): a slice its plan still has to run
-//                (landed.mjs planLeft) or an item not landed (itemsLeftOf), as
+//                (landed.ts planLeft) or an item not landed (itemsLeftOf), as
 //                commands/rm.sh's done check reads them; the why names it, and the
 //                dispatcher reopens the topic rather than finishing it. With no
 //                slice left, an in-progress item isn't left (RISA-1293): rm's
@@ -36,10 +36,10 @@
 //     with land-idle.ts: the running call in any record, else the minutes since the
 //     last event; idle when no call runs and that event is at least the window old.
 //   - landedWithCode(repo, topics, trunk): the topics whose last landing is in
-//     the trunk and with code past it (landed.mjs's tailOf `code`): { [topic]:
+//     the trunk and with code past it (landed.ts's tailOf `code`): { [topic]:
 //     { sha } }. The caller leaves standing topics out, as for landedTopics.
 //   - gatherFinish(topic, opts): the facts, from git, the registry, the session
-//     records, the process table (sessions.mjs liveIn), the heartbeat folder and
+//     records, the process table (sessions.ts liveIn), the heartbeat folder and
 //     the landing journals.
 //
 // CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
@@ -67,8 +67,8 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "../config/config.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { listRecords } from "./land-journal.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { listRecords } from "./land-journal.ts";
 import {
   blockedOf,
   doneFlags,
@@ -82,8 +82,8 @@ import {
   tailOf,
   trunkFactsAt,
   workItemsLeft,
-} from "./landed.mjs";
-import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.mjs";
+} from "./landed.ts";
+import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -104,7 +104,7 @@ export type FinishFacts = {
   landed: boolean;
   /** the landing merge */
   sha?: string | null;
-  /** landed.mjs's tail kind */
+  /** landed.ts's tail kind */
   tail?: string | null;
   tailCommits?: number;
   branch?: string | null;

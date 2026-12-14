@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch/dispatch-pick.mjs";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, parkedPhrase, workItemsLeft } from "./landing/landed.mjs";
+import { blockedOf, inProgressOf, itemsLeft, parkedPhrase, workItemsLeft } from "./landing/landed.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
@@ -72,9 +72,9 @@ describe("workItemsLeft with blocked items", () => {
   });
 });
 
-describe("landing/landed.mjs work-left", () => {
+describe("landing/landed.ts work-left", () => {
   const cli = (/** @type {string} */ mode, /** @type {object[]} */ items) =>
-    runGroup(process.execPath, [join(import.meta.dirname, "landing", "landed.mjs"), mode], {
+    runGroup(process.execPath, [join(import.meta.dirname, "landing", "landed.ts"), mode], {
       input: JSON.stringify(items),
       encoding: "utf8",
     });

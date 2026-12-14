@@ -5,7 +5,7 @@
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date). Nothing sync runs is a stub: the bash library and the
 // unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
-// changelog rebuild (landing/sync-changelog.mjs), what dev brought (landing/dev-brought.ts) and the types relink
+// changelog rebuild (landing/sync-changelog.ts), what dev brought (landing/dev-brought.ts) and the types relink
 // (types-link.ts) run as they are; only the notice board is silenced. Each case checks what it
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
@@ -80,7 +80,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/config/config.ts",
       "loops/config/host.ts",
       "loops/landing/dev-brought.ts",
-      "loops/landing/sync-changelog.mjs",
+      "loops/landing/sync-changelog.ts",
       "loops/config/types-link.ts",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],

@@ -12,7 +12,7 @@ import { applyResult, newWave } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { doJob, stepWave } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
-import { appendEvent } from "../landing/run-log.mjs";
+import { appendEvent } from "../landing/run-log.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", "..")).join(" ");
