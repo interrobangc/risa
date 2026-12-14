@@ -11,7 +11,7 @@ import {
   signalRun,
   summarize,
 } from "./check-times.ts";
-import { runGroup, runShort, testTempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runShort, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
   [start, "wt", branch, mode, "why", secs, "10.0", "12.0", exit, run, all].join("\t");
@@ -294,27 +294,72 @@ describe("check signals", () => {
     expect(judged([first, again, after].join("\n"), id)).toEqual(["flake:loops/b.test.mjs"]);
   });
 
-  it("reports nothing for an identity matching no line, and exits 0", () => {
+  it("reports nothing for an identity matching no line", () => {
     const log = full("2026-11-25T10:00:00Z", "garden-2", { exit: 124, breach: "budget", verdict: "" });
     expect(judged(log, { start: "2026-11-25T09:00:00Z", checkout: "garden-2" })).toBeNull();
     expect(judged(log, { start: "2026-11-25T10:00:00Z", checkout: "garden-9" })).toBeNull();
-    const dir = testTempDir("check-times-signals");
-    const file = join(dir, "check-times.log");
-    writeFileSync(file, `${log}\n`);
-    const script = fileURLToPath(new URL("./check-times.ts", import.meta.url));
-    const r = runShort(
-      process.execPath,
-      [script, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],
-      { encoding: "utf8", env: { ...process.env, RISA_SIGNAL: "off" } },
-    );
-    expect(r.status).toBe(0);
-    expect(`${r.stdout}${r.stderr}`).toBe("");
   });
 });
 
-describe("a failed full check's record (RISA-2173)", () => {
-  it("lists the files its Vitest runs name as failing, and the load at start and end", () => {
-    const dir = testTempDir("check-times-full");
+// The two cases that start scripts, side by side (RISA-3869).
+describe.concurrent("the scripts", () => {
+  /**
+   * CMD with ARGS in a process group of its own, killed at its end or the case's.
+   * @param {{ onTestFinished: (fn: () => void) => void }} context
+   * @param {string} cmd @param {string[]} args @param {{ cwd?: string, env: NodeJS.ProcessEnv }} opts
+   * @returns {Promise<{ status: number | null, output: string }>}
+   */
+  const script = ({ onTestFinished }, cmd, args, opts) =>
+    new Promise((resolve, reject) => {
+      const child = spawnGroup(cmd, args, {
+        ...opts,
+        stdio: ["ignore", "pipe", "pipe"],
+        limit: 60,
+        onFinished: onTestFinished,
+      });
+      let output = "";
+      child.stdout?.on("data", (d) => (output += d));
+      child.stderr?.on("data", (d) => (output += d));
+      child.on("error", reject);
+      child.on("close", (status) => resolve({ status, output }));
+    });
+  const tempFor = (/** @type {{ onTestFinished: (fn: () => void) => void }} */ context) => {
+    const dir = tempDir("check-times-");
+    context.onTestFinished(() => removeTemp(dir));
+    return dir;
+  };
+
+  it("signals says nothing for an identity matching no line, and exits 0", async (context) => {
+    // A budget stop: a signal, were it the run asked for.
+    const run = [
+      "2026-11-25T10:00:00Z",
+      "garden-2",
+      "slice/garden/2",
+      "quick",
+      "why",
+      100,
+      "1.0",
+      "1.0",
+      124,
+    ];
+    const log = run.concat(["", "", "0", "", "", "", "budget", "", ""]).join("\t");
+    expect(
+      signalRun(parseLog(log).runs, { start: "2026-11-25T10:00:00Z", checkout: "garden-2" }),
+    ).not.toBeNull();
+    const file = join(tempFor(context), "check-times.log");
+    writeFileSync(file, `${log}\n`);
+    const signals = fileURLToPath(new URL("./check-times.ts", import.meta.url));
+    const r = await script(
+      context,
+      process.execPath,
+      [signals, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],
+      { env: { ...process.env, RISA_SIGNAL: "off" } },
+    );
+    expect(r).toEqual({ status: 0, output: "" });
+  });
+
+  it("a failed full check's record lists the files its Vitest runs name as failing, and the load at start and end (RISA-2173)", async (context) => {
+    const dir = tempFor(context);
     expect(runShort("git", ["init", "-q", "-b", "prd/alpha", dir]).status).toBe(0);
     const log = join(dir, "check-times.log");
     const load = join(dir, "load");
@@ -326,21 +371,24 @@ describe("a failed full check's record (RISA-2173)", () => {
       " FAIL  |unit| loops/a.test.mjs > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
         " FAIL  |tooling| loops/b.test.mjs > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
     );
-    const script = fileURLToPath(new URL("./check-run.sh", import.meta.url));
-    const r = runGroup("bash", [script, "full", "wave", "--", "sh", "-c", `cat "${printed}"; exit 1`], {
-      cwd: dir,
-      encoding: "utf8",
-      limit: 60,
-      env: {
-        ...process.env,
-        RISA_CHECK_LOG: log,
-        RISA_LOAD_FILE: load,
-        RISA_LOAD_GATE: "off",
-        RISA_CHECK_POLL: "0.02",
-        RISA_CHECK_BUDGET_LOAD: "1",
-        RISA_SIGNAL: "off",
+    const checkRun = fileURLToPath(new URL("./check-run.sh", import.meta.url));
+    const r = await script(
+      context,
+      "bash",
+      [checkRun, "full", "wave", "--", "sh", "-c", `cat "${printed}"; exit 1`],
+      {
+        cwd: dir,
+        env: {
+          ...process.env,
+          RISA_CHECK_LOG: log,
+          RISA_LOAD_FILE: load,
+          RISA_LOAD_GATE: "off",
+          RISA_CHECK_POLL: "0.02",
+          RISA_CHECK_BUDGET_LOAD: "1",
+          RISA_SIGNAL: "off",
+        },
       },
-    });
+    );
     expect(r.status).toBe(1);
     const run = parseLog(readFileSync(log, "utf8")).runs.at(-1);
     expect(run).toMatchObject({
