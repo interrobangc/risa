@@ -37,7 +37,7 @@ import {
   markDone,
   MessageError,
   sessionMailbox,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "../config/account.ts";
 import { processOf } from "./sessions.ts";

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.mjs";
-import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { createMessage, listMessages, sessionMailbox } from "./messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

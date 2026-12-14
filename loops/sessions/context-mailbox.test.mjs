@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { publicKeyOf, signEnvelope } from "../asks/envelope.mjs";
+import { publicKeyOf, signEnvelope } from "../asks/envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import {
   ASK_AGAIN_MS,
@@ -22,7 +22,7 @@ import {
   readNote,
   sessionMailbox,
   writeNote,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";

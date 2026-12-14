@@ -1,4 +1,4 @@
-// The notice board: the store (notices.mjs) against throwaway directories, and
+// The notice board: the store (notices.ts) against throwaway directories, and
 // `pnpm prd notice | notices` plus the lines gated commands print, through
 // the front door in a throwaway main checkout (scripts copied in, a worktree in its
 // .loops). Nothing reads or writes the real .loops.
@@ -26,7 +26,7 @@ import {
   sessionGateLines,
   statusPart,
   withdrawNotice,
-} from "./notices.mjs";
+} from "./notices.ts";
 import { toolCmd } from "../config/config.ts";
 import "../test-support/config-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";

@@ -1,4 +1,4 @@
-// The mailbox module in a moved checkout (messages.mjs, direct-messaging-3 slice 3): folders
+// The mailbox module in a moved checkout (messages.ts, direct-messaging-3 slice 3): folders
 // whose project mailbox holds `.on-hub`, on one freshHub reached through hubCall's child
 // (RISA_HUB_URL), and the readers on a timer that go by the note. Each test has a checkout, a
 // project on the hub and a hub state folder (HOME) of its own. Each hub call is a child
@@ -23,7 +23,7 @@ import {
   readNote,
   sessionMailbox,
   writeNote,
-} from "./messages.mjs";
+} from "./messages.ts";
 import { readUnreadMail } from "../sessions/watch.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";

@@ -33,10 +33,10 @@
 // and the tender's own state (.loops/.tender.json: { marks: { <key>: { mark, at } },
 // restarts: [<ISO>…] }), whether a coordinator is live (the same records), the project's
 // name as `message` takes it (the config's store name, as report.ts reportTarget finds it),
-// the report messages left to the tender (the project's own mailbox, messages.mjs
+// the report messages left to the tender (the project's own mailbox, messages.ts
 // ownMailbox: each undone message leftToTender holds with a coordinator live, under
 // REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past
-// UNDONE_MIN minutes with a coordinator live (messages.mjs staleUndone, RISA_UNDONE_MIN;
+// UNDONE_MIN minutes with a coordinator live (messages.ts staleUndone, RISA_UNDONE_MIN;
 // not one leftToTender holds) and the inbox lines an ingest would still file
 // (sessions/tend-inbox.ts inboxPending). It reads the dispatcher's files and never writes them.
 //
@@ -106,7 +106,7 @@ import {
   ownMailbox,
   staleUndone,
   undoneMinOf,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";

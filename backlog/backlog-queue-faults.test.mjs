@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listMessages } from "../loops/asks/messages.mjs";
+import { listMessages } from "../loops/asks/messages.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { put, refused, unfiled } from "./backlog-queue.mjs";
 import {

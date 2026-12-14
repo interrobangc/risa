@@ -149,7 +149,7 @@ import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.mjs";
 import { storeNameOf } from "../loops/fleet/peers.mjs";
-import { MessageError } from "../loops/asks/messages.mjs";
+import { MessageError } from "../loops/asks/messages.ts";
 import {
   binLink,
   compareVersions,

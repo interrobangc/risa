@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { createMessage, listMessages, sessionMailbox } from "./messages.ts";
 import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.mjs";
 import { PICKUP_SEC } from "./message-pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -203,7 +203,7 @@ describe("messages --wait", () => {
 });
 
 // The caller's mailbox (message.mjs readerOf) and a watch's once-per-session rule
-// (messages.mjs isShownTo, markShown): a session record in a temp records folder names
+// (messages.ts isShownTo, markShown): a session record in a temp records folder names
 // the session and its start, its process live.
 describe("the caller's mailbox", () => {
   /** setup's, as session NAME of KIND started now, its process live (its record written). */

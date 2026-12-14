@@ -42,7 +42,7 @@ import {
 import { machineName } from "../fleet/home.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.mjs";
-import { MessageError } from "./messages.mjs";
+import { MessageError } from "./messages.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { appendEvent } from "../landing/run-log.ts";
 import { StoreError } from "../../backlog/inbox-store.mjs";

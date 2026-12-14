@@ -13,8 +13,8 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { callerSession } from "./message.mjs";
-import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
+import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
@@ -204,8 +204,8 @@ describe("a headless slice's question and its orchestrator's reply", () => {
       `import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { createMessage, sessionMailbox } from ${url("./messages.mjs")};
-import { entries, outboxDir } from ${url("./outbox.mjs")};
+import { createMessage, sessionMailbox } from ${url("./messages.ts")};
+import { entries, outboxDir } from ${url("./outbox.ts")};
 fs.watch = (dir, notice) => {
   setTimeout(() => {
     const { NODE_OPTIONS, ...env } = { ...process.env, ...${JSON.stringify(ORCH)} };

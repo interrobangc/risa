@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
-import { createMessage, listMessages } from "../asks/messages.mjs";
+import { createMessage, listMessages } from "../asks/messages.ts";
 import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 

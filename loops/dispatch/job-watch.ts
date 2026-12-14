@@ -26,7 +26,7 @@
 // (dispatch/job-watch-conditions.ts; the poll's `--since` is the declarer's head, for `commit`). Roles: `backlog` (the project's mailbox, which the
 // coordinator reads while one is live, else the backlog session; a wait the main backlog
 // session declared, its record's owner `backlog`, wakes the backlog session's own folder
-// instead while that session is live: messages.mjs backlogMailbox, RISA-1761),
+// instead while that session is live: messages.ts backlogMailbox, RISA-1761),
 // `orchestrator:<topic>` (`prd-<topic>`), `planner:<topic>` (`plan-<topic>`).
 //
 // The record keeps `watch: { condition, tell, note, since, checkout }` (`since`: the
@@ -61,7 +61,7 @@ import {
   declare,
 } from "./job-watch-rules.mjs";
 import { deliverLocal } from "../asks/message.mjs";
-import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../asks/messages.mjs";
+import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../asks/messages.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 

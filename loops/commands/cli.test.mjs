@@ -8,7 +8,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

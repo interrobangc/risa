@@ -4,7 +4,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.ts";
 import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";

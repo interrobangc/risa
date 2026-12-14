@@ -4,12 +4,12 @@
 // dead. Each run is a child (runGroup) on a temp main checkout, mailbox and sessions
 // folder; the live coordinator is a sleeping child under a record that started with it.
 // With a live tender too (agent-roles-tender), the coordinator's hook leaves a fresh report
-// to it (messages.mjs leftToTender): not printed, stamped delivered or counted as waiting.
+// to it (messages.ts leftToTender): not printed, stamped delivered or counted as waiting.
 // The backlog session's own folder and the senders it owns: coordinator-mailbox-backlog.test.mjs.
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogMailbox, listMessages } from "./messages.mjs";
+import { backlogMailbox, listMessages } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
   CLI,
@@ -23,7 +23,7 @@ import {
   wait,
 } from "../test-support/mailbox-fixture.ts";
 
-const MESSAGES = new URL("./messages.mjs", import.meta.url).href;
+const MESSAGES = new URL("./messages.ts", import.meta.url).href;
 const STORE = new URL("../../backlog/inbox-store.mjs", import.meta.url).href;
 
 /** A mailbox of a fresh report and four plain messages: the hook takes three a call. */

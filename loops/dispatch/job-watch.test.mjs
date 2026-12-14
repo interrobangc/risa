@@ -22,7 +22,7 @@ import {
 } from "./job-watch.ts";
 import { ciMet } from "./job-watch-conditions.ts";
 import * as ciRuns from "../../ci/ci-runs.mjs";
-import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../asks/messages.mjs";
+import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../asks/messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";

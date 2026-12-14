@@ -922,7 +922,7 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.mjs");
   const { machineName } = await import("../fleet/home.mjs");
-  const { MAX_TEXT, ownMailbox } = await import("./messages.mjs");
+  const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
   const { deliverLocal } = await import("./message.mjs");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(
@@ -941,7 +941,7 @@ async function toCoordinator(dir: string, id: string) {
 /**
  * The hand-over message: opens "The tender: ", names the ask, its session and question,
  * its options, both ways out and when it reaches the user by itself (UNTIL); the question
- * is cut so the whole fits MAX (messages.mjs MAX_TEXT).
+ * is cut so the whole fits MAX (messages.ts MAX_TEXT).
  */
 function handOverText(a: any, until: string, max: number) {
   const text = (question: string) =>

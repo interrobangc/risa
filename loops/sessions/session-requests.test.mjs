@@ -19,8 +19,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { requestStep } from "../dispatch/steps.ts";
-import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.mjs";
-import { entries, outboxDir } from "../asks/outbox.mjs";
+import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.ts";
+import { entries, outboxDir } from "../asks/outbox.ts";
 import {
   KEEP_SETTLED_MS,
   LOCK_STALE_MS,
@@ -187,7 +187,7 @@ describe("the store", () => {
     const go = new Int32Array(new SharedArrayBuffer(4));
     const modules = {
       requests: new URL("./session-requests.ts", import.meta.url).href,
-      notices: new URL("../asks/notices.mjs", import.meta.url).href,
+      notices: new URL("../asks/notices.ts", import.meta.url).href,
     };
     const code = `
       const { parentPort, workerData } = require("node:worker_threads");

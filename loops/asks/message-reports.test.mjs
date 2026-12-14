@@ -1,19 +1,19 @@
 // A report is left to a live tender (agent-roles-tender slice 3): isReport and leftToTender
-// (messages.mjs), and `messages` / `messages --wait` / `messages --done` (message.mjs) over a
+// (messages.ts), and `messages` / `messages --wait` / `messages --done` (message.mjs) over a
 // temp main checkout, mailbox and sessions folder. The live coordinator and tender are
 // sleeping children under records that started with them (as coordinator-mailbox.test.mjs).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createMessage, isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.mjs";
+import { createMessage, isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.ts";
 import { reportMessage } from "./report.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
-const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
+const MESSAGES = pathToFileURL(join(HERE, "messages.ts")).href;
 const from = { project: "harbor", machine: "test-machine", session: null };
 const REPORT = reportMessage({
   kind: "fault",

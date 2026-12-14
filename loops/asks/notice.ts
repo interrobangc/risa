@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// notice | notices: the notice board's command line (the store is notices.mjs).
+// notice | notices: the notice board's command line (the store is notices.ts).
 //
 //   notice "<text>" [--for <minutes>] [--topic <t>]   post one; prints its id (60 minutes, 24 hours at most)
 //   notices [--json]                                 the live ones, oldest first
@@ -33,7 +33,7 @@ import {
   sessionGateLines,
   statusPart,
   withdrawNotice,
-} from "./notices.mjs";
+} from "./notices.ts";
 
 const fail = (msg: string, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);

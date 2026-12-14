@@ -14,7 +14,7 @@
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
 // A good claims list is saved there too (saveClaims); a degraded read returns this
 // machine's own claims from it (cachedOwnClaims). The folder is injectable (`dir`).
-// The messages' outbox (loops/asks/outbox.mjs) drains through viaHub too, its lines naming
+// The messages' outbox (loops/asks/outbox.ts) drains through viaHub too, its lines naming
 // `messages` (the `kind` option); the state file and its quiet period are shared. hubQuiet
 // reads that state for a best-effort call that must never write it (the store's wake-up).
 //
@@ -197,7 +197,7 @@ const quietState = (state: any, now: number) =>
 /**
  * Whether the shared hub state in DIR is in viaHub's quiet period (under QUIET_MS since the
  * last HubDown). Only reads: for a caller with its own time limit, which skips its call in
- * one and never records one (messages.mjs, a hook's call).
+ * one and never records one (messages.ts, a hook's call).
  */
 export const inQuietPeriod = ({ dir = cacheDir(), now = Date.now() }: { dir?: string; now?: number } = {}) =>
   quietState(readJson(join(dir, HUB_STATE)), now);

@@ -22,7 +22,7 @@ import {
   markShown,
   readNote,
   sessionMailbox,
-} from "./messages.mjs";
+} from "./messages.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

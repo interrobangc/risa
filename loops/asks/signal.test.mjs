@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { entries, outboxDir } from "./outbox.ts";
 import { readRunLog, reportHash } from "./report.ts";
 import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";

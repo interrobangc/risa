@@ -1,6 +1,6 @@
 // The message pickup: a machine moves a project's messages from the hub (fleet-state-2,
 // RISA-1329; direct-messaging-2: the hub is their only route, RISA-2397) into its local
-// mailboxes (messages.mjs). It reads the project's untaken rows (`messages.untaken`; the
+// mailboxes (messages.ts). It reads the project's untaken rows (`messages.untaken`; the
 // project's store name: its inbox file's stem), creates a mailbox file for each, then stamps
 // the ids it copied (`messages.taken`), so none is lost or delivered twice: a mailbox file
 // keeps its row's id (`storeId`), and a create with an id already there writes nothing (a
@@ -10,7 +10,7 @@
 //
 // The watcher (`watch`, this module's CLI) runs the pickup apart from the dispatcher's tick:
 // it holds one listening connection (loops/store/hub-db.ts listen on `messages`) and, as
-// hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.mjs) when a notification
+// hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.ts) when a notification
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
 // listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
 // each new listen, on a notification naming its store (`store.moved`, sent by any machine's
@@ -19,7 +19,7 @@
 // a timed fetch. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC.
 //
 // A session-addressed row (console-direct: `session` names a record other than `backlog`)
-// goes to that session's own mailbox (messages.mjs sessionMailbox), and only when this
+// goes to that session's own mailbox (messages.ts sessionMailbox), and only when this
 // machine's records hold that session live; otherwise it stays untaken for whichever machine
 // runs the session. The home drops one sent more than SESSION_KEEP_MS ago, with one line,
 // with no copy. A `backlog` row is always the home's, filed in the backlog session's own
@@ -29,7 +29,7 @@
 // none is dropped.
 //
 // Each row is checked first: an imported one (the cutover's copy
-// from git) is taken unsigned; any other must verify (loops/asks/envelope.mjs verifyEnvelope) under
+// from git) is taken unsigned; any other must verify (loops/asks/envelope.ts verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
 // sending (RISA-2435: a send queued before its key was published waits that long), is dropped
@@ -43,7 +43,7 @@
 //
 // Every row the hub's pickup drops (a bad check above, or entryStep's 24 h drop of a name no
 // machine took: both by `messages.drop`, with its reason) makes a drop notice to its sender
-// (messages.mjs dropNotice, direct-messaging slice 9): signed into the outbox (outbox.mjs
+// (messages.ts dropNotice, direct-messaging slice 9): signed into the outbox (outbox.ts
 // queueSigned) before its drop is made, so a failure between them loses no notice
 // (RISA-2474), then the outbox drained after the taken stamp. A repeat keeps the notice's id
 // (`<id>-dropped`), which the hub keeps once; a dropped notice only logs.
@@ -60,11 +60,11 @@
 // notices) is for a mailbox of the machine that sent it: that machine files it whether or not
 // its session is live or it is the home; any other leaves it, the home dropping it after 24 h.
 //
-// A moved checkout (direct-messaging-3; messages.mjs movedBox) has its mailboxes on the hub: the
+// A moved checkout (direct-messaging-3; messages.ts movedBox) has its mailboxes on the hub: the
 // rows to copy are filed there by one `mailbox.file`, which stamps them taken in the same
 // transaction, and no file is written. Before that it sweeps the open message files there (the
 // move's, mailbox-move.ts, or one an older process left) onto the hub (sweepFiles). After each pickup there the note is written from
-// `mailbox.summary` (messages.mjs writeNote; only here, so under the watcher's lock); with the
+// `mailbox.summary` (messages.ts writeNote; only here, so under the watcher's lock); with the
 // hub down the old note's boxes get a new time, as this pickup is what retries. Its outbox
 // drains with every pickup, the away watcher's and a pass's too, so what an outage queued waits
 // for no later send.
@@ -105,7 +105,7 @@ import {
 import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
-import { verifyEnvelope } from "./envelope.mjs";
+import { verifyEnvelope } from "./envelope.ts";
 import { homeOf, machineName } from "../fleet/home.mjs";
 import { connect as connectHub, withRetry } from "../store/hub-db.ts";
 import type { RetryOpts } from "../store/hub-db.ts";
@@ -131,8 +131,8 @@ import {
   unsentReads,
   writeMarker,
   writeNote,
-} from "./messages.mjs";
-import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
+} from "./messages.ts";
+import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 
 type Env = Record<string, string | undefined>;
@@ -413,7 +413,7 @@ export function checkRows(
 const sessionFolders = (main: string): string => join(main, ".loops", ".messages-to");
 
 /**
- * Removes session NAME's own mailbox folder under MAIN's `.loops/.messages-to` (messages.mjs
+ * Removes session NAME's own mailbox folder under MAIN's `.loops/.messages-to` (messages.ts
  * sessionMailbox) when it is empty (RISA-2726: ended sessions' folders piled up, and the
  * console reads each one); a folder holding anything stays, and so does the coordinator's (the
  * project mailbox). The caller says NAME's session has ended. Returns whether it removed one.
@@ -485,7 +485,7 @@ function mailboxesOf(main: string, env: Env): string[] {
  *
  * In a moved checkout one mailbox.file files the rows sortEntries would have copied and stamps
  * them taken; messages.taken still runs, with no ids, for its prune; then the note is written
- * (keepNote), whether or not the hub served, and old cursor files go (messages.mjs sweepSeen).
+ * (keepNote), whether or not the hub served, and old cursor files go (messages.ts sweepSeen).
  */
 export function pickupFromHub({
   main,
@@ -674,7 +674,7 @@ export function sweepFiles({
 }
 
 /**
- * The note of the moved checkout AT, after a pickup (messages.mjs writeNote): mailbox.summary's
+ * The note of the moved checkout AT, after a pickup (messages.ts writeNote): mailbox.summary's
  * boxes; with a hub that can't serve the old note's under a new time, so no hook starts a pickup
  * this one's caller already retries. With no old note then, none: it would say nobody has mail.
  */
@@ -878,7 +878,7 @@ function firstSight(
 }
 
 /**
- * NOTICES (the pickup's drop notices) signed into this machine's outbox (outbox.mjs
+ * NOTICES (the pickup's drop notices) signed into this machine's outbox (outbox.ts
  * queueSigned; its folder `outbox` under STATEDIR), undrained. One that can't be queued (a
  * refused key) is a line, never a failed pickup: its drop stands.
  */

@@ -21,8 +21,8 @@ import {
   listMessages,
   mailboxDir,
   sessionMailbox,
-} from "./messages.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+} from "./messages.ts";
+import { entries, outboxDir } from "./outbox.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";

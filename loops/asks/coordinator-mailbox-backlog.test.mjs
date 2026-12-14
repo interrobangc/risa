@@ -1,4 +1,4 @@
-// The backlog session's own folder (messages.mjs backlogMailbox, RISA-1761): the live
+// The backlog session's own folder (messages.ts backlogMailbox, RISA-1761): the live
 // coordinator's send to its own project and the wake of a wait the backlog session declared
 // land there while a backlog session is live, and only the backlog session takes them; so
 // does a send from a job the backlog session owns (its side session) or from a backlog task
@@ -13,13 +13,13 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { entries, outboxDir } from "./outbox.mjs";
+import { entries, outboxDir } from "./outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { tell } from "../dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "../dispatch/job.mjs";
 import { declare } from "../dispatch/job-watch-rules.mjs";
-import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
+import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
   CLI,

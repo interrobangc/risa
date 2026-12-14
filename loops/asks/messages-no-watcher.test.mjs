@@ -13,7 +13,7 @@ import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message.mjs";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
-import { listMessages, mailboxDir } from "./messages.mjs";
+import { listMessages, mailboxDir } from "./messages.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** Project sample on machine alpha, its home, its store's marker listing messages; a peer

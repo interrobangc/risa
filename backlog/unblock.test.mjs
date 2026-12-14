@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { DIGEST_V } from "../loops/fleet/fleet-digest.mjs";
-import { entries, outboxDir } from "../loops/asks/outbox.mjs";
+import { entries, outboxDir } from "../loops/asks/outbox.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.mjs";
 import { crossProject, unblockPlan, waitState } from "./unblock.mjs";

@@ -1,4 +1,4 @@
-// Mail for a mailbox of this machine (message.mjs deliverLocal, outbox.mjs fileExpiryNotice;
+// Mail for a mailbox of this machine (message.mjs deliverLocal, outbox.ts fileExpiryNotice;
 // direct-messaging-3 slice 5): in a checkout whose project mailbox holds `.on-hub` each kind is
 // one signed hub row and no file; in one without it, a file. One freshHub reached through
 // hubCall's child, one machine key (the hub holds one per machine); each test has a checkout, an
@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { machineKey, verifyEnvelope } from "./envelope.mjs";
+import { machineKey, verifyEnvelope } from "./envelope.ts";
 import { consoleTo, send } from "./message.mjs";
 import {
   ON_HUB,
@@ -17,8 +17,8 @@ import {
   mailboxDir,
   sessionMailbox,
   verifyConsole,
-} from "./messages.mjs";
-import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
+} from "./messages.ts";
+import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

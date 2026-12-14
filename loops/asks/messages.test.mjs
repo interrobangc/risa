@@ -33,7 +33,7 @@ import {
   UNDONE_MIN,
   undoneMinOf,
   verifyConsole,
-} from "./messages.mjs";
+} from "./messages.ts";
 import { age } from "./asks.ts";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -100,7 +100,7 @@ describe("the mailbox", () => {
 
   it("gives creates run at once in separate processes distinct ids", async () => {
     const dir = fresh();
-    const script = `import { createMessage } from ${JSON.stringify(join(HERE, "messages.mjs"))};
+    const script = `import { createMessage } from ${JSON.stringify(join(HERE, "messages.ts"))};
       for (let i = 0; i < 5; i++) createMessage(process.argv[1], { from: { project: "fixture", machine: "m" }, to: "sample", text: "t" + i });`;
     const run = () =>
       new Promise((resolve, reject) => {

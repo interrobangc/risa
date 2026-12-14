@@ -64,8 +64,8 @@
 // A message waiting for a handed-off headless slice (RISA-3078): once it has handed off (a
 // final hand-off in, or its _Status_ handed off or merged, or its branch merged) a live
 // headless slice idles with no wait running, and a `risa message --to slice-<topic>-<n>` lands
-// in its own mailbox (messages.mjs sessionMailbox) with nothing to wake it. Its oldest unread
-// message (undone and not shown to its session, messages.mjs isShownTo by the record's name and
+// in its own mailbox (messages.ts sessionMailbox) with nothing to wake it. Its oldest unread
+// message (undone and not shown to its session, messages.ts isShownTo by the record's name and
 // `started`) older than RISA_WATCH_UNREAD_MIN, with no command, lease or wait running, is
 // action nudge naming its SendMessage, once per message (a `nudged` mark after the message
 // is sent gives none). Risa itself can't wake an idle session: the SendMessage is the
@@ -160,7 +160,7 @@ import { restartLine } from "./headless.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
-import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
+import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
@@ -884,7 +884,7 @@ function wakeTime(env: NodeJS.ProcessEnv) {
  * Each headless slice's oldest unread message's `sentAt`, by number (RISA-3078), from its
  * record's own mailbox under MAIN: live or ended (RISA-3016; watchFacts reads it only for a
  * headless one). A moved checkout's mailbox is listed only when its note says it may hold one
- * (messages.mjs mayHold); on a hub that can't serve (HubDown) the slice's is left out and
+ * (messages.ts mayHold); on a hub that can't serve (HubDown) the slice's is left out and
  * named in LEFTOUT with the error. Any other failure is thrown: it fails the reading (rule 7).
  */
 export function readUnreadMail(
@@ -901,7 +901,7 @@ export function readUnreadMail(
     const box = sessionMailbox(main, rec.name, env);
     if (!mayHold(box, now)) continue;
     try {
-      // A missing mailbox lists none (messages.mjs).
+      // A missing mailbox lists none (messages.ts).
       const oldest = listMessages(box, { now }).find((m: any) => !isShownTo(m, who));
       if (oldest?.sentAt) unread[s.n] = oldest.sentAt;
     } catch (e) {
