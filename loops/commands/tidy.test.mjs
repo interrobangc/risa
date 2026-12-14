@@ -1,16 +1,16 @@
-// The cleanup sorter (tidy.mjs): every safe, ask and never case, with a dirty,
+// The cleanup sorter (tidy.ts): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
-import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.mjs";
+import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
+import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.ts";
 import { branchKinds } from "../config/config.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
-const one = (/** @type {import("./tidy.mjs").TidyFacts} */ facts) => tidy(facts);
+const one = (/** @type {import("./tidy.ts").TidyFacts} */ facts) => tidy(facts);
 
 describe("ci refs", () => {
   const ref = { ref: "ci/unit/x", sha: "a".repeat(40), ageSecs: 90_000, running: false };
@@ -344,7 +344,7 @@ describe("branches", () => {
       // In main but not where the main checkout stands: -d refuses; kept and asked, no failure.
       git("branch", "slice/t/3", "main^2");
       git("checkout", "-q", "elsewhere");
-      /** @type {import("./tidy.mjs").Finding[]} */ const ask = [];
+      /** @type {import("./tidy.ts").Finding[]} */ const ask = [];
       expect(act([{ kind: "branch", target: "slice/t/3", why: "" }], repo, ask)).toBe(0);
       expect(has("slice/t/3")).toBe(true);
       expect(ask.map((f) => [f.kind, f.target])).toEqual([["branch", "slice/t/3"]]);

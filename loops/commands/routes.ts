@@ -151,7 +151,7 @@ export const routes: Route[] = [
   script("stack", "commands", "loops/commands/stack.sh"),
   script("gc", "commands", "loops/commands/gc.sh"),
   script("reclaim", "commands", "loops/commands/reclaim.sh", { help: "self" }),
-  node("tidy", "commands", "loops/commands/tidy-cli.mjs", { help: "self" }),
+  node("tidy", "commands", "loops/commands/tidy-cli.ts", { help: "self" }),
   node("finish", "landing", "loops/landing/finish.ts", { help: "self" }),
   node("ship", "landing", "loops/landing/ship.ts", { defaults: [asksDir, def("RISA_SHIPS_DIR", ".ships")] }),
   node("cost", "cost", "loops/cost/cost.ts", { words: ["report"] }),
