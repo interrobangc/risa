@@ -19,7 +19,8 @@
 //
 // A clean verdict on an older head carries forward to the head (carried,
 // below; it needs the repository, so only with --repo and --trunk) when all
-// three hold, even while Codex is reviewing the new head:
+// three hold, even while Codex is reviewing the new head, or is out of credits
+// or without an environment (RISA-3894):
 //   1. every commit since the reviewed head is a plain merge of dev: no
 //      conflict resolved (but CHANGELOG.md's Unreleased lines rebuilt as
 //      sync-changelog.mjs does), nothing added, no new work by the branch; with
@@ -856,7 +857,8 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  * with docs, docsRefusal (only docs since) finds nothing, the state is "clean"
  * and carriedFrom names the reviewed commit (carriedOver: "merges", "docs" or
  * "mixed": plain dev merges and docs commits both, the PR's code diff unchanged),
- * even while Codex reviews the new head. A refused stale verdict gets
+ * even while Codex reviews the new head or says it is out of credits or has no
+ * environment (RISA-3894). A refused stale verdict gets
  * notCarried (why). When the latest review doesn't carry, the earlier clean
  * reviews of the same PR (earlierClean, newest first) are tried the same way, so a
  * revert bringing the head's code back to one carries from it (RISA-2003); none
@@ -865,7 +867,8 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  */
 export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   const v = verdict(json);
-  if (!repo || !trunk || !["stale", "waiting", "out-of-credits"].includes(v.state)) return v;
+  if (!repo || !trunk || !["stale", "waiting", "out-of-credits", "no-environment"].includes(v.state))
+    return v;
   // A commit changing only ci/test-times.json (a durations refresh) or the trunk's context map carries like docs.
   const docs = docsOnly && withTestTimes(docsOnly, mapOn(repo, trunk));
   if (!v.reviewedSha || v.reviewedSha === v.headSha) return v;
