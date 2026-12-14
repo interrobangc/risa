@@ -229,6 +229,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
+import { landedNames } from "./landed-names.ts";
 import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
 import { withLock as withLockAt } from "./lock.mjs";
@@ -2695,6 +2696,12 @@ function six(cmd, pos, opts, say) {
           );
         for (const it of items) fmt.claim(it, owner, !!opts.force);
       });
+      // A commit on main naming an item may mean it is already fixed (RISA-1734): warn, never refuse.
+      for (const [id, hits] of landedNames(here, list))
+        for (const h of hits)
+          say(
+            `${id}: main already has ${h.sha} "${h.subject}"; check it still reproduces before building it`,
+          );
       for (const id of list) say(`${id} claimed by ${owner}`);
       return;
     }
