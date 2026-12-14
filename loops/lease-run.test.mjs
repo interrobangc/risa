@@ -1,7 +1,7 @@
 // lease-run.sh (`risa lease run`): a load script under a check lease, with the free
 // cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -167,5 +167,52 @@ describe("load runs and the shared check slots", SLOW, () => {
     await soon(one.on);
     one.end();
     expect(await one.exit).toBe(0);
+  });
+
+  // RISA-3893: a load run killed while it claimed left .load-run, and the next one tried for it past its --wait.
+  describe("with the mutex a killed load run left", () => {
+    // left(ageSecs, pid) → a lease root whose .load-run is that old, recording pid if given.
+    const left = (ageSecs, pid) => {
+      const root = testTempDir("lease-run-left-");
+      const mutex = join(root, "leases", "check", ".load-run");
+      mkdirSync(mutex, { recursive: true });
+      if (pid) writeFileSync(join(mutex, String(pid)), "");
+      const at = Date.now() / 1000 - ageSecs;
+      utimesSync(mutex, at, at);
+      return root;
+    };
+    const run = (root, wait) =>
+      runGroup("bash", [RUN_SH, "run", "--wait", String(wait), "--", "true"], {
+        env: { ...envFor(root), RISA_CHECK_SLOTS: "2", RISA_MACHINE_CONFIG: "" },
+        encoding: "utf8",
+      });
+    const inKind = (root, ...at) => {
+      const d = join(root, "leases", "check", ...at);
+      return existsSync(d) ? readdirSync(d) : [];
+    };
+
+    it("gives up at its own limit, leaving no mark, mutex or lease of its own", () => {
+      const root = left(0);
+      const r = run(root, 1);
+      expect(r.status).toBe(75);
+      expect(r.stderr).toMatch(/^Gave up after .* another load run held the load runs' lock/m);
+      expect(inKind(root).filter((n) => n !== ".waiting")).toEqual([".load-run"]);
+      expect(inKind(root, ".waiting")).toEqual([]);
+      expect(inKind(root, ".load-run")).toEqual([]);
+    });
+
+    it("runs within its limit once the mutex is stale, and drops it", () => {
+      const root = left(28);
+      expect(run(root, 20).status).toBe(0);
+      expect(inKind(root)).not.toContain(".load-run");
+      expect(checkLeases(root)).toEqual([]);
+    });
+
+    it("takes over at once one whose recorded process is gone", () => {
+      const gone = spawnSync("true").pid;
+      const root = left(0, gone);
+      expect(run(root, 15).status).toBe(0);
+      expect(inKind(root)).not.toContain(".load-run");
+    });
   });
 });
