@@ -1,4 +1,4 @@
-// The session hook in a moved checkout (context.mjs's messages, direct-messaging-3 slice 7): its
+// The session hook in a moved checkout (context.ts's messages, direct-messaging-3 slice 7): its
 // project mailbox holds `.on-hub`, so mail is listed, stamped and done on the hub, and only when
 // the pickup's note has something the session hasn't dealt with. One freshHub; the hook's own
 // calls go through hubCall (its child process), counted here, a test's through OPS on one
@@ -30,7 +30,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { hookTurn } from "./context.mjs";
+import { hookTurn } from "./context.ts";
 import { processOf } from "./sessions.mjs";
 
 const spawned = vi.hoisted(() => vi.fn());

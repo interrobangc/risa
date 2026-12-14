@@ -1,5 +1,5 @@
 // coordinator-live: whether a coordinator is live (agent-roles). A module of its own,
-// importing sessions.mjs alone, so the context hook (context.mjs) loads it without the
+// importing sessions.mjs alone, so the context hook (context.ts) loads it without the
 // hub's modules; coordinator.ts re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
 // (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
@@ -19,7 +19,7 @@ export const coordinatorLive = (
 /**
  * Whether a coordinator is live in the records folder DIR: coordinatorLive over its
  * `coordinator` record alone (one process lookup). The mailbox's one-reader test
- * (context.mjs's message hook, message.mjs's `messages --wait`); unreadable: none.
+ * (context.ts's message hook, message.mjs's `messages --wait`); unreadable: none.
  */
 export function coordinatorLiveIn(dir: string, now: number = Date.now()): boolean {
   try {

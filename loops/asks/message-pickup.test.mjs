@@ -14,7 +14,7 @@ import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { runHook } from "../sessions/context.mjs";
+import { runHook } from "../sessions/context.ts";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   FIRST_SEEN,

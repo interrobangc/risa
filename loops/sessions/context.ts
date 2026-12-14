@@ -3,7 +3,7 @@
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.ts
 // settingsFor; claude --settings), and a side agent its settings' hooks (host.ts
-// sessionSettings), hooks that run `context.mjs hook`
+// sessionSettings), hooks that run `context.ts hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
 // feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
@@ -106,6 +106,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age, tenderLive } from "../asks/asks.mjs";
 import {
@@ -150,7 +151,7 @@ const LOOP_REPEAT = 25_000;
 /** How much further a session grows between two soft reminders. */
 const SOFT_REPEAT = 25_000;
 
-const positive = (/** @type {string | undefined} */ value, /** @type {number} */ fallback) => {
+const positive = (value: string | undefined, fallback: number) => {
   const n = Number(value);
   return value && Number.isFinite(n) && n > 0 ? n : fallback;
 };
@@ -178,7 +179,7 @@ const ROLE_OF = {
   coordinator: "coordinator",
 };
 /** The project's config, or null when it doesn't load: the hook never fails on it. */
-const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
+const configOrNull = (env: NodeJS.ProcessEnv) => {
   try {
     return loadConfig({ env }).config;
   } catch {
@@ -190,15 +191,15 @@ const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
  * A session kind's limits: the defaults, then the project's `roles.<role>.context`, then
  * the env variables (above) for every kind. Hard never below soft; urgent between the two.
  * `config` unset: the project's, read now (null: none).
- * @param {string | undefined} kind
- * @param {{ env?: NodeJS.ProcessEnv, config?: Record<string, any> | null }} [opts]
- * @returns {{ soft: number, urgent: number, hard: number | null }}
  */
-export function limitsFor(kind, { env = process.env, config } = {}) {
-  const role = ROLE_OF[/** @type {keyof typeof ROLE_OF} */ (kind)];
-  const base = LIMITS[/** @type {keyof typeof LIMITS} */ (kind)] ?? LIMITS.plan;
+export function limitsFor(
+  kind: string | undefined,
+  { env = process.env, config }: { env?: NodeJS.ProcessEnv; config?: Record<string, any> | null } = {},
+): { soft: number; urgent: number; hard: number | null } {
+  const role = ROLE_OF[kind as keyof typeof ROLE_OF];
+  const base = LIMITS[kind as keyof typeof LIMITS] ?? LIMITS.plan;
   const set = role ? ((config === undefined ? configOrNull(env) : config)?.roles?.[role]?.context ?? {}) : {};
-  const pick = (/** @type {"soft" | "urgent" | "hard"} */ k, /** @type {string} */ name) =>
+  const pick = (k: "soft" | "urgent" | "hard", name: string) =>
     positive(env[name], Number.isInteger(set[k]) && set[k] > 0 ? set[k] : base[k]);
   const soft = pick("soft", "RISA_CONTEXT_LIMIT");
   const hard =
@@ -209,24 +210,23 @@ export function limitsFor(kind, { env = process.env, config } = {}) {
 const remindMsOf = (env = process.env) => positive(env.RISA_CONTEXT_REMIND_MIN, 10) * MIN_MS;
 const keepMsOf = (env = process.env) => positive(env.RISA_CONTEXT_KEEP_MIN, 30) * MIN_MS;
 
-export const contextDirOf = (/** @type {string} */ sessionsDir) => join(dirname(sessionsDir), ".context");
-export const kilo = (/** @type {number} */ n) => `${Math.round(n / 1000)}k`;
+export const contextDirOf = (sessionsDir: string) => join(dirname(sessionsDir), ".context");
+export const kilo = (n: number) => `${Math.round(n / 1000)}k`;
 
 /**
  * The context size in transcript text: the last assistant message's input,
  * cache read and cache creation tokens. Null when no line has a usage. A
  * session's own size skips subagent lines; `agent` reads an agent's transcript,
  * where every line is one.
- * @param {string} text @param {{ agent?: boolean }} [opts]
- * @returns {number | null}
  */
-export function sizeFromTranscript(text, { agent = false } = {}) {
+export function sizeFromTranscript(text: string, { agent = false }: { agent?: boolean } = {}): number | null {
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes('"usage"')) continue;
+    const line = lines[i] as string;
+    if (!line.includes('"usage"')) continue;
     let row;
     try {
-      row = JSON.parse(lines[i]);
+      row = JSON.parse(line);
     } catch {
       // fallback: a torn or foreign line of the transcript
       continue;
@@ -243,7 +243,7 @@ export function sizeFromTranscript(text, { agent = false } = {}) {
 }
 
 /** The size from a transcript file, reading only as much of its end as it takes. */
-export function readSize(/** @type {string} */ file, /** @type {{ agent?: boolean }} */ opts = {}) {
+export function readSize(file: string, opts: { agent?: boolean } = {}) {
   const fd = openSync(file, "r");
   try {
     const total = fstatSync(fd).size;
@@ -260,7 +260,7 @@ export function readSize(/** @type {string} */ file, /** @type {{ agent?: boolea
 }
 
 /** Where a subagent's own transcript is, or null when its id can't be part of a path. */
-export function agentTranscript(/** @type {any} */ input) {
+export function agentTranscript(input: any) {
   const c = claudeInput(input);
   const id = c?.agent ?? "";
   if (!c || !/^[\w-]+$/.test(id)) return null;
@@ -271,27 +271,19 @@ export function agentTranscript(/** @type {any} */ input) {
   return join(c.transcript.replace(/\.jsonl$/, ""), "subagents", file);
 }
 
-export function orchestratorSoftReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number} */ hard,
-) {
+export function orchestratorSoftReminder(size: number, soft: number, hard: number) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Rotate unasked between waves only: at the next wave boundary (the wave landed and its docs done, no slice in flight), write _Status_ as the brief for the fresh session, commit it and run \`${toolCmd.prd} rotate\`, without asking. Not mid-wave: \`--mid-wave\` stays for the user's word or past the hard limit.`;
 }
 
-export function orchestratorUrgentReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ urgent,
-  /** @type {number} */ hard,
-) {
+export function orchestratorUrgentReminder(size: number, urgent: number, hard: number) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Start no new slice: once the slices in flight are merged, commit _Status_ as the brief for the fresh session and run \`${toolCmd.prd} rotate\`, without asking. With none in flight, rotate now, before the wave's CI run if need be. Not \`--mid-wave\`: that stays for the user's word or past the hard limit.`;
 }
 
-export function orchestratorReminder(/** @type {number} */ size, /** @type {number} */ hard) {
+export function orchestratorReminder(size: number, hard: number) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Finish the step in hand, commit _Status_, then run \`${toolCmd.prd} rotate --mid-wave --reason "context"\` (plain \`${toolCmd.prd} rotate\` with no slice in flight), without asking. Only a step that can't resume from _Status_ may finish first: run \`${toolCmd.prd} context --keep "<why>"\` and write the reason in _Status_.`;
 }
 
-export function orchestratorNudge(/** @type {number} */ size, /** @type {number} */ hard) {
+export function orchestratorNudge(size: number, hard: number) {
   return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the hard limit of ${kilo(hard)}, and hasn't rotated. Rotate now: commit _Status_ and run \`${toolCmd.prd} rotate --mid-wave --reason "context"\` (plain \`${toolCmd.prd} rotate\` with no slice in flight). If the step in hand can't resume from _Status_, run \`${toolCmd.prd} context --keep "<why>"\` and write the reason in _Status_. Otherwise the user is asked next, and the session is rotated if they don't answer.`;
 }
 
@@ -299,73 +291,54 @@ export function orchestratorNudge(/** @type {number} */ size, /** @type {number}
  * How a backlog or inbox session hands off: a backlog session by a brief and `rotate --self
  * --brief`; the inbox session (`inbox`: its rotate command) by that command, with no brief.
  */
-function sessionHandOff(/** @type {string} */ inbox) {
+function sessionHandOff(inbox: string) {
   if (inbox)
     return `say in one line that a fresh inbox session takes over, then run \`${inbox}\` and do nothing after it`;
   return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\``;
 }
 
 /** What a backlog or inbox session does past urgent: ask on every step if talking with the user, else hand off unasked. */
-function urgentSteps(/** @type {string} */ inbox) {
+function urgentSteps(inbox: string) {
   const steps = sessionHandOff(inbox);
   return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}.`;
 }
 
 /** A backlog or inbox session (`inbox`: its rotate command) past soft: tell the user and let them choose. */
-export function backlogReminder(/** @type {number} */ size, /** @type {number} */ soft, inbox = "") {
+export function backlogReminder(size: number, soft: number, inbox = "") {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)}. This limit is soft: never hand off on your own. At the next pause in the talk with the user, never in the middle of a question, tell them the size and ask whether to hand off or keep going; if they don't answer, keep going. Only on their word to hand off: ${sessionHandOff(inbox)}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 /** A backlog or inbox session past urgent (it has no hard limit). */
-export function backlogUrgentReminder(/** @type {number} */ size, /** @type {number} */ urgent, inbox = "") {
+export function backlogUrgentReminder(size: number, urgent: number, inbox = "") {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (there is no hard limit). ${urgentSteps(inbox)}`;
 }
 
 /** The dispatcher's second notice; past `urgent` (when given) it says what the urgent reminder does. */
-export function backlogNudge(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number | undefined} */ urgent = undefined,
-  inbox = "",
-) {
+export function backlogNudge(size: number, soft: number, urgent: number | undefined = undefined, inbox = "") {
   if (urgent !== undefined && size > urgent)
     return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the urgent limit of ${kilo(urgent)}, and hasn't handed off. ${urgentSteps(inbox)}`;
   return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: ${sessionHandOff(inbox)}.`;
 }
 
 /** The tender past soft: hand off unasked once the items in hand are taken. */
-export function tenderSoftReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number} */ hard,
-) {
+export function tenderSoftReminder(size: number, soft: number, hard: number) {
   return `Context watch: the tender is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Hand off without asking once the items in hand are taken: finish, mark and report each item \`${toolCmd.prd} tend\` lists, start no new reading, then run \`${toolCmd.prd} bye\` and do nothing after it; the dispatcher opens a fresh tender, and your marks are kept. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 /** The tender past hard: hand off now, unasked. */
-export function tenderReminder(/** @type {number} */ size, /** @type {number} */ hard) {
+export function tenderReminder(size: number, hard: number) {
   return `Context watch: the tender is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off now, without asking: finish and mark the step in hand and file its report, take no other item, then run \`${toolCmd.prd} bye\` and do nothing after it; the dispatcher opens a fresh tender, and your marks are kept.`;
 }
 
 /** A side agent (job ID) past soft: head for the result; it never rotates. */
-export function sideSoftReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number} */ hard,
-  /** @type {string} */ id,
-) {
+export function sideSoftReminder(size: number, soft: number, hard: number, id: string) {
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). A side job never rotates: head for its result, starting no new exploring, and write your final message (its first line \`Job result: ${id}\`) once the work in hand is done. If the rest won't fit before the hard limit, end at the next natural boundary with what is done and what is left. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 /** A side agent (job ID) past hard: stop and fail the job with a line saying so (dispatch/job-agent.mjs failedLine). */
-export function sideReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ hard,
-  /** @type {string} */ id,
-) {
+export function sideReminder(size: number, hard: number, id: string) {
   // Loaded only now: the hook runs on every tool call, and this message is rare.
-  /** @type {typeof import("../dispatch/job-agent.mjs")} */
-  const { failedLine } = require("../dispatch/job-agent.mjs");
+  const { failedLine }: typeof import("../dispatch/job-agent.mjs") = require("../dispatch/job-agent.mjs");
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
 }
 
@@ -374,25 +347,17 @@ const coordinatorFresh = () =>
   `the dispatcher opens a fresh coordinator, which reads your notes (\`${toolCmd.prd} coordinator\`); write no brief`;
 
 /** The coordinator past soft: finish the message in hand, note each open thread, then bye. */
-export function coordinatorSoftReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number} */ hard,
-) {
+export function coordinatorSoftReminder(size: number, soft: number, hard: number) {
   return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Hand off without asking: finish the message in hand, note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 /** The coordinator past urgent: take no new message; note and bye now. */
-export function coordinatorUrgentReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ urgent,
-  /** @type {number} */ hard,
-) {
+export function coordinatorUrgentReminder(size: number, urgent: number, hard: number) {
   return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Take no new message. Hand off now, without asking: note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
 }
 
 /** The coordinator past hard: bye at once, noting only what is unsaved. */
-export function coordinatorReminder(/** @type {number} */ size, /** @type {number} */ hard) {
+export function coordinatorReminder(size: number, hard: number) {
   return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off at once, without asking: note only what is not yet saved (\`${toolCmd.prd} coordinator note "<text>"\`), then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
 }
 
@@ -405,9 +370,8 @@ function plannerRotate() {
  * How a planner keeps the PRD and plan as they stand, with a _Hand-over_ section (WHAT:
  * its words for what the section says): a store topic's (STORE) by `plans save`, with no
  * plan branch; a repo topic's by a commit on its plan branch.
- * @param {string} topic @param {boolean} store @param {string} what
  */
-function planSaveStep(topic, store, what) {
+function planSaveStep(topic: string, store: boolean, what: string) {
   if (store)
     return `save the PRD and plan with \`${toolCmd.backlog} plans save ${topic} -m "docs(${topic}): …"\`, with a _Hand-over_ section at the top of the plan${what}`;
   let branch = `plan/${topic}`;
@@ -420,36 +384,25 @@ function planSaveStep(topic, store, what) {
 }
 
 /** How a planner hands over: by what it saves and a brief, for a fresh planner on the same worktree. */
-function plannerHandOver(/** @type {string} */ topic, store = false) {
+function plannerHandOver(topic: string, store = false) {
   return `To hand over: ${planSaveStep(topic, store, ": what is done, what was decided and what is left")}; then ${plannerRotate()}.`;
 }
 
-export function plannerSoftReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ soft,
-  /** @type {number} */ hard,
-  /** @type {string} */ topic,
-  store = false,
-) {
+export function plannerSoftReminder(size: number, soft: number, hard: number, topic: string, store = false) {
   return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${store ? `the plan with \`${toolCmd.prd} land ${branchKinds().branch("plan", topic)}\`` : branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic, store)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 export function plannerUrgentReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ urgent,
-  /** @type {number} */ hard,
-  /** @type {string} */ topic,
+  size: number,
+  urgent: number,
+  hard: number,
+  topic: string,
   store = false,
 ) {
   return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic, store)}`;
 }
 
-export function plannerReminder(
-  /** @type {number} */ size,
-  /** @type {number} */ hard,
-  /** @type {string} */ topic,
-  store = false,
-) {
+export function plannerReminder(size: number, hard: number, topic: string, store = false) {
   return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Land the plan only if landing is the next step (the skeptic's go is in and only \`${toolCmd.prd} land\` is left); otherwise hand over now, without asking, starting no new exploring. ${plannerHandOver(topic, store)}`;
 }
 
@@ -458,14 +411,13 @@ export function plannerReminder(
  * runs outside the repository and the command may need the main checkout as its cwd (a
  * package script does), so the hint changes there first.
  */
-export const inboxRotate = (/** @type {string} */ main, prd = toolCmd.prd) =>
-  `cd ${main} && ${prd} rotate --self`;
+export const inboxRotate = (main: string, prd = toolCmd.prd) => `cd ${main} && ${prd} rotate --self`;
 
-export function loopSoftReminder(/** @type {number} */ size) {
+export function loopSoftReminder(size: number) {
   return `Context watch: this agent is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(LOOP_SOFT)} (the hard limit is ${kilo(LOOP_HARD)}; \`${toolCmd.prd} context\` shows your orchestrator's size, not yours). Judge whether to go on: continue if you are mid-change or hold understanding a fresh agent would pay to rebuild; otherwise hand off at the next natural boundary. Say which you chose and why in your hand-off. To hand off, commit any changes you were asked to make and write your hand-off as your final message; if this is a slice, tell your orchestrator to continue it with a fresh \`--continue\` agent.`;
 }
 
-export function loopHardReminder(/** @type {number} */ size) {
+export function loopHardReminder(size: number) {
   return `Context watch: this agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(LOOP_HARD)} (\`${toolCmd.prd} context\` shows your orchestrator's size, not yours). Hand off now: commit any changes you were asked to make, start no check, and write your hand-off as your final message, with your size, which checks did not run and any unfinished fix. If this is a slice, tell your orchestrator to continue it with a fresh \`--continue\` agent.`;
 }
 
@@ -474,16 +426,38 @@ export function loopHardReminder(/** @type {number} */ size) {
  * dispatcher's second notice), `to` whose words, `size` the size, `limit` the limit passed
  * (a backlog or inbox nudge's: the urgent one when past it, else the soft one) and `hard` the
  * hard limit its words name (none for a backlog or inbox session).
- * @typedef {{ kind: "soft" | "urgent" | "hard" | "nudge", to: "loop" | "orchestrator" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator", size: number, limit: number, hard: number | null }} Reason
  */
+export type Reason = {
+  kind: "soft" | "urgent" | "hard" | "nudge";
+  to: "loop" | "orchestrator" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator";
+  size: number;
+  limit: number;
+  hard: number | null;
+};
+
+/** The facts hookDecision's size part reads (hookDecision says what each is). */
+type SizeFacts = {
+  pid: number;
+  size: number;
+  now: number;
+  limit: number;
+  urgent?: number;
+  hard?: number;
+  remindMs: number;
+  loop?: boolean;
+  backlog?: boolean;
+  inbox?: string;
+  tender?: boolean;
+  coordinator?: boolean;
+  side?: string;
+  plan?: { topic: string; store?: () => boolean } | null;
+};
 
 /**
  * What the hook does with a new size. Pure. `limit` is the soft limit, `urgent` the urgent
  * one (unset: none) and `hard` the hard one (a backlog or inbox session's own is none: it
  * is given the orchestrator's, where the dispatcher's follow-up starts).
- * @param {any} current the record, or null
- * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
+ * CURRENT: the record, or null. FACTS:
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
  *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
@@ -491,12 +465,11 @@ export function loopHardReminder(/** @type {number} */ size) {
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
- * @returns {{ record: any, reason: Reason | null, message: string | null }}
  */
 export function hookDecision(
-  current,
-  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
-) {
+  current: any,
+  facts: SizeFacts & { swap?: { at: string; line: string | (() => string) } | null },
+): { record: Record<string, any>; reason: Reason | null; message: string | null } {
   const { record, reason } = sizeDecision(current, facts);
   const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
@@ -508,12 +481,14 @@ export function hookDecision(
 
 /**
  * A reason's words, or null for none. A planner's store flag is read only here.
- * @param {Reason | null} reason @param {Parameters<typeof sizeDecision>[1]} facts
  */
-function reasonMessage(reason, { limit: soft, urgent, inbox = "", side = "", plan = null }) {
+function reasonMessage(
+  reason: Reason | null,
+  { limit: soft, urgent, inbox = "", side = "", plan = null }: SizeFacts,
+): string | null {
   if (!reason) return null;
   const { kind, to, size, limit } = reason;
-  const hard = /** @type {number} */ (reason.hard);
+  const hard = reason.hard as number;
   if (to === "loop") return kind === "hard" ? loopHardReminder(size) : loopSoftReminder(size);
   if (to === "backlog" || to === "inbox") {
     if (kind === "nudge") return backlogNudge(size, soft, urgent, inbox);
@@ -541,7 +516,7 @@ function reasonMessage(reason, { limit: soft, urgent, inbox = "", side = "", pla
 }
 
 /** A subagent's reason for its size, or null; updates its record. */
-function loopReason(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+function loopReason(record: Record<string, any>, size: number, at: string): Reason | null {
   if (size <= LOOP_SOFT) {
     for (const k of ["firstOverAt", "remindedAt", "remindedSize"]) delete record[k];
     return null;
@@ -555,17 +530,17 @@ function loopReason(/** @type {any} */ record, /** @type {number} */ size, /** @
   record.remindedAt = at;
   record.remindedSize = size;
   const over = size > LOOP_HARD;
-  return /** @type {Reason} */ ({
+  return {
     kind: over ? "hard" : "soft",
     to: "loop",
     size,
     limit: over ? LOOP_HARD : LOOP_SOFT,
     hard: LOOP_HARD,
-  });
+  };
 }
 
 /** A soft reminder for SIZE, or null inside the repeat; updates the record's size mark. */
-function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+function softMessage(record: Record<string, any>, size: number, at: string) {
   if (record.remindedSize !== undefined && size < record.remindedSize + SOFT_REPEAT) {
     // Shrunk since the last reminder: the next one counts from here.
     record.remindedSize = Math.min(record.remindedSize, size);
@@ -578,13 +553,9 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
 
 /**
  * hookDecision's size part. Pure.
- * @param {any} current
- * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
- * @returns {{ record: any, reason: Reason | null }}
  */
 function sizeDecision(
-  current,
+  current: any,
   {
     pid,
     size,
@@ -600,13 +571,13 @@ function sizeDecision(
     coordinator = false,
     side = "",
     plan = null,
-  },
-) {
+  }: SizeFacts,
+): { record: Record<string, any>; reason: Reason | null } {
   const at = new Date(now).toISOString();
-  const record = { ...(current?.pid === pid ? current : {}), pid, size, readAt: at };
+  const record: Record<string, any> = { ...(current?.pid === pid ? current : {}), pid, size, readAt: at };
   if (record.keep && !(Date.parse(record.keep.until) > now)) delete record.keep;
   if (loop) return { record, reason: loopReason(record, size, at) };
-  const quiet = { record, reason: null };
+  const quiet = { record, reason: null as Reason | null };
   if (size <= limit) {
     for (const k of [
       "firstOverAt",
@@ -622,8 +593,7 @@ function sizeDecision(
   }
   // A backlog or inbox session: no hard limit of its own; it asks the user.
   const asks = backlog || Boolean(inbox);
-  /** @type {Reason["to"]} */
-  const to = asks
+  const to: Reason["to"] = asks
     ? inbox
       ? "inbox"
       : "backlog"
@@ -636,9 +606,9 @@ function sizeDecision(
           : plan
             ? "planner"
             : "orchestrator";
-  const say = (/** @type {Reason["kind"]} */ kind, /** @type {number} */ passed) => ({
+  const say = (kind: Reason["kind"], passed: number) => ({
     record,
-    reason: /** @type {Reason} */ ({ kind, to, size, limit: passed, hard: asks ? null : hard }),
+    reason: { kind, to, size, limit: passed, hard: asks ? null : hard } satisfies Reason as Reason | null,
   });
   record.firstOverAt ??= at;
   // The dispatcher's follow-up watches the hard limit, for a backlog or inbox session too.
@@ -653,7 +623,7 @@ function sizeDecision(
   if (record.nudgeAt && !record.nudgeDeliveredAt) {
     record.nudgeDeliveredAt = at;
     record.remindedAt = at;
-    return say("nudge", asks ? (overUrgent ? /** @type {number} */ (urgent) : limit) : hard);
+    return say("nudge", asks ? (overUrgent ? (urgent as number) : limit) : hard);
   }
   // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
   // own): at the crossing, then every remindMs.
@@ -661,7 +631,7 @@ function sizeDecision(
     const crossed = record.urgentOverAt === at;
     if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;
     record.remindedAt = at;
-    return say("urgent", /** @type {number} */ (urgent));
+    return say("urgent", urgent as number);
   }
   if (asks || !overHard) return softMessage(record, size, at) ? say("soft", limit) : quiet;
   // Past hard: at the crossing, then every remindMs.
@@ -671,17 +641,17 @@ function sizeDecision(
   return say("hard", hard);
 }
 
-const readJson = (/** @type {string} */ file) => {
+const readJson = (file: string) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") say(`${file} wasn't read`, e);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") say(`${file} wasn't read`, e);
     return null;
   }
 };
 
 /** Read, change and write FILE under a short lock: the hook, `--keep` and the dispatcher all write it. */
-export function updateRecord(/** @type {string} */ file, /** @type {(r: any) => any} */ change) {
+export function updateRecord(file: string, change: (r: any) => any) {
   mkdirSync(dirname(file), { recursive: true });
   const lock = `${file}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -690,7 +660,7 @@ export function updateRecord(/** @type {string} */ file, /** @type {(r: any) => 
       mkdirSync(lock);
       break;
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmdirSync(lock);
       } catch {
@@ -712,7 +682,7 @@ export function updateRecord(/** @type {string} */ file, /** @type {(r: any) => 
 }
 
 /** NAME's size record while it is the session PID's, else null (stale). */
-export function sizeRecord(/** @type {string} */ dir, /** @type {string} */ name, /** @type {number} */ pid) {
+export function sizeRecord(dir: string, name: string, pid: number) {
   const record = readJson(join(dir, `${name}.json`));
   return record?.pid === pid ? record : null;
 }
@@ -720,12 +690,15 @@ export function sizeRecord(/** @type {string} */ dir, /** @type {string} */ name
 /**
  * A live session's size for its status line: "over soft" past the soft limit, "OVER hard"
  * past the hard one. `hard` null: the session has none (a backlog or inbox session).
- * @param {any} record @param {{ limit?: number, hard?: number | null, now?: number }} [opts]
  */
 export function sizeNote(
-  record,
-  { limit = limitsFor(undefined).soft, hard = limitsFor(undefined).hard, now = Date.now() } = {},
-) {
+  record: any,
+  {
+    limit = limitsFor(undefined).soft,
+    hard = limitsFor(undefined).hard,
+    now = Date.now(),
+  }: { limit?: number; hard?: number | null; now?: number } = {},
+): string {
   if (typeof record?.size !== "number") return "no size yet";
   const over = hard !== null && record.size > hard ? " OVER hard" : record.size > limit ? " over soft" : "";
   const kept = record.keep && Date.parse(record.keep.until) > now ? `, kept: ${record.keep.reason}` : "";
@@ -786,23 +759,25 @@ const HUB_TURN_MS = 7000;
  * The time limit of each hub call of one hook turn, from now: HUB_CALL_MS, within HUB_TURN_MS for
  * all, so a slow hub never has the hook killed at its 10 s (context-settings.json) with mail
  * stamped shown and not yet printed.
- * @typedef {() => { timeoutMs: number }} HubLimit
- * @returns {HubLimit}
  */
-function hubLimit() {
+type HubLimit = () => { timeoutMs: number };
+function hubLimit(): HubLimit {
   const end = Date.now() + HUB_TURN_MS;
   return () => ({ timeoutMs: Math.max(1, Math.min(HUB_CALL_MS, end - Date.now())) });
 }
 
-/** No message is a wait's (a note given no reader). @param {any} _m */
-const noWait = (_m) => false;
+/** No message is a wait's (a note given no reader). */
+const noWait = (_m: any) => false;
+
+/** The console key a note checks a console message under (readConsoleKey's), or null. */
+type ConsoleKey = ReturnType<typeof readConsoleKey>;
 
 /**
  * A local wait's messages (dispatch/job-watch.ts waitMessage: marked `via: "wait"`, its storeId
  * naming a local watch record and its key, RISA-1708) under their own line, apart from
- * the console's and other projects'. @param {any[]} waits @param {number} now
+ * the console's and other projects'.
  */
-const waitLines = (waits, now) =>
+const waitLines = (waits: any[], now: number): string[] =>
   waits.length
     ? [
         `A wait you or an earlier session declared has ended:`,
@@ -814,29 +789,26 @@ const waitLines = (waits, now) =>
  * Whether a message is a local wait's: dispatch/job-watch-rules.mjs waitMessage over the jobs
  * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
  * waiting); a copy of the scripts without it, or a folder it can't read, has none.
- * @param {string} main @param {NodeJS.ProcessEnv} env @returns {(m: any) => boolean}
  */
-function localWaitOf(main, env) {
-  /** @type {typeof import("../dispatch/job-watch-rules.mjs")} */
-  let rules;
+function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
+  let rules: typeof import("../dispatch/job-watch-rules.mjs");
   try {
     rules = require("../dispatch/job-watch-rules.mjs");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "MODULE_NOT_FOUND")
+    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
       say("the job watch rules weren't loaded", e);
     return noWait;
   }
   const dir = env.RISA_JOBS_DIR ? resolve(env.RISA_JOBS_DIR) : join(main, ".loops", ".jobs");
-  const read = (/** @type {string} */ id) => {
+  const read = (id: string) => {
     try {
       return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-        say(`the job record ${id} wasn't read`, e);
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") say(`the job record ${id} wasn't read`, e);
       return null;
     }
   };
-  return (m) => {
+  return (m: any) => {
     try {
       return rules.waitMessage(m, read);
     } catch (e) {
@@ -849,11 +821,17 @@ function localWaitOf(main, env) {
 /**
  * The note that adds waiting messages to the backlog session's context. Pure. A
  * console message that verifies under KEY is the user's word, under its own header;
- * every other is a peer's advice, an unverified console claim marked so.
- * @param {any[]} list the messages, oldest first @param {number} more how many more wait
- * @param {number} [now] @param {Buffer | null} [key] the console key (readConsoleKey's)
+ * every other is a peer's advice, an unverified console claim marked so. LIST: the messages,
+ * oldest first; MORE: how many more wait; KEY: the console key (readConsoleKey's).
  */
-export function messagesNote(list, more, now = Date.now(), key = null, isWait = noWait, done = false) {
+export function messagesNote(
+  list: any[],
+  more: number,
+  now = Date.now(),
+  key: ConsoleKey = null,
+  isWait: (m: any) => boolean = noWait,
+  done = false,
+): string {
   const { waits, user } = groupsOf(list, key, isWait, false);
   // A claim is listed among the peers' advice, marked so, in the list's order.
   const peers = list.filter((m) => !waits.includes(m) && !user.includes(m));
@@ -898,11 +876,14 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
  * under KEY), `waits` (a local wait's), `claims` (an unverified console claim; for a
  * session's note, also any other mail naming no project) and `peers` (another project's or
  * session's). SESSION: sessionNote's split, else messagesNote's. Pure.
- * @param {any[]} list @param {Buffer | null} key @param {(m: any) => boolean} isWait @param {boolean} session
  */
-function groupsOf(list, key, isWait, session) {
-  /** @type {{ user: any[], waits: any[], claims: any[], peers: any[] }} */
-  const g = { user: [], waits: [], claims: [], peers: [] };
+function groupsOf(list: any[], key: ConsoleKey, isWait: (m: any) => boolean, session: boolean) {
+  const g: { user: any[]; waits: any[]; claims: any[]; peers: any[] } = {
+    user: [],
+    waits: [],
+    claims: [],
+    peers: [],
+  };
   for (const m of list) {
     if (isWait(m)) g.waits.push(m);
     else if (session && isPeerMail(m)) g.peers.push(m);
@@ -920,12 +901,16 @@ function groupsOf(list, key, isWait, session) {
  * What a note (messagesNote, or sessionNote with SESSION) tells of LIST: each heading's
  * message ids, the peers' whose signature was checked at pickup (`checked`, a session's
  * note only) and how many more wait. Pure; the hook's turn returns it (hookTurn `toldMail`).
- * @param {any[]} list @param {number} more @param {Buffer | null} [key]
- * @param {(m: any) => boolean} [isWait] @param {boolean} [session]
  */
-export function noteGroups(list, more, key = null, isWait = noWait, session = false) {
+export function noteGroups(
+  list: any[],
+  more: number,
+  key: ConsoleKey = null,
+  isWait: (m: any) => boolean = noWait,
+  session = false,
+) {
   const g = groupsOf(list, key, isWait, session);
-  const ids = (/** @type {any[]} */ ms) => ms.map((m) => m.id);
+  const ids = (ms: any[]) => ms.map((m) => m.id);
   return {
     user: ids(g.user),
     waits: ids(g.waits),
@@ -944,10 +929,16 @@ const replyLine = () =>
  * The note that adds a non-backlog session's waiting messages to its context. Pure. A
  * console message that verifies under KEY is the user's word; any other an unverified
  * claim, never the user's word. A peer session's (isPeerMail) is listed apart, as from
- * its project, session and machine, with the `--reply` line. @param {any[]} list the messages, oldest first
- * @param {number} more how many more wait @param {number} [now] @param {Buffer | null} [key]
+ * its project, session and machine, with the `--reply` line. LIST: the messages, oldest
+ * first; MORE: how many more wait.
  */
-export function sessionNote(list, more, now = Date.now(), key = null, isWait = noWait) {
+export function sessionNote(
+  list: any[],
+  more: number,
+  now = Date.now(),
+  key: ConsoleKey = null,
+  isWait: (m: any) => boolean = noWait,
+): string {
   const { waits, user, claims, peers } = groupsOf(list, key, isWait, true);
   const consoleMail = waits.length + user.length + claims.length > 0;
   return [
@@ -988,20 +979,19 @@ export function sessionNote(list, more, now = Date.now(), key = null, isWait = n
 /**
  * Whether a session-folder message is a peer session's: it names its sender (`from`) and
  * isn't console mail (`via: "console"`) or a local wait's. Its signature is checked at
- * pickup, which files `verified`. @param {any} m
+ * pickup, which files `verified`.
  */
-const isPeerMail = (m) =>
+const isPeerMail = (m: any): boolean =>
   m?.via !== "console" && typeof m?.from?.project === "string" && m.from.project !== "";
 
-const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.text === "string";
+const isMail = (m: any) => typeof m?.id === "string" && typeof m?.text === "string";
 
 /**
  * Whether a coordinator is live in SESSIONS. Loaded when first used (only with mail
  * waiting), as slice-handoff.ts is; a copy of the scripts without it has none.
  */
-function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
-  /** @type {typeof import("./coordinator-live.ts")} */
-  let mod;
+function coordinatorLiveAt(sessions: string, now: number) {
+  let mod: typeof import("./coordinator-live.ts");
   try {
     mod = require("./coordinator-live.ts");
   } catch (e) {
@@ -1012,7 +1002,7 @@ function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */
 }
 
 /** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.mjs reportMinOf). */
-function reportMinOf(/** @type {NodeJS.ProcessEnv} */ env) {
+function reportMinOf(env: NodeJS.ProcessEnv) {
   const v = env.RISA_REPORT_MIN;
   const n = v == null || v === "" ? NaN : Number(v);
   return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
@@ -1022,7 +1012,7 @@ function reportMinOf(/** @type {NodeJS.ProcessEnv} */ env) {
  * Whether a tender is live in SESSIONS: asks.mjs tenderLive over its `tender` record
  * alone (message.mjs tenderLiveIn); unreadable: none, so nothing is held back.
  */
-function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
+function tenderLiveAt(sessions: string, now: number) {
   try {
     const record = readRecord(sessions, "tender");
     if (!record) return false;
@@ -1039,20 +1029,19 @@ function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now)
  * Start one pickup for MAIN in the background when it has moved and its note is missing or stale
  * (messages.mjs passDue: at most one a minute), so mail arrives with the dispatcher stopped.
  */
-function startPass(
-  /** @type {string} */ main,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number} */ now,
-) {
+function startPass(main: string, env: NodeJS.ProcessEnv, now: number) {
   if (!passDue(mailboxDir(main), now)) return;
   const args = [join(HERE, "..", "asks", "message-pickup.mjs"), "pass", "--main", main];
   const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
-  child.on("error", (e) => void process.stderr.write(`context: no pickup was started: ${e.message}\n`));
+  child.on(
+    "error",
+    (e: Error) => void process.stderr.write(`context: no pickup was started: ${e.message}\n`),
+  );
   child.unref();
 }
 
 /** Say on stderr, in one line (context-link.sh shows it), that WHAT failed with E. */
-const say = (/** @type {string} */ what, /** @type {unknown} */ e) =>
+const say = (what: string, e: unknown) =>
   void process.stderr.write(
     `context: ${what}: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}\n`,
   );
@@ -1061,13 +1050,8 @@ const say = (/** @type {string} */ what, /** @type {unknown} */ e) =>
  * say, for a failure over the mailbox DIR: a hub that is down at most once a minute for the whole
  * checkout (messages.mjs sayDownDue, RISA-3540), not at each tool call of each of its sessions.
  */
-function sayOf(
-  /** @type {string} */ dir,
-  /** @type {number} */ now,
-  /** @type {string} */ what,
-  /** @type {unknown} */ e,
-) {
-  if (/** @type {any} */ (e)?.name === "HubDown") {
+function sayOf(dir: string, now: number, what: string, e: unknown) {
+  if ((e as any)?.name === "HubDown") {
     try {
       if (!sayDownDue(dir, now)) return;
     } catch {
@@ -1078,12 +1062,7 @@ function sayOf(
 }
 
 /** Mark M of DIR done; false: the mark failed, which is said, so it isn't yet. */
-function finish(
-  /** @type {string} */ dir,
-  /** @type {any} */ m,
-  /** @type {number} */ now,
-  /** @type {HubLimit} */ limit,
-) {
+function finish(dir: string, m: any, now: number, limit: HubLimit) {
   try {
     markDone(dir, m.id, now, limit());
   } catch (e) {
@@ -1096,7 +1075,7 @@ function finish(
 }
 
 /** Run WRITE, which records what this session has dealt with in DIR: failed, it is said, and the mail is still shown. */
-function recording(/** @type {string} */ dir, /** @type {() => void} */ write) {
+function recording(dir: string, write: () => void) {
   try {
     write();
   } catch (e) {
@@ -1113,17 +1092,27 @@ function recording(/** @type {string} */ dir, /** @type {() => void} */ write) {
  * checkout the hub is asked only with mail due, and only when READS holds. With DONE (the
  * backlog's folder) one already shown, to whichever start or wait, whose done mark didn't reach the
  * hub is marked again (RISA-3539).
- * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} now @param {HubLimit} limit
- * @param {{ unseen: (m: any) => boolean, reads?: () => boolean, done?: boolean }} rule
- * @returns {{ waiting: any[], settle: (again?: number | null) => void, retry: (more: boolean) => void } | null}
  */
-function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = false }) {
+function mailFor(
+  dir: string,
+  who: { session: string; started: string } | null,
+  now: number,
+  limit: HubLimit,
+  {
+    unseen,
+    reads = () => true,
+    done = false,
+  }: { unseen: (m: any) => boolean; reads?: () => boolean; done?: boolean },
+): {
+  waiting: any[];
+  settle: (again?: number | null) => void;
+  retry: (more: boolean) => void;
+} | null {
   const moved = movedBox(dir) !== null;
   if (moved && !(mailDue(dir, who, now) && reads())) return null;
   // Read before the list: a later note may name mail the list doesn't hold.
   const noted = moved ? notedLast(dir) : 0;
-  /** @type {any[]} */
-  let listed;
+  let listed: any[];
   try {
     listed = listMessages(dir, { now }, limit());
   } catch (e) {
@@ -1134,13 +1123,12 @@ function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = fals
   const waiting = listed.filter((m) => isMail(m) && unseen(m));
   const left = moved && done ? listed.filter((m) => m.deliveredAt) : [];
   const finished = left.every((m) => finish(dir, m, now, limit));
-  const record = (/** @type {{ last: number, again: number | null }} */ upTo) => {
+  const record = (upTo: { last: number; again: number | null }) => {
     if (moved) recording(dir, () => dealtWith(dir, who, upTo, now));
   };
   // From 0 with more waiting: any number the note still names is due at the next call.
-  const retry = (/** @type {boolean} */ more) => record({ last: more ? 0 : last, again: now + ASK_AGAIN_MS });
-  const settle = (/** @type {number | null} */ again = null) =>
-    finished ? record({ last, again }) : retry(false);
+  const retry = (more: boolean) => record({ last: more ? 0 : last, again: now + ASK_AGAIN_MS });
+  const settle = (again: number | null = null) => (finished ? record({ last, again }) : retry(false));
   // At once: another reader may take all that waits, and then nothing more is recorded.
   if (!finished) retry(waiting.length > 0);
   if (!waiting.length) {
@@ -1153,14 +1141,14 @@ function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = fals
 
 /** The mailbox reader's messages not yet shown to WHO (isShownTo, as `messages --wait` reads: a project message shown to one session still reaches the other, RISA-1670; WHO null: the undelivered), its first few and how many more, or null. */
 function waitingMessages(
-  /** @type {any} */ session,
-  /** @type {string} */ name,
-  /** @type {string} */ sessions,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who,
-  /** @type {number} */ pid,
-  /** @type {HubLimit} */ limit,
+  session: any,
+  name: string,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+  now: number,
+  who: { session: string; started: string } | null,
+  pid: number,
+  limit: HubLimit,
 ) {
   const backlog = session.kind === "backlog" && name === "backlog";
   const coordinator = session.kind === "coordinator" && name === "coordinator";
@@ -1186,8 +1174,7 @@ function waitingMessages(
     });
     if (!mail) return null;
     let { waiting } = mail;
-    /** @type {number | null} */
-    let again = null;
+    let again: number | null = null;
     // The coordinator leaves the reports the tender holds (the tender read only with one waiting).
     if (coordinator && waiting.some((m) => !m.doneAt && isReport(m.text)) && tenderLiveAt(sessions, now)) {
       const min = reportMinOf(env);
@@ -1217,11 +1204,11 @@ function waitingMessages(
 
 /** The main backlog session's undelivered messages in its own folder (its first few, and how many more), or null. */
 function backlogFolderMessages(
-  /** @type {string} */ sessions,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who,
-  /** @type {HubLimit} */ limit,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+  now: number,
+  who: { session: string; started: string } | null,
+  limit: HubLimit,
 ) {
   // The sessions folder is <main>/.loops/.sessions.
   const main = dirname(dirname(sessions));
@@ -1249,13 +1236,13 @@ function backlogFolderMessages(
 
 /** A non-backlog session's undelivered messages from its own mailbox (its first few, and how many more), or null. */
 function ownSessionMessages(
-  /** @type {string} */ name,
-  /** @type {string} */ sessions,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number} */ now,
-  /** @type {number} */ pid,
-  /** @type {{ session: string, started: string } | null} */ who,
-  /** @type {HubLimit} */ limit,
+  name: string,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+  now: number,
+  pid: number,
+  who: { session: string; started: string } | null,
+  limit: HubLimit,
 ) {
   // The project's mailbox and the backlog's folder have their own readers (above): a record
   // named coordinator or backlog of another kind reads neither as its own (RISA-2388).
@@ -1290,9 +1277,8 @@ function ownSessionMessages(
 /**
  * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.mjs and
  * `messages`, with `--wait` after it. A session whose prompt quotes the command runs claude, not node. Pure.
- * @param {string | undefined} args
  */
-export function isMessagesWait(args) {
+export function isMessagesWait(args: string | undefined): boolean {
   const words = (args ?? "").trim().split(/\s+/);
   if (basename(words[0] ?? "") !== "node") return false;
   const i = words.findIndex((w) => basename(w) === "message.mjs");
@@ -1303,9 +1289,11 @@ export function isMessagesWait(args) {
  * Whether a `messages --wait` (isMessagesWait) runs among PID's descendants in TABLE (ps's,
  * read once when not given): a session's background wait is its claude's grandchild, under
  * the shell that runs it. A table that can't be read: none (the hook delivers, as with no wait).
- * @param {number} pid @param {() => Map<number, { ppid: number, args: string }>} [table]
  */
-export function messagesWaitUnder(pid, table = processTable) {
+export function messagesWaitUnder(
+  pid: number,
+  table: () => Map<number, { ppid: number; args: string }> = processTable,
+): boolean {
   if (!pid) return false;
   let rows;
   try {
@@ -1314,13 +1302,12 @@ export function messagesWaitUnder(pid, table = processTable) {
     // fallback: no process table, no wait seen: the hook delivers (RISA-2493)
     return false;
   }
-  /** @type {Map<number, number[]>} */
-  const kids = new Map();
+  const kids: Map<number, number[]> = new Map();
   for (const [p, row] of rows) kids.set(row.ppid, [...(kids.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
   const todo = [pid];
   while (todo.length) {
-    for (const c of kids.get(/** @type {number} */ (todo.pop())) ?? []) {
+    for (const c of kids.get(todo.pop() as number) ?? []) {
       if (seen.has(c)) continue;
       if (isMessagesWait(rows.get(c)?.args)) return true;
       seen.add(c);
@@ -1337,10 +1324,10 @@ export function messagesWaitUnder(pid, table = processTable) {
  * perhaps once more at a later call, rather than never.
  */
 function stampMail(
-  /** @type {{ dir: string, list: any[] }} */ mail,
-  /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who,
-  /** @type {HubLimit} */ limit,
+  mail: { dir: string; list: any[] },
+  now: number,
+  who: { session: string; started: string } | null,
+  limit: HubLimit,
 ) {
   try {
     // The records as listed: one another reader stamped since is left (RISA-2424).
@@ -1355,10 +1342,20 @@ function stampMail(
 
 /** Stamp the messages delivered and shown to WHO (stampMail; and done, for the backlog's folder), and settle the mailbox when none is left waiting, or record the retry of a done mark that failed; the note for those this call shows and what it tells (noteGroups), or null. */
 function deliverMessages(
-  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, settle: () => void, retry?: (more: boolean) => void, session?: boolean, done?: boolean } | null} */ mail,
-  /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who,
-  /** @type {HubLimit} */ limit,
+  mail: {
+    dir: string;
+    list: any[];
+    more: number;
+    key: ConsoleKey;
+    isWait: (m: any) => boolean;
+    settle: () => void;
+    retry?: (more: boolean) => void;
+    session?: boolean;
+    done?: boolean;
+  } | null,
+  now: number,
+  who: { session: string; started: string } | null,
+  limit: HubLimit,
 ) {
   if (!mail) return null;
   try {
@@ -1384,12 +1381,11 @@ function deliverMessages(
 const WAKE_EVENTS = new Set(["Stop", "UserPromptSubmit", "PostToolUse"]);
 
 /** Wakes this machine's state tender (fleet/tender-wake.ts wakeTender); never throws, says nothing. */
-function wakeStateTender(/** @type {NodeJS.ProcessEnv} */ env) {
+function wakeStateTender(env: NodeJS.ProcessEnv) {
   try {
     // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
     if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
-    /** @type {{ wakeTender: (env: NodeJS.ProcessEnv) => boolean }} */
-    const { wakeTender } = require(
+    const { wakeTender }: { wakeTender: (env: NodeJS.ProcessEnv) => boolean } = require(
       fileURLToPath(new URL("../fleet/tender-wake.ts", import.meta.url)), // hooked above: ts-hook.mjs
     );
     wakeTender(env);
@@ -1399,7 +1395,7 @@ function wakeStateTender(/** @type {NodeJS.ProcessEnv} */ env) {
 }
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
-export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+export function runHook(raw: string, env = process.env, now = Date.now()) {
   return hookTurn(raw, env, now).output;
 }
 
@@ -1408,10 +1404,12 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
  * of the size (hookDecision's; for a subagent's call, the subagent's), else null, and
  * `toldMail` what its note told (noteGroups), else null. Nothing of the choice is kept
  * in the session's record. Throws on anything unreadable.
- * @param {string} raw @param {NodeJS.ProcessEnv} [env] @param {number} [now]
- * @returns {{ output: string, told: Reason | null, toldMail: ReturnType<typeof noteGroups> | null }}
  */
-export function hookTurn(raw, env = process.env, now = Date.now()) {
+export function hookTurn(
+  raw: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now = Date.now(),
+): { output: string; told: Reason | null; toldMail: ReturnType<typeof noteGroups> | null } {
   const quiet = { output: "", told: null, toldMail: null };
   const denied = guardDenial(raw);
   if (denied) return { ...quiet, output: denied };
@@ -1424,7 +1422,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   const pid = sessionPidFor(env, session, input);
   if (!pid) return quiet;
   try {
-    recordHeartbeat(input, env, now, session);
+    // Its pid is the record's, as sessionPidFor read it above.
+    recordHeartbeat(input, env, now, session as SessionRecord & { pid: number });
   } catch {
     // fallback: the heartbeat never hurts the size watch, and the hook says nothing (an unwritable heartbeat folder)
   }
@@ -1433,8 +1432,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.
     if (input?.hook_event_name === "SubagentStop") {
-      /** @type {typeof import("./slice-handoff.ts")} */
-      const { runSubagentHandoff } = require("./slice-handoff.ts");
+      const { runSubagentHandoff }: typeof import("./slice-handoff.ts") = require("./slice-handoff.ts");
       runSubagentHandoff(input, session, name, sessions, now);
     }
   } catch (e) {
@@ -1449,8 +1447,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
   const limit = hubLimit();
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid, limit);
-  /** @type {{ message: string | null, reason: Reason | null }} */
-  let size = { message: null, reason: null };
+  let size: { message: string | null; reason: Reason | null } = { message: null, reason: null };
   try {
     size = sizeReminder(input, c, session, name, pid, sessions, env, now);
   } catch (e) {
@@ -1465,13 +1462,12 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
 }
 
 /** The guards a PreToolUse call runs through, by tool: the guard's file, its name in a failure line, and the input it reads. */
-const GUARDS =
-  /** @type {Record<string, { file: string, name: string, field: string, args?: string[] }>} */ ({
-    Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
-    Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-    Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-    Read: { file: "machine-file-guard.ts", name: "machine file guard", field: "file_path", args: ["read"] },
-  });
+const GUARDS = {
+  Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
+  Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+  Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+  Read: { file: "machine-file-guard.ts", name: "machine file guard", field: "file_path", args: ["read"] },
+} as Record<string, { file: string; name: string; field: string; args?: string[] }>;
 
 /** The guard a subagent's Bash call runs through after the kill guard (RISA-2669). */
 const SUBAGENT_GUARD = {
@@ -1502,11 +1498,10 @@ const MACHINE_GUARD = {
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails allows
  * the call and says so on stderr, which context-link.sh shows the session as the hook's
  * systemMessage (RISA-2928).
- * @param {string} raw
  */
-function guardDenial(raw) {
-  let text;
-  let guards;
+function guardDenial(raw: string): string {
+  let text: unknown;
+  let guards: { file: string; name: string; field: string; args?: string[] }[];
   try {
     const input = JSON.parse(raw);
     if (input?.hook_event_name !== "PreToolUse") return "";
@@ -1535,10 +1530,7 @@ function guardDenial(raw) {
 }
 
 /** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
-function runGuard(
-  /** @type {{ file: string, name: string, args?: string[] }} */ guard,
-  /** @type {string} */ text,
-) {
+function runGuard(guard: { file: string; name: string; args?: string[] }, text: string) {
   try {
     const args = guard === SUBAGENT_GUARD ? [toolCmd.prd] : (guard.args ?? []);
     return execFileSync(process.execPath, [join(HERE, guard.file), ...args], {
@@ -1548,7 +1540,7 @@ function runGuard(
       timeout: 5000,
     });
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as any;
     // The error's own line (`Error: Cannot find module …`), not the stack's first.
     const lines = String(err?.stderr || err?.message || err)
       .trim()
@@ -1561,17 +1553,16 @@ function runGuard(
 
 /**
  * The size step: the reminder for this call and its reason, each null when quiet.
- * @returns {{ message: string | null, reason: Reason | null }}
  */
 function sizeReminder(
-  /** @type {any} */ input,
-  /** @type {any} */ c,
-  /** @type {any} */ session,
-  /** @type {string} */ name,
-  /** @type {number} */ pid,
-  /** @type {string} */ sessions,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {number} */ now,
+  input: any,
+  c: any,
+  session: any,
+  name: string,
+  pid: number,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+  now: number,
 ) {
   const dir = contextDirOf(sessions);
   const loop = Boolean(c.agent);
@@ -1592,8 +1583,7 @@ function sizeReminder(
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
   const limits = limitsFor(session.kind, { env });
-  /** @type {{ message: string | null, reason: Reason | null }} */
-  let said = { message: null, reason: null };
+  let said: { message: string | null; reason: Reason | null } = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.
     if (!loop && current && current.pid !== pid)
@@ -1629,9 +1619,8 @@ function sizeReminder(
  * load it, and loading it on every tool call would cost each one. False on any failure
  * (no setting, no backlog scripts beside these, no fetched copy), as for a repo topic:
  * the words then are today's.
- * @param {string} topic @param {NodeJS.ProcessEnv} env
  */
-export function storeTopic(topic, env = process.env) {
+export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     const config = configOrNull(env);
     if (!config || config.inbox?.planning !== true) return false;
@@ -1662,21 +1651,20 @@ export function storeTopic(topic, env = process.env) {
 }
 
 /** A hand-opened planner's swap line: it carries on here, or reopens on the new account. STORE: a store topic's. */
-export function planCarryOnLine(
-  /** @type {string} */ topic,
-  /** @type {string} */ from,
-  /** @type {string} */ to,
-  store = false,
-) {
+export function planCarryOnLine(topic: string, from: string, to: string, store = false) {
   // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
   if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
-  /**
-   * @type {{
-   *   codeRead: (name: string) => { file: string, text: string },
-   *   fragmentText: (name: string, shared: { file: string, text: string }, filling: { values: Map<string, string>, on: Set<string> }) => string,
-   * }}
-   */
-  const { codeRead, fragmentText } = require(
+  const {
+    codeRead,
+    fragmentText,
+  }: {
+    codeRead: (name: string) => { file: string; text: string };
+    fragmentText: (
+      name: string,
+      shared: { file: string; text: string },
+      filling: { values: Map<string, string>; on: Set<string> },
+    ) => string;
+  } = require(
     fileURLToPath(new URL("../prompts/prompt-text.ts", import.meta.url)), // hooked above: ts-hook.mjs
   );
   const values = new Map([
@@ -1692,24 +1680,29 @@ export function planCarryOnLine(
  * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
  * when its own account isn't the folder it would open on now: its record's `account` when
  * listed (`at`: its `accountAt`), else the current account's (`at`: the swap's); a pin or
- * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws.
- * @param {any} session @param {string} name @param {string} sessions
- * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
- * @returns {{ at: string, line: string | (() => string) } | null} a planner's line is made when told
+ * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws. INBOX: the inbox
+ * session's rotate command. A planner's line is made when told.
  */
-export function swapNotice(session, name, sessions, env, inbox = "") {
+export function swapNotice(
+  session: any,
+  name: string,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+  inbox = "",
+): { at: string; line: string | (() => string) } | null {
   try {
     // Loaded when first used, as host.ts does: a copy of the scripts without them (a
     // test's) has no accounts.
-    /** @type {typeof import("../config/account.ts")} */
     const {
       accountStatePath,
       currentAccountOf,
       handOffLine,
       readAccountState,
-    } = require("../config/account.ts");
-    /** @type {typeof import("../config/machine.ts")} */
-    const { accountsOf, loadMachineConfig } = require("../config/machine.ts");
+    }: typeof import("../config/account.ts") = require("../config/account.ts");
+    const {
+      accountsOf,
+      loadMachineConfig,
+    }: typeof import("../config/machine.ts") = require("../config/machine.ts");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per
@@ -1729,7 +1722,7 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
     if (accountKey(choice?.dir, env) !== to) return null;
     const own = claudeAccount(env);
     if (own === to) return null;
-    const of = (/** @type {string | null} */ key) =>
+    const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
     const topic = session.topic || name.replace(/^(prd|plan)-/, "");
@@ -1759,18 +1752,20 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
  * a persona, as every session under none). `limit` unset: each session's kind's own.
  * `userAt`: the `promptAt` of the session's own heartbeat record (an agent's never)
  * when its pid is the row's, else null.
- * @param {string} sessions
- * @param {{ limit?: number, hardLimit?: number, now?: number, flavor?: string }} [opts]
  */
 export function liveSizes(
-  sessions,
-  { limit: fixed, hardLimit, now = Date.now(), flavor = machineFlavor() } = {},
+  sessions: string,
+  {
+    limit: fixed,
+    hardLimit,
+    now = Date.now(),
+    flavor = machineFlavor(),
+  }: { limit?: number; hardLimit?: number; now?: number; flavor?: string } = {},
 ) {
   const dir = contextDirOf(sessions);
-  /** @type {Map<string, any>} */
-  const beats = new Map();
+  const beats: Map<string, any> = new Map();
   for (const r of readHeartbeats(heartbeatDirOf(sessions))) if (!r.agent) beats.set(r.session, r);
-  const records = readRecords(sessions);
+  const records: { name: string; record: SessionRecord }[] = readRecords(sessions);
   const probe = passProbe(records, now);
   return records
     .filter(({ record }) => recordLive(record, { now, probe }))
@@ -1803,7 +1798,7 @@ export function liveSizes(
     });
 }
 
-function cli(/** @type {string[]} */ args) {
+function cli(args: string[]) {
   const sessions = defaultDir();
   const dir = contextDirOf(sessions);
   if (args[0] === "--all") {

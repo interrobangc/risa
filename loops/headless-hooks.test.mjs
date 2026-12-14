@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { runHook } from "./sessions/context.mjs";
+import { runHook } from "./sessions/context.ts";
 import { sessionPidFor } from "./sessions/heartbeat.ts";
 import { runStatusLine } from "./cost/usage.ts";
 import { childEnv } from "./test-support/test-env.mjs";

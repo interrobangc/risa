@@ -54,7 +54,7 @@ describe("chooseCommand for a headless record", () => {
       ...over,
     });
 
-  it("attaches to a live one, by headless.mjs's attach line", () => {
+  it("attaches to a live one, by headless.ts's attach line", () => {
     const line = "CLAUDE_CONFIG_DIR=/acct/project claude attach cefb5bdd";
     const c = choose({ headless: { ...dead, live: true, attachLine: line } });
     expect(c).toMatchObject({ mode: "attach", command: line, session: "plan-T" });
@@ -149,7 +149,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
     "loops/sessions/sessions.mjs",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.ts",

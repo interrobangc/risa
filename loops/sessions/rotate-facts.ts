@@ -17,7 +17,7 @@
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
 //       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
-//       Nothing loaded at the top loads the namer (session-names.ts; context.mjs, which rotate.ts
+//       Nothing loaded at the top loads the namer (session-names.ts; context.ts, which rotate.ts
 //       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";

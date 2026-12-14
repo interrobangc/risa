@@ -1280,7 +1280,7 @@ export function sessionSettings(
   const file = settingsFor(kind);
   let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
   // A side agent in a tab (RISA-1926) carries its job's result writer, as a headless one
-  // does, and the context settings' hooks and status line: the context watch (context.mjs,
+  // does, and the context settings' hooks and status line: the context watch (context.ts,
   // with a side's limits, RISA-1928) and the usage readers, so the drain reads its own
   // account's usage. Not their permissions: a side agent lands, rotates and ends nothing.
   if (kind === "side") {

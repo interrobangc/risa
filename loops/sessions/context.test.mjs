@@ -1,4 +1,4 @@
-// The context watch (context.mjs): the size read, the hook's decision, the hook
+// The context watch (context.ts): the size read, the hook's decision, the hook
 // as a command and `pnpm prd context`, against temporary folders. All
 // transcript text is fictional; no real transcript or session is touched.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -28,7 +28,7 @@ import {
   runHook,
   storeTopic,
   sizeFromTranscript,
-} from "./context.mjs";
+} from "./context.ts";
 import {
   consoleSig,
   createMessage,
@@ -48,7 +48,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 
-const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
+const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
 // 2^22), so `--all` never finds a real process behind it.
 const PID = 99_999_999;
@@ -1733,9 +1733,9 @@ describe("runHook's kill guard", () => {
 
   it("allows a subagent's send when its guard fails, saying so on stderr", () => {
     const root = tempDir("risa-msg-guard-");
-    copyLoops(root, { roots: ["loops/sessions/context.mjs", "loops/sessions/kill-guard.ts"] });
+    copyLoops(root, { roots: ["loops/sessions/context.ts", "loops/sessions/kill-guard.ts"] });
     rmSync(join(root, "loops/sessions/subagent-message-guard.ts"), { force: true });
-    const r = runGroup("node", [join(root, "loops/sessions/context.mjs"), "hook"], {
+    const r = runGroup("node", [join(root, "loops/sessions/context.ts"), "hook"], {
       env: { ...process.env, ...env, RISA_CONFIG: SAMPLE_CONFIG },
       input: bash({ agent_id: "a1b2" }),
       encoding: "utf8",

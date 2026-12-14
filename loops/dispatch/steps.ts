@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
-import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {

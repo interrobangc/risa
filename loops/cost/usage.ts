@@ -43,7 +43,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.mjs";
-import { updateRecord } from "../sessions/context.mjs";
+import { updateRecord } from "../sessions/context.ts";
 import { claudeAccount, claudeInput } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.mjs";

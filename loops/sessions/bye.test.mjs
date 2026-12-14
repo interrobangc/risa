@@ -261,6 +261,16 @@ describe("the verdict", () => {
     expect(jobsOf(table, 100, new Set([208])).map((j) => j.pid)).toEqual([204, 205]);
   });
 
+  it("counts a release's context hook as the hook's, whether it runs context.mjs (an older release) or context.ts", () => {
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [401, { ppid: 100, args: "bash -c node /opt/risa/v0.9.0/loops/sessions/context.mjs hook" }],
+      [402, { ppid: 100, args: "bash -c node /opt/risa/v0.9.1/loops/sessions/context.ts hook" }],
+      [403, { ppid: 100, args: "bash -c node my-context.ts" }],
+    ]);
+    expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([403]);
+  });
+
   it("counts no shell behind the context hook's guard, whatever it runs, but a job naming neither still counts", () => {
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],

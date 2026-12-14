@@ -90,7 +90,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
-import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
 import { runThrough } from "./open-session.ts";
 import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";
@@ -123,7 +123,7 @@ const DONE_WITH = /^(handed off|held|merged|landed|done|dropped|moved|split out|
  * The slices a mid-wave rotation for context would cut off at work, or [] past the hard limit.
  * @param input
  *   `slices`: the topic's slice worktrees' numbers, or `{ slice, headless }` (a headless one is never held);
- *   `record`: the session's size record (context.mjs), when live
+ *   `record`: the session's size record (context.ts), when live
  */
 export function contextHold({
   planText,

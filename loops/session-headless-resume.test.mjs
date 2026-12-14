@@ -2,7 +2,7 @@
 // by the stuck watch (RISA-1313): its command is `claude --bg <prompt>`, with no
 // --continue or --resume of claude's, so session.sh records a `reopened` marker
 // (the resume's time) that reopenedAtOf reads first; a fresh headless start
-// clears it. session.sh runs against a stub headless.mjs that logs its args and
+// clears it. session.sh runs against a stub headless.ts that logs its args and
 // prints a record's fields, as the real launcher does once its row is listed.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -85,7 +85,7 @@ beforeEach(() => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
-  writeFileSync(join(tool, "loops/sessions/headless.mjs"), STUB);
+  writeFileSync(join(tool, "loops/sessions/headless.ts"), STUB);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
   env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: "claude", STUB_STATE: state };

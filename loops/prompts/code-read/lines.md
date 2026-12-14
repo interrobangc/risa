@@ -38,7 +38,7 @@ What a slice agent without a tab gets after its prompt (slice-session.ts's `head
 - Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.
 {{/fragment}}
 
-The account-swap line a hand-opened planner gets (context.mjs's `planCarryOnLine`).
+The account-swap line a hand-opened planner gets (context.ts's `planCarryOnLine`).
 
 {{fragment plan-carry-on}}
 Account swap: the machine's Claude account moved from {{from}} to {{to}}, and this planning session, opened by hand, still runs on {{from}}. Carry on here: nothing ends it. To move it to {{to}} instead, at a natural boundary {{save}}, then {{rotate}}; the fresh planner opens on {{to}}.

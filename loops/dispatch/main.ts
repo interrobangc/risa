@@ -43,7 +43,7 @@
 //   - a start or plan of a kind the machine config's `headless` lists (machine.ts
 //     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
 //     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
-//     session (headless.mjs). One that exits non-zero opens the tab line as above, its
+//     session (headless.ts). One that exits non-zero opens the tab line as above, its
 //     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
@@ -105,7 +105,7 @@
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no
-// claude at all (a headless record, RISA-438, is ended by `headless.mjs stop <name>`, never
+// claude at all (a headless record, RISA-438, is ended by `headless.ts stop <name>`, never
 // a signal to its pid, here, at the account swap's end and at the end before a resume; a
 // tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,

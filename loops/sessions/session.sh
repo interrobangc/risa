@@ -44,7 +44,7 @@
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
 # --headless (RISA-438; plan, prd, slice, side and hotfix only, RISA-912, RISA-1202, RISA-2298): the same steps up
-# to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
+# to the launch, then a Claude Code background session (headless.ts launch: `claude --bg`,
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
 # not this script's, which is gone at once), started (that pid's start, from
@@ -55,10 +55,10 @@
 # status line and an env block: the daemon's environment wins over this
 # script's; a slice's are the prd kind's plus its hand-off Stop hook and its
 # own context hook, a side's the prd kind's plus its job result Stop hook,
-# headless.mjs settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
-# with headless.mjs's one line (an untrusted folder, no row in time), with no
+# headless.ts settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
+# with headless.ts's one line (an untrusted folder, no row in time), with no
 # record written. A headless session's end is not this script's to record:
-# isLive reads its pid, and `headless.mjs stop` writes ended. --headless
+# isLive reads its pid, and `headless.ts stop` writes ended. --headless
 # --resume: a dead headless record woken with its conversation and saved
 # options; the only claude arg is the prompt, this script adds no --settings,
 # --name or Remote Control name of its own (any other flag starts a copy
@@ -361,7 +361,7 @@ done
 # fresh hotfix is given an id (--session-id); one named by --session-id or
 # --resume <id> keeps that; --continue leaves the record's.
 claude_session="" want_session_id=false prev=""
-# Headless, --bg picks the id and the record keeps the row's (headless.mjs launch, RISA-3012).
+# Headless, --bg picks the id and the record keeps the row's (headless.ts launch, RISA-3012).
 if [[ $kind == hotfix ]] && ! $headless && ! $plain; then
   want_session_id=true
   for a in "$@"; do
@@ -410,7 +410,7 @@ if ! $resume && ! $plain; then
   # so. Then the definitions as JSON, given as --agents after the prompt (below, once the
   # record's command is taken) unless the args carry their own. Neither for --headless
   # --resume: its saved options keep the launch's, and any flag on that resume starts a copy
-  # without them (headless.mjs).
+  # without them (headless.ts).
   $given_mode || ask+=(--mode)
   [[ -n ${RISA_CLAUDE_BIN:-} ]] || ask+=(--claude-version "$claude_bin")
   $given_agents || ask+=(--agents)
@@ -578,7 +578,7 @@ if [[ -n $remote ]]; then
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
-  # Headless, the launcher gives the --name (headless.mjs launch --display).
+  # Headless, the launcher gives the --name (headless.ts launch --display).
   has_name=$headless
   for a in "$@"; do
     case $a in --name | --name=* | -n) has_name=true ;; esac
@@ -634,11 +634,11 @@ now_ms() {
 # or left as it is when nothing names one), the settings its kind runs with
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
 # account (the dispatcher's headroom pick) opens every launch of it. The context watch
-# (context.mjs) comes in through those settings:
+# (context.ts) comes in through those settings:
 # orchestrators, planners, backlog, tender, coordinator and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it. The tender goes as the role backlog: the backlog
-# session's settings and account (its limits are context.mjs's for its record).
+# session's settings and account (its limits are context.ts's for its record).
 # The coordinator goes the same way. Where it runs goes too: the host records that folder
 # trusted in that account's .claude.json first (host.ts trustFolder, RISA-2675), so no
 # session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
@@ -672,7 +672,7 @@ if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
 elif [[ -n $hooks || $kind == side ]] && ! $headless; then
-  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.mjs
+  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
   # A pin or a dev checkout `risa` doesn't link to keeps this release's.
@@ -744,7 +744,7 @@ fi
 # RISA_TMP_ROOT else ~/.risa/tmp, the one path the Claude settings allow (README,
 # _Session temp files_), so no session waits on a prompt to write /tmp. Claude gets it
 # as TMPDIR and as CLAUDE_CODE_TMPDIR (its own scratchpad) at the exec below, or
-# through its settings headless (headless.mjs); this script's own steps keep the
+# through its settings headless (headless.ts); this script's own steps keep the
 # inherited TMPDIR. Made 0700, as Claude Code asks of its folder; one that can't be
 # made leaves claude the inherited ones and says so.
 # Node's compile cache moves with it (RISA-3915): a default inherited from whoever started
@@ -776,7 +776,7 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}")
     kept=(model="$model" remote="$remote" reopened= handedOff= "$role_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/sessions/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- "$@") || exit 1
   start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"

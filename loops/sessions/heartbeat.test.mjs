@@ -1,4 +1,4 @@
-// The heartbeat (heartbeat.ts) and the hook that writes it (context.mjs hook),
+// The heartbeat (heartbeat.ts) and the hook that writes it (context.ts hook),
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import {
 } from "./heartbeat.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
-const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
+const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
 const LOOPS = "/fixture/main/.loops";
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const PID = 99_999_999;

@@ -43,7 +43,7 @@
 # where it looked.
 #
 # A headless record (RISA-438; sessions/open-session.ts chooses): a live one is attached
-# to, its attach line (headless.mjs attach-line) opened in a tab like any other
+# to, its attach line (headless.ts attach-line) opened in a tab like any other
 # command, or printed with --print. A dead one comes back headless in the calling
 # shell, with no tab, --print or not: resuming its conversation (session.sh
 # --headless --resume) or, rotating or not its folder's, a fresh headless session;

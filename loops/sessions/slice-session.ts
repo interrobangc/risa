@@ -57,7 +57,7 @@
 //       reads it (RISA-2275). prompt.sh's stderr is this command's as it is written: a
 //       --continue prompt's slot wait shows while it waits (RISA-3527).
 //   node slice-session.ts restart <topic> <n> [--was <id>]
-//       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
+//       `headless.ts stop <name>` (a stop that fails on a live session exits 1),
 //       then `start --continue`. A rotation under way, or a live session other than ID (what
 //       `holder` printed as the command began, empty: none), is left alone as start does, exit 3
 //   node slice-session.ts holder <topic> <n>
@@ -99,7 +99,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
@@ -213,7 +213,7 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). Pure. */
+/** Whether RECORD is a headless session's: headless.ts's, the one copy (RISA-3103). Pure. */
 export { isHeadless };
 
 /**
@@ -473,7 +473,7 @@ function start(
 function stopHeadless(w: ReturnType<typeof where>) {
   const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
   if (!isHeadless(record)) return;
-  const s = spawnSync("node", [join(HERE, "headless.mjs"), "stop", w.name], {
+  const s = spawnSync("node", [join(HERE, "headless.ts"), "stop", w.name], {
     env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

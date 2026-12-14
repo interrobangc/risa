@@ -131,7 +131,7 @@ const require = createRequire(import.meta.url);
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
  * command job starts: null where only the job modules are copied (the dispatch fixture),
  * and then nothing records; a module there that won't load throws (RISA-2432). Required,
- * not imported at the top: context.mjs requires the job modules, which a top-level await
+ * not imported at the top: context.ts requires the job modules, which a top-level await
  * would refuse.
  * @returns {typeof import("../tooling-record.mjs") | null}
  */

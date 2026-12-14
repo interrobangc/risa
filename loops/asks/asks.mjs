@@ -397,7 +397,7 @@ export const blocksOf = (ask) =>
  * Where the ranking's facts are, from the asks folder alone (prd.sh passes only it): the
  * sessions folder (RISA_SESSIONS_DIR, else the asks folder's sibling `.sessions`), the
  * heartbeat folder beside that (heartbeat.ts heartbeatDirOf's rule; not imported, as
- * heartbeat.ts imports context.mjs, which imports this), and the main checkout (the asks
+ * heartbeat.ts imports context.ts, which imports this), and the main checkout (the asks
  * folder's grandparent), whose config names the backlog file.
  * @param {string} asksDir @param {Record<string, string | undefined>} [env]
  * @returns {{ sessionsDir: string, heartbeatDir: string, main: string }}

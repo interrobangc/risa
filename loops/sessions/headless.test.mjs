@@ -1,4 +1,4 @@
-// Headless sessions (RISA-438): headless.mjs's pure parts, and session.sh
+// Headless sessions (RISA-438): headless.ts's pure parts, and session.sh
 // --headless against a stub claude that answers `--bg`, `agents --json`, `stop`
 // and `attach` as the spike saw Claude Code 2.1.332 do (`risa research show self-recovery-4-spike`),
 // logging every call with the config folder it ran under. The row's pid is a
@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
+import { parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
@@ -33,7 +33,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
     "loops/sessions/sessions.mjs",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.ts",
@@ -118,7 +118,7 @@ const session = (/** @type {string[]} */ args, extra = {}) =>
     env: { ...env, ...extra },
   });
 const headless = (/** @type {string[]} */ args, extra = {}) =>
-  spawnSync("node", [join(tool, "loops/sessions/headless.mjs"), ...args], {
+  spawnSync("node", [join(tool, "loops/sessions/headless.ts"), ...args], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_SESSIONS_DIR: sessions, ...extra },
@@ -188,7 +188,7 @@ describe("settingsFor", () => {
     CLAUDE_CONFIG_DIR: "/acct/project",
     RISA_SESSION_NAME: "plan-T",
     RISA_SESSIONS_DIR: "/tmp/s",
-    RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
+    RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
     RISA_SESSION_ID: SESSION_ID,
     RISA_SESSION_PID: "4242",
     RISA_FLEET_NOTE: "kept",
@@ -205,7 +205,7 @@ describe("settingsFor", () => {
       PATH: "/usr/bin:/bin",
       RISA_SESSION_NAME: "plan-T",
       RISA_SESSIONS_DIR: "/tmp/s",
-      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
+      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
       RISA_SESSION_ID: SESSION_ID,
       RISA_SESSION_PID: "",
       RISA_FLEET_NOTE: "kept",
@@ -323,7 +323,7 @@ describe("session.sh --headless", () => {
       RISA_SESSION_ID: record().launchId,
       RISA_SESSION_PID: "",
       RISA_SESSIONS_DIR: sessions,
-      RISA_CONTEXT_HOOK: join(tool, "loops/sessions/context.mjs"),
+      RISA_CONTEXT_HOOK: join(tool, "loops/sessions/context.ts"),
     });
     const rec = record();
     expect(rec).toMatchObject({
@@ -463,7 +463,7 @@ describe("session.sh --headless --resume", () => {
   });
 });
 
-describe("headless.mjs stop and attach-line", () => {
+describe("headless.ts stop and attach-line", () => {
   it("stops the session by its background id and writes ended; the attach line runs under its folder", () => {
     expect(
       session(["plan-T", "--headless", "--", "--model", "opus", "--remote-control", "plan-T", "a prompt"])
