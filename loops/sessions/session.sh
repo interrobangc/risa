@@ -232,6 +232,9 @@ here=$PWD
 if [[ -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$here" rev-parse --git-dir > /dev/null 2>&1; then
   cd "$RISA_MAIN" > /dev/null || exit 2
 fi
+# old_node: lib.sh sets it to stop, and loads no further, when the PATH's Node can't read the
+# config and nvm has no Node 24; the stop is below, once the trace's log is open.
+old_node=ask
 # shellcheck source=shared/lib.sh
 source "$bin/shared/lib.sh"
 # Every stop before claude names its reason in the trace too (RISA-2311): a start in a
@@ -274,6 +277,12 @@ if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS
   for _l in ${start_buf[@]+"${start_buf[@]}"}; do printf '%s\n' "$_l" >> "$start_log" 2> /dev/null || true; done
   unset _l
 fi
+# old_node_stop VERSION → the stop on a Node older than Risa's own (explained at its check below).
+old_node_stop() {
+  die "session.sh: Risa needs Node 24 or newer, found $1 ($(command -v node 2> /dev/null || echo "none on PATH")); the machine's default Node is to fix (nvm alias default 24)"
+}
+[[ $old_node != stop ]] || old_node_stop "$(node -v 2> /dev/null || echo none)"
+unset old_node
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
 kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false plain=false
@@ -452,8 +461,7 @@ answer() {
 # machine's (`nvm alias default 24`). The answers' own version (they claim nothing under
 # 24), else `node -v` when they never ran (a Node too old to load them).
 if [[ -n $ans_node_code ]]; then start_node=$ans_node_out; else start_node=$(node -v 2> /dev/null || echo none); fi
-[[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) ||
-  die "session.sh: Risa needs Node 24 or newer, found $start_node ($(command -v node 2> /dev/null || echo "none on PATH")); the machine's default Node is to fix (nvm alias default 24)"
+[[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) || old_node_stop "$start_node"
 unset start_node
 
 release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
