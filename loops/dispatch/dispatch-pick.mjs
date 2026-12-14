@@ -78,8 +78,9 @@
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
 //      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
-//      (standingMemory): it stays parked while every topic that held hot files at its start still
-//      runs and no new item is filed; its reason names those topics. One that closed with
+//      (standingMemory). It does know the running topics holding hot files (hotKeepers): a
+//      wave-minimum reason and a go's start name them, though not the items (RISA-2150). A parked one stays
+//      parked while every topic that held hot files at its start still runs and no new item is filed; its reason names those topics. One that closed with
 //      nothing runnable while no topic held hot files (its items waiting on the user or a CI
 //      diagnostic no declared wait names, RISA-2630) stays parked until a new item or a wave go. Nor does one whose waiting
 //      items all wait outside it (RISA-1972): each named by a live declared wait (facts.waited, a
@@ -349,6 +350,26 @@ export function runningTopics(facts) {
 }
 
 /**
+ * The running topics other than TOPIC holding a live hot file (RISA-2150): a waiting item of
+ * TOPIC that touches one is left, and a run of it with nothing else parks (parkedBlock).
+ * @param {PickFacts} facts @param {string} topic @returns {string[]}
+ */
+export function hotKeepers(facts, topic) {
+  const running = runningTopics(facts);
+  return (facts.rows ?? [])
+    .filter((r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean))
+    .map((r) => r.topic);
+}
+
+/** The note a below-minimum reason carries when running topics hold hot files (RISA-2150). @param {PickFacts} facts @param {string} topic */
+const hotKeepersNote = (facts, topic) => {
+  const by = hotKeepers(facts, topic);
+  return by.length
+    ? `; running topics holding hot files: ${by.join(", ")} (a waiting item that touches them parks the wave after a go)`
+    : "";
+};
+
+/**
  * What the dispatcher remembers of starting standing TOPIC (RISA-1569): its waiting items' ids
  * and the other running topics with hot files, `by: []` when none runs (RISA-2630: its items may
  * still wait on the user or a CI run no declared wait names). Null when it isn't standing.
@@ -358,13 +379,9 @@ export function standingRun(facts, topic) {
   const rows = facts.rows ?? [];
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
-  const running = runningTopics(facts);
-  const by = rows.filter(
-    (r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
-  );
   return {
     items: [...row.waitingIds],
-    by: by.map((r) => r.topic),
+    by: hotKeepers(facts, topic),
     ...(coordinatorOrdered(facts, topic) ? { coordinator: true } : {}),
   };
 }
@@ -438,7 +455,6 @@ export function parkedBlock(row, run, running, go) {
  */
 export function selfEndMemory(ends = {}, facts) {
   const rows = facts.rows ?? [];
-  const running = runningTopics(facts);
   const waited = facts.waited ?? {};
   /** @type {Record<string, SelfEnd>} */
   const out = {};
@@ -455,12 +471,7 @@ export function selfEndMemory(ends = {}, facts) {
         : {
             at: s.selfEnded,
             items,
-            by: rows
-              .filter(
-                (r) =>
-                  r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
-              )
-              .map((r) => r.topic),
+            by: hotKeepers(facts, topic),
             waited: items.filter((id) => waited[id]),
           };
   }
@@ -988,7 +999,7 @@ export function pick(facts) {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
       if (!why && short(r))
-        why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
+        why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})${hotKeepersNote(facts, r.topic)}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
@@ -1049,7 +1060,7 @@ export function pick(facts) {
                 : ""
             }${
               !urgent(r) && cuttable(r) < caps.fixesMin && facts.waveGo?.[r.topic]
-                ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}`
+                ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}${hotKeepersNote(facts, r.topic)}`
                 : ""
             }`
           : "planned, and nothing stops it";
