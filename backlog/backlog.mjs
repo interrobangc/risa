@@ -227,7 +227,7 @@
 // BACKLOG_BRANCH (default the config's trunk), BACKLOG_REMOTE (default origin).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
@@ -251,18 +251,17 @@ import { quarantineCheckHook } from "../loops/config/hooks.mjs";
 // Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
 // no types: the hook first, then the .ts (a static import would be linked before it).
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
-const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
-  await import("../loops/context-map.ts");
+const { hasContextClaim, hotPrefixes } = await import("../loops/context-map.ts");
 
 // The run context (backlog-context.ts) and the store core: .ts, so loaded after the hook.
-const { Checked, FiledEarlier, GIT_TIMEOUT_MS, SIX, newRun, readText } = await import("./backlog-context.ts");
+const { Checked, FiledEarlier, GIT_TIMEOUT_MS, SIX, UsageError, newRun, readText } =
+  await import("./backlog-context.ts");
 const {
   HUB_EXIT,
   archiveNow,
   backlogNow,
   checkFrozen,
   driftNow,
-  hotText,
   onHubNow,
   parseArgs,
   projectStore,
@@ -285,8 +284,6 @@ const {
 const { write } = await import("./backlog-store-commit.ts");
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
-/** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.mjs claimedBy). */
-const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 // Loaded only with a store: a trunk-only project loads nothing more than before.
 const store = inboxStore(config)
   ? { ...(await import("./inbox-commands.mjs")), ...(await import("./inbox-store.mjs")) }
@@ -373,11 +370,20 @@ const {
   today,
   tryGit,
   who,
-  worktreeList,
 } = run;
 /** The message sender, to tell refused entries: loaded only when the queue holds an entry. */
 const sender =
   queueing && queueing.hasEntries(QUEUE_DIR) ? (await import("../loops/asks/message.mjs")).send : null;
+/**
+ * The topic table's module (backlog-topics.ts): the prd, plans, prefs and memory commands, the
+ * filing six's refusals (also run by a queue's drain) and ci-file's registry facts.
+ */
+const topics =
+  queueing ||
+  SIX.has(process.argv[2]) ||
+  ["prd", "plans", "prefs", "memory", "ci-file"].includes(process.argv[2])
+    ? await import("./backlog-topics.ts")
+    : null;
 
 // ---- the inbox store's filed lines ---------------------------------------
 
@@ -1037,349 +1043,6 @@ function findings() {
   return out;
 }
 
-// ---- the PRD registry ---------------------------------------------------
-
-/** What stateOf needs, from dev and the worktrees. @param {import("./format.mjs").Item[]} items @returns {reg.Facts} */
-function registryFacts(items) {
-  const PLANS = `${config.paths.plans}/`;
-  const plans = new Set(
-    (tryGit(mainCheckout, "ls-tree", "--name-only", TRUNK, PLANS) ?? "")
-      .split("\n")
-      .map((f) => (f.startsWith(PLANS) ? /^(.+)-plan\.md$/.exec(f.slice(PLANS.length))?.[1] : undefined))
-      .filter(Boolean),
-  );
-  const worktrees = new Set(
-    [...worktreeList.matchAll(/^branch refs\/heads\/(.+)$/gm)]
-      .map((m) => m[1])
-      .filter((b) => b.startsWith(PREFIX.prd))
-      .map((b) => b.slice(PREFIX.prd.length)),
-  );
-  const waiting = new Map();
-  const blocked = new Map();
-  for (const i of items) {
-    if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
-    if (i.prd && i.status === "blocked") blocked.set(i.prd, (blocked.get(i.prd) ?? 0) + 1);
-  }
-  // With the setting, a topic whose plan is only in the store is planned too.
-  if (PLANNING) for (const t of planHome.storeTopics(config, { fetch: !run.storeFetched })) plans.add(t);
-  return { plans, worktrees, waiting, blocked };
-}
-
-/** Unfinished items (triaged or in-progress) per topic: the pick's spent-row rule reads them (RISA-1166). */
-const openItems = (/** @type {import("./format.mjs").Item[]} */ items) => {
-  const open = new Map();
-  for (const i of items)
-    if (i.prd && (i.status === "triaged" || i.status === "in-progress"))
-      open.set(i.prd, (open.get(i.prd) ?? 0) + 1);
-  return open;
-};
-
-/** "--first", "--last", "--before T", "--after T" → a position (or `fallback`). */
-function position(opts, fallback) {
-  const given = [
-    opts.first && { first: true },
-    opts.last && { last: true },
-    opts.before !== undefined && { before: opts.before },
-    opts.after !== undefined && { after: opts.after },
-  ].filter(Boolean);
-  if (given.length > 1) throw new fmt.BacklogError("give one of --first, --last, --before, --after");
-  if (!given.length && !fallback)
-    throw new fmt.BacklogError("where to? --first, --last, --before T or --after T");
-  return given[0] ?? fallback;
-}
-
-/**
- * Refuse filing waiting ITEMS into a topic that can't take them (reg.filingRefusal, RISA-1623):
- * checked only against a registry in the new form (a backlog with none has nothing to check).
- * @param {string} preamble @param {import("./format.mjs").Item[]} items
- */
-function refuseFiling(preamble, items) {
-  if (reg.parseRegistry(preamble).format !== "new") return;
-  const rows = reg.rowsOf(preamble);
-  const archived = archivedRows(run);
-  for (const it of items) {
-    if (!it.prd || !reg.WAITING.includes(it.status)) continue;
-    const why = reg.filingRefusal(rows, archived, it.prd);
-    if (why) throw new fmt.BacklogError(why);
-  }
-}
-
-const repoMap = () =>
-  run.contextMap === undefined ? (run.contextMap = loadMapOrNull(mainCheckout)) : run.contextMap;
-
-/**
- * Refuses PAIRS' hot= claims naming a context the repo's map doesn't define (RISA-1908),
- * before anything is written.
- * @param {string[]} pairs
- */
-function refuseUnknownAreas(pairs) {
-  const hot = pairs.filter((p) => p.startsWith("hot=")).flatMap((p) => reg.parseList(p.slice(4)));
-  if (!hasContextClaim(hot)) return;
-  const map = repoMap();
-  const bad = unknownAreas(hot, map);
-  if (!bad.length) return;
-  const names = map ? `its contexts: ${map.contexts.map((c) => c.name).join(", ")}` : "this repo has none";
-  throw new fmt.BacklogError(
-    `hot=${bad.join(",")}: ${bad.length === 1 ? "names a context" : "name contexts"} ${MAP_PATH} doesn't define (${names})`,
-  );
-}
-
-/** One locked write of the registry: `edit` gets the rows and returns the new ones. */
-function writeRegistry(tool, text, edit) {
-  write(run, tool, { ids: [], text }, (b) => {
-    b.preamble = reg.withRows(b.preamble, edit(reg.rowsOf(b.preamble)));
-  });
-}
-
-function prd(pos, opts) {
-  const [sub, topic, ...pairs] = pos;
-  switch (sub) {
-    case "list":
-    case undefined: {
-      // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
-      if (!opts.fetch) run.storeCached = true;
-      // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
-      else if (onHubNow(run)) {
-        projectStore(run).read(/** @type {string} */ (home?.switchPath(config)));
-        checkFrozen(run);
-      }
-      const b = read(run);
-      // An After naming an archived (done) topic is met: the dispatcher reads this list.
-      const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
-      const facts = registryFacts(b.items);
-      const open = openItems(b.items);
-      // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
-      const all = rows.map((r) => ({
-        ...r,
-        // A row written before RISA-2806 may still hold a path no topic holds: left out (the
-        // project's own `hot.never` too, RISA-3325).
-        hot: liveHot(r.hot, neverHot(config)),
-        // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null), neverHot(config)),
-        state: reg.stateOf(r, facts),
-        waiting: facts.waiting.get(r.topic) ?? 0,
-        waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
-        // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
-        featureIds: b.items
-          .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
-          .map((i) => i.id),
-        open: open.get(r.topic) ?? 0,
-        blocked: facts.blocked?.get(r.topic) ?? 0,
-      }));
-      // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
-      // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read
-      // grew with every topic finished); --json keeps them, for its readers' state checks.
-      const left = opts.pending ? ["done", "hold"] : opts.all || opts.json ? [] : ["done"];
-      const out = all.filter((r) => !left.includes(r.state));
-      // --items: the dispatcher's tick reads its rows and items in this one child (RISA-3725):
-      // the open items as `list --json` has them (id, status, prd), an in-progress one with its
-      // notes (a hotfix's claim), a done one with them only when they hold a claim (its hotfix's
-      // worktree keeps its lane until `risa rm`, RISA-1746), and the count `unblock` would look at
-      // (its blocked items).
-      if (opts.json && opts.items) {
-        const status = containment(run, false);
-        status.prime(b.items);
-        const items = b.items
-          .map((i) => ({
-            ...(opts.digest ? i : { id: i.id, prd: i.prd, notes: i.notes }),
-            status: status(i),
-          }))
-          .filter((i) => !["live", "dropped"].includes(i.status))
-          .map(({ notes, ...i }) =>
-            notes && (i.status === "in-progress" || (i.status === "done" && HOTFIX_CLAIM.test(notes)))
-              ? { ...i, notes }
-              : i,
-          );
-        const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
-        // --digest (RISA-3734): the fleet digest's items in the same read, and the ids it only
-        // takes the highest of (RISA-1763): the archive's items stay out, over half the list.
-        const open = new Set(items.map((i) => i.id));
-        const closed = opts.digest
-          ? [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]
-              .map((i) => i.id)
-              .filter((id) => !open.has(id))
-          : undefined;
-        return console.log(JSON.stringify({ rows: out, items, blocked, closed }));
-      }
-      if (opts.json) return console.log(JSON.stringify(out));
-      // A held row's reason goes on its own line under it: the columns stay narrow.
-      const show = out.map((r) => ({
-        prd: r.topic,
-        state: r.state,
-        flags: r.flags.join(",") || "—",
-        after: r.after.join(",") || "—",
-        waiting: String(r.waiting),
-        hot: hotText(r.hot),
-      }));
-      const head = {
-        prd: "PRD",
-        state: "STATE",
-        flags: "FLAGS",
-        after: "AFTER",
-        waiting: "WAITING",
-        hot: "HOT FILES",
-      };
-      // --pending leaves out the hot files too: the widest column, read by the planners, not its reader.
-      const keys = /** @type {(keyof typeof head)[]} */ (Object.keys(head)).filter(
-        (k) => !opts.pending || k !== "hot",
-      );
-      const w = Object.fromEntries(
-        keys.map((k) => [k, Math.max(head[k].length, ...show.map((r) => r[k].length))]),
-      );
-      const line = (r) => keys.map((k, i) => (i === keys.length - 1 ? r[k] : r[k].padEnd(w[k]))).join("  ");
-      console.log(line(head));
-      show.forEach((r, i) => {
-        console.log(line(r));
-        if (out[i].held) console.log(`  on hold since ${reg.heldText(out[i])}`);
-      });
-      if (!show.length) console.log("(no PRDs)");
-      if (all.length > out.length)
-        console.log(
-          opts.pending
-            ? `${all.length - out.length} done or held: ${toolCmd.backlog} prd list --all lists them`
-            : `${all.length - out.length} done: ${toolCmd.backlog} prd list --all lists them`,
-        );
-      return;
-    }
-    case "add": {
-      const p = position(opts, { last: true });
-      refuseUnknownAreas(pairs);
-      const reopened = write(
-        run,
-        "prd add",
-        (back) => ({ ids: [], text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}` }),
-        (b, c) => {
-          const rows = reg.rowsOf(b.preamble);
-          const archived = archivedRows(run);
-          const back = reg.reopenRow(rows, archived, topic, pairs, p, { today: today() });
-          const taken = archived.map((r) => r.topic);
-          b.preamble = reg.withRows(
-            b.preamble,
-            back?.rows ?? reg.addRow(rows, topic, pairs, p, { today: today(), archived: taken }),
-          );
-          if (back) {
-            const a = c.archive();
-            a.preamble = reg.withArchivedRows(a.preamble, back.archived);
-          }
-          return back !== null;
-        },
-      );
-      return console.log(`${reopened ? "reopened" : "added"} ${topic}`);
-    }
-    case "show": {
-      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd show <topic> [--json]`);
-      const b = read(run);
-      const live = reg.rowsOf(b.preamble).find((r) => r.topic === topic);
-      const r = live ?? archivedRows(run).find((a) => a.topic === topic);
-      if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list --all)`);
-      const facts = registryFacts(b.items);
-      const out = {
-        ...r,
-        state: reg.stateOf(r, facts),
-        waiting: facts.waiting.get(r.topic) ?? 0,
-        archived: !live,
-      };
-      if (opts.json) return console.log(JSON.stringify(out));
-      console.log(`${r.topic} · ${out.state}${live ? "" : ` (archived in ${ARCHIVE_NAME})`}`);
-      console.log(`  flags: ${r.flags.join(", ") || "—"}`);
-      if (r.held) console.log(`  on hold since ${reg.heldText(r)}`);
-      console.log(`  after: ${r.after.join(", ") || "—"}`);
-      console.log(`  waiting: ${out.waiting}`);
-      console.log(`  hot files: ${r.hot.join(", ") || "—"}`);
-      console.log(`  notes: ${r.notes || "—"}`);
-      if (r.review) console.log(`  design review: go ${reg.reviewText(r)}`);
-      return;
-    }
-    case "archive": {
-      if (topic)
-        throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd archive (it moves every done row)`);
-      const res = write(
-        run,
-        "prd archive",
-        (x) => ({
-          ids: [],
-          text: `prd archive ${x.moved.length} done row${x.moved.length === 1 ? "" : "s"}: ${x.moved.map((r) => r.topic).join(", ")}`,
-        }),
-        (b, c) => {
-          const x = reg.archiveDone(reg.rowsOf(b.preamble), registryFacts(b.items).worktrees);
-          if (!x.moved.length) return x;
-          b.preamble = reg.withRows(b.preamble, x.rows);
-          const a = c.archive();
-          a.preamble = reg.withArchivedRows(a.preamble, [...reg.archivedRowsOf(a.preamble), ...x.moved]);
-          return x;
-        },
-      );
-      console.log(
-        res.moved.length
-          ? `archived ${res.moved.length} done PRD row${res.moved.length === 1 ? "" : "s"} to ${ARCHIVE_NAME}: ${res.moved.map((r) => r.topic).join(", ")}`
-          : "no done PRD rows to archive",
-      );
-      if (res.kept.length) console.log(`kept ${res.kept.join(", ")}: a prd/ worktree is still there`);
-      return;
-    }
-    case "set":
-      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
-      refuseUnknownAreas(pairs);
-      // A lift with why= carries the lift's word in the commit, never on the row (RISA-1876).
-      write(
-        run,
-        "prd set",
-        (/** @type {{ lifted?: string } | undefined} */ x) => ({
-          ids: [],
-          text: `prd set ${topic}: ${x?.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
-        }),
-        (b) => {
-          const rows = reg.rowsOf(b.preamble);
-          // The archive is read only for a missing row, to name the way back.
-          const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows(run);
-          const next = reg.updateRow(rows, topic, pairs, { today: today(), archived });
-          // A follow-on released empty starts with nothing to build (RISA-2333).
-          const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
-          const row = (/** @type {import("./registry.mjs").Row[]} */ r) =>
-            /** @type {import("./registry.mjs").Row} */ (r.find((x) => x.topic === topic));
-          const why = reg.liftRefusal(row(rows), row(next), left);
-          if (why) throw new fmt.BacklogError(why);
-          b.preamble = reg.withRows(b.preamble, next);
-          return { lifted: reg.liftWord(row(rows), row(next), pairs) };
-        },
-      );
-      return console.log(`updated ${topic}`);
-    case "move": {
-      if (!topic)
-        throw new fmt.BacklogError(
-          `usage: ${toolCmd.backlog} prd move <topic> --first|--last|--before T|--after T`,
-        );
-      const p = position(opts, null);
-      const where =
-        "first" in p
-          ? "first"
-          : "last" in p
-            ? "last"
-            : "before" in p
-              ? `before ${p.before}`
-              : `after ${p.after}`;
-      writeRegistry("prd move", `prd move ${topic} ${where}`, (rows) => reg.moveRow(rows, topic, p));
-      return console.log(`moved ${topic} ${where}`);
-    }
-    case "sweep": {
-      // The close-out (RISA-1293): a done topic's in-progress items land. Nothing to sweep: no write.
-      if (!topic || pairs.length) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd sweep <topic>`);
-      const some = read(run).items.some((it) => it.prd === topic && it.status === "in-progress");
-      const swept = some
-        ? write(
-            run,
-            "prd sweep",
-            (ids) => ({ ids, text: `${amend.idList(ids)}: prd sweep ${topic}: its topic is done` }),
-            (b) => fmt.sweepDone(b, topic, { by: who(), date: today() }),
-          )
-        : [];
-      return console.log(`swept: ${swept.length ? swept.join(", ") : "none"}`);
-    }
-    default:
-      throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive, sweep)`);
-  }
-}
-
 function doctor(fix) {
   let found = findings();
   checkFrozen(run);
@@ -1465,126 +1128,6 @@ function ingestToStore() {
     for (const m of similar) console.log(`  looks like ${fmt.similarLine(m)}`);
   }
   console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
-}
-
-/** A plan's kinds, as `plans show` takes them (plan-copy.mjs's PLAN_KINDS). */
-const SHOW_KINDS = ["prd", "plan", "history"];
-
-/** A usage error: the message on stderr, exit 2. */
-class UsageError extends fmt.BacklogError {}
-
-/**
- * `plans show`'s kind, checked before plan-copy runs: one that isn't a plan kind
- * is a usage error, and a plan kind where the topic goes, with a topic-shaped
- * kind, says the two look swapped.
- */
-function showKindCheck(topic, kind) {
-  if (SHOW_KINDS.includes(kind)) return;
-  const shape = `show <topic> <${SHOW_KINDS.join("|")}>`;
-  if (SHOW_KINDS.includes(topic) && /^[a-z0-9][a-z0-9-]*$/.test(kind ?? ""))
-    throw new UsageError(
-      `plans ${shape}: "${topic} ${kind}" looks swapped (try plans show ${kind} ${topic})`,
-    );
-  throw new UsageError(`plans ${shape}: "${kind ?? ""}" isn't one of ${SHOW_KINDS.join(", ")}`);
-}
-
-/** `plans pull|save|status|show`: the pulled copy (plan-copy.mjs). */
-function plans(pos, opts) {
-  const c = /** @type {NonNullable<typeof planCopy>} */ (planCopy);
-  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
-  const m = pos.indexOf("-m");
-  const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
-  const [sub, topic, kind] = pos;
-  if (!["pull", "save", "status", "show"].includes(sub)) {
-    console.error(
-      sub === undefined ? "backlog: plans needs a command:" : `backlog: unknown plans command "${sub}":`,
-    );
-    for (const line of usageLines("plans")) console.error(line);
-    process.exitCode = 2;
-    return;
-  }
-  if (sub === "show") showKindCheck(topic, kind);
-  reg.checkTopic(topic);
-  const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
-  // A `--dir` that isn't a git work tree: one line, not git's stack (RISA-2140).
-  if (sub !== "show") {
-    if (!existsSync(dir)) throw new fmt.BacklogError(`--dir ${dir} doesn't exist`);
-    if (tryGit(dir, "rev-parse", "--is-inside-work-tree") !== "true")
-      throw new fmt.BacklogError(
-        `--dir ${dir} is not a git work tree (git init it first, or read the plan from the topic's worktree)`,
-      );
-  }
-  const r =
-    sub === "pull"
-      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
-      : sub === "save"
-        ? c.save(config, topic, dir, message)
-        : sub === "status"
-          ? c.status(config, topic, dir)
-          : sub === "show"
-            ? c.show(config, mainCheckout, topic, kind, { ref: opts.ref })
-            : null;
-  if (!r) throw new fmt.BacklogError(`unknown plans command "${sub ?? ""}" (pull, save, status, show)`);
-  // A show that finds no text exits 1 and says so, never silently 0.
-  if (sub === "show" && "text" in r && !r.text && !r.code)
-    Object.assign(r, { code: 1, lines: [...r.lines, `no ${kind} text for ${topic}`] });
-  if ("text" in r && r.text !== null) process.stdout.write(r.text);
-  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
-  if (r.code) process.exitCode = r.code;
-}
-
-/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.mjs). */
-function prefs(pos, opts) {
-  const c = /** @type {NonNullable<typeof prefsCopy>} */ (prefsCopy);
-  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
-  const m = pos.indexOf("-m");
-  const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
-  const [sub] = pos;
-  const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
-  const r =
-    sub === "pull"
-      ? c.pull(config, dir)
-      : sub === "save"
-        ? c.save(config, dir, message)
-        : sub === "show"
-          ? c.show(config, dir)
-          : null;
-  if (!r) throw new fmt.BacklogError(`unknown prefs command "${sub ?? ""}" (pull, save, show)`);
-  if ("text" in r && r.text !== null) process.stdout.write(r.text);
-  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
-  if (r.code) process.exitCode = r.code;
-}
-
-/** `memory sync|status|retire|notice`: the project's Claude memory through its store (memory-copy.mjs, memory-retire.mjs). */
-function memory(pos, opts) {
-  const c = /** @type {NonNullable<typeof memoryCopy>} */ (memoryCopy);
-  const [sub] = pos;
-  const how = opts["config-dir"] ? { configDir: resolve(opts["config-dir"]) } : {};
-  const when = opts.when;
-  if (when !== undefined && when !== "start" && when !== "end")
-    throw new fmt.BacklogError(`--when takes start or end, not "${when}"`);
-  const m = /** @type {NonNullable<typeof memoryRetire>} */ (memoryRetire);
-  if (sub === "notice") {
-    const line = m.memoryNotice(config);
-    if (line) console.log(line);
-    return;
-  }
-  if (sub === "retire") {
-    const done = opts.undo ? m.undo(config) : m.retire(config, mainCheckout, how);
-    for (const line of done.lines) (done.status === "refused" ? console.error : console.log)(line);
-    if (done.status === "refused") process.exitCode = 2;
-    return;
-  }
-  const r =
-    sub === "sync"
-      ? c.sync(config, mainCheckout, { ...how, ...(when ? { when } : {}) })
-      : sub === "status"
-        ? c.status(config, mainCheckout, how)
-        : null;
-  if (!r) throw new fmt.BacklogError(`unknown memory command "${sub ?? ""}" (sync, status, retire, notice)`);
-  // A skipped sync (busy) is the one line --quiet still prints.
-  if (opts.quiet && r.status !== "busy") return;
-  for (const line of r.lines) console.log(line);
 }
 
 // ---- usage -----------------------------------------------------------------
@@ -1767,7 +1310,7 @@ function six(cmd, pos, opts, say) {
             ...ctx(),
           });
           if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
-          refuseFiling(b.preamble, [item]);
+          topics.refuseFiling(run, b.preamble, [item]);
           return item;
         },
       );
@@ -1830,7 +1373,7 @@ function six(cmd, pos, opts, say) {
           if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
           changed.push(it);
         }
-        if (filing) refuseFiling(b.preamble, changed);
+        if (filing) topics.refuseFiling(run, b.preamble, changed);
       });
       return say(`updated ${list.join(", ")}`);
     }
@@ -2387,12 +1930,15 @@ function main() {
       const holder = (b) => {
         // A backlog with no PRD table has no running topic.
         const registry = reg.parseRegistry(b.preamble);
-        const facts = registryFacts(b.items);
+        const facts = topics.registryFacts(run, b.items);
         // Only a running topic holds (RISA-3735): an idle row's leftover hot files hold nothing.
         const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
           topic: r.topic,
           state: reg.stateOf(r, facts),
-          hot: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null), neverHot(config)),
+          hot: liveHot(
+            hotPrefixes(r.hot, hasContextClaim(r.hot) ? topics.repoMap(run) : null),
+            neverHot(config),
+          ),
         }));
         const kinds = branchKinds(config);
         return (/** @type {import("./format.mjs").Item} */ it) =>
@@ -2485,13 +2031,13 @@ function main() {
     case "to-hub":
       return toHub(opts);
     case "prd":
-      return prd(pos, opts);
+      return topics.prd(run, pos, opts);
     case "plans":
-      return plans(pos, opts);
+      return topics.plans(run, planCopy, pos, opts, usageLines);
     case "prefs":
-      return prefs(pos, opts);
+      return topics.prefs(run, prefsCopy, pos, opts);
     case "memory":
-      return memory(pos, opts);
+      return topics.memory(run, memoryCopy, memoryRetire, pos, opts);
     case "unblock":
       return unblock(opts);
     case "archive": {
