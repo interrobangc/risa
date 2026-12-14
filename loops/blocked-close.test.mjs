@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch/dispatch-pick.mjs";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landing/landed.mjs";
+import { blockedOf, inProgressOf, itemsLeft, parkedPhrase, workItemsLeft } from "./landing/landed.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
@@ -35,6 +35,17 @@ describe("blockedOf", () => {
       "RC-17",
     ]);
     expect(blockedOf([landedItem, triaged])).toEqual([]);
+  });
+});
+
+describe("parkedPhrase", () => {
+  it("names blocked and triaged ids by status, landed ones left out", () => {
+    expect(parkedPhrase([landedItem, blocked])).toBe("RC-16 blocked");
+    expect(parkedPhrase([landedItem, triaged])).toBe("RC-15 triaged");
+    expect(parkedPhrase([triaged, landedItem, blocked])).toBe("RC-16 blocked; RC-15 triaged");
+    expect(parkedPhrase([blocked, { ...blocked, id: "RC-17" }, triaged])).toBe(
+      "RC-16, RC-17 blocked; RC-15 triaged",
+    );
   });
 });
 
@@ -216,5 +227,79 @@ The registry.
     expect(JSON.parse(backlog("list", "--all", "--prd", "blk", "--json"))).toContainEqual(
       expect.objectContaining({ id: "B-2", status: "blocked" }),
     );
+  });
+});
+
+describe("rm on a topic with no slice left and blocked or triaged items (RISA-3930)", () => {
+  useRotateRepo();
+  const REGISTRY = `# Backlog tracker
+
+Intro.
+
+## PRDs
+
+The registry.
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`mix\` | — | — | — | a blocked and a triaged item left |
+| \`tri\` | — | — | — | a triaged item left |
+
+## Items
+
+### B-1 · bug · Done already
+
+- status: landed
+- prd: mix
+
+### B-2 · bug · Waits on another project
+
+- status: blocked
+- prd: mix
+- waits: RC-11
+
+### B-3 · bug · A follow-up to rehome
+
+- status: triaged
+- prd: mix
+
+### B-4 · bug · Another follow-up
+
+- status: triaged
+- prd: tri
+`;
+
+  beforeAll(() => {
+    writeFileSync(join(main, "plans/backlog.md"), REGISTRY);
+    writeFileSync(join(main, "plans/mix-plan.md"), plan(MERGED));
+    writeFileSync(join(main, "plans/tri-plan.md"), plan(MERGED));
+    git(main, "add", "plans/backlog.md", "plans/mix-plan.md", "plans/tri-plan.md");
+    git(main, "commit", "-q", "-m", "chore: fixture");
+    git(main, "worktree", "add", "-q", "-b", "prd/mix", join(loops, "mix"), "dev");
+    git(main, "worktree", "add", "-q", "-b", "prd/tri", join(loops, "tri"), "dev");
+  }, scaledWait(60_000));
+
+  const notDone = (/** @type {string} */ topic) =>
+    expect(
+      JSON.parse(backlog("prd", "list", "--json")).find((/** @type {any} */ x) => x.topic === topic).flags,
+    ).not.toContain("done");
+
+  it("names the blocked item blocked and the triaged one triaged", () => {
+    const r = run("commands/rm.sh", ["mix"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/B-2 blocked/);
+    expect(r.stdout).toMatch(/blocked.*B-3 triaged/);
+    expect(r.stdout).not.toMatch(/B-3[^\n]*blocked/);
+    expect(existsSync(join(loops, "mix"))).toBe(false);
+    notDone("mix");
+  });
+
+  it("never calls a lone triaged item blocked", () => {
+    const r = run("commands/rm.sh", ["tri"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("B-4 triaged");
+    expect(r.stdout).not.toContain("B-4 blocked");
+    expect(existsSync(join(loops, "tri"))).toBe(false);
+    notDone("tri");
   });
 });

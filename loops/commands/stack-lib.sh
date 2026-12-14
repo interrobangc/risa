@@ -48,9 +48,9 @@ slice_merged() {
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   parent=$(parent_of "$branch")
   tip=$(git -C "$1" rev-parse HEAD 2>/dev/null) || return 1
-  git -C "$1" rev-parse --verify --quiet "$parent" >/dev/null || return 1
-  git -C "$1" merge-base --is-ancestor "$tip" "$parent" || return 1
-  seconds=$(git -C "$1" log --merges --format='%P' -n 2000 "$parent") || return 1
+  git -C "$1" rev-parse --verify --quiet "$parent" >/dev/null 2>&1 || return 1
+  git -C "$1" merge-base --is-ancestor "$tip" "$parent" 2>/dev/null || return 1
+  seconds=$(git -C "$1" log --merges --format='%P' -n 2000 "$parent" 2>/dev/null) || return 1
   [[ $'\n'"$(awk '{for (i = 2; i <= NF; i++) print $i}' <<<"$seconds")"$'\n' == *$'\n'"$tip"$'\n'* ]]
 }
 
@@ -81,14 +81,15 @@ slice_state() {
   branch=$(git -C "$dir" branch --show-current 2>/dev/null) || return 1
   parent=$(parent_of "$branch")
   tip=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 1
-  checked=$(cut -d' ' -f1 "$(checked_file "$dir")" 2>/dev/null || true)
-  if [[ -z $(git -C "$dir" status --porcelain) ]] && { [[ $checked == "$tip" ]] || slice_merged "$dir"; }; then
+  # Braced, so checked_file's git read is quiet too when the worktree is gone (RISA-2540).
+  checked=$({ cut -d' ' -f1 "$(checked_file "$dir")"; } 2>/dev/null || true)
+  if [[ -z $(git -C "$dir" status --porcelain 2>/dev/null) ]] && { [[ $checked == "$tip" ]] || slice_merged "$dir"; }; then
     if ((going)); then echo "waiting for the run"; else echo "handed off"; fi
     return
   fi
   seconds=$(git -C "$dir" log --merges --format='%P' -n 2000 "$parent" 2>/dev/null |
     awk '{for (i = 2; i <= NF; i++) print $i}')
-  if [[ -n $seconds ]] && grep -Fx -f <(printf '%s\n' "$seconds") <<<"$(git -C "$dir" rev-list --first-parent -n 2000 HEAD)" >/dev/null; then
+  if [[ -n $seconds ]] && grep -Fx -f <(printf '%s\n' "$seconds") <<<"$(git -C "$dir" rev-list --first-parent -n 2000 HEAD 2>/dev/null)" >/dev/null; then
     echo "fixing"
   else
     echo "working"

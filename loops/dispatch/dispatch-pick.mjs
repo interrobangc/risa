@@ -276,7 +276,9 @@ export function hotHold(row, running) {
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
  * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
  * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
- * wait naming a former id (B-772) matches its row's RISA-772; none: as written.
+ * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
+ * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that
+ * item lands the commit, so they're skipped; its note and label still name items.
  * @param {{ id: string, label?: string, watch: { condition: string, note?: string } }[]} waits
  * @param {(id: string) => string} [normalize]
  * @returns {Record<string, string>}
@@ -284,11 +286,13 @@ export function hotHold(row, running) {
 export function waitedItems(waits, normalize = (id) => id) {
   /** @type {Record<string, string>} */
   const out = {};
-  for (const w of waits)
-    for (const [id] of `${w.watch.note ?? ""} ${w.watch.condition} ${w.label ?? ""}`.matchAll(
+  for (const w of waits) {
+    const condition = w.watch.condition.startsWith("commit:") ? "" : w.watch.condition;
+    for (const [id] of `${w.watch.note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
     ))
       out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;
+  }
   return out;
 }
 

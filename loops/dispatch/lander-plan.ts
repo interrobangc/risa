@@ -478,6 +478,14 @@ function landingSteps(wave: Wave, facts: Facts) {
     }
     if (reviews.length || waiting) return reviews;
   }
+  // Codex out of credits: with no code go for the tip, `land --no-review` can only refuse
+  // code-review, so the plan raises that refusal itself, once per tip, and starts no job (RISA-2525).
+  const go = facts.codeGo;
+  if (!L.landed && L.noReview && go && !go.ok && !wave.jobs.land) {
+    const key = `code-review@${go.tip}`;
+    if (raisedBefore(wave, "land-refused", null, key)) return [];
+    return [raise("land-refused", null, { cause: "code-review", exit: 1, why: go.line }, { key })];
+  }
   if (!L.landed) {
     const step = { kind: "land", slice: null, subject: wave.subject, noReview: L.noReview };
     const g = jobGate(wave, facts, "land", step, { own75: true });
