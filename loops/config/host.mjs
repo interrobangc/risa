@@ -267,7 +267,7 @@ export function hostTools(env = process.env) {
 
 /** The most seconds iTerm2 gets to answer one of the tab's AppleEvents (RISA-2298); AppleScript's own default is 120. */
 export const TAB_EVENT_SECS = 20;
-/** The exit of a tab iTerm2 didn't answer in time: no tab opened. */
+/** The exit of a tab iTerm2 didn't answer in time: no tab confirmed (one may still open late). */
 export const TAB_HUNG = 124;
 
 // argv: the command, the tab's title, "1" for the background. Each AppleEvent is bounded
@@ -355,7 +355,7 @@ export function openTab({ line, title, background = false }, env = process.env) 
   const hung = r.error?.code === "ETIMEDOUT" || /\(-1712\)/.test(r.stderr ?? "");
   if (hung) {
     process.stderr.write(
-      `iTerm2 didn't answer within ${TAB_EVENT_SECS}s (AppleEvent timed out); no tab opened: dismiss any iTerm2 dialog, or restart iTerm2\n`,
+      `iTerm2 didn't answer within ${TAB_EVENT_SECS}s (AppleEvent timed out); no tab confirmed; one may still open late: check before retrying; dismiss any iTerm2 dialog, or restart iTerm2\n`,
     );
     return { ok: false, code: TAB_HUNG };
   }

@@ -147,13 +147,25 @@ detach() {
     "$1" "$2"
 }
 
-# tab_hung LINE NAME → after the opener's 124 (RISA-2298): the host marked hung (its one
-# notice), then LINE run headless and detached when the rotation runs unattended
-# ($unattended), saying so; else a refusal naming the cause and the fix, exit 124.
+# tab_hung LINE NAME PID → after the opener's 124 (RISA-2298): the host marked hung (its one
+# notice). A timed-out AppleEvent may still open the tab (RISA-1959), so first a wait of up to
+# RISA_ROTATE_TAB_LATE_WAIT seconds (default 10) for its rotate-into on NAME (PID the session's;
+# sessions/rotate.ts handoff-wait): started, and this returns, the caller going on as for an opened
+# tab; refused, and it says why and exits 1. Neither, then LINE run headless and detached when the
+# rotation runs unattended ($unattended), saying so; else a refusal naming the cause and the fix, exit 124.
 unattended="" tabless=""
 tab_hung() {
-  local log=$RISA_SESSIONS_DIR/$2.rotate.log
+  local log=$RISA_SESSIONS_DIR/$2.rotate.log late rc=0
   node "$bin/dispatch/run.ts" --tabs-hung "$main" "a rotation's tab open ($2) timed out" || true
+  late=$(node "$bin/sessions/rotate.ts" handoff-wait "$2" "$3" "${RISA_ROTATE_TAB_LATE_WAIT:-10}") || rc=$?
+  if ((rc == 0)); then
+    tabless=""
+    echo "iTerm2 didn't answer the tab open for $2 in time (-1712), but the tab opened late ($late): no headless start."
+    return 0
+  elif ((rc == 1)); then
+    rotate_log failed "the late tab's rotate-into refused: $late"
+    die "rotate: iTerm2 didn't answer the tab open for $2 in time (-1712); the tab opened late, but its rotate-into refused: $late"
+  fi
   if [[ -z $unattended ]]; then
     rotate_log failed "iTerm2 didn't answer the tab open (-1712)"
     echo "rotate: iTerm2 didn't answer the tab open for $2 (AppleEvent timed out, -1712), and $2 needs someone at its tab, so it doesn't start headless; nothing was ended. Dismiss the iTerm2 dialog, or restart iTerm2, then rotate again" >&2
@@ -200,7 +212,7 @@ handoff() {
     [[ $out == Opened* ]] || out=${out//" --waiter $$"/}
     [[ -z $out ]] || echo "$out"
     if ((rc == 124)); then
-      tab_hung "$waited" "$name"
+      tab_hung "$waited" "$name" "$pid"
     elif ((rc != 0)); then
       rotate_log failed "the opener failed (exit $rc)"
       exit "$rc"
@@ -245,7 +257,7 @@ handoff() {
 open_tab() {
   local rc=0
   node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$1" --title "$2" --background || rc=$?
-  ((rc != 124)) || tab_hung "$1" "$2"
+  ((rc != 124)) || tab_hung "$1" "$2" "$pid"
   ((rc == 0 || rc == 124)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
   rotate_log opened
 }
