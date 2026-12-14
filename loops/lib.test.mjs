@@ -5,7 +5,7 @@
 // its own machine config, cache folder and HOME; a stub `node` on PATH counts the
 // calls and runs the real one.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
@@ -57,6 +57,26 @@ describe("sourcing lib.sh", () => {
     expect(source(main).node.map((c) => c.split(" ")[1])).toEqual(["repo", "dump"]);
     expect(source(main).node).toEqual([]);
     expect(source(main).node).toEqual([]);
+  });
+
+  it("on a Node too old for TypeScript, reads the config with nvm's Node 24 and leaves the PATH's", () => {
+    // Runs .mjs, as a real Node 20 does, and fails a .ts.
+    const old = join(tmp, "old-node");
+    const nvm = join(tmp, "nvm");
+    const nvmBin = join(nvm, "versions/node/v24.1.0/bin");
+    const cache = join(tmp, "old-cache");
+    for (const d of [old, nvmBin, cache]) mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(old, "node"),
+      `#!/bin/sh\ncase "$*" in -v) echo v20.14.0 ;; *.ts*) echo ERR_UNKNOWN_FILE_EXTENSION >&2; exit 1 ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+    );
+    chmodSync(join(old, "node"), 0o755);
+    symlinkSync(join(bin, "node"), join(nvmBin, "node"));
+    const path = { PATH: `${old}:${env.PATH}`, TMPDIR: cache };
+    // source() asserts exit 0 and an empty stderr: the old Node's own error is not shown.
+    const read = source(main, "config_get name; node -v", { ...path, NVM_DIR: nvm });
+    expect(read.out).toBe("sample\nv20.14.0\n");
+    expect(read.node.map((c) => c.split(" ")[1])).toEqual(["dump"]);
   });
 
   it("gives a script the same values as Node's own read", () => {

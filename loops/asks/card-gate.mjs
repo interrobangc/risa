@@ -39,15 +39,9 @@ import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } fro
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
 import { liveHot, toolCmd } from "../config/config.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
-/**
- * Node's arguments before BACKLOG, whose static imports reach .ts files: under node_modules,
- * the preload of loops/commands/ts-hook.mjs, as bin/risa gives its own children; else none.
- */
-const TS_HOOK_ARGS = import.meta.url.includes("/node_modules/")
-  ? ["--import", join(import.meta.dirname, "../commands/ts-hook.mjs")]
-  : [];
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];

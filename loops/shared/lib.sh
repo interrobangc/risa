@@ -36,6 +36,28 @@ if [[ ${loops_lib_dir%/*} == */node_modules/* && ${NODE_OPTIONS:-} != *"${loops_
   export NODE_OPTIONS="--import \"${loops_lib_dir%/*}/loops/commands/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
 fi
 
+# ts_node FILE ARG… → `node FILE ARG…` for a .ts FILE started while this file is sourced,
+# before any script can check or switch its Node: its output and its exit. When it fails and
+# the PATH's Node is older than 24 (too old to strip types), it runs again, that command
+# alone, on nvm's Node 24 (host.mjs node-dir); with none there, it returns ts_node_old,
+# printing nothing. A start that works costs no other: call it in a $(…), whose shell the
+# `exec` keeps to the one Node.
+ts_node_old=86
+ts_node() {
+  local err rc=0 have dir
+  { err=$(exec node "$@" 2>&1 >&3 3>&-) || rc=$?; } 3>&1
+  if ((rc)) && [[ -n $err ]]; then
+    have=$(NODE_OPTIONS="" node -v 2>/dev/null) || have=""
+    if [[ $have =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] < 24)); then
+      dir=$(NODE_OPTIONS="" node "$loops_lib_dir/config/host.mjs" node-dir 24 2>/dev/null) || return "$ts_node_old"
+      PATH=$dir:$PATH node "$@"
+      return
+    fi
+  fi
+  [[ -z $err ]] || printf '%s\n' "$err" >&2
+  return "$rc"
+}
+
 # git_top_to VAR DIR → sets VAR to the top of the checkout DIR is in, as `git -C
 # DIR rev-parse --show-toplevel` prints it; git_main_to VAR DIR → to its main
 # checkout, the first line of `git -C DIR worktree list --porcelain`; both false,
@@ -461,7 +483,7 @@ config_load() {
     file_text "$config_at"
     before=$file_text
   fi
-  _config=$(node "$loops_lib_dir/config/config.ts" dump) || return 1
+  _config=$(ts_node "$loops_lib_dir/config/config.ts" dump) || return
   _config_loaded=1
   if [[ -n $cacheable ]]; then
     file_text "$config_at"
@@ -480,8 +502,17 @@ config_get() {
   [[ -n $found ]] || { echo "risa.json: no value for $1" >&2; return 1; }
 }
 # A config that doesn't load stops the sourcing script, not just this file: a
-# caller run on would have none of the functions below (lease.sh looped forever).
-config_load || { echo "lib.sh: the project config didn't load" >&2; exit 1; }
+# caller run on would have none of the functions below (lease.sh looped forever). Only
+# session.sh, which stops on an old Node with its own line and trace, asks to go on
+# (old_node=ask): with no Node to read the config it gets old_node=stop, and $loops.
+config_load || {
+  if (($? == ts_node_old)); then
+    if [[ ${old_node:-} == ask ]]; then old_node=stop; return 0; fi
+    echo "lib.sh: Risa needs Node 24 or newer, found $(node -v 2>/dev/null), and nvm has no Node 24" >&2
+  fi
+  echo "lib.sh: the project config didn't load" >&2
+  exit 1
+}
 trunk=${TRUNK:-$(config_get branches.trunk)}
 # The rest of the project's names, from the config: its name (which the lock and
 # marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
