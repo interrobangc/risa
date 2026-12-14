@@ -31,7 +31,7 @@ import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.mjs";
 import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import {
   AskError,
   COORDINATOR_MIN,

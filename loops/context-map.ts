@@ -20,11 +20,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { MAP_PATH } from "./config/config.mjs";
+import { MAP_PATH } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { relativeImports } from "./test-support/test-backlog-files.mjs";
 
-/** The map's path from a checkout's root: config.mjs's, re-exported for this module's importers. */
+/** The map's path from a checkout's root: config.ts's, re-exported for this module's importers. */
 export { MAP_PATH };
 
 /** The folders mapped whole, by folder entry. */

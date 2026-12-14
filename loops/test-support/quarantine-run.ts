@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { type QuarantineEntry, parseQuarantine } from "../../ci/ci-lists.mjs";
-import { backlogIds, loadConfig } from "../config/config.mjs";
+import { backlogIds, loadConfig } from "../config/config.ts";
 
 /** The list's entries in ROOT's own risa.json (paths.quarantine), never RISA_CONFIG's; none without the key or file. */
 export function checkoutEntries(root: string): QuarantineEntry[] {

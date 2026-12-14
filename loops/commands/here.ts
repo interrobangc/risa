@@ -23,7 +23,7 @@ import {
   getValue,
   loadConfig,
   ownConfigElsewhere,
-} from "../config/config.mjs";
+} from "../config/config.ts";
 import { nvmNode, onPath } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.mjs";
@@ -214,7 +214,7 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
 }
 
 /**
- * The project config `lib.sh` loads (config.mjs's loader, from HERE with ENV after
+ * The project config `lib.sh` loads (config.ts's loader, from HERE with ENV after
  * findRepo). Throws a HereError (code 1) with the loader's lines and `lib.sh`'s.
  */
 export function hereConfig(here: string, env: Env, loops: string = LOOPS_DIR): Record<string, any> {

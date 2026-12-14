@@ -25,7 +25,7 @@
 // claimsNow reads the store's last fetched copy (no network). With the marker naming
 // "claims" (live-backend.ts), the wrappers and claimsNow go to the hub instead (below).
 
-import { branchKinds } from "../config/config.mjs";
+import { branchKinds } from "../config/config.ts";
 import {
   cacheDir,
   cachedOwnClaims,

@@ -59,7 +59,7 @@
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -327,7 +327,7 @@ export async function retireReports(
   { config, now }: { config?: any; now?: number } = {},
 ) {
   const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks/asks.mjs");
-  const { configPath, loadConfig } = await import("../config/config.mjs");
+  const { configPath, loadConfig } = await import("../config/config.ts");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
   });
@@ -421,7 +421,7 @@ export async function syncHubPause(
   env: NodeJS.ProcessEnv = process.env,
   opts: import("./dispatch-pause.ts").HubOpts = {},
 ): Promise<string[]> {
-  const { configPath, loadConfig, storeNameOf } = await import("../config/config.mjs");
+  const { configPath, loadConfig, storeNameOf } = await import("../config/config.ts");
   const { syncPause } = await import("./dispatch-pause.ts");
   const { thisMachine } = await import("../store/live-backend.ts");
   const p = pathsOf(main, env);

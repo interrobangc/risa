@@ -117,7 +117,7 @@ import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import { runThrough } from "./rotate-facts.ts";
 import type { SessionRecord } from "./sessions.mjs";
 import type { Machine } from "../config/machine.mjs";
-import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.mjs";
+import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
   landerModelOf,

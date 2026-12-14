@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { displayName } from "./session-names.mjs";
 import {
@@ -475,7 +475,7 @@ beforeAll(() => {
       "sessions/captain.mjs",
       "config/host.ts",
       "config/machine.mjs",
-      "config/config.mjs",
+      "config/config.ts",
       "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),
     extra: [

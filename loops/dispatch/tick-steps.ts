@@ -12,7 +12,7 @@ import { entries as queueEntries } from "../asks/asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
-import { inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
+import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";

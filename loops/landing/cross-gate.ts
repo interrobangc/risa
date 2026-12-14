@@ -41,7 +41,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { configFor } from "../config/machine.mjs";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
 import { lastLanding, sliceStates, slicesAfter } from "./landed.mjs";

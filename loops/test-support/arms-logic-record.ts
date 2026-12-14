@@ -135,7 +135,7 @@ export function installTool(dir: string) {
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/config/machine.mjs",
-      "loops/config/config.mjs",
+      "loops/config/config.ts",
       "loops/config/host.ts",
     ],
     extra: ["shared/lib.sh", "backlog-config.sh"],

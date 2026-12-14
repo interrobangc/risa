@@ -106,7 +106,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age, tenderLive } from "../asks/asks.mjs";
 import {
   ASK_AGAIN_MS,
@@ -1633,9 +1633,9 @@ export function storeTopic(topic, env = process.env) {
         "--input-type=module",
         "-e",
         code,
-        // The topic first: a module path there would run config.mjs's own command (isMain).
+        // The topic first: a module path there would run config.ts's own command (isMain).
         topic,
-        join(here, "..", "config", "config.mjs"),
+        join(here, "..", "config", "config.ts"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },

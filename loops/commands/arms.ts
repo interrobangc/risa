@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
 import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { configPath, getValue, loadConfig } from "../config/config.mjs";
+import { configPath, getValue, loadConfig } from "../config/config.ts";
 import { docBudgetArgs } from "../config/hooks.mjs";
 import { onPath } from "../config/host.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../asks/card-section.mjs";
@@ -335,7 +335,7 @@ function backlogEnv(h: Here, env: Env): Env | null {
   if (listed.status === 1) return out;
   if (listed.status !== 0) return null;
   const where = nodeChild(
-    "config/config.mjs",
+    "config/config.ts",
     ["where", listed.out.split("\n")[0] ?? ""],
     h.main,
     env,

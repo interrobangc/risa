@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
-import { loadConfig } from "./config/config.mjs";
+import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { childEnv } from "./test-support/test-env.mjs";

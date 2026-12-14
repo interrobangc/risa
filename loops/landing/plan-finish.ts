@@ -42,7 +42,7 @@ import { parseArgs } from "node:util";
 
 import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.mjs";
 import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.mjs";
-import { loadConfig, planningStore, toolCmd } from "../config/config.mjs";
+import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { formatted, localPath } from "../../backlog/plan-copy.mjs";
 import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.mjs";

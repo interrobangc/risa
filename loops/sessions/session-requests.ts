@@ -41,7 +41,7 @@
 // is refused, saying so, and nothing opens. A pause doesn't hold one: a request
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import {
   copyFileSync,
   linkSync,
@@ -353,7 +353,7 @@ export function fileRequest(
  */
 async function configPlanReader(): Promise<PlanReader> {
   try {
-    const { loadConfig } = await import("../config/config.mjs");
+    const { loadConfig } = await import("../config/config.ts");
     const { planText } = await import("../../backlog/plan-home.mjs");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();

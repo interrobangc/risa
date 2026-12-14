@@ -132,7 +132,7 @@ describe("prd.sh's plan and hotfix opens", () => {
         "loops/commands/cli.ts",
         "loops/sessions/sessions.mjs",
         "loops/config/machine.mjs",
-        "loops/config/config.mjs",
+        "loops/config/config.ts",
       ],
       extra: ["shared/lib.sh", "backlog-config.sh"],
     });

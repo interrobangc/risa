@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CONFIG_NAME } from "./config/config.mjs";
+import { CONFIG_NAME } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";

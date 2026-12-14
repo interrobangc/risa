@@ -102,7 +102,7 @@ import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
 import { accountKey } from "../config/host.ts";
-import { branchKinds, toolCommands } from "../config/config.mjs";
+import { branchKinds, toolCommands } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
 import {
   readRecord,
@@ -266,7 +266,7 @@ const lastLine = (out: string) =>
 
 /** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
 function plansFolder(dir: string) {
-  const got = spawnSync("node", [join(HERE, "..", "config", "config.mjs"), "get", "paths.plans"], {
+  const got = spawnSync("node", [join(HERE, "..", "config", "config.ts"), "get", "paths.plans"], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

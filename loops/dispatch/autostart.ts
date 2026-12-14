@@ -63,13 +63,13 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.mjs";
-import { sharedNames, toolCmd } from "../config/config.mjs";
+import { sharedNames, toolCmd } from "../config/config.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 
-/** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.mjs's sharedNames). */
+/** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.ts's sharedNames). */
 export const LABEL = sharedNames().launchdLabel;
 export const INTERVAL_SECS = 300;
 /** The tools the job runs, besides node. */

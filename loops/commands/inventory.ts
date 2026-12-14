@@ -51,7 +51,7 @@
 //   { "at": "<ISO time>", "stacks": ["<name>", …], "servers": ["<name>", …], "testDb": true,
 //     "dispatcher": true }
 // Names that no longer have a worktree are skipped, with a warning.
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 export const CLASSES = ["prd", "plan", "active", "merged", "stackless"];
 export const STEPS = [

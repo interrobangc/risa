@@ -306,8 +306,8 @@ import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.mjs";
 import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.mjs";
-import { branchKinds, toolCmd } from "../config/config.mjs";
-import type { backlogIds } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
+import type { backlogIds } from "../config/config.ts";
 import {
   CODE_AT_START,
   HERE,

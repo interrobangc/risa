@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
-import { loadConfig } from "../loops/config/config.mjs";
+import { loadConfig } from "../loops/config/config.ts";
 import { docBudgetHook } from "../loops/config/hooks.mjs";
 import { gh } from "../loops/config/host.ts";
 import { flakeTopicFor } from "./blame.mjs";

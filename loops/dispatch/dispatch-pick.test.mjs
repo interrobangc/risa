@@ -28,7 +28,7 @@ import {
   waitedItems,
   worktreeKind,
 } from "./dispatch-pick.mjs";
-import { NEVER_HOT } from "../config/config.mjs";
+import { NEVER_HOT } from "../config/config.ts";
 import { parseWorktrees } from "../dispatch.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");

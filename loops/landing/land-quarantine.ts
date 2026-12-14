@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { dropQuarantine } from "../../ci/ci-lists.mjs";
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /**

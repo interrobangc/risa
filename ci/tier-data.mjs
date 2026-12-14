@@ -35,7 +35,7 @@ import { join } from "node:path";
 // A door (mjs-to-ts-folders-2): CT can import this path from node_modules, where Node strips no
 // types; it loads Risa's ts hook there before its other imports, which load by import().
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
-const { loadConfig } = await import("../loops/config/config.mjs");
+const { loadConfig } = await import("../loops/config/config.ts");
 const {
   DEFAULT_LIMITS,
   DEFAULT_LOCAL_MODES,

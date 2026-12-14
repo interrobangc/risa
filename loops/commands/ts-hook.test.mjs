@@ -140,7 +140,7 @@ describe("ts-hook", () => {
       });
       expect(r.stderr).toContain("usage: session.sh");
       const runs = readFileSync(log, "utf8").trim().split("\n");
-      expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("config.mjs dump");
+      expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("config.ts dump");
       for (const l of runs) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
     }
   });

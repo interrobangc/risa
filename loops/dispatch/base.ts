@@ -14,7 +14,7 @@ import { MACHINE_DIR } from "../config/machine.mjs";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */

@@ -28,7 +28,7 @@ beforeAll(() => {
   main = join(root, "main");
   copyLoops(main, {
     roots: [
-      "config/config.mjs",
+      "config/config.ts",
       "landing/cross.ts",
       "config/machine.mjs",
       "prompts/flavor-line.ts",

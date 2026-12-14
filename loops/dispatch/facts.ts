@@ -41,7 +41,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.mjs";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
+import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";

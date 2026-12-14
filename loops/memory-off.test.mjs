@@ -356,7 +356,7 @@ describe("either config form, and the reader's failures", () => {
     fetchHere();
     const tool = join(root, "tool");
     copyLoops(tool, {
-      roots: ["loops/config/host.ts", "loops/config/config.mjs", "loops/config/machine.mjs"],
+      roots: ["loops/config/host.ts", "loops/config/config.ts", "loops/config/machine.mjs"],
       extra: ["context-settings.json", "inbox-settings.json"],
     });
     const out = sh(

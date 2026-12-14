@@ -33,7 +33,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "../check-times.ts";
 import type { Run } from "../check-times.ts";
-import { branchKinds } from "../config/config.mjs";
+import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
 import { claudeProjects, projectFolder } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";

@@ -60,7 +60,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, loadConfig } from "../config/config.mjs";
+import { configIn, loadConfig } from "../config/config.ts";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
