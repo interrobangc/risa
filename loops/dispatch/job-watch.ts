@@ -42,7 +42,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.mjs";
@@ -108,13 +108,14 @@ const timeMet: Reader = (cond, { now }) => (now() >= Date.parse(cond.value) ? co
 
 /**
  * `cmd`: runs the command in its own process group in CWD; met on exit 0, the result its
- * last output line. An abort ends the group and reads as not met.
+ * last output line. An abort ends the group and reads as not met. A CWD that is gone (a
+ * removed declaring worktree) runs it in the process's own folder, the main checkout.
  */
 const cmdMet: Reader = (cond, { signal, cwd }) =>
   new Promise<string | null>((resolve) => {
     let out = "";
     const child = spawn(cond.cmd[0], cond.cmd.slice(1), {
-      cwd,
+      cwd: existsSync(cwd) ? cwd : process.cwd(),
       detached: true,
       stdio: ["ignore", "pipe", "ignore"],
     });
