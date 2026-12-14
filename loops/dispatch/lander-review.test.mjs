@@ -451,6 +451,7 @@ describe("Codex out of credits: the code go before the landing (RISA-2525)", () 
       land: (/** @type {any} */ s) => ({
         job: f.deps.job.start({ label: "land", cmd: ["land", ...(s.noReview ? ["--no-review"] : [])] }),
       }),
+      codex: () => ({ job: f.deps.job.start({ label: "codex", cmd: ["review"] }) }),
     };
     await stepWave("crust", f.deps);
     expect(f.review(["--verdict", "pass", "--why", "fine"])).toBe(0);
@@ -469,6 +470,22 @@ describe("Codex out of credits: the code go before the landing (RISA-2525)", () 
     f.started.filter((/** @type {any} */ j) => j.cmd.includes("land"));
   const refused = (/** @type {any} */ f) =>
     f.read().exceptions.filter((/** @type {any} */ e) => e.case === "land-refused");
+  const codexJobs = (/** @type {any} */ f) => f.started.filter((/** @type {any} */ j) => j.label === "codex");
+  /** Ends the last Codex job with EXIT (4: out of credits), as the job list reads it. */
+  const codexEnds = (/** @type {any} */ f, /** @type {number} */ exit) => {
+    const id = `j${f.started.lastIndexOf(codexJobs(f).at(-1)) + 1}`;
+    f.jobs[id] = { id, state: "done", exit };
+  };
+  /** A wave out of credits whose re-asked Codex job, for its tip, ended exit 4 again. */
+  async function outAgain(/** @type {any} */ f) {
+    const tip = await atLanding(f);
+    await stepWave("crust", f.deps);
+    expect(codexJobs(f)).toHaveLength(1);
+    codexEnds(f, 4);
+    await stepWave("crust", f.deps);
+    await stepWave("crust", f.deps);
+    return tip;
+  }
 
   it("the fact: no record refuses naming the review, a go for the tip passes, a go carried past a docs commit passes", async () => {
     const f = fixture();
@@ -490,9 +507,8 @@ describe("Codex out of credits: the code go before the landing (RISA-2525)", () 
 
   it("with no go no land job starts and land-refused is raised once; after the go one land job starts with --no-review", async () => {
     const f = fixture();
-    const tip = await atLanding(f);
-    await stepWave("crust", f.deps);
-    await stepWave("crust", f.deps);
+    const tip = await outAgain(f);
+    expect(codexJobs(f)).toHaveLength(1);
     expect(landJobs(f)).toEqual([]);
     const [ex] = refused(f);
     expect(refused(f)).toHaveLength(1);
@@ -510,6 +526,53 @@ describe("Codex out of credits: the code go before the landing (RISA-2525)", () 
     await stepWave("crust", f.deps);
     expect(landJobs(f)).toHaveLength(1);
     expect(landJobs(f)[0].cmd).toContain("--no-review");
+  }, 60_000);
+
+  it("Codex is asked again for the tip before the refusal: a clean verdict lands with no --no-review (RISA-3943)", async () => {
+    const f = fixture();
+    await atLanding(f);
+    await stepWave("crust", f.deps);
+    expect(codexJobs(f)).toHaveLength(1);
+    expect(landJobs(f)).toEqual([]);
+    expect(refused(f)).toEqual([]);
+    codexEnds(f, 0);
+    await stepWave("crust", f.deps);
+    expect(landJobs(f)).toHaveLength(1);
+    expect(landJobs(f)[0].cmd).not.toContain("--no-review");
+    expect(codexJobs(f)).toHaveLength(1);
+  }, 60_000);
+
+  it("a new tip is asked once more, not skipped by the old tip's recheck (RISA-3943)", async () => {
+    const f = fixture();
+    await outAgain(f);
+    const [ex] = refused(f);
+    writeWave(
+      applyResult(f.read(), { kind: "resolve", exception: ex.id, by: "pass" }, {}, f.deps.now()),
+      f.hub,
+    );
+    await stepWave("crust", f.deps);
+    expect(codexJobs(f)).toHaveLength(1);
+    writeFileSync(join(f.topicDir, "crust.txt"), "crisper\n");
+    git(f.topicDir, ["add", "-A"]);
+    git(f.topicDir, ["commit", "-q", "-m", "crisper"]);
+    await stepWave("crust", f.deps);
+    expect(codexJobs(f)).toHaveLength(2);
+    expect(landJobs(f)).toEqual([]);
+  }, 60_000);
+
+  it("a wave whose code go is ok, or never out of credits, starts no extra Codex job (RISA-3943)", async () => {
+    const ok = fixture();
+    const tip = await atLanding(ok);
+    go(ok, tip);
+    await stepWave("crust", ok.deps);
+    expect(codexJobs(ok)).toEqual([]);
+    expect(landJobs(ok)).toHaveLength(1);
+    expect(landJobs(ok)[0].cmd).toContain("--no-review");
+    const plain = fixture();
+    await atLanding(plain, false);
+    await stepWave("crust", plain.deps);
+    expect(codexJobs(plain)).toEqual([]);
+    expect(landJobs(plain)).toHaveLength(1);
   }, 60_000);
 
   it("a wave without --no-review, or whose code go can't be read, starts its land job as before", async () => {

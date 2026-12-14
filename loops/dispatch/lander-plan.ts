@@ -48,6 +48,7 @@ export const KINDS = [
   "wake",
   "pr",
   "codex",
+  "recheck",
   "land",
   "after-land",
   "stop",
@@ -121,6 +122,7 @@ export function newWave({
       codex: null,
       codexRuns: 0,
       noReview: false,
+      codexRecheck: null,
       refusals: 0,
       busyRuns: 0,
       landed: null,
@@ -480,8 +482,11 @@ function landingSteps(wave: Wave, facts: Facts) {
   }
   // Codex out of credits: with no code go for the tip, `land --no-review` can only refuse
   // code-review, so the plan raises that refusal itself, once per tip, and starts no job (RISA-2525).
+  // First it asks Codex again, once per tip: a clean verdict since lands with no --no-review (RISA-3943).
   const go = facts.codeGo;
   if (!L.landed && L.noReview && go && !go.ok && !wave.jobs.land) {
+    if ((L.codexRecheck ?? null) !== go.tip)
+      return [{ kind: "recheck", slice: null, tip: go.tip, record: true }];
     const key = `code-review@${go.tip}`;
     if (raisedBefore(wave, "land-refused", null, key)) return [];
     return [raise("land-refused", null, { cause: "code-review", exit: 1, why: go.line }, { key })];
@@ -853,6 +858,15 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
         startJob();
         w.landing.codexRuns += 1;
       }
+      break;
+    case "recheck":
+      // Codex is asked again for this tip: the gate above starts its job (RISA-3943).
+      w.landing.codexRecheck = step.tip;
+      w.landing.noReview = false;
+      w.landing.codex = null;
+      w.landing.codexRuns = 0;
+      delete w.jobs.codex;
+      said = `ask Codex again for ${String(step.tip).slice(0, 12)}`;
       break;
     case "land":
       if (step.ended) {
