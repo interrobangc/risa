@@ -506,16 +506,19 @@ export function status(config, topic, dir, { env = process.env, fetch = true } =
 }
 
 /**
- * Whether `status`'s output TEXT is a store answer (`saved`, `unsaved: …`, `new store topic,
- * no files yet: …`), so the plan saves with `plans save`; `in the repo`, the no-plan line and
- * nothing are a repo plan's, which a commit saves (the lander's saves, RISA-3911).
+ * Where `status`'s output TEXT puts the plan: "store" (`saved`, `unsaved: …`, `new store topic,
+ * no files yet: …`: `plans save` saves it), "repo" (`in the repo` or the no-plan line: a commit
+ * saves it) or null (anything else, a failed status among them: no save may guess; the lander's
+ * saves, RISA-3911).
  * @param {string} text
+ * @returns {"store" | "repo" | null}
  */
-export function planIsStored(text) {
+export function planAnswer(text) {
   const [first] = `${text ?? ""}`.trim().split("\n");
-  return (
-    first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet")
-  );
+  if (first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet"))
+    return "store";
+  if (first === "in the repo" || /^no plan for \S+ in the store or the repo:/.test(first)) return "repo";
+  return null;
 }
 
 /**
