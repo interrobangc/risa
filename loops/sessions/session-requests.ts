@@ -56,7 +56,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
@@ -447,6 +447,39 @@ function dropStaleTakeover(takeover: string, hooks?: { afterStale?: () => void }
   return false;
 }
 
+/** True unless no process has PID (kill 0 says ESRCH); EPERM is a live process another user owns. */
+const pidAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    if (codeOf(e) === "ESRCH") return false;
+    if (codeOf(e) === "EPERM") return true;
+    throw e;
+  }
+};
+
+/**
+ * Removes the files dropStaleTakeover moved TAKEOVER aside to (`<takeover>.stale.<pid>.<hex>`)
+ * whose pid is no longer alive: a taker killed between its rename and its check left them
+ * (RISA-3801). No age test: an aside is a moved stale takeover, and a live taker holds its own
+ * only between rename and check. Run under the takeover lock, so one process sweeps at a time;
+ * a file another sweeper already removed is skipped (gone ignores ENOENT). AFTERLIST runs
+ * between the listing and the removals, for tests only.
+ */
+function sweepStaleAsides(takeover: string, afterList?: () => void) {
+  const prefix = `${basename(takeover)}.stale.`;
+  const dir = dirname(takeover);
+  const names = readdirSync(dir);
+  afterList?.();
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const pid = Number(name.slice(prefix.length).split(".")[0]);
+    if (!Number.isInteger(pid) || pid <= 0 || pidAlive(pid)) continue;
+    gone(join(dir, name));
+  }
+}
+
 /**
  * Takes over LOCK, a lock read as stale, under its takeover lock (`<lock>.takeover`,
  * by exclusive create), so two processes that both read it stale can't each remove
@@ -455,12 +488,17 @@ function dropStaleTakeover(takeover: string, hooks?: { afterStale?: () => void }
  * once; false when another process holds the takeover lock (wait for it). A takeover
  * lock older than LOCK_STALE_MS is a crashed taker's: it is moved aside by rename and
  * checked by inode and mtime before it is dropped, so a live replacement is never removed
- * (dropStaleTakeover, RISA-3800). HOOKS is for tests only; production never passes it.
+ * (dropStaleTakeover, RISA-3800). Holding the takeover lock, it first sweeps asides a killed
+ * taker left (sweepStaleAsides, RISA-3801). HOOKS is for tests only; production never passes it.
  */
-export function takeOverStaleLock(lock: string, hooks?: { afterStale?: () => void }): boolean {
+export function takeOverStaleLock(
+  lock: string,
+  hooks?: { afterStale?: () => void; afterSweepList?: () => void },
+): boolean {
   const takeover = `${lock}.takeover`;
   if (!createExcl(takeover)) return dropStaleTakeover(takeover, hooks);
   try {
+    sweepStaleAsides(takeover, hooks?.afterSweepList);
     const age = ageOf(lock);
     if (age !== undefined && age > LOCK_STALE_MS) gone(lock);
   } finally {

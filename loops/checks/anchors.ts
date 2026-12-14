@@ -25,10 +25,17 @@
 //     and with it every mention of that path in the slice; so is a file its
 //     Check field names (either path ending the other at a `/`: its own new
 //     test, RISA-1387) and one an earlier unmerged slice of the plan creates
-//     (plan order; a bare name matches a path it ends, and either way round),
-//     with every symbol in it. A symbol missing from an existing file passes
-//     when an earlier unmerged slice's body backticks its name (that slice
-//     likely adds it). Placeholders (`<topic>`, `*`), words
+//     (plan order, or a slice its Blocked by names, followed through theirs, a
+//     cycle ignored, RISA-1923; a bare name matches a path it ends, and either
+//     way round), with every symbol in it. A symbol missing from an existing
+//     file passes when such an earlier unmerged slice's body backticks its name
+//     (that slice likely adds it). A path on a line saying it lies in another
+//     repo ("another repo", "other repo", "a clone", "the clone", "workspace
+//     clone", also with 's: RISA-1982, RISA-1986) or is made up for a test
+//     ("fictional", "made-up", "invented", "sample", "fixture path": RISA-2054)
+//     is not checked, nor a relative span there a warning: it prints as "not
+//     checked (another repo)" or "(fictional)", one line a slice; the marker
+//     holds for its own line only. Placeholders (`<topic>`, `*`), words
 //     with spaces and bare dotfile names (`.claude.json`: a home or machine
 //     file as often as the repo's) are not anchors, nor is a word after a
 //     comma beside a path ("`package.json` version, `pid`"), nor one after a
@@ -75,7 +82,7 @@
 //     usage error.
 //
 // Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, warningLines,
-// missLines, ignoredLines, summaryLine) take text and a view of the base's files; the CLI
+// missLines, ignoredLines, foreignLines, summaryLine) take text and a view of the base's files; the CLI
 // reads the plan and asks git (the base's files and, once, its commit subjects;
 // a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -147,6 +154,15 @@ const SYMBOL_GAP = /^\s*(?:['’]s)?\s*[:(]?\s*$/;
 const RELATIVE = /^(?:\.\.?\/)+[^\s<>*{}$?[\]:"'|\\]*$/;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
+/** A line naming a path in another repo (RISA-1982, RISA-1986). */
+const OTHER_REPO = /\b(?:(?:an)?other repo|(?:a|the|workspace) clone)(?:['’]s)?\b/i;
+/** A line feeding made-up paths to a test (RISA-2054). */
+const FICTIONAL = /\b(?:fictional|made-up|invented|sample|fixture path)\b/i;
+/** Why a line's paths are not checked: its marker, read outside its code spans, or null. */
+function foreignWhy(line: string) {
+  const prose = line.replace(/(`+)[^`]+?\1(?!`)/g, " ");
+  return OTHER_REPO.test(prose) ? "another repo" : FICTIONAL.test(prose) ? "fictional" : null;
+}
 
 /** An identifier shaped like code: camelCase, snake_case, a call or a dotted name (RISA-1447). */
 const codeShaped = (text: string) =>
@@ -182,7 +198,8 @@ export function resolveRelative(text: string, from: string | null) {
 
 /**
  * A slice body's anchors: { paths: [{ path, isNew, rel? }], unpinned: string[], symbols: [{ path, symbol }], loose: string[],
- * adds: string[] }: `adds` holds the names the slice says it adds (their last names, RISA-1597).
+ * adds: string[], otherRepo: [{ path, why }] }: `adds` holds the names the slice says it adds (their last names, RISA-1597);
+ * `otherRepo` the paths on a line marked another repo's or fictional, not checked (foreignWhy).
  * A symbol belongs to the path it follows on the same line, only adjacent
  * (`path` `fn`, `path` (`fn`, `fn2`), `path`'s `fn`, RISA-3075); a code-shaped identifier beside no
  * path, and not after an adding word ("add `newThing`"), is loose (RISA-1447).
@@ -197,6 +214,7 @@ export function anchorsOf(body: string, tops: Set<string>) {
   const loose: string[] = [];
   const adds: string[] = [];
   const unpinned: string[] = []; // relative paths with no base before them (RISA-2161)
+  const otherRepo: { path: string; why: string }[] = []; // paths another repo's or fictional
   let from: string | null = null; // the nearest repo path with a slash: a relative path's base
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
@@ -211,10 +229,20 @@ export function anchorsOf(body: string, tops: Set<string>) {
     let prevNew = false;
     let prevAdded = false; // the span before was a symbol the slice adds
     let into = false; // the span before was a path after "add to": the next one is added there
+    const why = foreignWhy(line);
     for (const span of codeSpans(line)) {
       const gap = line.slice(prevEnd, span.start);
       prevEnd = span.end;
       const rel = RELATIVE.test(span.text) && (FILE_EXT.test(span.text) || span.text.endsWith("/"));
+      if (why && (rel || asPath(span.text, tops))) {
+        const path = rel ? span.text : (asPath(span.text, tops) as string);
+        if (!otherRepo.some((o) => o.path === path)) otherRepo.push({ path, why });
+        owner = null;
+        prevNew = false;
+        prevAdded = false;
+        into = false;
+        continue;
+      }
       const path: string | null = rel ? resolveRelative(span.text, from) : asPath(span.text, tops);
       if (rel && !path) {
         if (!unpinned.includes(span.text)) unpinned.push(span.text);
@@ -258,14 +286,14 @@ export function anchorsOf(body: string, tops: Set<string>) {
         : intoWhere || SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
-        if (codeShaped(span.text) && !added && !loose.includes(span.text)) loose.push(span.text);
+        if (codeShaped(span.text) && !added && !why && !loose.includes(span.text)) loose.push(span.text);
         continue;
       }
       listed++;
       if (!added) symbols.push({ path: owner, symbol: span.text });
     }
   }
-  return { paths, symbols, loose, adds, unpinned };
+  return { paths, symbols, loose, adds, unpinned, otherRepo };
 }
 
 export { mergedSlices };
@@ -284,6 +312,8 @@ export type Warning = { slice: number; text: string };
 
 /** A path the repo ignores, not checked (RISA-2730). */
 export type Ignored = { slice: number; path: string };
+/** A path on a line marked another repo's or fictional, not checked (RISA-1982, RISA-2054). */
+export type Foreign = { slice: number; path: string; why: string };
 
 /**
  * Check every unmerged slice's anchors.
@@ -291,7 +321,10 @@ export type Ignored = { slice: number; path: string };
  *           grep?(word) → boolean (the word anywhere in the tree; without it, no loose check) }
  *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
- *     warnings: [{ slice, text }], ignored: [{ slice, path }] (not checked, RISA-2730) }
+ *     warnings: [{ slice, text }], ignored: [{ slice, path }] (not checked, RISA-2730),
+ *     otherRepo: [{ slice, path, why }] (another repo's or fictional, not checked) }
+ * Two passes: each slice's anchors first, then each slice checked against the
+ * slices before it and those its Blocked by names, transitively (RISA-1923).
  */
 export function checkAnchors({
   planText,
@@ -320,40 +353,67 @@ export function checkAnchors({
     const dir = base.files.some((f) => f.startsWith(`${p}/`) || f.includes(`/${p}/`));
     return { exists: dir, files: [] };
   };
-  /** Paths an earlier unmerged slice creates, and the names its body backticks. */
-  const created = new Set<string>();
-  const named = new Set<string>();
   const sameFile = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-  const createdBefore = (p: string) => [...created].some((c) => sameFile(c, p));
   const checked: number[] = [];
   const misses: Miss[] = [];
   const warnings: Warning[] = [];
   const ignored: Ignored[] = [];
-  /** Every name an earlier slice of the plan, merged or not, backticks (RISA-1447). */
-  const earlier = new Set<string>();
-  const nameAll = (body: string) => {
+  const otherRepo: Foreign[] = [];
+  // Pass one: every slice's backticked names, Blocked by, and, unmerged, its anchors and the paths it creates.
+  const sections = sliceSections(planText).map(({ n, body }: { n: number; body: string }) => {
+    const names = new Set<string>();
     for (const line of body.split(/\r?\n/))
-      for (const { text } of codeSpans(line)) if (IDENT.test(text)) earlier.add(symbolWord(text));
-  };
-  for (const { n, body } of sliceSections(planText)) {
-    if (merged.has(n)) {
-      nameAll(body);
-      continue;
+      for (const { text } of codeSpans(line)) if (IDENT.test(text)) names.add(symbolWord(text));
+    const fields = sliceFields(planText, n);
+    if (merged.has(n))
+      return { n, body, merged: true, names, blockedBy: fields.blockedBy as number[], created: [] };
+    const own: string[] = fields.check; // the slice's own test files, likely new
+    const anchors = anchorsOf(body, tops);
+    // its own test files, and every mention of a file the slice says it creates
+    const makes = anchors.paths.filter((p) => p.isNew).map((p) => p.path);
+    for (const p of anchors.paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
+    const created = anchors.paths.filter((p) => p.isNew).map((p) => p.path);
+    return { n, body, merged: false, names, blockedBy: fields.blockedBy as number[], created, own, anchors };
+  });
+  const at = new Map<number, number[]>(); // a slice number → its sections
+  sections.forEach((s, i) => at.set(s.n, [...(at.get(s.n) ?? []), i]));
+  /** The sections before section i: earlier in the plan, or blocking it, transitively (a cycle ignored). */
+  const before = (i: number) => {
+    const out = new Set<number>(sections.slice(0, i).map((_, j) => j));
+    const todo = [...sections[i].blockedBy];
+    const seen = new Set([sections[i].n]);
+    while (todo.length) {
+      const m = todo.pop() as number;
+      if (seen.has(m)) continue;
+      seen.add(m);
+      for (const j of at.get(m) ?? []) {
+        out.add(j);
+        todo.push(...sections[j].blockedBy);
+      }
     }
+    return [...out].map((j) => sections[j]);
+  };
+  // Pass two: each unmerged slice against those before it.
+  sections.forEach((section, i) => {
+    const { n, body, own, anchors } = section;
+    if (section.merged || !own || !anchors) return;
     checked.push(n);
+    const prior = before(i);
+    /** Paths a prior unmerged slice creates; names a prior unmerged slice (named) or any (earlier, RISA-1447) backticks. */
+    const created = prior.flatMap((s) => s.created);
+    const named = new Set(prior.filter((s) => !s.merged).flatMap((s) => [...s.names]));
+    const earlier = new Set(prior.flatMap((s) => [...s.names]));
+    const createdBefore = (p: string) => created.some((c) => sameFile(c, p));
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
-    const own: string[] = sliceFields(planText, n).check; // the slice's own test files, likely new
-    const { paths, symbols, loose, adds, unpinned } = anchorsOf(body, tops);
+    const { paths, symbols, loose, adds, unpinned } = anchors;
+    for (const o of anchors.otherRepo) otherRepo.push({ slice: n, ...o });
     for (const r of unpinned)
       warnings.push({
         slice: n,
         text: `relative path \`${r}\` has no repo path before it to resolve against`,
       });
     const added = new Set(adds); // names this slice adds: none is a miss anywhere in it (RISA-1597)
-    // its own test files, and every mention of a file the slice says it creates
-    const makes = paths.filter((p) => p.isNew).map((p) => p.path);
-    for (const p of paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
     const missing = new Set<string>();
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;
@@ -386,12 +446,8 @@ export function checkAnchors({
       if (!base.grep(symbolWord(id)))
         warnings.push({ slice: n, text: `\`${id}\` is found nowhere in the tree: removed or renamed?` });
     }
-    nameAll(body);
-    for (const { path, isNew } of paths) if (isNew) created.add(path);
-    for (const line of body.split(/\r?\n/))
-      for (const { text } of codeSpans(line)) if (IDENT.test(text)) named.add(symbolWord(text));
-  }
-  return { checked, misses, warnings, ignored };
+  });
+  return { checked, misses, warnings, ignored, otherRepo };
 }
 
 /**
@@ -433,6 +489,19 @@ export function ignoredLines(ignored: Ignored[]) {
   const by = new Map<number, string[]>();
   for (const { slice, path } of ignored) by.set(slice, [...(by.get(slice) ?? []), `\`${path}\``]);
   return [...by].map(([slice, names]) => `slice ${slice}: ignored, not checked: ${names.join(", ")}`);
+}
+
+/**
+ * The paths not checked as another repo's or fictional, one line per slice and reason:
+ * `slice 2: not checked (another repo): \`.claude/settings.json\`` (RISA-1982, RISA-2054).
+ */
+export function foreignLines(otherRepo: Foreign[]) {
+  const by = new Map<string, string[]>();
+  for (const { slice, path, why } of otherRepo) {
+    const key = `slice ${slice}: not checked (${why})`;
+    by.set(key, [...(by.get(key) ?? []), `\`${path}\``]);
+  }
+  return [...by].map(([key, names]) => `${key}: ${names.join(", ")}`);
 }
 
 /**
@@ -568,6 +637,7 @@ function main(argv: string[]) {
   });
   for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
   for (const line of ignoredLines(r.ignored)) process.stdout.write(`${line}\n`);
+  for (const line of foreignLines(r.otherRepo)) process.stdout.write(`${line}\n`);
   for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
   process.stdout.write(`${summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget })}\n`);
   for (const e of budget.errors) process.stderr.write(`${fieldsErrorLine(e)}\n`);
