@@ -30,7 +30,15 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "../config/config.mjs";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  checkoutRoot,
+  configIn,
+  configPath,
+  loadConfig,
+  toolCmd,
+} from "../config/config.mjs";
 import { machineName } from "../fleet/home.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.mjs";
 import { send } from "./message.mjs";
@@ -219,7 +227,9 @@ export function runReport(
   const main = args.main ?? (top ? (mainOf(top) ?? top) : null);
   if (!main) throw new ReportError("not in a project's checkout: run it from one (or pass --main)");
   // The project's config, as message.mjs's send reads it (RISA_CONFIG, set here when unset).
-  const configFile = env.RISA_CONFIG || configFor({ top: top ?? main, main });
+  // A found RISA_CONFIG naming another or a removed checkout gives way to the current
+  // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
+  const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });
   const runEnv = { ...env, RISA_CONFIG: configFile };
   const { config } = loadConfig({ path: configFile, env: runEnv });
   const target = reportTarget({ config, risa: args.risa, repos: args.risa ? machineRepos(runEnv) : [] });

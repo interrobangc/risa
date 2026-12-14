@@ -319,6 +319,14 @@ find_repo() {
       export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
     fi
   fi
+  # A project's sessions folder inherited from another project's session (RISA-1910): a
+  # RISA_SESSIONS_DIR ending in /.loops/.sessions that isn't this repo's (-ef: both
+  # existing; a missing one counts as different) gives way to this repo's, or `risa status`
+  # and `risa open` read the other project's sessions. Any other one is a pin and stays.
+  if [[ -z ${1:-} && -n $main && ${RISA_SESSIONS_DIR:-} == */.loops/.sessions ]] \
+    && ! [[ $RISA_SESSIONS_DIR -ef $loops/.sessions ]]; then
+    export RISA_SESSIONS_DIR=$loops/.sessions
+  fi
   [[ -n $main ]]
 }
 find_repo || true
