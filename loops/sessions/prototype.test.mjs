@@ -1,4 +1,4 @@
-// `prototype <name>` (RISA-3776) through the front door, in a throwaway repo with new.sh's
+// prototype.ts: `prototype <name>` (RISA-3776) through the front door, in a throwaway repo with new.sh's
 // fixture: the review worktree and branch, the opening prompt with its placeholders filled, a
 // reused worktree keeping its commits, and the refusals, which make nothing.
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
