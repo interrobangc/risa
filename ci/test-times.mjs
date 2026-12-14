@@ -17,6 +17,10 @@
 //       Either way the per-file ceiling is lowered to the slowest file's seconds plus
 //       TIER_MARGIN (never raised) and written with the table; with --check nothing is
 //       written and `per-file ceiling: <old> → <new> s` says what would be set.
+//       A table with tiers holds every file's seconds at one speed, the table's: a run's
+//       seconds are divided by its speed (runSpeeds) before they are merged, so a slow or
+//       fast runner moves no row, total or ceiling, and each tier's line prints the speed
+//       (RISA-3897).
 //       A run whose head commit holds the narrowed-run list (tier data's narrowedFile)
 //       refreshes only the listed files and files the table lacks (RISA-3042).
 //   node ci/test-times.mjs missing
@@ -47,7 +51,8 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
  * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, vitest?: (args: string[]) => Result, log: (line: string) => void, root: string, table?: string, narrowedFile?: string }} Deps
  *   vitest: runs `vitest` in the checkout (the file-to-tier map); needed only by a table with tiers
  *   narrowedFile: the narrowed-run list's path (the tier data's narrowedFile); unset reads every run as whole
- * @typedef {{ tier: string, total: number, ceiling: number, grew: { file: string, seconds: number, by: number }[] }} Breach
+ * @typedef {{ tier: string, total: number, ceiling: number, speed?: number, grew: { file: string, seconds: number, by: number }[] }} Breach
+ *   total, seconds and by are at the table's speed; speed is the run's ratio to it, unset when it can't be read (runSpeeds)
  * @typedef {{ name: string, status: string, conclusion?: string | null, startedAt?: string, completedAt?: string }} Job
  */
 
@@ -65,6 +70,15 @@ const DOWNLOAD_MS = 300_000;
  * 6034.9 s (+20.7% over the lowest), core:unit 25.7 to 30.9 s (+20.2%); never under 0.2.
  */
 export const TIER_MARGIN = 0.21;
+/**
+ * A run's speed is read from the files of at least SPEED_FLOOR s both in the run and in
+ * the table (under it the reports' tenths and a file's start-up drown the ratio), and
+ * only from SPEED_FILES of them: in seven runs of 2026-12-14 (49230232828 to
+ * 49286942699, 231 to 242 such files) the median of 30 drawn files was within 17% of
+ * the run's own 95 times in 100, inside TIER_MARGIN; of 15, only within 22%.
+ */
+export const SPEED_FLOOR = 5;
+export const SPEED_FILES = 30;
 /** The files a breach names: those that grew most against the table. */
 const GREW = 5;
 const LIST_ARGS = ["list", "--filesOnly", "--json"];
@@ -203,33 +217,80 @@ export function ratchetCeiling(/** @type {Table} */ table) {
 }
 
 /**
+ * How slow a run was against TABLE, per tier of MAP: the median ratio of TIMES' seconds
+ * to the table's (1.2: every file about 1.2x slower). A median, so files that really grew
+ * or shrank don't move it. A tier with under SPEED_FILES files of SPEED_FLOOR s in both
+ * has none; so has a table without tiers.
+ * @returns {Record<string, number>}
+ */
+export function runSpeeds(
+  /** @type {Table} */ table,
+  /** @type {Record<string, string>} */ map,
+  /** @type {Record<string, number>} */ times,
+) {
+  /** @type {Record<string, number>} */
+  const speeds = {};
+  for (const tier of Object.keys(table.tiers ?? {})) {
+    const ratios = Object.entries(times)
+      .filter(([path, s]) => map[path] === tier && s >= SPEED_FLOOR && table.files[path] >= SPEED_FLOOR)
+      .map(([path, s]) => s / table.files[path])
+      .sort((a, b) => a - b);
+    if (ratios.length < SPEED_FILES) continue;
+    const mid = ratios.length >> 1;
+    speeds[tier] = ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2;
+  }
+  return speeds;
+}
+
+/** TIMES at the table's speed: each file's seconds over its tier's entry in SPEEDS; with none, as run. */
+export function atTableSpeed(
+  /** @type {Record<string, number>} */ times,
+  /** @type {Record<string, string>} */ map,
+  /** @type {Record<string, number>} */ speeds,
+) {
+  return Object.fromEntries(
+    Object.entries(times).map(([path, s]) => [path, round(s / (speeds[map[path]] ?? 1))]),
+  );
+}
+
+/**
  * Each tier of TABLE whose total in TIMES (a run's per-file seconds, tiers from MAP) is
  * over its ceiling, with the total and the files that grew most against the table's
- * seconds (a file the table lacks grew by all of it). A table without tiers: none.
+ * seconds (a file the table lacks grew by all of it), all at the table's speed, so a slow
+ * run isn't read as grown tests (RISA-3897). SCALEDBY: the run's speeds (runSpeeds), given
+ * when TIMES is at the table's speed already. A table without tiers: none.
  * @returns {Breach[]}
  */
 export function tierBreaches(
   /** @type {Table} */ table,
   /** @type {Record<string, string>} */ map,
   /** @type {Record<string, number>} */ times,
+  /** @type {Record<string, number> | undefined} */ scaledBy = undefined,
 ) {
   if (!table.tiers) return [];
-  const totals = tierTotals(times, map);
+  const speeds = scaledBy ?? runSpeeds(table, map, times);
+  const scaled = scaledBy ? times : atTableSpeed(times, map, speeds);
+  const totals = tierTotals(scaled, map);
   /** @type {Breach[]} */
   const out = [];
   for (const [tier, { ceiling }] of Object.entries(table.tiers)) {
     const total = totals[tier] ?? 0;
     if (ceiling === undefined || total <= ceiling) continue;
-    const grew = Object.entries(times)
+    const speed = speeds[tier];
+    const grew = Object.entries(scaled)
       .filter(([path]) => map[path] === tier)
       .map(([file, seconds]) => ({ file, seconds, by: round(seconds - (table.files[file] ?? 0)) }))
       .filter((g) => g.by > 0)
       .sort((a, b) => b.by - a.by || a.file.localeCompare(b.file))
       .slice(0, GREW);
-    out.push({ tier, total, ceiling, grew });
+    out.push({ tier, total, ceiling, ...(speed === undefined ? {} : { speed }), grew });
   }
   return out;
 }
+
+/** A run's SPEED in words, for a warning or a tier's line. */
+export const speedText = (/** @type {number} */ speed) =>
+  `at the table's speed; the run took ${speed.toFixed(2)}x its seconds`;
 
 /** The table's files over its ceiling, slowest first, as [path, seconds]. */
 export function overCeiling(/** @type {Table} */ table) {
@@ -373,13 +434,15 @@ export function readTable(/** @type {string} */ path) {
 
 /**
  * Prints the table's total, slowest and over-ceiling files, and with TIERS each tier's
- * total and ceiling and BREACHES' grown files, a warning for each file or tier over; 0.
+ * total and ceiling (and the run's speed, SPEEDS) and BREACHES' grown files, a warning for
+ * each file or tier over; 0.
  */
 function report(
   /** @type {Table} */ table,
   /** @type {(line: string) => void} */ log,
   /** @type {Record<string, number>} */ totals = {},
   /** @type {Breach[]} */ breaches = [],
+  /** @type {Record<string, number>} */ speeds = {},
 ) {
   const all = slowest(table);
   const total = all.reduce((sum, [, s]) => sum + s, 0);
@@ -393,10 +456,14 @@ function report(
     for (const [path, s] of over) log(`  ${s}s  ${path}`);
   }
   for (const [tier, { ceiling }] of Object.entries(table.tiers ?? {})) {
-    log(`tier ${tier}: ${totals[tier] ?? 0}s of a ${ceiling ?? "unset"}s ceiling`);
+    const speed = speeds[tier];
+    log(
+      `tier ${tier}: ${totals[tier] ?? 0}s of a ${ceiling ?? "unset"}s ceiling${speed === undefined ? "" : ` (${speedText(speed)})`}`,
+    );
   }
   for (const b of breaches) {
-    log(`warning: tier ${b.tier} over its ${b.ceiling}s ceiling at ${b.total}s; grew most:`);
+    const speed = b.speed === undefined ? "" : ` (${speedText(b.speed)})`;
+    log(`warning: tier ${b.tier} over its ${b.ceiling}s ceiling at ${b.total}s${speed}; grew most:`);
     for (const g of b.grew) log(`  +${g.by}s  ${g.seconds}s  ${g.file}`);
   }
   return 0;
@@ -450,7 +517,9 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
       deps.log(`narrowed run: ${Object.keys(times).length} file(s) refreshed`);
     }
   }
-  const merged = mergeTimes(table, times, (p) => existsSync(join(deps.root, p)));
+  const map = table.tiers ? readTierMap(deps) : {};
+  const speeds = runSpeeds(table, map, times);
+  const merged = mergeTimes(table, atTableSpeed(times, map, speeds), (p) => existsSync(join(deps.root, p)));
   const check = argv.includes("--check");
   /** Writes NEXT (not with --check) and reports it, naming a per-file ceiling that changes (or would). */
   const finish = (
@@ -459,15 +528,14 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
     /** @type {Breach[]} */ breaches = [],
   ) => {
     if (!check) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
-    const code = report(next, deps.log, totals, breaches);
+    const code = report(next, deps.log, totals, breaches, speeds);
     if (check || next.ceiling !== table.ceiling)
       deps.log(`per-file ceiling: ${table.ceiling} → ${next.ceiling} s`);
     return code;
   };
   if (!merged.tiers) return finish(ratchetCeiling(merged));
-  const map = readTierMap(deps);
   const totals = tierTotals(merged.files, map);
-  const breaches = tierBreaches(table, map, merged.files);
+  const breaches = tierBreaches(table, map, merged.files, speeds);
   return finish(ratchetCeiling(ratchet(merged, totals)), totals, breaches);
 }
 

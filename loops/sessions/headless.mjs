@@ -234,6 +234,8 @@ export function settingsFor(kind, base, env) {
   block.RISA_SESSION_PID = "";
   // session.sh's temp folder (RISA-2522), as TMPDIR and Claude Code's own CLAUDE_CODE_TMPDIR.
   if (env.RISA_SESSION_TMP) block.TMPDIR = block.CLAUDE_CODE_TMPDIR = env.RISA_SESSION_TMP;
+  // The compile cache session.sh settled on, over the one the daemon was started with (RISA-3915).
+  if (env.NODE_COMPILE_CACHE) block.NODE_COMPILE_CACHE = env.NODE_COMPILE_CACHE;
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
   const own = ownStopHook(kind);
   if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };

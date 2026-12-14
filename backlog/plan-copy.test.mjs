@@ -311,7 +311,7 @@ describe("backlog plans pull --new", () => {
     // No file anywhere yet: not saved (RISA-1643).
     const empty = backlog(["plans", "status", "t"]);
     expect(empty.status).toBe(0);
-    expect(empty.out).not.toBe("saved");
+    expect(empty.out).toMatch(/^new store topic, no files yet/);
 
     mkdirSync(join(wt, "plans"), { recursive: true });
     writeFileSync(local("plan"), PLAN);
@@ -359,6 +359,7 @@ describe("backlog plans pull --new", () => {
       out: "nothing to pull: t's plan is in the repo",
     });
     expect(existsSync(basePath())).toBe(false);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "in the repo" });
   });
 
   it("leaves a resumed plan branch whose HEAD holds the plan in the repo", () => {
@@ -372,11 +373,15 @@ describe("backlog plans pull --new", () => {
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "in the repo" });
   });
 
-  it("refuses a plain pull of a topic in neither place, naming --new (RISA-1643); is today's pull without the setting", () => {
+  it("refuses a plain pull and status of a topic in neither place, naming --new (RISA-1643, RISA-2355); is today's pull without the setting", () => {
     const r = backlog(["plans", "pull", "t"]);
     expect(r.status).toBe(1);
     expect(`${r.out}\n${r.err}`).toContain("--new");
     expect(`${r.out}\n${r.err}`).not.toContain("nothing to pull");
+    // status agrees with pull: the same refusal, not `in the repo` (RISA-2355).
+    const s = backlog(["plans", "status", "t"]);
+    expect(s.status).toBe(1);
+    expect(`${s.out}\n${s.err}`.trim()).toBe(`${r.out}\n${r.err}`.trim());
     expect(existsSync(basePath())).toBe(false);
 
     const config = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
@@ -392,6 +397,7 @@ describe("backlog plans pull --new", () => {
       status: 0,
       out: "nothing to pull: t's plan is in the repo",
     });
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "in the repo" });
     expect(existsSync(basePath())).toBe(false);
   });
 });

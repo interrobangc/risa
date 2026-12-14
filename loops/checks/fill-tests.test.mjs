@@ -1,7 +1,7 @@
 // The affected tests that fill a capped slice check's places left (RISA-3746): which, and how
 // many. check-hook-cap.test.mjs proves the hook hands them the cap's places and the bound.
 import { describe, expect, it } from "vitest";
-import { fillTests, nearestOrder, nearestTests, onlySpecifiers } from "./fill-tests.ts";
+import { changedOrder, fillTests, nearestOrder, nearestTests, onlySpecifiers } from "./fill-tests.ts";
 
 // direct imports core.mjs; able and cheap reach it through one module, deep through two.
 const importing = (/** @type {string} */ file, /** @type {string} */ from) => ({
@@ -91,9 +91,35 @@ describe("onlySpecifiers (RISA-3535)", () => {
       true,
     ],
     ["a mock's body", 'vi.mock("./a.mjs", () => ({ a: 1 }));', 'vi.mock("./a.ts", () => ({ a: 2 }));', false],
+    ["a multi-line import's path line", '} from "./a.mjs";', '} from "./a.ts";', true],
     ["an imported name", 'import { a } from "./a.mjs";', 'import { b } from "./a.mjs";', false],
     ["another string", 'run("./a.mjs");', 'run("./a.ts");', false],
   ])("tells a change to %s", (_what, was, is, only) => {
     expect(onlySpecifiers({ removed: [was], added: [is] })).toBe(only);
+  });
+});
+
+describe("changedOrder (RISA-3892)", () => {
+  it("runs a test whose statement only moved before one whose import path changed", () => {
+    const [MOVED, REWRITTEN] = ["src/moved.test.mjs", "src/a-rewritten.test.mjs"];
+    const diff = [
+      `diff --git ${MOVED} ${MOVED}`,
+      `--- ${MOVED}`,
+      `+++ ${MOVED}`,
+      "@@ -3 +2,0 @@",
+      "-setup();",
+      "@@ -5,0 +5 @@",
+      "+setup();",
+      `diff --git ${REWRITTEN} ${REWRITTEN}`,
+      `--- ${REWRITTEN}`,
+      `+++ ${REWRITTEN}`,
+      "@@ -1 +1 @@",
+      '-import { a } from "./a.mjs";',
+      '+import { a } from "./a.ts";',
+      "",
+    ].join("\n");
+    // Cheaper and first by name, so only the kind of change puts the rewritten one last.
+    const seconds = { [MOVED]: 9, [REWRITTEN]: 1 };
+    expect(changedOrder([REWRITTEN, MOVED], diff, seconds)).toEqual([MOVED, REWRITTEN]);
   });
 });

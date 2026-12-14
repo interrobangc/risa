@@ -52,6 +52,9 @@ export const SESSION_VARS = [
   "CLAUDECODE",
   // The session's Claude account folder: a test that needs one sets its own (RISA-1076).
   "CLAUDE_CONFIG_DIR",
+  // The session's compile cache (bin/risa): every throwaway repo's copy of a module would
+  // add an entry to it; a test file that wants one makes its own (compile-cache.ts) (RISA-3915).
+  "NODE_COMPILE_CACHE",
 ];
 /**
  * Git's repository variables, set by `git bisect run` or a git hook: with any of them, every

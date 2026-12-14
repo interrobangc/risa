@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
@@ -146,5 +146,35 @@ describe("the format pass", () => {
     const modes = [];
     expect(runFormat("--check", wt, (mode) => (modes.push(mode), 1))).toBe(1);
     expect(modes).toEqual(["--check"]);
+  });
+});
+
+// RISA-2449: landing's context gate checks just the context map's format.
+describe("--check given files", () => {
+  it("hands the formatter exactly those files, or git's list with none; its exit code either way", () => {
+    const wt = worktree();
+    /** @type {string[][]} */
+    const seen = [];
+    expect(runFormat("--check", wt, (_m, targets) => (seen.push(targets), 3), ["docs/map.json"])).toBe(3);
+    expect(runFormat("--check", wt, (_m, targets) => (seen.push(targets), 4))).toBe(4);
+    expect(seen).toEqual([["docs/map.json"], ["README.md"]]);
+  });
+
+  it("checks the named file from the command line, not the rest", () => {
+    const wt = worktree();
+    writeFileSync(join(wt, "notes.md"), UNFORMATTED);
+    git(wt, ["add", "notes.md"]);
+    const ok = runGroup(process.execPath, [SCRIPT, "--check", "README.md"], {
+      cwd: wt,
+      encoding: "utf8",
+      limit: 60,
+    });
+    expect(ok.status).toBe(0);
+    const bad = runGroup(process.execPath, [SCRIPT, "--check", "notes.md"], {
+      cwd: wt,
+      encoding: "utf8",
+      limit: 60,
+    });
+    expect(bad.status).toBe(1);
   });
 });

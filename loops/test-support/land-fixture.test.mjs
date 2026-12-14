@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFile
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { useCompileCache } from "./compile-cache.ts";
 import { commit, git, landTemplate, root, templateKey, usePreparedLandRepo } from "./land-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 // A stand-in for buildTemplate: logs each build and leaves a marker naming WHO.
 const builder =
@@ -85,5 +86,23 @@ describe("usePreparedLandRepo", () => {
     const head = commit({ "web/q.ts": "q" }, "the test's own");
     git("push", "-q", "origin", "dev");
     expect(git("ls-remote", "origin", "dev").split(/\s/)[0]).toBe(head);
+  });
+});
+
+// The fixture links its cases' roots, and a test file on it may call useCompileCache too.
+describe("useCompileCache", () => {
+  const fixtureCache = useCompileCache();
+  const fileCache = useCompileCache();
+
+  it("a root linked twice keeps one cache, which a node start fills", () => {
+    const dir = testTempDir("compile-cache-test-");
+    const first = fixtureCache(dir);
+    const second = fileCache(dir);
+    expect(second).toEqual(first);
+    writeFileSync(join(dir, "dep.mjs"), "export const x = 1;\n");
+    writeFileSync(join(dir, "main.mjs"), 'import "./dep.mjs";\n');
+    const r = runGroup(process.execPath, [join(dir, "main.mjs")], { env: { ...process.env, ...second } });
+    expect(r.status).toBe(0);
+    expect(readdirSync(second.NODE_COMPILE_CACHE)).not.toEqual([]);
   });
 });
