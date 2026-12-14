@@ -205,7 +205,6 @@ describe("check log summary", () => {
 });
 
 describe("check signals", () => {
-  const kindOf = (b) => (b.startsWith("slice/") ? "slice" : b.startsWith("prd/") ? "prd" : null);
   const STEPS = "static:20,unit:60";
   /** A run as parseLog gives it, from an eighteen-field line. */
   const run = ({
@@ -234,13 +233,10 @@ describe("check signals", () => {
         steps,
       ].join("\t"),
     ).runs[0];
-  const keys = (r, history = []) => checkSignals(r, history, { kindOf }).map((s) => s.key);
-  const like = (n, opts = {}) => Array.from({ length: n }, () => run(opts));
+  const keys = (r) => checkSignals(r).map((s) => s.key);
 
   it("gives a limit signal for each of budget and silence", () => {
-    const budget = checkSignals(run({ exit: 124, breach: "budget", step: "unit", verdict: "" }), [], {
-      kindOf,
-    });
+    const budget = checkSignals(run({ exit: 124, breach: "budget", step: "unit", verdict: "" }));
     expect(budget).toMatchObject([{ key: "check-limit:quick", kind: "fault" }]);
     expect(budget[0].what).toContain("budget");
     expect(budget[0].evidence).toContain("unit");
@@ -249,47 +245,21 @@ describe("check signals", () => {
     ]);
   });
 
-  it("gives a slow signal past twice the median of 5 like runs", () => {
-    const out = checkSignals(run({ secs: 201 }), like(5), { kindOf });
-    expect(out).toMatchObject([{ key: "check-slow:quick", kind: "inefficiency" }]);
-    expect(out[0].evidence).toContain("median of 100 s");
-    // Only the latest 20 like runs count: older fast ones don't pull the median down.
-    expect(keys(run({ secs: 300 }), [...like(30, { secs: 10 }), ...like(20, { secs: 200 })])).toEqual([]);
-  });
-
-  it("gives no slow signal with 4 like runs, at 1.9 times, or against unlike runs", () => {
-    expect(keys(run({ secs: 500 }), like(4))).toEqual([]);
-    expect(keys(run({ secs: 190 }), like(5))).toEqual([]);
-    expect(keys(run({ secs: 500 }), like(5, { mode: "full" }))).toEqual([]);
-    expect(keys(run({ secs: 500 }), like(5, { branch: "prd/garden" }))).toEqual([]);
-    expect(keys(run({ secs: 500 }), like(5, { steps: "static:20,unit:60,tooling:30" }))).toEqual([]);
-    // Unlike runs among the like ones don't count toward the five.
-    expect(keys(run({ secs: 500 }), [...like(4), ...like(3, { mode: "slice" })])).toEqual([]);
-  });
-
-  it("gives no slow signal for a partial file set, or for an unjudged (loaded) run", () => {
-    expect(keys(run({ secs: 500, filesRun: "4", filesAll: "90" }), like(5))).toEqual([]);
-    expect(keys(run({ secs: 500, verdict: "unjudged" }), like(5))).toEqual([]);
-    // Nor do partial or loaded runs make up the like runs.
-    expect(keys(run({ secs: 500 }), like(5, { filesRun: "4", filesAll: "90" }))).toEqual([]);
-    expect(keys(run({ secs: 500 }), like(5, { verdict: "unjudged" }))).toEqual([]);
-    // A file set run whole is every file.
-    const whole = { filesRun: "90", filesAll: "90" };
-    expect(keys(run({ secs: 500, ...whole }), like(5, whole))).toEqual(["check-slow:quick"]);
-  });
-
   it("gives one flake signal per flaky file", () => {
-    const out = checkSignals(run({ flaky: "loops/a.test.mjs,loops/b.test.mjs" }), [], { kindOf });
+    const out = checkSignals(run({ flaky: "loops/a.test.mjs,loops/b.test.mjs" }));
     expect(out.map((s) => s.key)).toEqual(["flake:loops/a.test.mjs", "flake:loops/b.test.mjs"]);
     expect(out.every((s) => s.kind === "fault")).toBe(true);
     expect(out[0].what).toContain("loops/a.test.mjs");
   });
 
-  it("gives none for an ordinary pass or an ordinary test failure", () => {
-    expect(keys(run(), like(5))).toEqual([]);
-    expect(
-      keys(run({ secs: 500, exit: 1, step: "unit", failed: "loops/a.test.mjs", verdict: "" }), like(5)),
-    ).toEqual([]);
+  it("gives none for an ordinary pass, a slow one, or an ordinary test failure", () => {
+    expect(keys(run())).toEqual([]);
+    // A slow pass is the time gate's to warn of, in every mode it judges (RISA-1933).
+    expect(keys(run({ mode: "slice", secs: 161 }))).toEqual([]);
+    expect(keys(run({ mode: "slice", secs: 713, verdict: "warn" }))).toEqual([]);
+    expect(keys(run({ secs: 500, exit: 1, step: "unit", failed: "loops/a.test.mjs", verdict: "" }))).toEqual(
+      [],
+    );
   });
 
   /** An eighteen-field line with its own start and checkout. */
@@ -299,7 +269,7 @@ describe("check signals", () => {
       .join("\t");
   const judged = (text, identity) => {
     const found = signalRun(parseLog(text).runs, identity);
-    return found ? checkSignals(found.run, found.history, { kindOf }).map((s) => s.key) : null;
+    return found ? keys(found) : null;
   };
 
   it("judges its own run by start and checkout when another check's line follows it", () => {
@@ -316,21 +286,12 @@ describe("check signals", () => {
     expect(judged(log, {})).toEqual(["check-limit:quick"]);
   });
 
-  it("takes as history only the lines before its own", () => {
-    const before = Array.from({ length: 4 }, (_, i) => full(`2026-11-24T0${i}:00:00Z`, "garden-1"));
-    const mine = full("2026-11-25T10:00:00Z", "garden-2", { secs: 500 });
-    const after = full("2026-11-25T10:01:00Z", "garden-3");
+  it("judges the last of two lines with the same start and checkout", () => {
     const id = { start: "2026-11-25T10:00:00Z", checkout: "garden-2" };
-    // Four like runs before it: too few, though a fifth follows it.
-    expect(judged([...before, mine, after].join("\n"), id)).toEqual([]);
-    const found = signalRun(parseLog([...before, mine, after].join("\n")).runs, id);
-    expect(found?.history.map((r) => r.worktree)).toEqual(["garden-1", "garden-1", "garden-1", "garden-1"]);
-    // Five before it: slow.
-    const five = [full("2026-11-23T00:00:00Z", "garden-1"), ...before, mine, after].join("\n");
-    expect(judged(five, id)).toEqual(["check-slow:quick"]);
-    // The same start twice in one checkout: the last such line.
-    const again = full("2026-11-25T10:00:00Z", "garden-2", { flaky: "loops/b.test.mjs" });
-    expect(judged([mine, again, after].join("\n"), id)).toEqual(["flake:loops/b.test.mjs"]);
+    const first = full(id.start, id.checkout);
+    const again = full(id.start, id.checkout, { flaky: "loops/b.test.mjs" });
+    const after = full("2026-11-25T10:01:00Z", "garden-3");
+    expect(judged([first, again, after].join("\n"), id)).toEqual(["flake:loops/b.test.mjs"]);
   });
 
   it("reports nothing for an identity matching no line, and exits 0", () => {

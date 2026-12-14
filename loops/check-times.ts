@@ -210,32 +210,12 @@ function topFailedFiles(runs: Run[]) {
     .map(([file, failures]) => ({ file, failures }));
 }
 
-/** The like runs a slow signal needs, at least, and the most it reads (the latest). */
-export const SLOW_MIN_RUNS = 5;
-export const SLOW_LAST_RUNS = 20;
-/** How far past the like runs' median a run is slow. */
-export const SLOW_FACTOR = 2;
-
-/** Whether a run ran every test file: a full set logs no counts. */
-const everyFile = (r: Run) => r.filesRun === null || (r.filesAll !== null && r.filesRun >= r.filesAll);
-/** A passing run the time gate didn't call loaded. */
-const quietPass = (r: Run) => r.exit === 0 && !r.breach && r.verdict !== "unjudged" && r.verdict !== "fail";
-/** The run's steps as one set. */
-const stepSet = (r: Run) => [...new Set(r.stepTimes.map((s) => s.step))].sort().join(",");
-
 /**
  * The signals one check run gives (signal.mjs keys, stable text): `check-limit:<mode>`
- * when a limit (budget or silence) stopped it; `check-slow:<mode>` (an inefficiency)
- * when it passed quietly with every file run and took over twice the median of the
- * latest 20 like runs in HISTORY (same mode, branch kind and step set, quiet passes
- * with every file run), with at least 5; `flake:<file>` for each flaky test file.
- * `history`: earlier runs, oldest first; `kindOf`: the branch kinds (default: the config's).
+ * when a limit (budget or silence) stopped it; `flake:<file>` for each flaky test file.
+ * A slow run gives none: the time gate warns of a quiet pass past its aim (RISA-1933).
  */
-export function checkSignals(
-  run: Run,
-  history: Run[],
-  { kindOf }: { kindOf?: (branch: string) => string | null } = {},
-): Signal[] {
+export function checkSignals(run: Run): Signal[] {
   const out: Signal[] = [];
   if (run.breach === "budget" || run.breach === "silence")
     out.push({
@@ -244,26 +224,6 @@ export function checkSignals(
       what: `A ${run.mode} check was stopped by its ${run.breach} limit`,
       evidence: `stopped after ${run.seconds} s${run.failedStep ? ` in step ${run.failedStep}` : ""}, exit ${run.exit}`,
     });
-  if (quietPass(run) && everyFile(run)) {
-    const kind = kindOf ?? branchKinds().kindOf;
-    const like = (r: Run) =>
-      r.mode === run.mode &&
-      kind(r.branch) === kind(run.branch) &&
-      stepSet(r) === stepSet(run) &&
-      quietPass(r) &&
-      everyFile(r);
-    const base = history.filter(like).slice(-SLOW_LAST_RUNS);
-    if (base.length >= SLOW_MIN_RUNS) {
-      const m = median(base.map((r) => r.seconds));
-      if (run.seconds > SLOW_FACTOR * m)
-        out.push({
-          key: `check-slow:${run.mode}`,
-          kind: "inefficiency",
-          what: `A ${run.mode} check took over twice its usual time`,
-          evidence: `${run.seconds} s against a median of ${m} s over the last ${base.length} like runs (${kind(run.branch) ?? "other"} branch, steps ${stepSet(run) || "none"})`,
-        });
-    }
-  }
   for (const file of new Set(run.flakyFiles))
     out.push({
       key: `flake:${file}`,
@@ -318,20 +278,19 @@ export function formatSummary(s: Summary, { since }: { since?: string } = {}): s
 }
 
 /**
- * The run a check's signals judge and the history before it: with an identity
- * (its start and checkout, the line's first two fields), the last run matching
- * it and the runs before that one; with none, the log's last run. Another
- * check's line written after this one's is never judged. No match: null.
- * `runs`: the log's runs, oldest first.
+ * The run a check's signals judge: with an identity (its start and checkout, the
+ * line's first two fields), the last run matching it; with none, the log's last
+ * run. Another check's line written after this one's is never judged. No match:
+ * null. `runs`: the log's runs, oldest first.
  */
 export function signalRun(
   runs: Run[],
   { start, checkout }: { start?: string; checkout?: string } = {},
-): { run: Run; history: Run[] } | null {
+): Run | null {
   let i = runs.length - 1;
   if (start || checkout)
     i = runs.findLastIndex((r) => (!start || r.start === start) && (!checkout || r.worktree === checkout));
-  return i >= 0 ? { run: runs[i], history: runs.slice(0, i) } : null;
+  return i >= 0 ? runs[i] : null;
 }
 
 /**
@@ -346,14 +305,14 @@ async function signalsCommand(args: string[]) {
     };
     const file = opt("--log") ?? process.env.RISA_CHECK_LOG;
     if (!file || !existsSync(file)) return;
-    const found = signalRun(parseLog(readFileSync(file, "utf8")).runs, {
+    const run = signalRun(parseLog(readFileSync(file, "utf8")).runs, {
       start: opt("--start"),
       checkout: opt("--checkout"),
     });
-    if (!found) return;
+    if (!run) return;
     // Loaded only here: the summary's readers (check-budget.ts, metrics.mjs) need none of the report's modules.
     const { signalReport } = await import("./asks/signal.mjs");
-    for (const s of checkSignals(found.run, found.history)) signalReport({ source: "check", ...s });
+    for (const s of checkSignals(run)) signalReport({ source: "check", ...s });
   } catch {
     // a signal never fails the check
   }
