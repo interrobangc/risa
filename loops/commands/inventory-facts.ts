@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Collects the facts inventory.mjs classifies: every .loops worktree (git), its
+// Collects the facts inventory.ts classifies: every .loops worktree (git), its
 // stack and containers (the stack hooks), its dev server (lsof), the locks and their
 // holders, the dispatcher and its restart intent, which sessions it manages,
 // a running recover, migrates cut off, the down record and free disk. Read-only: it runs only git, the stack hooks' read-only forms (engine status, ready, test-db facts), `lsof` and
 // `df`, and writes nothing (git runs with --no-optional-locks, so not even the
 // index is refreshed).
 //
-//   node inventory-facts.mjs [--main DIR] [--facts|--json|--text]
+//   node inventory-facts.ts [--main DIR] [--facts|--json|--text]
 //     --text (default)  the inventory as a table and an action list
 //     --json            the inventory as JSON (recover --dry-run --json)
 //     --facts           the raw facts as JSON
@@ -21,7 +21,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.mjs";
+import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
+import type { Facts, LockFacts } from "./inventory.ts";
 import { listRecords } from "../landing/land-journal.mjs";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.mjs";
 import { fact, runHook } from "../config/hooks.mjs";
@@ -29,19 +30,15 @@ import { fact, runHook } from "../config/hooks.mjs";
 /** The backlog lock is stale after this long (backlog.mjs takes it over then too). */
 export const BACKLOG_LOCK_STALE_MS = 30_000;
 
-const run = (
-  /** @type {string} */ cmd,
-  /** @type {string[]} */ args,
-  /** @type {NodeJS.ProcessEnv} */ env,
-) => {
+const run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 };
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
+const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv) =>
   run("git", ["--no-optional-locks", "-C", cwd, ...args], env);
-const lines = (/** @type {string} */ s) => s.split("\n").filter(Boolean);
+const lines = (s: string) => s.split("\n").filter(Boolean);
 /** A JSON object file's contents, or null (missing, unreadable, not an object). */
-const readObject = (/** @type {string} */ p) => {
+const readObject = (p: string) => {
   try {
     const v = JSON.parse(readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
@@ -49,28 +46,28 @@ const readObject = (/** @type {string} */ p) => {
     return null;
   }
 };
-const readOr = (/** @type {string} */ p, fallback = "") => {
+const readOr = (p: string, fallback = ""): string => {
   try {
     return readFileSync(p, "utf8");
   } catch {
     return fallback;
   }
 };
-const files = (/** @type {string} */ p) => {
+const files = (p: string): string[] => {
   try {
     return readdirSync(p, { withFileTypes: true })
-      .filter((d) => d.isFile())
-      .map((d) => d.name)
+      .filter((d: { isFile(): boolean }) => d.isFile())
+      .map((d: { name: string }) => d.name)
       .sort();
   } catch {
     return [];
   }
 };
-const dirs = (/** @type {string} */ p) => {
+const dirs = (p: string): string[] => {
   try {
     return readdirSync(p, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name)
+      .filter((d: { isDirectory(): boolean }) => d.isDirectory())
+      .map((d: { name: string }) => d.name)
       .sort();
   } catch {
     return [];
@@ -78,7 +75,7 @@ const dirs = (/** @type {string} */ p) => {
 };
 
 /** KEY's value in an env file, as lib.sh's env_get reads it. */
-export function envGet(/** @type {string} */ file, /** @type {string} */ key) {
+export function envGet(file: string, key: string) {
   const hits = readOr(file)
     .split("\n")
     .filter((l) => l.startsWith(`${key}=`));
@@ -86,28 +83,24 @@ export function envGet(/** @type {string} */ file, /** @type {string} */ key) {
 }
 
 /** Is process `pid` alive? (EPERM means it is, just not ours.) */
-export function pidAlive(/** @type {number|null|undefined} */ pid) {
+export function pidAlive(pid: number | null | undefined) {
   if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
 /** lib.sh's parent_of: slice/<topic>/<n> → prd/<topic>, anything else → trunk. */
-export function parentOf(/** @type {string} */ branch, trunk = branchKinds().trunk) {
+export function parentOf(branch: string, trunk = branchKinds().trunk) {
   const s = branchKinds().sliceOf(branch);
   return s ? branchKinds().branch("prd", s.topic) : trunk;
 }
 
 /** stack-lib.sh's slice_merged: the slice's tip is a merge's second parent in its PRD branch. */
-function sliceMerged(
-  /** @type {string} */ dir,
-  /** @type {string} */ branch,
-  /** @type {NodeJS.ProcessEnv} */ env,
-) {
+function sliceMerged(dir: string, branch: string, env: NodeJS.ProcessEnv) {
   if (!branchKinds().sliceOf(branch)) return false;
   const parent = parentOf(branch);
   const tip = git(dir, ["rev-parse", "HEAD"], env);
@@ -124,7 +117,7 @@ function sliceMerged(
  * from stackStatus (env files, no engine) and `failed` says the rest is unknown.
  * No stackReady hook (127) is a project without a stack, not a failure.
  */
-function readyFacts(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env) {
+function readyFacts(dir: string, env: NodeJS.ProcessEnv) {
   const r = runHook("stackReady", [dir], { env });
   const failed = r.status !== 127 && fact("ready", r.out) === "";
   const out = failed ? runHook("stackStatus", [dir], { env }).out : r.out;
@@ -140,11 +133,11 @@ function readyFacts(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ 
   };
 }
 
-const listening = (/** @type {number} */ port, /** @type {NodeJS.ProcessEnv} */ env) =>
+const listening = (port: number, env: NodeJS.ProcessEnv) =>
   run("lsof", ["-nP", `-tiTCP:${port}`, "-sTCP:LISTEN"], env).out !== "";
 
 /** Free GB on the volume holding DIR (RISA_FREE_GB overrides it). */
-export function freeGb(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env = process.env) {
+export function freeGb(dir: string, env: NodeJS.ProcessEnv = process.env) {
   if (env.RISA_FREE_GB) {
     const n = Number(env.RISA_FREE_GB);
     return Number.isFinite(n) ? n : null;
@@ -156,9 +149,8 @@ export function freeGb(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} 
 }
 
 /** The pid=, worktree= and check= lines of a lease.sh `name` file. */
-function leaseInfo(/** @type {string} */ file) {
-  /** @type {Record<string, string>} */
-  const kv = {};
+function leaseInfo(file: string) {
+  const kv: Record<string, string> = {};
   for (const l of lines(readOr(file))) {
     const i = l.indexOf("=");
     if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1);
@@ -166,11 +158,15 @@ function leaseInfo(/** @type {string} */ file) {
   return kv;
 }
 
-/**
- * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number }} opts
- * @returns {import("./inventory.mjs").Facts}
- */
-export function collectFacts({ main, env = process.env, now = Date.now() }) {
+export function collectFacts({
+  main,
+  env = process.env,
+  now = Date.now(),
+}: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+}): Facts {
   const trunk = env.TRUNK || "dev";
   const loops = join(main, ".loops");
   // No stackEngine hook (127): a project with no engine to start, so it never
@@ -212,8 +208,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
   }
   const names = new Set(worktrees.map((w) => w.name));
 
-  /** @type {import("./inventory.mjs").LockFacts[]} */
-  const locks = [];
+  const locks: LockFacts[] = [];
   // Slot leases: stale when the worktree that holds one is gone.
   const slots = join(loops, ".slots");
   for (const n of dirs(slots)) {
@@ -231,7 +226,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
   // The dispatcher's lock (dispatch.mjs): its pid. Stale when that pid is gone
   // (a crash, or a restart with it running): recover clears it and reopens it.
   const dispatchLock = join(loops, ".dispatch.lock");
-  let dispatcher = { running: false, pid: /** @type {number|null} */ (null), lock: dispatchLock };
+  let dispatcher = { running: false, pid: null as number | null, lock: dispatchLock };
   if (existsSync(dispatchLock)) {
     const pid = Number(readOr(dispatchLock).trim()) || null;
     const alive = pidAlive(pid);
@@ -309,7 +304,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
         throw new Error("not a JSON object");
     } catch (e) {
       downRecord = null;
-      downRecordError = `${downRecordPath}: ${/** @type {Error} */ (e).message}`;
+      downRecordError = `${downRecordPath}: ${(e as Error).message}`;
     }
   }
 
@@ -320,12 +315,11 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
 
   // Which session records the dispatcher manages (session.sh --managed).
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
-  /** @type {string[]} */
-  const managed = [];
-  let records = [];
+  const managed: string[] = [];
+  let records: string[] = [];
   try {
     records = readdirSync(sessionsDir)
-      .filter((f) => f.endsWith(".json"))
+      .filter((f: string) => f.endsWith(".json"))
       .sort();
   } catch {
     /* no records */

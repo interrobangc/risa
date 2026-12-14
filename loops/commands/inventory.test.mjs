@@ -1,6 +1,6 @@
-// The recovery inventory (inventory.mjs): facts in, classes and ordered actions out.
+// The recovery inventory (inventory.ts): facts in, classes and ordered actions out.
 import { describe, expect, it } from "vitest";
-import { actionLine, classify, formatInventory, inventory, STEPS } from "./inventory.mjs";
+import { actionLine, classify, formatInventory, inventory, STEPS } from "./inventory.ts";
 
 const wt = (name, branch, extra = {}) => ({
   name,

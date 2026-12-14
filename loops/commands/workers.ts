@@ -31,17 +31,16 @@ import { parseEtime } from "../sessions/sessions.mjs";
 import { branchKinds } from "../config/config.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 
-const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
-const latest = (/** @type {(string | null | undefined)[]} */ times) => {
+const iso = (ms: number) => new Date(ms).toISOString();
+const latest = (times: (string | null | undefined)[]) => {
   const ms = times.map((t) => Date.parse(t ?? "")).filter((n) => !Number.isNaN(n));
   return ms.length ? iso(Math.max(...ms)) : null;
 };
 
 /** A lease's name file (key=value lines), or null. */
-function leaseFields(/** @type {string} */ file) {
+function leaseFields(file: string) {
   try {
-    /** @type {Record<string, string>} */
-    const f = {};
+    const f: Record<string, string> = {};
     for (const line of readFileSync(file, "utf8").split("\n")) {
       const i = line.indexOf("=");
       if (i > 0) f[line.slice(0, i)] = line.slice(i + 1);
@@ -52,13 +51,13 @@ function leaseFields(/** @type {string} */ file) {
   }
 }
 
-const pidAlive = (/** @type {number} */ pid) => {
+const pidAlive = (pid: number) => {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
@@ -66,11 +65,12 @@ const pidAlive = (/** @type {number} */ pid) => {
  * Every lease held or queued for, of every kind under ROOT (each kind's own folder,
  * `browserRoot` for the browser kind when it's moved): { kind, n (null while
  * waiting), waiting, worktree, what, pid, started (ISO), live }.
- * @param {string} root @param {{ browserRoot?: string, alive?: (pid: number) => boolean }} [opts]
  */
-export function readLeases(root, { browserRoot, alive = pidAlive } = {}) {
-  /** @type {[string, string][]} */
-  const kinds = [];
+export function readLeases(
+  root: string,
+  { browserRoot, alive = pidAlive }: { browserRoot?: string; alive?: (pid: number) => boolean } = {},
+) {
+  const kinds: [string, string][] = [];
   try {
     for (const d of readdirSync(root, { withFileTypes: true }))
       if (d.isDirectory() && !d.name.startsWith(".") && !(browserRoot && d.name === "browser"))
@@ -81,8 +81,7 @@ export function readLeases(root, { browserRoot, alive = pidAlive } = {}) {
   if (browserRoot) kinds.push(["browser", browserRoot]);
   const out = [];
   for (const [kind, dir] of kinds) {
-    /** @type {[string, string, boolean][]} */
-    const slots = [];
+    const slots: [string, string, boolean][] = [];
     try {
       for (const n of readdirSync(dir)) if (/^\d+$/.test(n)) slots.push([n, join(dir, n, "name"), false]);
     } catch {
@@ -114,17 +113,20 @@ export function readLeases(root, { browserRoot, alive = pidAlive } = {}) {
   return out;
 }
 
-const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
+const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 /**
  * A worktree's progress: its branch, last commit and its tracked or unignored changed
  * files, with the latest change's time (a deleted file's: its folder's). Ignored
  * files never show. Two git calls (RISA-3417): one status names the branch too.
- * @param {string} dir
- * @returns {{ branch: string, lastCommitAt: string | null, changes: string[], lastChangeAt: string | null }}
  */
-export function gitProgress(dir) {
+export function gitProgress(dir: string): {
+  branch: string;
+  lastCommitAt: string | null;
+  changes: string[];
+  lastChangeAt: string | null;
+} {
   let branch = "";
   let lastCommitAt = null;
   try {
@@ -133,8 +135,7 @@ export function gitProgress(dir) {
   } catch {
     /* no commit */
   }
-  /** @type {string[]} */
-  const changes = [];
+  const changes: string[] = [];
   let lastChangeMs = 0;
   try {
     const out = git(dir, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
@@ -148,7 +149,8 @@ export function gitProgress(dir) {
       }
       // v2's fields before the path: 8 for a change, 9 for a rename or copy (its source
       // follows it), 10 for an unmerged path, 1 for an untracked one.
-      const skip = { 1: 8, 2: 9, u: 10, "?": 1 }[entry[0]];
+      const skips: Record<string, number> = { 1: 8, 2: 9, u: 10, "?": 1 };
+      const skip = skips[entry[0]];
       if (!skip || entry[1] !== " ") continue;
       const path = entry.split(" ").slice(skip).join(" ");
       if (!path) continue;
@@ -172,11 +174,15 @@ export function gitProgress(dir) {
 /**
  * Every process, with its parent, age, command and working directory (Linux's /proc,
  * else lsof; null when unreadable). Empty when ps fails.
- * @returns {{ pid: number, ppid: number, cwd: string | null, ageSeconds: number | null, command: string }[]}
  */
-export function processCwds() {
-  /** @type {Map<number, { ppid: number, ageSeconds: number | null, command: string }>} */
-  const table = new Map();
+export function processCwds(): {
+  pid: number;
+  ppid: number;
+  cwd: string | null;
+  ageSeconds: number | null;
+  command: string;
+}[] {
+  const table: Map<number, { ppid: number; ageSeconds: number | null; command: string }> = new Map();
   try {
     const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "args="], {
       encoding: "utf8",
@@ -190,8 +196,7 @@ export function processCwds() {
   } catch {
     return [];
   }
-  /** @type {Map<number, string>} */
-  const cwds = new Map();
+  const cwds: Map<number, string> = new Map();
   if (existsSync("/proc/self/cwd")) {
     for (const pid of table.keys()) {
       try {
@@ -214,7 +219,7 @@ export function processCwds() {
       }
     } catch (e) {
       // lsof exits 1 when it can't read some processes; what it printed still counts.
-      const out = /** @type {any} */ (e).stdout;
+      const out = (e as any).stdout;
       if (typeof out === "string") {
         let pid = 0;
         for (const line of out.split("\n")) {
@@ -228,26 +233,40 @@ export function processCwds() {
 }
 
 /** Whether a process is one a worktree's live command can't be: claude itself or a login shell. */
-const notACommand = (/** @type {string} */ command) => {
+const notACommand = (command: string) => {
   const first = command.split(/\s+/)[0] ?? "";
   return first.startsWith("-") || /(^|\/)claude$/.test(first) || /(^|\/)(zsh|bash|sh|fish)$/.test(command);
 };
 
 /**
  * The facts, from what was gathered. Pure.
- * @param {{
- *   worktrees: { name: string, dir: string, branch: string, lastCommitAt: string | null,
- *     changes: string[], lastChangeAt: string | null }[],
- *   heartbeats: any[],
- *   leases: ReturnType<typeof readLeases>,
- *   processes: ReturnType<typeof processCwds>,
- *   self?: number[],
- *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[],
- *   now: number,
- * }} gathered `self`: this reader's pid and its ancestors, never counted; `records`:
+ * @param gathered `self`: this reader's pid and its ancestors, never counted; `records`:
  *   the session records, each with whether it is live
  */
-export function factsOf({ worktrees, heartbeats, leases, processes, self = [], records = [], now }) {
+export function factsOf({
+  worktrees,
+  heartbeats,
+  leases,
+  processes,
+  self = [],
+  records = [],
+  now,
+}: {
+  worktrees: {
+    name: string;
+    dir: string;
+    branch: string;
+    lastCommitAt: string | null;
+    changes: string[];
+    lastChangeAt: string | null;
+  }[];
+  heartbeats: any[];
+  leases: ReturnType<typeof readLeases>;
+  processes: ReturnType<typeof processCwds>;
+  self?: number[];
+  records?: { name: string; record: Record<string, any>; live: boolean; rotating?: boolean }[];
+  now: number;
+}) {
   const skip = new Set(self);
   return worktrees.map((w) => {
     const agents = heartbeats
@@ -259,7 +278,7 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], r
         firstAt: h.firstAt ?? null,
         lastActivityAt: latest([h.lastStart, h.lastEnd, h.stoppedAt]),
         stoppedAt: h.stoppedAt ?? null,
-        running: Object.entries(h.running ?? {}).map(([id, c]) => ({ id, .../** @type {any} */ (c) })),
+        running: Object.entries(h.running ?? {}).map(([id, c]) => ({ id, ...(c as any) })),
       }));
     const calls = agents.flatMap((a) =>
       a.running.map((c) => ({
@@ -321,7 +340,7 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], r
 }
 
 /** PID and its ancestors, from a process list. */
-export function ancestorsOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid: number }[]} */ table) {
+export function ancestorsOf(pid: number, table: { pid: number; ppid: number }[]) {
   const parent = new Map(table.map((p) => [p.pid, p.ppid]));
   const out = [];
   for (let p = pid, n = 0; p > 1 && n < 64; p = parent.get(p) ?? 0, n++) out.push(p);
@@ -329,7 +348,7 @@ export function ancestorsOf(/** @type {number} */ pid, /** @type {{ pid: number,
 }
 
 /** PID, its ancestors and its parent's other children (the rest of its pipeline). */
-export function selfOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid: number }[]} */ table) {
+export function selfOf(pid: number, table: { pid: number; ppid: number }[]) {
   const up = ancestorsOf(pid, table);
   const parent = up[1];
   return [...up, ...(parent ? table.filter((p) => p.ppid === parent).map((p) => p.pid) : [])];
@@ -337,10 +356,6 @@ export function selfOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid
 
 /**
  * Every worker's facts, gathered.
- * @param {{ loops: string, sessionsDir: string, leaseRoot?: string, browserRoot?: string,
- *   live?: (session: string, pid: number) => boolean, processes?: ReturnType<typeof processCwds>,
- *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[], now?: number,
- *   only?: (name: string) => boolean, progress?: (name: string) => boolean }} where
  *   `live`: whether a heartbeat's session is the live one (default: all); `records`: the
  *   session records with whether each is live (default: none, so no slice is headless);
  *   `only`: the worktrees to read (default: all); `progress`: those of them whose git
@@ -359,9 +374,19 @@ export function workerFacts({
   now = Date.now(),
   only = () => true,
   progress = () => true,
+}: {
+  loops: string;
+  sessionsDir: string;
+  leaseRoot?: string;
+  browserRoot?: string;
+  live?: (session: string, pid: number) => boolean;
+  processes?: ReturnType<typeof processCwds>;
+  records?: { name: string; record: Record<string, any>; live: boolean; rotating?: boolean }[];
+  now?: number;
+  only?: (name: string) => boolean;
+  progress?: (name: string) => boolean;
 }) {
-  /** @type {Parameters<typeof factsOf>[0]["worktrees"]} */
-  const worktrees = [];
+  const worktrees: Parameters<typeof factsOf>[0]["worktrees"] = [];
   try {
     for (const d of readdirSync(loops, { withFileTypes: true })) {
       if (!d.isDirectory() || d.name.startsWith(".")) continue;

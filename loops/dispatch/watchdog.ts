@@ -448,7 +448,7 @@ export async function syncHubPause(
 export async function collect(main: string, env: NodeJS.ProcessEnv = process.env): Promise<WatchdogFacts> {
   const now = nowOf(env);
   const p = pathsOf(main, env);
-  const { collectFacts } = await import("../commands/inventory-facts.mjs");
+  const { collectFacts } = await import("../commands/inventory-facts.ts");
   const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks!.find((l) => l.kind === "dispatch");
