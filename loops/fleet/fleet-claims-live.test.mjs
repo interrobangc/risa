@@ -243,7 +243,7 @@ describe("releaseClaim on a hub", () => {
     writeFileSync(join(dir, "risa.json"), JSON.stringify(config));
     const machine = join(base, "checkout", "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: dir }] }));
-    const r = spawnSync("node", [FLEET, "--main", dir, "claims", "drop", "bakery/bread-log"], {
+    const r = runGroup("node", [FLEET, "--main", dir, "claims", "drop", "bakery/bread-log"], {
       encoding: "utf8",
       env: { ...env, RISA_MACHINE_CONFIG: machine },
     });
