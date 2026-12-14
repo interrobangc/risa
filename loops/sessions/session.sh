@@ -70,7 +70,7 @@
 # other start clears reopened.
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
-# machine config's sessions.permissionMode (machine.mjs permission-mode, default
+# machine config's sessions.permissionMode (machine.ts permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
 # given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), after the
 # prompt unless the args carry their own, once the real claude's --version passed the
@@ -232,6 +232,9 @@ here=$PWD
 if [[ -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$here" rev-parse --git-dir > /dev/null 2>&1; then
   cd "$RISA_MAIN" > /dev/null || exit 2
 fi
+# old_node: lib.sh sets it to stop, and loads no further, when the PATH's Node can't read the
+# config and nvm has no Node 24; the stop is below, once the trace's log is open.
+old_node=ask
 # shellcheck source=shared/lib.sh
 source "$bin/shared/lib.sh"
 # Every stop before claude names its reason in the trace too (RISA-2311): a start in a
@@ -274,6 +277,12 @@ if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS
   for _l in ${start_buf[@]+"${start_buf[@]}"}; do printf '%s\n' "$_l" >> "$start_log" 2> /dev/null || true; done
   unset _l
 fi
+# old_node_stop VERSION → the stop on a Node older than Risa's own (explained at its check below).
+old_node_stop() {
+  die "session.sh: Risa needs Node 24 or newer, found $1 ($(command -v node 2> /dev/null || echo "none on PATH")); the machine's default Node is to fix (nvm alias default 24)"
+}
+[[ $old_node != stop ]] || old_node_stop "$(node -v 2> /dev/null || echo none)"
+unset old_node
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
 kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false plain=false
@@ -393,7 +402,7 @@ ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$
 $plain || ask+=(--claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
 if ! $resume && ! $plain; then
   # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
-  # the machine config's sessions.permissionMode (machine.mjs, default auto), so a session
+  # the machine config's sessions.permissionMode (machine.ts, default auto), so a session
   # never takes whatever mode its tab inherits. Risa's skeptic agents (asks/skeptic-agents.ts,
   # RISA-2324), defined at each launch: first the real claude's version against the minimum
   # their definitions need, a claude too old (or one whose version can't be read) stopping
@@ -452,8 +461,7 @@ answer() {
 # machine's (`nvm alias default 24`). The answers' own version (they claim nothing under
 # 24), else `node -v` when they never ran (a Node too old to load them).
 if [[ -n $ans_node_code ]]; then start_node=$ans_node_out; else start_node=$(node -v 2> /dev/null || echo none); fi
-[[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) ||
-  die "session.sh: Risa needs Node 24 or newer, found $start_node ($(command -v node 2> /dev/null || echo "none on PATH")); the machine's default Node is to fix (nvm alias default 24)"
+[[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) || old_node_stop "$start_node"
 unset start_node
 
 release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
@@ -498,7 +506,7 @@ if ! $resume && ! $plain && ! $given_agents; then
   ((ans_code == 0)) || die "session.sh: Risa's skeptic agents didn't load"
   agents_json=$ans_out
 fi
-# Claude Code's side (host.mjs claude-session; its uses below), read before the names: it ran
+# Claude Code's side (host.ts claude-session; its uses below), read before the names: it ran
 # before them, so a names step that never answered left it answered.
 claude_lines=""
 if ! $plain; then
@@ -621,7 +629,7 @@ now_ms() {
   fi
 }
 
-# Claude Code's side, from the host layer (host.mjs claude-session): the config
+# Claude Code's side, from the host layer (host.ts claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
 # or left as it is when nothing names one), the settings its kind runs with
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
@@ -632,7 +640,7 @@ now_ms() {
 # session that started it. The tender goes as the role backlog: the backlog
 # session's settings and account (its limits are context.mjs's for its record).
 # The coordinator goes the same way. Where it runs goes too: the host records that folder
-# trusted in that account's .claude.json first (host.mjs trustFolder, RISA-2675), so no
+# trusted in that account's .claude.json first (host.ts trustFolder, RISA-2675), so no
 # session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
 # (sessions/open-session.ts, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
 # A failed write is one stderr line, and the start goes on.
@@ -659,7 +667,7 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 # A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
-# context watch, usage hooks and job result Stop hook (host.mjs sessionSettings) read these too.
+# context watch, usage hooks and job result Stop hook (host.ts sessionSettings) read these too.
 if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
@@ -675,7 +683,7 @@ elif [[ -n $hooks || $kind == side ]] && ! $headless; then
   fi
 fi
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
-# managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+# managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
 
 # A backlog session's usual commands, allowed for this session alone (RISA-2678): Risa's own

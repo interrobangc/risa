@@ -81,15 +81,9 @@ import {
 } from "./job.mjs";
 import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.mjs";
 import { resultOf, untold } from "./job-watch-rules.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/**
- * Node's arguments before a .ts module a job starts: under node_modules, the preload of
- * loops/commands/ts-hook.mjs, as bin/risa gives its own children (RISA-2654); else none.
- */
-export const TS_HOOK_ARGS = HERE.split(/[\\/]/).includes("node_modules")
-  ? ["--import", join(HERE, "..", "commands", "ts-hook.mjs")]
-  : [];
 /** The signal cut-off's file in the jobs dir: only a failed job ended after it signals. */
 export const SIGNALS_SINCE = ".signals-since";
 /** How many of a job's last log lines a signal's evidence carries. */

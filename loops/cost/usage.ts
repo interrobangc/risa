@@ -2,12 +2,12 @@
 // gateway's spend limit) is used, and when each resets, as Claude Code hands it to a
 // status line; and which sessions stopped on a rate limit.
 //
-// The input is Claude Code's, read by the host layer (host.mjs claudeInput): the status
+// The input is Claude Code's, read by the host layer (host.ts claudeInput): the status
 // line's windows (the 5-hour, weekly and spend limit, each a percent and a reset, only
 // while its reset hasn't passed; no per-model weekly window, and no overage flag), and a
 // StopFailure's error (rate_limit, …) with no reset time of its own.
 //
-// The session settings files (host.mjs settingsFor: orchestrators, planners, backlog
+// The session settings files (host.ts settingsFor: orchestrators, planners, backlog
 // and inbox sessions) run `usage.mjs statusline` as the status line, every 60 s as well as on
 // Claude Code's own updates, and `usage.mjs stop-failure` on StopFailure. Both are found
 // beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0). The pid
@@ -21,7 +21,7 @@
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
-//     session's claude used, when not Claude Code's default: host.mjs claudeAccount)
+//     session's claude used, when not Claude Code's default: host.ts claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
@@ -38,13 +38,13 @@
 //   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled
 //   node usage.mjs [--json]       usage: the merged reading
 //   node usage.mjs status         the line status prints
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.mjs";
 import { updateRecord } from "../sessions/context.mjs";
-import { claudeAccount, claudeInput } from "../config/host.mjs";
+import { claudeAccount, claudeInput } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.mjs";
 import { readRecord } from "../sessions/sessions.mjs";
 

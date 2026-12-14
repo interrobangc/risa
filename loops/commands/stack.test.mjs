@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import {
   FIXTURE_CONFIG,
   fixtureTierData,
@@ -143,11 +143,11 @@ echo "$?" > "$STUB_STATE/code"
     roots: [
       "commands/cli.ts",
       "prompts/slice-fields.ts",
-      "config/config.mjs",
+      "config/config.ts",
       "landing/run-log.mjs",
       "shared/is-main.mjs",
       "sessions/sessions.mjs",
-      "config/host.mjs",
+      "config/host.ts",
       "cost/cost.ts",
     ]
       .map((f) => `loops/${f}`)
@@ -287,7 +287,7 @@ describe("the run log", () => {
     const runLog = join(root, "run-log.jsonl");
     ok("commands/new.sh", ["slice", "t", "6"], { env: { RISA_RUN_LOG: runLog } });
     // The worktree's own committed copy of the sample config, pinned (a found one gives way to
-    // the main checkout's by itself, config.mjs) and gone before rm logs the end.
+    // the main checkout's by itself, config.ts) and gone before rm logs the end.
     const own = join(loops, "t-6", "risa.json");
     expect(existsSync(own)).toBe(true);
     const removed = sh("commands/rm.sh", ["t-6"], {

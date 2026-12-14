@@ -43,7 +43,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { machineConfigPath } from "../config/machine.mjs";
+import { machineConfigPath } from "../config/machine.ts";
 import { urlParts } from "./pg-tools.ts";
 
 /** The staged file, under the home. */

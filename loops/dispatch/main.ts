@@ -40,7 +40,7 @@
 //   - plan: `commands/new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design-fable` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
-//   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
+//   - a start or plan of a kind the machine config's `headless` lists (machine.ts
 //     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
 //     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
 //     session (headless.mjs). One that exits non-zero opens the tab line as above, its
@@ -110,7 +110,7 @@
 // tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
-// With the machine config's `accounts`, the drain judges the current account (account.mjs,
+// With the machine config's `accounts`, the drain judges the current account (account.ts,
 // the one new sessions open on), never the dispatcher's own environment's. After an account
 // swap (its state file, drain-core.mjs swapActions), a managed orchestrator or planner still on
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
@@ -224,8 +224,8 @@
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
-// RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
-// RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
+// RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.ts: where iTerm2 is);
+// RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //
 // Home machines (home.mjs, loaded only for a project with `inbox`; the config file is
@@ -255,7 +255,7 @@
 // (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
 // each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 //
-// The lane's account (account.mjs laneAccountStep, RISA-1194): each tick, this repo's live
+// The lane's account (account.ts laneAccountStep, RISA-1194): each tick, this repo's live
 // managed lanes whose record names an account at the swap line or stalled move to the best
 // other (headroomAccount over the others), written to the record as `account` and
 // `accountAt`; the context hook tells the session to hand off, and its rotation opens on the
@@ -296,7 +296,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MACHINE_DIR } from "../config/machine.mjs";
+import { MACHINE_DIR } from "../config/machine.ts";
 import { allowableTopic, readAllowance } from "./drain-core.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
@@ -304,10 +304,10 @@ import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.mjs";
-import { canOpenTabs, tabsHost } from "../config/host.mjs";
+import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.mjs";
-import { branchKinds, toolCmd } from "../config/config.mjs";
-import type { backlogIds } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
+import type { backlogIds } from "../config/config.ts";
 import {
   CODE_AT_START,
   HERE,

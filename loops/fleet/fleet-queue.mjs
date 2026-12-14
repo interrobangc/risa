@@ -47,14 +47,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { span } from "../asks/asks.mjs";
-import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.mjs";
+import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
 import { digestsNow } from "./fleet-budget.mjs";
 import { claimOf, claimsNow } from "./fleet-claims.mjs";
 import { machinesNow, runningLanes } from "./fleet-machine.mjs";
 import { ranksNow } from "./fleet-overlay.mjs";
 import { HOMES_FILE, homesOf } from "./home.mjs";
 import { readLoadGate } from "../dispatch/load-gate.mjs";
-import { laneCapOf, tagsOf } from "../config/machine.mjs";
+import { laneCapOf, tagsOf } from "../config/machine.ts";
 import { storeNameOf } from "./peers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -371,7 +371,7 @@ export function queueNow({ store, env = process.env, now, log }) {
  * dispatcher's own project, whose dispatcher is the caller (its brakes its own to check) and
  * whose plan PUBLISHED says.
  * @param {{ store: ReadStore, records: Here["records"], machine: string,
- *   config: import("../config/machine.mjs").Machine | null, env: Record<string, string | undefined>,
+ *   config: import("../config/machine.ts").Machine | null, env: Record<string, string | undefined>,
  *   now: number, gate?: { busy?: boolean } | null,
  *   self?: { project: string, published: (topic: string) => boolean } }} opts
  * @returns {(e: Entry) => Here}

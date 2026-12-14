@@ -6,7 +6,7 @@
 // this machine, names a side or reads a marker; the shell scripts (commands/new.sh,
 // prompts/slice.sh, land.sh, commands/rm.sh) and cross-gate.ts call its CLI.
 //
-// A subproject is a repo the machine config (machine.mjs) lists whose project
+// A subproject is a repo the machine config (machine.ts) lists whose project
 // config's `name` is the slice's `Repo`, with its work switch on; otherwise the
 // slice refuses with one line naming what to fix. In the side, the topic is named
 // `<home>-<topic>`: its worktree `.loops/<home>-<topic>` on the side's own prd
@@ -35,7 +35,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import {
   MACHINE_NAME,
   MachineConfigError,
@@ -44,7 +44,7 @@ import {
   machineConfigPath,
   workOffLine,
   workSwitch,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";
 
 /** The folder of a repo's worktrees, and the markers' folder in it. */

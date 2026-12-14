@@ -20,7 +20,7 @@
 //   node claim-release.ts <main checkout> <topic>
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, configIn, loadConfig } from "../config/config.mjs";
+import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { claimsNow, dropIn } from "./fleet-claims.mjs";
 import { targetOf } from "./fleet-digest.mjs";

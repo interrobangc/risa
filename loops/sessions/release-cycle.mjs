@@ -15,8 +15,8 @@
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
 //
-// Nothing while the repo's work switch is off (machine.mjs workSwitch), and nothing is
-// ended where no terminal backend can reopen it (host.mjs canOpenTabs): open-session.sh
+// Nothing while the repo's work switch is off (machine.ts workSwitch), and nothing is
+// ended where no terminal backend can reopen it (host.ts canOpenTabs): open-session.sh
 // would only print its command, so the session is left running and its line says why.
 //
 // One caller cycles: the dispatcher's tick (target: cycleTarget, the release the `risa`
@@ -36,9 +36,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ConfigError, configIn, loadConfig } from "../config/config.mjs";
+import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.mjs";
-import { canOpenTabs } from "../config/host.mjs";
+import { canOpenTabs } from "../config/host.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import {
@@ -49,7 +49,7 @@ import {
   releasesDir,
   versionParts,
 } from "../landing/link-check.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 import { processTable, readRecord, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */
@@ -132,7 +132,7 @@ export function cycledEntry(keep, kind, now) {
 }
 
 /**
- * MAIN's work switch (machine.mjs workSwitch), with MAIN's own config; off when that
+ * MAIN's work switch (machine.ts workSwitch), with MAIN's own config; off when that
  * config doesn't load.
  * @param {string} main @param {Record<string, string | undefined>} env
  * @returns {{ on: boolean, why: string }}

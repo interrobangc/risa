@@ -32,7 +32,7 @@
 // live recorded sessions (sessionRows: kind, topic, slice, context size and limits) and
 // the workers (workerRows), from the functions the text parts use.
 //
-//   node status-extra.mjs [--short "<counts>" | --json]
+//   node status-extra.ts [--short "<counts>" | --json]
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
@@ -66,20 +66,23 @@ import { linkPart } from "../landing/link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";
-import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
-import { serviceHost } from "../config/host.mjs";
+import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.ts";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { serviceHost } from "../config/host.ts";
 import { loadServicesFile, servicesFor } from "../config/service-config.ts";
 import { SERVE_UNKNOWN, serveCheck } from "../config/service-serve.ts";
 import { serviceLine, stateOf } from "../config/service-state.ts";
+
+/** A session record as readRecords names it. */
+type Recorded = { name: string; record: Record<string, any> };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */
 const LOG_TAIL_BYTES = 64 * 1024;
 
 /** The first line of the log's last entry (entries start unindented; their reasons are indented). */
-export function lastEntry(/** @type {string} */ file) {
-  let text;
+export function lastEntry(file: string) {
+  let text: string;
   try {
     const size = statSync(file).size;
     const n = Math.min(size, LOG_TAIL_BYTES);
@@ -105,9 +108,8 @@ const STATUS_ROOT = fileURLToPath(new URL("../..", import.meta.url));
  * The folder a running dispatcher compares its code with (dispatch.mjs's
  * codeTarget): the one the `risa` link points to now when it follows the link (a
  * release install), else its own folder.
- * @param {import("../dispatch.mjs").DispatchState["code"]} code
  */
-export const targetOf = (code) =>
+export const targetOf = (code: import("../dispatch.mjs").DispatchState["code"]) =>
   codeTarget(code?.root ?? STATUS_ROOT, code?.follows, code?.follows ? linkedRoot() : null);
 
 /**
@@ -115,10 +117,13 @@ export const targetOf = (code) =>
  * null unreadable): "" when unknown, else ", code current" or ", code stale …",
  * naming the dispatch.mjs it re-execs onto. A running dispatcher with no code
  * record of its pid started before the check (B-809).
- * @param {import("../dispatch.mjs").DispatchState["code"]} code
- * @param {number} pid @param {string | null} current @param {string} [root]
  */
-export function codePart(code, pid, current, root = STATUS_ROOT) {
+export function codePart(
+  code: import("../dispatch.mjs").DispatchState["code"],
+  pid: number,
+  current: string | null,
+  root: string = STATUS_ROOT,
+) {
   if (!code || code.pid !== pid)
     return `, code unknown (it predates the code check: ${toolCmd.prd} dispatch --stop, then ${toolCmd.prd} dispatch)`;
   if (!current) return "";
@@ -133,7 +138,7 @@ export function codePart(code, pid, current, root = STATUS_ROOT) {
  * dispatcher removes its lock on a clean stop (SIGTERM, SIGINT, exit), so a lock
  * naming a gone pid is one that died (RISA-1030).
  */
-export function lockPid(/** @type {string} */ lock) {
+export function lockPid(lock: string) {
   try {
     const pid = Number(readFileSync(lock, "utf8").trim());
     return Number.isInteger(pid) && pid > 0 ? pid : null;
@@ -148,14 +153,10 @@ export function lockPid(/** @type {string} */ lock) {
  * mark, or none with any: stopped, why and how long ago; RISA-1037), its
  * code (current or stale against targetOf's folder) and its state file (paused, by whom,
  * on which machine and why), its log's last entry (the last logged change) and its last tick's time.
- * @param {{ main?: string, lock: string, state: string, log: string }} files
- * @param {{ now?: number, holder?: (lock: string) => number | null,
- *   target?: (code: import("../dispatch.mjs").DispatchState["code"]) => string,
- *   current?: (root: string) => string | null, raw?: (lock: string) => number | null,
- *   alive?: (pid: number) => boolean }} [opts] raw: the lock's pid, alive or not
+ * @param [opts] raw: the lock's pid, alive or not
  */
 export function dispatcherPart(
-  files,
+  files: { main?: string; lock: string; state: string; log: string },
   {
     now = Date.now(),
     holder = lockHolder,
@@ -163,6 +164,13 @@ export function dispatcherPart(
     current = codeHash,
     raw = lockPid,
     alive = pidAlive,
+  }: {
+    now?: number;
+    holder?: (lock: string) => number | null;
+    target?: (code: import("../dispatch.mjs").DispatchState["code"]) => string;
+    current?: (root: string) => string | null;
+    raw?: (lock: string) => number | null;
+    alive?: (pid: number) => boolean;
   } = {},
 ) {
   const pid = holder(files.lock);
@@ -199,25 +207,29 @@ export function dispatcherPart(
 
 /**
  * The sessions and open asks parts together.
- * @param {string} sessionsDir @param {string} asksDir
- * @param {{ now?: number, live?: (record: any) => boolean }} [opts] live: the liveness test (default: a pid check)
- * @returns {string} the parts, each ending in a newline, or ""
+ * @param [opts] live: the liveness test (default: a pid check)
+ * @returns the parts, each ending in a newline, or ""
  */
-export function statusParts(sessionsDir, asksDir, opts = {}) {
+export function statusParts(
+  sessionsDir: string,
+  asksDir: string,
+  opts: { now?: number; live?: (record: any) => boolean } = {},
+): string {
   return sessionsPart(sessionsDir, opts) + asksPart(asksDir, opts);
 }
 
 /**
  * The sessions part: "" when there are none. An ended record is never probed (its
  * pid may be anyone's now).
- * @param {string} sessionsDir
- * @param {{ now?: number, live?: (record: any) => boolean }} [opts]
  */
-export function sessionsPart(sessionsDir, { now = Date.now(), live } = {}) {
-  const isUp = live ?? ((/** @type {any} */ r) => recordLive(r, { now }));
+export function sessionsPart(
+  sessionsDir: string,
+  { now = Date.now(), live }: { now?: number; live?: (record: any) => boolean } = {},
+) {
+  const isUp = live ?? ((r: any) => recordLive(r, { now }));
   const out = [];
 
-  const rows = [];
+  const rows: string[][] = [];
   for (const { name, record } of readRecords(sessionsDir)) {
     const up = isUp(record);
     const since = Date.parse(record.started ?? "");
@@ -256,9 +268,8 @@ export function sessionsPart(sessionsDir, { now = Date.now(), live } = {}) {
 
 /**
  * The open asks part: "" when there are none.
- * @param {string} asksDir @param {{ now?: number }} [opts]
  */
-export function asksPart(asksDir, { now = Date.now() } = {}) {
+export function asksPart(asksDir: string, { now = Date.now() }: { now?: number } = {}) {
   const out = [];
   const asks = existsSync(asksDir) ? listAsks(asksDir) : [];
   if (asks.length) {
@@ -285,7 +296,7 @@ const QUIET_MS = 10 * 60_000;
 const UNKNOWN_RECENT_MS = 30 * 60_000;
 
 /** A `risa` or `prd` command line's arguments ("check --quick …"), or null for any other process. */
-export function prdArgs(/** @type {string} */ command) {
+export function prdArgs(command: string) {
   const risa = commandLineArgs(command);
   if (risa !== null) return risa;
   const m =
@@ -298,11 +309,12 @@ export function prdArgs(/** @type {string} */ command) {
 /**
  * Every `risa` or `prd` command under a live session: the outermost of each (bin/risa,
  * then the front door and the route file it runs, count once). Pure.
- * @param {{ pid: number, ppid: number, ageSeconds: number | null, command: string }[]} table
- * @param {Map<number, string>} sessions a live session's pid to its name
- * @returns {{ session: string, pid: number, args: string, ageSeconds: number | null }[]}
+ * @param sessions a live session's pid to its name
  */
-export function prdCommands(table, sessions) {
+export function prdCommands(
+  table: { pid: number; ppid: number; ageSeconds: number | null; command: string }[],
+  sessions: Map<number, string>,
+): { session: string; pid: number; args: string; ageSeconds: number | null }[] {
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const out = [];
   for (const p of table) {
@@ -320,16 +332,13 @@ export function prdCommands(table, sessions) {
 }
 
 /** "slow" past the slowest usual sample (with at least three), else "". Pure. */
-export function againstUsual(
-  /** @type {number | null} */ seconds,
-  /** @type {ReturnType<typeof usualTime> | null} */ u,
-) {
+export function againstUsual(seconds: number | null, u: ReturnType<typeof usualTime> | null) {
   if (seconds === null || !u || u.samples < 3 || u.slowestSeconds === null) return "";
   return seconds > u.slowestSeconds ? "slow" : "";
 }
 
 /** A call or process "Bash: check --quick" for an agent's state. */
-const callNote = (/** @type {any} */ c) =>
+const callNote = (c: any) =>
   shorten(
     c.command ? `${c.source === "process" ? `pid ${c.pid}` : c.tool}: ${c.command}` : (c.tool ?? "?"),
     60,
@@ -340,23 +349,37 @@ const callNote = (/** @type {any} */ c) =>
  * `prd` command and slice agent with what it is, whose, what it does, its age and usual
  * time in seconds (null when unknown) and its state ("slow" appended past its slowest
  * usual time). Pure.
- * @param {{ facts: ReturnType<typeof workerFacts>, leases: ReturnType<typeof readLeases>,
- *   commands: ReturnType<typeof prdCommands>, usual: (q: Parameters<typeof usualTime>[1]) => ReturnType<typeof usualTime> | null,
- *   now: number }} input `leases`: every live lease, `facts` the worktrees
- * @returns {{ what: string, who: string, doing: string, ageSeconds: number | null,
- *   usualSeconds: number | null, state: string }[]}
+ * @param input `leases`: every live lease, `facts` the worktrees
  */
-export function workerRows({ facts, leases, commands, usual, now }) {
+export function workerRows({
+  facts,
+  leases,
+  commands,
+  usual,
+  now,
+}: {
+  facts: ReturnType<typeof workerFacts>;
+  leases: ReturnType<typeof readLeases>;
+  commands: ReturnType<typeof prdCommands>;
+  usual: (q: Parameters<typeof usualTime>[1]) => ReturnType<typeof usualTime> | null;
+  now: number;
+}): {
+  what: string;
+  who: string;
+  doing: string;
+  ageSeconds: number | null;
+  usualSeconds: number | null;
+  state: string;
+}[] {
   const byName = new Map(facts.map((f) => [f.name, f]));
-  /** @type {ReturnType<typeof workerRows>} */
-  const rows = [];
+  const rows: ReturnType<typeof workerRows> = [];
   const row = (
-    /** @type {string} */ what,
-    /** @type {string} */ who,
-    /** @type {string} */ doing,
-    /** @type {number | null} */ secs,
-    /** @type {ReturnType<typeof usualTime> | null} */ u,
-    /** @type {string} */ state,
+    what: string,
+    who: string,
+    doing: string,
+    secs: number | null,
+    u: ReturnType<typeof usualTime> | null,
+    state: string,
   ) => {
     const slow = againstUsual(secs, u);
     rows.push({
@@ -368,7 +391,7 @@ export function workerRows({ facts, leases, commands, usual, now }) {
       state: [state, slow].filter(Boolean).join(", "),
     });
   };
-  const secsSince = (/** @type {string | null | undefined} */ t) => {
+  const secsSince = (t: string | null | undefined) => {
     const ms = Date.parse(t ?? "");
     return Number.isNaN(ms) ? null : Math.max(0, Math.round((now - ms) / 1000));
   };
@@ -436,10 +459,9 @@ export function workerRows({ facts, leases, commands, usual, now }) {
 
 /**
  * The workers part. Pure.
- * @param {Parameters<typeof workerRows>[0]} input
- * @returns {string} the part ending in a blank line, or ""
+ * @returns the part ending in a blank line, or ""
  */
-export function workersPart(input) {
+export function workersPart(input: Parameters<typeof workerRows>[0]): string {
   const rows = workerRows(input).map((r) => [
     r.what,
     r.who,
@@ -463,9 +485,8 @@ export function workersPart(input) {
 
 /**
  * The workers part, gathered (gatherWorkerRows). Any failure is no part.
- * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
  */
-export function gatherWorkers(sessionsDir, opts = {}) {
+export function gatherWorkers(sessionsDir: string, opts: { now?: number; env?: NodeJS.ProcessEnv } = {}) {
   const input = gatherWorkerInput(sessionsDir, opts);
   return input ? workersPart(input) : "";
 }
@@ -473,23 +494,22 @@ export function gatherWorkers(sessionsDir, opts = {}) {
 /**
  * The workers part's rows, gathered: the worktrees in LOOPS, the heartbeats, leases and
  * processes, and the usual times from the logs; [] with none.
- * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
  */
-export function gatherWorkerRows(sessionsDir, opts = {}) {
+export function gatherWorkerRows(sessionsDir: string, opts: { now?: number; env?: NodeJS.ProcessEnv } = {}) {
   const input = gatherWorkerInput(sessionsDir, opts);
   return input ? workerRows(input) : [];
 }
 
 /**
  * What workerRows reads, gathered; null with no lease, command or slice worktree.
- * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
- * @returns {Parameters<typeof workerRows>[0] | null}
  */
-function gatherWorkerInput(sessionsDir, { now = Date.now(), env = process.env } = {}) {
+function gatherWorkerInput(
+  sessionsDir: string,
+  { now = Date.now(), env = process.env }: { now?: number; env?: NodeJS.ProcessEnv } = {},
+): Parameters<typeof workerRows>[0] | null {
   const loops = dirname(sessionsDir);
-  /** @type {Map<number, string>} */
-  const live = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }) => {
+  const live: Map<number, string> = new Map();
+  const records = readRecords(sessionsDir).map(({ name, record }: Recorded) => {
     const s = liveState(record, { now });
     // A headless session the daemon resumed runs under the daemon's pid (RISA-3329).
     return { name, record, live: s.state !== "dead", pid: s.state === "live" ? s.pid : record.pid };
@@ -526,11 +546,12 @@ function gatherWorkerInput(sessionsDir, { now = Date.now(), env = process.env } 
  * record of kind `slice`, else null), pid, model and the context size and limits.
  * A subagent slice has no record of its own, so it is never listed here: it shows only
  * among the workers (a slice worktree's agent).
- * @param {string} sessionsDir @param {{ now?: number }} [opts]
  */
-export function sessionRows(sessionsDir, { now = Date.now() } = {}) {
-  const records = new Map(readRecords(sessionsDir).map(({ name, record }) => [name, record]));
-  return liveSizes(sessionsDir, { now }).map((s) => {
+export function sessionRows(sessionsDir: string, { now = Date.now() }: { now?: number } = {}) {
+  const records = new Map<string, Recorded["record"]>(
+    readRecords(sessionsDir).map(({ name, record }: Recorded) => [name, record]),
+  );
+  return liveSizes(sessionsDir, { now }).map((s: ReturnType<typeof liveSizes>[number]) => {
     const record = records.get(s.name) ?? {};
     const kind = record.kind ?? null;
     const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
@@ -550,10 +571,17 @@ export function sessionRows(sessionsDir, { now = Date.now() } = {}) {
  * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
  * reads one's state, dispatch/job.mjs jobState): id, condition, role, age, and "restarting" on
  * one reading `lost` (the tick is about to re-arm it). "" when none is live.
- * @param {{ records: any[], stateOf: (record: any) => string, now?: number }} input
  */
-export function watchesPart({ records, stateOf, now = Date.now() }) {
-  const rows = [];
+export function watchesPart({
+  records,
+  stateOf,
+  now = Date.now(),
+}: {
+  records: any[];
+  stateOf: (record: any) => string;
+  now?: number;
+}) {
+  const rows: string[][] = [];
   for (const r of records) {
     const state = stateOf(r);
     if (!liveWait(r, state)) continue;
@@ -579,11 +607,13 @@ export function watchesPart({ records, stateOf, now = Date.now() }) {
 /**
  * The waits part, gathered: the job records in the jobs folder (RISA_JOBS_DIR, else
  * `.jobs` beside the sessions folder), each state read from its runner.
- * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
  */
-export function gatherWatches(sessionsDir, { now = Date.now(), env = process.env } = {}) {
+export function gatherWatches(
+  sessionsDir: string,
+  { now = Date.now(), env = process.env }: { now?: number; env?: NodeJS.ProcessEnv } = {},
+) {
   const dir = env.RISA_JOBS_DIR || join(dirname(sessionsDir), ".jobs");
-  const records = readJobs(dir).filter((r) => r?.watch);
+  const records = readJobs(dir).filter((r: { watch?: unknown } | null) => r?.watch);
   return watchesPart({ records, stateOf: (r) => jobState(r, runnerAlive(r)), now });
 }
 
@@ -601,9 +631,16 @@ export const SERVICES_HEALTH_MS = 8000;
  * serviceLine each, after a `services: <problem>` line per problem in the machine's
  * services file or its entries. "" when the machine runs none for MAIN and has no
  * problem to report.
- * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number }} opts
  */
-export function servicesPart({ main, env = process.env, now = Date.now() }) {
+export function servicesPart({
+  main,
+  env = process.env,
+  now = Date.now(),
+}: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+}) {
   const file = loadServicesFile({ env });
   const { services, problems } = servicesFor({ config: loadConfig({ env }).config, file, main });
   const lines = [...file.problems, ...problems].map((p) => `services: ${p}`);
@@ -626,39 +663,37 @@ export function servicesPart({ main, env = process.env, now = Date.now() }) {
  * The parts, in the order status prints them, each gathered from the environment: the
  * folders (RISA_SESSIONS_DIR, RISA_ASKS_DIR) and the dispatcher's main checkout. A
  * failure is no part.
- * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
  */
-export const PARTS = {
+export const PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
   dispatcher: (env) => dispatcherPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout())),
-  sessions: (env) => sessionsPart(/** @type {string} */ (env.RISA_SESSIONS_DIR)),
-  asks: (env) => asksPart(/** @type {string} */ (env.RISA_ASKS_DIR)),
-  workers: (env) => gatherWorkers(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env }),
-  watches: (env) => gatherWatches(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env }),
+  sessions: (env) => sessionsPart(env.RISA_SESSIONS_DIR as string),
+  asks: (env) => asksPart(env.RISA_ASKS_DIR as string),
+  workers: (env) => gatherWorkers(env.RISA_SESSIONS_DIR as string, { env }),
+  watches: (env) => gatherWatches(env.RISA_SESSIONS_DIR as string, { env }),
   requests: (env) =>
-    pendingPart(
-      env.RISA_REQUESTS_DIR || join(dirname(/** @type {string} */ (env.RISA_SESSIONS_DIR)), ".requests"),
-    ),
+    pendingPart(env.RISA_REQUESTS_DIR || join(dirname(env.RISA_SESSIONS_DIR as string), ".requests")),
   link: (env) => linkPart(env),
   services: (env) => servicesPart({ main: env.RISA_DISPATCH_MAIN || mainCheckout(), env }),
 };
 
 /**
  * How many recorded sessions are live.
- * @param {string} sessionsDir
- * @param {{ now?: number, live?: (record: any) => boolean }} [opts] live: the liveness test (default: a pid check)
+ * @param [opts] live: the liveness test (default: a pid check)
  */
-export function liveSessions(sessionsDir, { now = Date.now(), live } = {}) {
-  const isUp = live ?? ((/** @type {any} */ r) => recordLive(r, { now }));
-  return readRecords(sessionsDir).filter(({ record }) => isUp(record)).length;
+export function liveSessions(
+  sessionsDir: string,
+  { now = Date.now(), live }: { now?: number; live?: (record: any) => boolean } = {},
+) {
+  const isUp = live ?? ((r: any) => recordLive(r, { now }));
+  return readRecords(sessionsDir).filter(({ record }: Recorded) => isUp(record)).length;
 }
 
 /**
  * The sessions the dispatcher's stuck watch holds as stuck (its state's
  * `stuck.sessions`, dispatch/dispatch-stuck.ts), one `stuck:` line each: how long, its
  * question, its answer and what stopped a rotation. "" with none.
- * @param {string} stateFile @param {{ now?: number }} [opts]
  */
-export function stuckPart(stateFile, { now = Date.now() } = {}) {
+export function stuckPart(stateFile: string, { now = Date.now() }: { now?: number } = {}) {
   const entries = readState(stateFile).stuck?.sessions ?? {};
   return Object.entries(entries)
     .map(([name, e]) => {
@@ -676,10 +711,9 @@ export function stuckPart(stateFile, { now = Date.now() } = {}) {
 
 /**
  * The parts only `status --short` prints, gathered as PARTS' are.
- * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
  */
-export const SHORT_PARTS = {
-  live: (env) => `sessions live: ${liveSessions(/** @type {string} */ (env.RISA_SESSIONS_DIR))}\n`,
+export const SHORT_PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
+  live: (env) => `sessions live: ${liveSessions(env.RISA_SESSIONS_DIR as string)}\n`,
   stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
   watchdog: (env) => watchdogPart(env),
 };
@@ -687,9 +721,9 @@ export const SHORT_PARTS = {
 /**
  * The `watchdog:` line when the installed autostart job runs another release's watchdog
  * (dispatch/autostart.ts otherRelease, RISA-1436), with the fix; "" otherwise.
- * @param {NodeJS.ProcessEnv} [env] @param {string} [tool] the release's loops/ (default this one's)
+ * @param [tool] the release's loops/ (default this one's)
  */
-export function watchdogPart(env = process.env, tool) {
+export function watchdogPart(env: NodeJS.ProcessEnv = process.env, tool?: string) {
   const r = otherRelease({ env, ...(tool ? { tool } : {}) });
   return r ? `${otherReleaseLine(r)}\n` : "";
 }
@@ -701,10 +735,10 @@ const WORKERS_HEADING = "WORKERS (age, usual time, state)";
  * line, then the dispatcher's first line, each stuck session, the watchdog's line, each check (a check
  * lease or a `check` command) past its slowest usual time, each `RISA:` flag line and
  * each part skipped at its bound. Pure.
- * @param {{ counts?: string, full: string, short: string }} input `full`: PARTS'
+ * @param input `full`: PARTS'
  *   texts; `short`: SHORT_PARTS'
  */
-export function shortStatus({ counts = "", full, short }) {
+export function shortStatus({ counts = "", full, short }: { counts?: string; full: string; short: string }) {
   const lines = full.split("\n");
   const own = short.split("\n");
   const live = own.find((l) => l.startsWith("sessions live: ")) ?? "sessions live: ?";
@@ -714,7 +748,7 @@ export function shortStatus({ counts = "", full, short }) {
   const slow = rows
     .filter((r) => (/^lease check /.test(r) || /^command .*\bcheck\b/.test(r)) && /\bslow$/.test(r))
     .map((r) => `check over its time: ${r.replace(/ {2,}/g, "  ")}`);
-  const skipped = (/** @type {string[]} */ ls) => ls.filter((l) => /^status: .+ skipped after \d+s$/.test(l));
+  const skipped = (ls: string[]) => ls.filter((l) => /^status: .+ skipped after \d+s$/.test(l));
   return (
     [
       [counts, live].filter(Boolean).join(" · "),
@@ -731,21 +765,18 @@ export function shortStatus({ counts = "", full, short }) {
 
 /**
  * The parts only `status --json` prints (RISA-2904), each a JSON text, gathered as PARTS' are.
- * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
  */
-export const JSON_PARTS = {
-  "json-sessions": (env) => JSON.stringify(sessionRows(/** @type {string} */ (env.RISA_SESSIONS_DIR))),
-  "json-workers": (env) =>
-    JSON.stringify(gatherWorkerRows(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env })),
+export const JSON_PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
+  "json-sessions": (env) => JSON.stringify(sessionRows(env.RISA_SESSIONS_DIR as string)),
+  "json-workers": (env) => JSON.stringify(gatherWorkerRows(env.RISA_SESSIONS_DIR as string, { env })),
 };
 
 /**
  * `status --json`'s object from JSON_PARTS' texts in their order: the live sessions and
  * the workers, each null when its part failed or was skipped at its bound (named in
  * `skipped`). Pure.
- * @param {string[]} texts
  */
-export function jsonStatus(texts) {
+export function jsonStatus(texts: string[]) {
   const names = Object.keys(JSON_PARTS);
   const parsed = texts.map((t) => {
     try {
@@ -763,53 +794,49 @@ export function jsonStatus(texts) {
 }
 
 /** Which part set NAME is in. */
-const partsOf = (/** @type {string} */ name) =>
-  [PARTS, SHORT_PARTS, JSON_PARTS].find((p) => Object.hasOwn(p, name));
+const partsOf = (name: string) => [PARTS, SHORT_PARTS, JSON_PARTS].find((p) => Object.hasOwn(p, name));
 
 /**
  * One part's text, or "" when it fails (no git, an unreadable store).
- * @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
-export function partText(name, env = process.env) {
+export function partText(name: string, env: NodeJS.ProcessEnv = process.env) {
   try {
-    return /** @type {Record<string, (env: NodeJS.ProcessEnv) => string>} */ (partsOf(name))[name](env);
+    return (partsOf(name) as Record<string, (env: NodeJS.ProcessEnv) => string>)[name]!(env);
   } catch {
     return "";
   }
 }
 
 /** The line a part skipped at its bound prints in its place, a blank line after it. */
-export const skippedLine = (/** @type {string} */ name, /** @type {number} */ secs) =>
-  `status: ${name} skipped after ${secs}s\n\n`;
+export const skippedLine = (name: string, secs: number) => `status: ${name} skipped after ${secs}s\n\n`;
 
 /**
  * Every part, each in a child process of its own run side by side, so none waits on
  * another: a part still running at BOUND seconds is killed with its process group (a
  * hung ps, lsof or git under it goes too) and prints skippedLine instead (RISA-1031).
- * @param {{ bound?: number, env?: NodeJS.ProcessEnv, script?: string, names?: string[] }} [opts]
  *   names: the parts to run (PARTS', SHORT_PARTS' or JSON_PARTS' names), PARTS' by default
- * @returns {Promise<string>} the parts in NAMES' order
+ * @returns the parts in NAMES' order
  */
-export async function boundedParts(opts = {}) {
+export async function boundedParts(
+  opts: { bound?: number; env?: NodeJS.ProcessEnv; script?: string; names?: string[] } = {},
+): Promise<string> {
   return (await boundedTexts(opts)).join("");
 }
 
 /**
  * boundedParts' texts, one per name, not joined.
- * @param {Parameters<typeof boundedParts>[0]} [opts]
- * @returns {Promise<string[]>}
  */
 export async function boundedTexts({
   bound = PART_BOUND_S,
   env = process.env,
   script = fileURLToPath(import.meta.url),
   names = Object.keys(PARTS),
-} = {}) {
-  const run = (/** @type {string} */ name) =>
-    new Promise((/** @type {(text: string) => void} */ done) => {
+}: Parameters<typeof boundedParts>[0] = {}): Promise<string[]> {
+  const run = (name: string) =>
+    new Promise((done: (text: string) => void) => {
       let out = "";
       let settled = false;
-      const finish = (/** @type {string} */ text) => {
+      const finish = (text: string) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -821,7 +848,7 @@ export async function boundedTexts({
         detached: true,
       });
       child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (/** @type {string} */ d) => (out += d));
+      child.stdout.on("data", (d: string) => (out += d));
       child.on("error", () => finish(""));
       child.on("close", () => finish(out));
       const timer = setTimeout(() => {

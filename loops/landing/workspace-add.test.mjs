@@ -208,7 +208,7 @@ describe("risa workspace add", () => {
     expect(f.doc()).toContain("acme-console/");
   });
 
-  it("makes a missing machine config holding the one entry, which machine.mjs check accepts", () => {
+  it("makes a missing machine config holding the one entry, which machine.ts check accepts", () => {
     const f = home();
     expect(f.add([source(join(f.h, "src", "acme")), "--yes"])).toBe(0);
     expect(f.machineJson()).toEqual({ repos: [{ path: join(f.root, "acme"), work: true }] });

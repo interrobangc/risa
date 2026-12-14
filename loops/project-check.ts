@@ -15,7 +15,7 @@
 //     store's last fetched copy (no fetch) is checked instead, and none there (or a
 //     store that can't be read: CI's case) skips the doc's checks
 //   each measure of the gates' data runs through the time gate (time-gate.ts)
-//   the shared names (config.mjs's sharedNames: the lock, the markers, the launchd
+//   the shared names (config.ts's sharedNames: the lock, the markers, the launchd
 //     label, the CI status context) come from a name they can carry, and lib.sh
 //     builds the same ones in bash
 //
@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
-import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.mjs";
+import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { DocError, roleDoc } from "./prompts/doc.ts";
 import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.mjs";
 import { timeGate } from "./time-gate.ts";

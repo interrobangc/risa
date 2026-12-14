@@ -77,7 +77,7 @@ describe("a redo's hand-off (RISA-3316)", () => {
     expect(fresh.workers[0]).toMatchObject({ action: "handoff", handoffAt: REDO.at });
     // A --wait raises it and its output goes nowhere.
     const raised = nextState(firstRead, fresh, NOW, null, { raise: true });
-    // Every later reading still shows it, the session live or ended; a --wait doesn't return on it.
+    // Every later reading still shows it, the session live or ended; a raise doesn't count it twice.
     for (const w of [slice(REDO), ended(REDO)]) {
       const later = read(w, raised);
       expect(later.workers[0]).toMatchObject({ action: "handoff", handoffAt: REDO.at });
@@ -88,20 +88,23 @@ describe("a redo's hand-off (RISA-3316)", () => {
   });
 });
 
-describe("two --waits on one topic (RISA-3352)", () => {
-  it("a wait started before another raised the hand-off wakes on it; one started after doesn't", () => {
+describe("a --wait and a raised, unread hand-off (RISA-3352, RISA-3316)", () => {
+  it("wakes a wait running when another raised it and one started after, until --handoff reads it", () => {
     const firstRead = stateAfterRead(null, "4", FIRST.at);
-    // Another --wait (a redo's chained one) raises the redo's hand-off.
+    // A --wait running before the redo: nothing to act on yet.
+    expect(hasAction(read(slice(FIRST), firstRead), true)).toBe(false);
+    // Another --wait (a redo's chained one, its output gone) raises the re-hand-off first.
     const raised = nextState(firstRead, read(slice(REDO), firstRead), NOW, null, { raise: true });
     for (const w of [slice(REDO), ended(REDO)]) {
       const later = read(w, raised);
-      expect(hasAction(later, firstRead.handoffsUnread)).toBe(true);
-      expect(hasAction(later, {})).toBe(true);
-      expect(hasAction(later, raised.handoffsUnread)).toBe(false);
-      // Read with --handoff: no wait wakes on it.
-      const done = read(w, stateAfterRead(raised, "4", REDO.at));
-      expect(hasAction(done, {})).toBe(false);
-      expect(hasAction(done, raised.handoffsUnread)).toBe(false);
+      // The running wait wakes on it, and a wait started now returns at once: one test, as a
+      // wait reads the same state whenever it started.
+      expect(hasAction(later, true)).toBe(true);
+      // A raise's own test doesn't count it: no reading raises it twice.
+      expect(hasAction(later)).toBe(false);
+      expect(nextState(raised, later, NOW, null, { raise: true }).handoffs).toEqual(raised.handoffs);
+      // Read with --handoff: no wait wakes on it again.
+      expect(hasAction(read(w, stateAfterRead(raised, "4", REDO.at)), true)).toBe(false);
     }
   });
 });
@@ -192,6 +195,8 @@ describe("a merged slice's fix round (RISA-3537)", () => {
     expect(reading()).toMatchObject({ action: "handoff" });
     expect(reading("--wait", "--timeout", "30")).toMatchObject({ action: "handoff" });
     expect(reading()).toMatchObject({ action: "handoff", raisedUnread: true });
+    // A --wait started while it is unread returns at once (RISA-3316).
+    expect(watch("--wait", "--timeout", "0").status).toBe(0);
     // Merged: nothing left to read.
     mergeSlice();
     expect(reading()).toMatchObject({ action: "none" });

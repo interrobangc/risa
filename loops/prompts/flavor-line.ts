@@ -1,6 +1,6 @@
 // The flavor line (RISA-914): the one prompt line a persona's session reads, its words
 // in code-read/lines.md, and the flavor CLI. Apart from flavor.ts, which holds only
-// the packs (config/machine.mjs reads FLAVORS).
+// the packs (config/machine.ts reads FLAVORS).
 //
 // CLI (the machine's flavor, from the machine config; a config that doesn't load
 // reads as the default):
@@ -52,7 +52,7 @@ if (isMain()) {
     console.error(`usage: flavor-line.ts persona|label|line <role> <name>   (role: ${ROLES.join(", ")})`);
     process.exit(2);
   }
-  // Loaded here, not at the top, and without a top-level await: machine.mjs (which
+  // Loaded here, not at the top, and without a top-level await: machine.ts (which
   // captain.mjs loads) asks flavor.ts for FLAVORS, and an await here would hold
   // its import forever. machineFlavor: a config that doesn't load reads as the default.
   import("../sessions/captain.mjs").then(({ machineFlavor, machinePersona }) => {

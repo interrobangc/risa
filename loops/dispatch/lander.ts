@@ -27,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -140,7 +140,7 @@ const readJson = (file: string) => {
   }
 };
 
-/** The project's config (loops/config/config.mjs loadConfig: RISA_CONFIG, `.risa/config.json` or
+/** The project's config (loops/config/config.ts loadConfig: RISA_CONFIG, `.risa/config.json` or
  * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
 const configs = new WeakMap();
 export function configOf(deps: Deps) {

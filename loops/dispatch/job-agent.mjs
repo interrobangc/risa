@@ -9,14 +9,14 @@
 //       planner kind's (PLANNER_MODELS: card opus, prd fable; --model wins), the
 //       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
 //       starts its runner as `start` does; prints the id. Refused, one line, where no
-//       terminal tab can open (host.mjs canOpenTabs: iTerm2, else tmux). The machine
+//       terminal tab can open (host.ts canOpenTabs: iTerm2, else tmux). The machine
 //       config's `headless` has no say: a `side` there is ignored. `--role` (one of
-//       machine.mjs AGENT_ROLES; `--planner` implies `planner`) goes on the record: the
+//       machine.ts AGENT_ROLES; `--planner` implies `planner`) goes on the record: the
 //       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
 //       agentFor), the entry's model winning over --model; with no entry, or no role,
 //       the job runs on Claude as described here.
 //   node job-agent.mjs stop-hook
-//       the side session's Stop hook (host.mjs sessionSettings adds it for the kind side):
+//       the side session's Stop hook (host.ts sessionSettings adds it for the kind side):
 //       writes `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
@@ -89,16 +89,16 @@ import {
   writeRecord,
 } from "./job.mjs";
 
-// machine.mjs and sessions.mjs (and what they import) load only when a function here
+// machine.ts and sessions.mjs (and what they import) load only when a function here
 // needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("../config/machine.mjs")} */
-const machineMod = () => require("../config/machine.mjs");
+/** @returns {typeof import("../config/machine.ts")} */
+const machineMod = () => require("../config/machine.ts");
 /** @returns {typeof import("../sessions/sessions.mjs")} */
 const sessionsMod = () => require("../sessions/sessions.mjs");
-/** @returns {typeof import("../config/host.mjs")} */
-const hostMod = () => require("../config/host.mjs");
+/** @returns {typeof import("../config/host.ts")} */
+const hostMod = () => require("../config/host.ts");
 /**
  * The URL of a .ts module at PATH from here, ts-hook.mjs loaded first under node_modules,
  * where Node strips no types. By URL, not a literal specifier, as landing/install.mjs does:
@@ -114,7 +114,7 @@ const tsUrl = (path) => {
  * agent-cli.ts, only for a job with a role. This is a dispatch -> sessions import that
  * checks/context-pairs.json's count leaves out: the context check counts literal import
  * specifiers, and one for a .ts here fails the node_modules guard (tsUrl).
- * @returns {{ agentFor: (role: string, machine: import("../config/machine.mjs").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[], outboxFolder: (env?: Record<string, string | undefined>) => string }}
+ * @returns {{ agentFor: (role: string, machine: import("../config/machine.ts").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[], outboxFolder: (env?: Record<string, string | undefined>) => string }}
  */
 const agentCliMod = () => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
 
@@ -149,7 +149,7 @@ export const AGENT_USAGE =
 export const DEFAULT_MODEL = "opus";
 /** The model `--planner <kind>` gives (RISA-1825): both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
 export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "opus" });
-/** The refusal where no terminal tab can open. @param {string} where host.mjs tabsHost's */
+/** The refusal where no terminal tab can open. @param {string} where host.ts tabsHost's */
 export const noTabLine = (where) =>
   `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;
 
@@ -213,7 +213,7 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
  * the CLI and model (agentFor): on Claude its model, when it names one, else MODEL; on
  * another CLI the line is session.sh's plain mode on `codex-run`, which reads the rest
  * from the record. Pure.
- * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string, role?: string, machine?: import("../config/machine.mjs").Machine | null }} o
+ * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string, role?: string, machine?: import("../config/machine.ts").Machine | null }} o
  */
 export function tabLine({
   loops,
@@ -659,7 +659,7 @@ export function superviseAgent(record, env) {
   });
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
-  /** @type {import("../config/machine.mjs").Machine | null} */
+  /** @type {import("../config/machine.ts").Machine | null} */
   let machine = null;
   if (record.role)
     try {

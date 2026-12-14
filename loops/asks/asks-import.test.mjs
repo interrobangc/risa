@@ -14,7 +14,7 @@ import { storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
 import { createAsk, getAsk, listAsks } from "./asks.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";

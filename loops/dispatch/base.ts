@@ -10,11 +10,11 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
-import { MACHINE_DIR } from "../config/machine.mjs";
-import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.mjs";
+import { MACHINE_DIR } from "../config/machine.ts";
+import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
@@ -125,7 +125,7 @@ export const helperPrompt = (line: string) =>
 
 /**
  * The helper's claude: claudeBin, after the Claude config folder it gets for MAIN's
- * repo (host.mjs; its role is `helper`). The sessions the dispatcher starts get theirs
+ * repo (host.ts; its role is `helper`). The sessions the dispatcher starts get theirs
  * from session.sh.
  */
 export const helperClaude = (main: string, env: NodeJS.ProcessEnv) => ({
@@ -133,7 +133,7 @@ export const helperClaude = (main: string, env: NodeJS.ProcessEnv) => ({
   prefix: claudeEnvPrefix(claudeChoiceFor({ main, role: "helper", env })),
 });
 
-/** The helper's tab command; PREFIX (host.mjs claudeEnvPrefix) sets its claude's config folder. */
+/** The helper's tab command; PREFIX (host.ts claudeEnvPrefix) sets its claude's config folder. */
 export const helperLine = (h: { main: string; claude: string; line: string; prefix?: string }) =>
   `cd ${sh(h.main)} && ${h.prefix ?? ""}${sh(h.claude)} --model haiku --remote-control ${HELPER_SESSION} ${sh(helperPrompt(h.line))}`;
 

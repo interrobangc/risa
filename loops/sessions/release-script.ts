@@ -9,10 +9,11 @@ export function releaseScript(loopsDir: string, name: string): string {
   return existsSync(nested) ? nested : join(loopsDir, name);
 }
 
-/** NAME's path in LOOPSDIR: commands/NAME when that release has it, else the flat one. */
+/** NAME's path in LOOPSDIR: commands/NAME when that release has it, else, for a .ts NAME, its .mjs there, else the flat one (.mjs). */
 export function releaseCommand(loopsDir: string, name: string): string {
-  const nested = join(loopsDir, "commands", name);
-  return existsSync(nested) ? nested : join(loopsDir, name);
+  const mjs = name.replace(/\.ts$/, ".mjs");
+  const nested = [name, mjs].map((n) => join(loopsDir, "commands", n)).find((p) => existsSync(p));
+  return nested ?? join(loopsDir, mjs);
 }
 
 /** releaseAsk: ask's path in LOOPSDIR: asks/ask.ts when that release has it, else the flat ask.mjs. */

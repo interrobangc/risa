@@ -15,13 +15,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prdOf } from "./check-times.ts";
 import { worktreeKind } from "./dispatch/dispatch-pick.mjs";
-import { parentOf } from "./commands/inventory-facts.mjs";
-import { classify } from "./commands/inventory.mjs";
+import { parentOf } from "./commands/inventory-facts.ts";
+import { classify } from "./commands/inventory.ts";
 import { branchKind } from "./cost/metrics.ts";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { protectedBranches } from "./commands/tidy.mjs";
+import { protectedBranches } from "./commands/tidy.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;

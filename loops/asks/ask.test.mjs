@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTes
 import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";

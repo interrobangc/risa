@@ -61,7 +61,7 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, the config reader, landing/pin.mjs and the backlog CLI: status-extra.mjs and
+  // The scripts, the config reader, landing/pin.mjs and the backlog CLI: status-extra.ts and
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
   // landing/pin.mjs and what it imports, with every script, not the modules they run (shell: false),

@@ -6,7 +6,7 @@
 // fixed date). Nothing sync runs is a stub: the bash library and the
 // unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
 // changelog rebuild (landing/sync-changelog.mjs), what dev brought (landing/dev-brought.ts) and the types relink
-// (types-link.mjs) run as they are; only the notice board is silenced. Each case checks what it
+// (types-link.ts) run as they are; only the notice board is silenced. Each case checks what it
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
 // plan in the worktree and in the store, the changelog). No output is compared as text.
@@ -76,12 +76,12 @@ function installTool(/** @type {string} */ dir) {
     roots: [
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
-      "loops/config/machine.mjs",
-      "loops/config/config.mjs",
-      "loops/config/host.mjs",
+      "loops/config/machine.ts",
+      "loops/config/config.ts",
+      "loops/config/host.ts",
       "loops/landing/dev-brought.ts",
       "loops/landing/sync-changelog.mjs",
-      "loops/config/types-link.mjs",
+      "loops/config/types-link.ts",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });

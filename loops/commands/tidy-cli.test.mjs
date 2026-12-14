@@ -1,4 +1,4 @@
-// pnpm prd tidy (tidy-cli.mjs) against a throwaway repo and .loops with these
+// pnpm prd tidy (tidy-cli.ts) against a throwaway repo and .loops with these
 // scripts copied in, the stack hooks on the sample project's stub, and fake
 // lsof, osascript, pnpm, nvm and backlog: nothing here touches real containers,
 // volumes, sessions, the asks queue, a real claude or GitHub.
@@ -18,9 +18,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
-import { collectFacts } from "./inventory-facts.mjs";
-import { tidy as sortFacts } from "./tidy.mjs";
+import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.ts";
+import { collectFacts } from "./inventory-facts.ts";
+import { tidy as sortFacts } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
@@ -54,7 +54,7 @@ const FAKE_BACKLOG = 'console.log("[]");\n';
 
 let root, main, loops, log, asks, sessions, leases, env;
 const tidy = (args = []) =>
-  spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.mjs"), ...args], {
+  spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.ts"), ...args], {
     cwd: main,
     encoding: "utf8",
     env,
@@ -128,8 +128,8 @@ beforeAll(() => {
   for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
   copyLoopsFolders(join(main, "loops"));
-  // The backlog/ modules tidy-cli.mjs imports (the asks move's store); backlog.mjs is the fake below.
-  copyBacklog(main, { cli: false, roots: ["loops/commands/tidy-cli.mjs"] });
+  // The backlog/ modules tidy-cli.ts imports (the asks move's store); backlog.mjs is the fake below.
+  copyBacklog(main, { cli: false, roots: ["loops/commands/tidy-cli.ts"] });
   env.RISA_CONFIG = stubHookConfig(main);
   mkdirSync(join(main, "ci"), { recursive: true });
   for (const f of ["outstanding.mjs", "tier-data.mjs", "ci-lists.mjs"])
@@ -350,7 +350,7 @@ if (a === "plans" && b === "status") {
       git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
     writeFileSync(join(main, "backlog/backlog.mjs"), STATUS);
     try {
-      // Through the CLI: the copied tidy-cli.mjs reads the fake backlog beside it.
+      // Through the CLI: the copied tidy-cli.ts reads the fake backlog beside it.
       const { safe, kept } = JSON.parse(ok(["--json"]));
       expect(safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "plan-n" }));
       expect(kept).not.toContainEqual(expect.objectContaining({ target: "plan-n" }));
@@ -383,7 +383,7 @@ describe("no TRUNK set", () => {
     git(main, "branch", "main", sha);
     try {
       const { TRUNK: _, ...noTrunk } = env;
-      const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.mjs"), "--json"], {
+      const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.ts"), "--json"], {
         cwd: main,
         encoding: "utf8",
         env: { ...noTrunk, RISA_CONFIG: config },

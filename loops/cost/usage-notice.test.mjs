@@ -17,7 +17,7 @@ import {
   toPush,
 } from "../asks/asks.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { machineProblems, noticeLinesOf } from "../config/machine.mjs";
+import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { tellUsageNotices } from "../dispatch/watchdog.ts";

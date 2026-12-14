@@ -394,7 +394,7 @@ describe("pnpm prd rotate", () => {
     const { s, pid } = await liveSession();
     // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
     // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
-    // display, the opener's two (dispatch/run.ts, host.mjs) and the run log's one.
+    // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one.
     const shim = join(root, "node-count");
     const starts = join(state, "node-starts");
     mkdirSync(shim, { recursive: true });
@@ -610,7 +610,7 @@ describe("pnpm prd rotate", () => {
       const { s, pid } = await liveSession();
       let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
-      // An account swap's hand-off (account.mjs handOffLine).
+      // An account swap's hand-off (account.ts handOffLine).
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");

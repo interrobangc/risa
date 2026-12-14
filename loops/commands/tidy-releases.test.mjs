@@ -1,17 +1,17 @@
-// `risa tidy` and old releases (RISA-2112): the pure release rule, then tidy-cli.mjs
+// `risa tidy` and old releases (RISA-2112): the pure release rule, then tidy-cli.ts
 // against a throwaway repo with a temp releases folder, link, machine config and
 // watchdog job (a stub lsof and launchctl; no session, stack or GitHub is touched).
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { RELEASE_KEEP, tidy } from "./tidy.mjs";
-import { removeRelease } from "./tidy-cli.mjs";
+import { RELEASE_KEEP, tidy } from "./tidy.ts";
+import { removeRelease } from "./tidy-cli.ts";
 import { processOf } from "../sessions/sessions.mjs";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 
 describe("the release rule", () => {
   /** @param {string} name @param {object} [extra] */
@@ -108,7 +108,7 @@ describe("removeRelease", () => {
   });
 });
 
-describe("tidy-cli.mjs and old releases", () => {
+describe("tidy-cli.ts and old releases", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let app;

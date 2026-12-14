@@ -17,7 +17,7 @@
 // file or folder at `.risa-types`. A dangling link, or one to another release, is
 // replaced. Neither reads the machine config, the hub or the store.
 //
-//   node types-link.mjs moved <dir> <before>   after a landing, sync or dev-sync moved
+//   node types-link.ts moved <dir> <before>   after a landing, sync or dev-sync moved
 //                             the checkout at <dir> from commit <before> (RISA-1981):
 //                             relinks when the move changed the pin, in a project that
 //                             uses the link (relinkMoved); one line or none, exit 0
@@ -44,14 +44,18 @@ export const IGNORE_LINE = `/${LINK}`;
 /** The file a release with the console types has in its types/. */
 export const MARK = "hub-read.d.mts";
 
+type Env = Record<string, string | undefined>;
+/** What a run reads, each with a default (withDefaults). */
+type LinkOptions = { cwd?: string; env?: Env; home?: string; toolRoot?: string };
+
 const USAGE = "usage: risa types link [--check]";
 const FIX = "run risa types link";
 
-/** A version without its `v` prefix. @param {string} v */
-const bare = (v) => String(v).trim().replace(/^v/, "");
+/** A version without its `v` prefix. */
+const bare = (v: string): string => String(v).trim().replace(/^v/, "");
 
-/** PATH with its symlinks resolved, or null when it doesn't resolve. @param {string} path */
-const realOrNull = (path) => {
+/** PATH with its symlinks resolved, or null when it doesn't resolve. */
+const realOrNull = (path: string): string | null => {
   try {
     return realpathSync(path);
   } catch {
@@ -63,10 +67,16 @@ const realOrNull = (path) => {
  * The types folder a project pinning PIN links: HOME's ~/.risa/releases/v<pin>/types,
  * or TOOL_ROOT's types/ when PIN is null; else the refusal line (the release not
  * installed, or without the console types). Reads only whether files exist.
- * @param {{ pin: string | null, home: string, toolRoot: string }} o
- * @returns {{ folder: string } | { refusal: string }}
  */
-export function typesFolder({ pin, home, toolRoot }) {
+export function typesFolder({
+  pin,
+  home,
+  toolRoot,
+}: {
+  pin: string | null;
+  home: string;
+  toolRoot: string;
+}): { folder: string } | { refusal: string } {
   if (!pin) return { folder: join(resolve(toolRoot), "types") };
   const v = bare(pin);
   const release = join(home, ".risa", "releases", `v${v}`);
@@ -84,10 +94,8 @@ export function typesFolder({ pin, home, toolRoot }) {
  * What is at PATH against FOLDER: `ok` (a link resolving to FOLDER), `missing`,
  * `dangling` (a link resolving nowhere), `real` (a file or folder, not a link) or
  * `other` (a link resolving elsewhere).
- * @param {string} path @param {string} folder
- * @returns {"ok" | "missing" | "dangling" | "real" | "other"}
  */
-export function linkState(path, folder) {
+export function linkState(path: string, folder: string): "ok" | "missing" | "dangling" | "real" | "other" {
   let st;
   try {
     st = lstatSync(path);
@@ -104,19 +112,17 @@ export function linkState(path, folder) {
  * TEXT (a .gitignore, null when there is none) with IGNORE_LINE: a line already there
  * with or without its leading slash counts; one with a trailing slash matches only a
  * folder, never the link, so it doesn't (RISA-1931).
- * @param {string | null} text
- * @returns {{ text: string, added: boolean }}
  */
-export function withLinkIgnore(text) {
-  const bareLine = (/** @type {string} */ l) => l.trim().replace(/^\//, "");
+export function withLinkIgnore(text: string | null): { text: string; added: boolean } {
+  const bareLine = (l: string) => l.trim().replace(/^\//, "");
   const have = (text ?? "").split("\n").some((l) => bareLine(l) === LINK);
   if (have) return { text: text ?? "", added: false };
   const head = text && !text.endsWith("\n") ? `${text}\n` : (text ?? "");
   return { text: `${head}${IGNORE_LINE}\n`, added: true };
 }
 
-/** The git top level of CWD, or null outside a checkout. @param {string} cwd */
-function topOf(cwd) {
+/** The git top level of CWD, or null outside a checkout. */
+function topOf(cwd: string): string | null {
   try {
     return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -129,10 +135,18 @@ function topOf(cwd) {
 
 /**
  * Where the project at CWD links: its root and the types folder, or the refusal line.
- * @param {{ cwd: string, env: Record<string, string | undefined>, home: string, toolRoot: string }} o
- * @returns {{ top: string, folder: string } | { refusal: string }}
  */
-export function resolveLink({ cwd, env, home, toolRoot }) {
+export function resolveLink({
+  cwd,
+  env,
+  home,
+  toolRoot,
+}: {
+  cwd: string;
+  env: Env;
+  home: string;
+  toolRoot: string;
+}): { top: string; folder: string } | { refusal: string } {
   const top = topOf(cwd);
   if (!top) return { refusal: `risa types: ${cwd} isn't in a git checkout` };
   let pin;
@@ -143,7 +157,7 @@ export function resolveLink({ cwd, env, home, toolRoot }) {
       return { refusal: `risa types: RISA_CONFIG names ${file}, which doesn't exist` };
     pin = file && existsSync(file) ? pinIn(file) : null;
   } catch (e) {
-    return { refusal: `risa types: ${/** @type {Error} */ (e).message}` };
+    return { refusal: `risa types: ${(e as Error).message}` };
   }
   const t = typesFolder({ pin, home, toolRoot });
   return "refusal" in t ? t : { top, folder: t.folder };
@@ -151,10 +165,8 @@ export function resolveLink({ cwd, env, home, toolRoot }) {
 
 /**
  * `risa types link`: makes or replaces the link and the ignore line.
- * @param {{ cwd?: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} [o]
- * @returns {{ code: number, line: string }}
  */
-export function link(o = {}) {
+export function link(o: LinkOptions = {}): { code: number; line: string } {
   const r = resolveLink(withDefaults(o));
   if ("refusal" in r) return { code: 1, line: r.refusal };
   const path = join(r.top, LINK);
@@ -177,10 +189,8 @@ export function link(o = {}) {
 
 /**
  * `risa types link --check`: 0 when the link resolves to the pinned folder, else 1.
- * @param {{ cwd?: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} [o]
- * @returns {{ code: number, line: string }}
  */
-export function check(o = {}) {
+export function check(o: LinkOptions = {}): { code: number; line: string } {
   const r = resolveLink(withDefaults(o));
   if ("refusal" in r) return { code: 1, line: r.refusal };
   const path = join(r.top, LINK);
@@ -198,16 +208,15 @@ export function check(o = {}) {
 /**
  * Whether the project at TOP uses the link: a `.risa-types` link there (dangling or
  * not), or the .gitignore line `risa types link` adds (a fresh worktree has no link).
- * @param {string} top
  */
-export function usesLink(top) {
+export function usesLink(top: string): boolean {
   if (lstatSync(join(top, LINK), { throwIfNoEntry: false })?.isSymbolicLink()) return true;
   const ignore = join(top, ".gitignore");
   return existsSync(ignore) && !withLinkIgnore(readFileSync(ignore, "utf8")).added;
 }
 
-/** FILE (relative to TOP) at commit REV, or null when it has none there. @param {string} top @param {string} rev @param {string} file */
-function showAt(top, rev, file) {
+/** FILE (relative to TOP) at commit REV, or null when it has none there. */
+function showAt(top: string, rev: string, file: string): string | null {
   try {
     return execFileSync("git", ["-C", top, "show", `${rev}:${file}`], {
       encoding: "utf8",
@@ -225,42 +234,49 @@ function showAt(top, rev, file) {
  * link (usesLink), links it as `risa types link` does. The checkout's own config is
  * the one read, whatever RISA_CONFIG says. Returns null when there is nothing to say,
  * else one line: the relink, or why it didn't and the hand command. Never throws.
- * @param {{ cwd: string, before: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} o
- * @returns {{ ok: boolean, line: string } | null}
  */
-export function relinkMoved({ cwd, before, env = process.env, home, toolRoot }) {
+export function relinkMoved({
+  cwd,
+  before,
+  env = process.env,
+  home,
+  toolRoot,
+}: LinkOptions & { cwd: string; before: string }): { ok: boolean; line: string } | null {
   const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, ...own } = env;
   const top = topOf(cwd);
   if (!top || !usesLink(top)) return null;
   const hand = `${LINK} wasn't relinked: run risa types link in ${top}`;
-  let was, now;
+  let was: string | null;
+  let now: string | null;
   try {
     const file = pinnedConfig(own, top);
     const rel = file ? relative(top, file) : "";
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
-    now = existsSync(/** @type {string} */ (file)) ? pinIn(/** @type {string} */ (file)) : null;
+    if (!file || !rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+    now = existsSync(file) ? pinIn(file) : null;
     const text = showAt(top, before, rel);
     was = text === null ? null : pinInText(text, `${rel} at ${before}`);
   } catch (e) {
-    return { ok: false, line: `risa types: ${/** @type {Error} */ (e).message}; ${hand}` };
+    return { ok: false, line: `risa types: ${(e as Error).message}; ${hand}` };
   }
   if ((was && bare(was)) === (now && bare(now))) return null;
   let r;
   try {
     r = link({ cwd: top, env: own, home, toolRoot });
   } catch (e) {
-    return { ok: false, line: `risa types: ${/** @type {Error} */ (e).message}; ${hand}` };
+    return { ok: false, line: `risa types: ${(e as Error).message}; ${hand}` };
   }
   if (r.code) return { ok: false, line: `${r.line}; ${hand}` };
   if (r.line.startsWith(`${LINK} already links`)) return null;
   return { ok: true, line: `relinked ${LINK} to ${now ? `v${bare(now)}` : "this release's types"}` };
 }
 
-/**
- * O with this run's defaults.
- * @param {{ cwd?: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} o
- */
-function withDefaults({ cwd = process.cwd(), env = process.env, home, toolRoot } = {}) {
+/** O with this run's defaults. */
+function withDefaults({
+  cwd = process.cwd(),
+  env = process.env,
+  home,
+  toolRoot,
+}: LinkOptions = {}): Required<LinkOptions> {
   return {
     cwd,
     env,
@@ -269,8 +285,8 @@ function withDefaults({ cwd = process.cwd(), env = process.env, home, toolRoot }
   };
 }
 
-/** The command: ARGS after `types`. @param {string[]} args @returns {number} */
-export function cli(args) {
+/** The command: ARGS after `types`. */
+export function cli(args: string[]): number {
   const [sub, ...rest] = args;
   if (sub === "moved" && rest.length === 2) {
     const r = relinkMoved({ cwd: rest[0], before: rest[1] });

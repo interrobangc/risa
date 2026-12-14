@@ -72,7 +72,7 @@ import {
   startsCommand,
 } from "./check-plan.ts";
 import { isPromptText } from "./package-diff.ts";
-import { loadConfig } from "./config/config.mjs";
+import { loadConfig } from "./config/config.ts";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";

@@ -1,5 +1,5 @@
 // A declared service's runner: its launchd plist or systemd unit, written and
-// (re)loaded through the host layer (host.mjs serviceHost), so the host owns the
+// (re)loaded through the host layer (host.ts serviceHost), so the host owns the
 // process: it starts it at load (and at login when the service is `atLogin`) and
 // again 10 s after it exits.
 //
@@ -45,7 +45,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "../dispatch/autostart.ts";
-import { serviceHost } from "./host.mjs";
+import { serviceHost } from "./host.ts";
 import { serviceEnv } from "./service-config.ts";
 import { stateFile } from "./service-state.ts";
 

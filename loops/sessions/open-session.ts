@@ -3,7 +3,7 @@
 // session.sh so it is recorded (.loops/.sessions/<session>.json).
 //
 //   - a saved Claude conversation for that path (a transcript in the projects
-//     folder of the Claude config folder that session's claude gets, host.mjs):
+//     folder of the Claude config folder that session's claude gets, host.ts):
 //       cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] -- [--model <m>] --permission-mode <p> --continue --remote-control <session>
 //     A hotfix whose record carries its conversation's id (session.sh's
 //     `session`) resumes that one: --resume <id> in place of --continue, since
@@ -47,7 +47,7 @@
 //
 // Every command but the inbox's (risa inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
-// the machine config's sessions.permissionMode, default auto (machine.mjs
+// the machine config's sessions.permissionMode, default auto (machine.ts
 // permissionModeOf, RISA-1391), so a reopened session never takes whatever mode its
 // tab inherits. session.sh adds the same to any start that names none.
 //
@@ -97,7 +97,7 @@
 //      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
 //      a headless launch adds headless: true and fallback)
 //      node open-session.ts --main <name> <main checkout>   the same, for a backlog, recovery, inbox, tender or coordinator record
-// Env: the Claude folders' stand-ins for tests (host.mjs); RISA_INBOX_DIR (the inbox session's directory when its record has none;
+// Env: the Claude folders' stand-ins for tests (host.ts); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -116,14 +116,14 @@ import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import { runThrough } from "./rotate-facts.ts";
 import type { SessionRecord } from "./sessions.mjs";
-import type { Machine } from "../config/machine.mjs";
-import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.mjs";
+import type { Machine } from "../config/machine.ts";
+import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
   landerModelOf,
   loadMachineConfig,
   permissionModeOf,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 import {
   claudeChoiceFor,
   claudeEnv,
@@ -134,7 +134,7 @@ import {
   hasConversation,
   projectFolder,
   roleOfKind,
-} from "../config/host.mjs";
+} from "../config/host.ts";
 
 export { projectFolder };
 
@@ -578,7 +578,7 @@ const ownMain = () => {
 
 /**
  * A headless record's facts (HeadlessFacts): live by its pid; the folder its kind
- * now gets (host.mjs); its sessionId's transcript under that folder's projects
+ * now gets (host.ts); its sessionId's transcript under that folder's projects
  * (PROJECTS when given, the tests' stand-in); a live one's attach line from headless.mjs.
  */
 function headlessFacts(

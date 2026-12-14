@@ -65,7 +65,7 @@
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.mjs";
+import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
 import { TABLE_FILE } from "../dispatch/load-gate.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";

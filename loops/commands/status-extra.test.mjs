@@ -1,4 +1,4 @@
-// The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.mjs),
+// The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.ts),
 // from temporary folders: no real claude, tab, dispatcher or .loops.
 import {
   chmodSync,
@@ -48,7 +48,7 @@ import {
   stuckPart,
   targetOf,
   workersPart,
-} from "./status-extra.mjs";
+} from "./status-extra.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's own code hash: a running dispatcher that started on it is current.
@@ -188,13 +188,13 @@ describe("statusParts", () => {
   });
 
   it("runs as a CLI from the two folders", () => {
-    const r = runGroup("node", [join(HERE, "status-extra.mjs")], {
+    const r = runGroup("node", [join(HERE, "status-extra.ts")], {
       encoding: "utf8",
       env: { ...process.env, RISA_SESSIONS_DIR: empty, RISA_ASKS_DIR: asks },
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("OPEN ASKS: 2");
-    const none = runGroup("node", [join(HERE, "status-extra.mjs")], {
+    const none = runGroup("node", [join(HERE, "status-extra.ts")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -214,7 +214,7 @@ describe("statusParts", () => {
     createRequest(join(base, ".requests"), { name: "beside", now: NOW });
     createRequest(named, { name: "named", now: NOW });
     const run = (extra) =>
-      runGroup("node", [join(HERE, "status-extra.mjs")], {
+      runGroup("node", [join(HERE, "status-extra.ts")], {
         encoding: "utf8",
         env: {
           ...process.env,
@@ -248,7 +248,7 @@ describe("the dispatcher's part", () => {
   });
   /** `pnpm prd status`'s CLI against this main checkout's .loops. */
   const cli = () =>
-    runGroup("node", [join(HERE, "status-extra.mjs")], {
+    runGroup("node", [join(HERE, "status-extra.ts")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -645,7 +645,7 @@ describe("the workers part", () => {
       join(lease, "name"),
       `kind=check\nworktree=topic-3\ncheck=pnpm check (slice)\npid=${process.pid}\nstarted=${Math.floor(Date.now() / 1000)}\n`,
     );
-    const out = runGroup("node", [join(HERE, "status-extra.mjs")], {
+    const out = runGroup("node", [join(HERE, "status-extra.ts")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -696,7 +696,7 @@ describe("the bound on each part (RISA-1031)", () => {
     ...extra,
   });
   const cli = (extra) =>
-    runGroup("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
+    runGroup("node", [join(HERE, "status-extra.ts")], { encoding: "utf8", env: env(extra) });
   /** A pid that was a process a moment ago and is gone now. */
   const gonePid = () =>
     runGroup("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
@@ -796,7 +796,7 @@ describe("the bound on each part (RISA-1031)", () => {
   it("leaves no blocked probe behind when the process that ran the parts is killed", async () => {
     deadDispatcher();
     rmSync(pids, { force: true });
-    const script = `import { boundedTexts } from ${JSON.stringify(join(HERE, "status-extra.mjs"))};
+    const script = `import { boundedTexts } from ${JSON.stringify(join(HERE, "status-extra.ts"))};
       await boundedTexts({
         bound: ${NO_BOUND_S},
         names: ["sessions", "workers"],
@@ -1251,7 +1251,7 @@ describe("status --json (RISA-2904)", () => {
     write("prd-fixes-x", { pid: process.pid, kind: "prd", topic: "fixes-x", started });
     write("slice-fixes-x-11", { pid: process.pid, kind: "slice", topic: "fixes-x", started, ended: started });
     const env = { ...process.env, RISA_SESSIONS_DIR: dir, RISA_ASKS_DIR: join(root, "missing") };
-    const r = runGroup(process.execPath, [join(HERE, "status-extra.mjs"), "--json"], {
+    const r = runGroup(process.execPath, [join(HERE, "status-extra.ts"), "--json"], {
       encoding: "utf8",
       env,
       limit: 60,

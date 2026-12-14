@@ -45,7 +45,7 @@
 //       are in it once the PR is merged.
 //       Waves come from the plan's "## Wave <n>" headings over its "### Slice
 //       <n>" ones (or a Wave column). --dry-run prints what would move.
-//       Then it reads the doc budget as land does (hooks.mjs docBudgetHook, the
+//       Then it reads the doc budget as land does (hooks.ts docBudgetHook, the
 //       config's docBudget hook): on the tip (HEAD), or, when the ref (--base, else
 //       origin/<trunk> when it resolves, else the trunk) isn't in it, on the tip's
 //       merge with the ref, built only to measure (RISA-3212; a conflicting or
@@ -60,13 +60,13 @@
 // Pure parts (trimStatus, nextSlice, statusBytes) take text; the CLI reads and
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../prompts/doc.ts";
-import { docBudgetHook } from "../config/hooks.mjs";
+import { docBudgetHook } from "../config/hooks.ts";
 import { loadPrettier } from "../check-plan-format.ts";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */

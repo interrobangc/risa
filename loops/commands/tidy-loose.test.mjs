@@ -1,5 +1,5 @@
 // `risa tidy` and loose files at the top of .loops/ (RISA-2112): the pure sorter,
-// then tidy-cli.mjs against a throwaway repo (stub hooks, a stub lsof; no session,
+// then tidy-cli.ts against a throwaway repo (stub hooks, a stub lsof; no session,
 // stack or GitHub is touched).
 import {
   chmodSync,
@@ -13,11 +13,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { tidy } from "./tidy.mjs";
+import { tidy } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const DAY = 86400;
 
 describe("the loose-files rule", () => {
@@ -61,7 +61,7 @@ describe("the loose-files rule", () => {
   });
 });
 
-describe("tidy-cli.mjs and loose .loops/ files", () => {
+describe("tidy-cli.ts and loose .loops/ files", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let loops;

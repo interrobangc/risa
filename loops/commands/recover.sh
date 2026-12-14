@@ -57,7 +57,7 @@
 #   recover.sh --dry-run --json   the same as JSON (for the recovery agent);
 #                                 a dry run never launches anything
 #
-# commands/inventory.mjs decides the classes and actions; commands/inventory-facts.mjs collects
+# commands/inventory.ts decides the classes and actions; commands/inventory-facts.ts collects
 # the facts (read-only: git, the stack hooks' read-only forms, lsof, df). Every step is
 # skipped when it's already done, so a recover after a good one only prints (and opens
 # the recovery agent again). A recover by hand (not --unattended, not a dry run)
@@ -91,7 +91,7 @@ done
 [[ -z $at || $at =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]] || die "recover: --at takes a 24-hour time, HH:MM (got $at)"
 ((dry == 0)) || [[ -z $at && $wait == 0 ]] || die "recover: --dry-run doesn't wait; drop --at and --wait"
 
-inventory() { node "$bin/inventory-facts.mjs" --main "$main" "$@"; }
+inventory() { node "$bin/inventory-facts.ts" --main "$main" "$@"; }
 
 lock=$loops/.recover.lock intent=$loops/.dispatch-intent.json
 locked=0 busy=0 reason="" failed=()
@@ -104,7 +104,7 @@ die() { echo "$*" >&2; reason=$*; exit 1; }
 take_lock() {
   local holder code=0
   mkdir -p "$loops"
-  holder=$(node "$bin/recover-lib.mjs" lock "$lock" "$$") || code=$?
+  holder=$(node "$bin/recover-lib.ts" lock "$lock" "$$") || code=$?
   if ((code == 75)); then
     echo "recover: another recover is running (pid ${holder:-?}): nothing done" >&2
     busy=1
@@ -160,7 +160,7 @@ wait_until() {
 
 wait_for_time() {
   local target left
-  target=$(node "$bin/recover-lib.mjs" until "$1" "$(now_secs)")
+  target=$(node "$bin/recover-lib.ts" until "$1" "$(now_secs)")
   left=$((target - $(now_secs)))
   echo "Waiting until $1 (in $(fmt_wait "$left")), then recovering. Ctrl-C to stop."
   wait_until "$target"
@@ -291,7 +291,7 @@ after_infrastructure() {
   fi
 }
 
-# session_name DIR → prd-<topic> or plan-<topic> (as commands/inventory.mjs's sessionName).
+# session_name DIR → prd-<topic> or plan-<topic> (as commands/inventory.ts's sessionName).
 session_name() {
   local b
   b=$(git -C "$1" branch --show-current 2>/dev/null)
@@ -300,10 +300,10 @@ session_name() {
 
 run_actions() {
   local list step target gc=() sessions=() landings=() record=""
-  list=$(inventory --json | node "$bin/recover-lib.mjs" actions)
+  list=$(inventory --json | node "$bin/recover-lib.ts" actions)
   if grep -q $'^docker start\t' <<<"$list"; then
     start_engine
-    list=$(inventory --json | node "$bin/recover-lib.mjs" actions)
+    list=$(inventory --json | node "$bin/recover-lib.ts" actions)
   fi
   while IFS=$'\t' read -r -u 3 step target; do
     case $step in

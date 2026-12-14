@@ -2,7 +2,7 @@
 // `inbox.planning`, or with it and nothing of the topic in the store, a topic's PRD,
 // plan and history are the repo's `<paths.plans>/<topic>-<kind>.md`; with it and the
 // store holding the topic's plan or PRD, they are the store's `<folder>/<topic>-<kind>.md`
-// (config.mjs's planningStore), read and written through the store module
+// (config.ts's planningStore), read and written through the store module
 // (inbox-store.mjs), which alone runs git there. Modelled on the backlog's home
 // (backlog-home.mjs), and as best effort: a store read fetches first, else reads the
 // last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config/config.mjs";
+import { planningStore } from "../loops/config/config.ts";
 import { storeFor } from "./inbox-store.mjs";
 
 /** A topic's plan files, in the order writePlans names them. */

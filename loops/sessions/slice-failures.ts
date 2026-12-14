@@ -79,7 +79,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds } from "../config/config.mjs";
+import { branchKinds } from "../config/config.ts";
 import { parseLog } from "../check-times.ts";
 import { redoModel, rerunDuePath } from "./slice-redo.ts";
 

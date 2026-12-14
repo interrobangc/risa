@@ -15,7 +15,7 @@ import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const STUBS = {
-  "loops/config/account.mjs": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "account " + process.argv.slice(2).join(" ") + "\\n");\n`,
+  "loops/config/account.ts": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "account " + process.argv.slice(2).join(" ") + "\\n");\n`,
   "loops/prompts/doc.ts": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "doc " + process.argv.slice(2).join(" ") + "\\n");\n`,
   "loops/lease-run.sh": `#!/usr/bin/env bash\nprintf 'lease %s\\n' "$*" >>"$STUB_LOG"\n`,
 };
@@ -283,7 +283,7 @@ describe("the short list", () => {
     const sources = {
       job: usageIn("loops/dispatch/job.mjs"),
       research: usageIn("loops/sessions/research.ts"),
-      types: usageIn("loops/config/types-link.mjs"),
+      types: usageIn("loops/config/types-link.ts"),
       report: usageIn("loops/asks/report.mjs"),
       workspace: usageIn("loops/landing/workspace.ts"),
       end: usageIn("loops/sessions/end-session.sh", /usage: \$\{prd_cmd\} end [^"]*/),

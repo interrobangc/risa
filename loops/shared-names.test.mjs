@@ -1,5 +1,5 @@
 // The names other worktrees, the watchdog and GitHub share are built from the
-// config's name (config.mjs's sharedNames, lib.sh's $project_name), the same in Node
+// config's name (config.ts's sharedNames, lib.sh's $project_name), the same in Node
 // and bash: here on the fixture project's config. That the project's own name keeps
 // them at today's values (an unsynced worktree, the loaded launchd job and the commit
 // statuses already posted must still match) is the project-data check's
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LABEL } from "./dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { loadConfig, sharedNames } from "./config/config.mjs";
+import { loadConfig, sharedNames } from "./config/config.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

@@ -86,7 +86,7 @@
 //   node sessions.mjs release <name> <pid>    drops the claim while PID holds it
 //   node sessions.mjs pending <name>          the pid of a live wrapper still starting
 //                                             NAME (exit 1: none)
-// The claude name is basename($RISA_CLAUDE_BIN), default claude (host.mjs).
+// The claude name is basename($RISA_CLAUDE_BIN), default claude (host.ts).
 //
 // Under Vitest (VITEST set, and inherited by every script a test runs), a write
 // to a `.loops/.sessions` outside the OS temp dir is refused (B-871): a test
@@ -109,7 +109,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { claudeBin, claudeEnv, claudeName as hostClaudeName } from "../config/host.mjs";
+import { claudeBin, claudeEnv, claudeName as hostClaudeName } from "../config/host.ts";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
