@@ -9,8 +9,7 @@ import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env } from "../commands/here.ts";
 import { child, configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf } from "../commands/arms-checkout.ts";
-
-const RESERVED = ["list", "help", "rm", "show", "status"];
+import { nameRefusal } from "./hotfix-arm.ts";
 
 /** Why the existing DIR can't be taken as the review worktree on BRANCH, or "". */
 function notReusable(dir: string, branch: string, env: Env): string {
@@ -32,11 +31,8 @@ const prototype: Command = (_word, args, h) => {
   const tool = configText(h, "tool.prd");
   const [name, ...rest] = args;
   if (!name || rest.length) return refuse(`usage: ${tool} prototype <name>`);
-  // commands/new.sh's worktree rule and the command's own words, before any worktree.
-  if (RESERVED.includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name))
-    return refuse(
-      `prototype: refused "${name}": a prototype name is lowercase letters, digits and dashes, starting with a letter or digit, and none of ${RESERVED.join(", ")}`,
-    );
+  const badName = nameRefusal("prototype", name);
+  if (badName) return refuse(badName);
   const env = handedOn(h);
   const session = `review-${name}`;
   const worktree = `${h.loops}/${session}`;
