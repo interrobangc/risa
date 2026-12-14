@@ -4,7 +4,7 @@
 //
 //   - transcriptTail(file, { turns, chars, chunk, maxBytes, log }): at most `turns`
 //     entries { role: "user" | "assistant", text, at }, oldest first, each text cut to
-//     `chars`. It reads the JSONL backwards, `chunk` bytes at a time and no more than
+//     `chars` (never inside a character) with no NUL or lone surrogate, which jsonb refuses. It reads the JSONL backwards, `chunk` bytes at a time and no more than
 //     `maxBytes`, so a long transcript costs only its tail. It never throws: a missing
 //     or unreadable file is [], the unreadable one with a line to `log`.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
@@ -54,6 +54,16 @@ function blockOf(line: string): Block | null {
   const block: Block = { role: type, text, at: typeof value.timestamp === "string" ? value.timestamp : null };
   if (!user && typeof message.id === "string") block.id = message.id;
   return block;
+}
+
+// A surrogate with no partner: Postgres jsonb refuses one, as it does a NUL.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** TEXT cut to CHARS code units, never between a surrogate pair, and fit for jsonb. */
+function cut(text: string, chars: number): string {
+  let kept = text.replaceAll("\u0000", "").slice(0, chars);
+  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
+  return kept.replace(LONE_SURROGATE, "\uFFFD");
 }
 
 /** BLOCKS as turns: neighbours of one assistant message joined. */
@@ -115,7 +125,7 @@ export function transcriptTail(
     try {
       return readTurns(fd, turns, chunk, maxBytes)
         .slice(-turns)
-        .map(({ role, text, at }) => ({ role, text: text.slice(0, chars), at }));
+        .map(({ role, text, at }) => ({ role, text: cut(text, chars), at }));
     } finally {
       closeSync(fd);
     }
