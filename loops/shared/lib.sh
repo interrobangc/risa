@@ -1275,13 +1275,17 @@ gh_transient() {
 # git_push_retry ARG… → `git ARG…` (a push), tried again up to three times in all
 # (backoff 2 s, then 5 s; RISA_PUSH_RETRY_SLEEP overrides both) when it fails with a
 # transient connection error; a rejection (non-fast-forward) is never retried, since
-# pushes are never forced. On failure $push_err holds git's reason. With no
-# GIT_SSH_COMMAND of the operator's, ssh runs in batch mode with timeouts, so a dead
+# pushes are never forced. On failure $push_err holds git's reason. With no ssh of the
+# operator's (GIT_SSH_COMMAND, GIT_SSH, core.sshCommand), ssh runs in batch mode with timeouts, so a dead
 # connection fails in about a minute and a missing agent at once (RISA-1681, RISA-1647;
 # ci/ci-io.mjs sets the same for ci's own pushes). landing/pr.sh and push_trunk call it.
 git_push_retry() {
   local try=1 f out waits=(2 5)
-  [[ -n ${GIT_SSH_COMMAND:-} ]] ||
+  # The operator's own ssh wins: GIT_SSH_COMMAND, GIT_SSH, or core.sshCommand in the repo
+  # the push runs in (the env var would override it, losing a configured identity).
+  local at=()
+  [[ ${1:-} != -C ]] || at=(-C "$2")
+  [[ -n ${GIT_SSH_COMMAND:-} || -n ${GIT_SSH:-} ]] || [[ -n $(git ${at[@]+"${at[@]}"} config core.sshCommand 2>/dev/null) ]] ||
     export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
   f=$(mktemp "${TMPDIR:-/tmp}/risa-push.XXXXXX")
   push_err=
