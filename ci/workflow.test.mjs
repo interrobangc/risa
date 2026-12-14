@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict, verdictLines } from "./ci-runs.mjs";
 import { releasePasses } from "./gate.mjs";
-import { MAX_TESTS, buildVerdict } from "./write-verdict.mjs";
+import { MAX_TESTS, buildVerdict, writeVerdict } from "./write-verdict.mjs";
 
 const root = new URL("../", import.meta.url);
 const workflow = readFileSync(new URL(".github/workflows/ci.yml", root), "utf8");
@@ -499,34 +499,40 @@ describe("a verdict the workflow writes", () => {
     return { verdict: readVerdict(io, 7), asked };
   };
 
-  /** The writer run as the workflow runs it, in a throwaway dir. */
-  const write = (/** @type {Record<string, string>} */ env) => {
+  /**
+   * The writer on the workflow's env, in a throwaway dir: in-process (writeVerdict, the
+   * whole of main), or with SPAWN as the workflow runs it, `node ci/write-verdict.mjs`.
+   */
+  const write = async (/** @type {Record<string, string>} */ env, spawn = false) => {
     const dir = temp();
     const out = join(dir, "verdict", VERDICT_FILE);
+    const all = {
+      ...process.env,
+      VERDICT_OUT: out,
+      VERDICT_COMMIT: SHA,
+      VERDICT_RUN_ID: "7",
+      VERDICT_REF: "main",
+      ...env,
+    };
+    if (!spawn) return (await writeVerdict(all, dir)).out;
     const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
       cwd: dir,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        VERDICT_OUT: out,
-        VERDICT_COMMIT: SHA,
-        VERDICT_RUN_ID: "7",
-        VERDICT_REF: "main",
-        ...env,
-      },
+      env: all,
     });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^verdict: green · /m);
     return out;
   };
 
-  it("reads back green when the check passed", () => {
-    const { verdict } = readBack(write({ CHECK_OUTCOME: "success" }));
+  it("reads back green when the check passed, the writer run as the workflow runs it", async () => {
+    const { verdict } = readBack(await write({ CHECK_OUTCOME: "success" }, true));
     expect(verdict).toMatchObject({ kind: "green", commit: SHA, runId: "7" });
     expect(verdictLines(verdict)[0]).toMatch(/^verdict: green · \S+ · cccccccc · run 7$/);
   });
 
-  it("reads back a failure naming the failing tests, from vitest's report", () => {
+  it("reads back a failure naming the failing tests, from vitest's report", async () => {
     const dir = temp();
     const report = join(dir, "vitest.json");
     const json = {
@@ -544,7 +550,7 @@ describe("a verdict the workflow writes", () => {
       ],
     };
     writeFileSync(report, JSON.stringify(json));
-    const out = write({ CHECK_OUTCOME: "failure", VERDICT_REPORT: report });
+    const out = await write({ CHECK_OUTCOME: "failure", VERDICT_REPORT: report });
     const { verdict } = readBack(out);
     expect(verdict?.kind).toBe("file");
     expect(verdict?.failed.tests).toHaveLength(1);
@@ -556,22 +562,22 @@ describe("a verdict the workflow writes", () => {
     expect(lines).toMatch(/failed file: .*b\.test\.mjs/);
   });
 
-  it("reads back a failure with no report (a lint or format failure) as file, never green", () => {
-    const { verdict } = readBack(write({ CHECK_OUTCOME: "failure", VERDICT_REPORT: "/nonexistent" }));
+  it("reads back a failure with no report (a lint or format failure) as file, never green", async () => {
+    const { verdict } = readBack(await write({ CHECK_OUTCOME: "failure", VERDICT_REPORT: "/nonexistent" }));
     expect(verdict?.kind).toBe("file");
     expect(verdict?.failed.tests).toEqual([]);
     expect(verdict?.failed.jobs.length).toBeGreaterThan(0);
   });
 
-  it("reads back infra when the check never ran", () => {
-    const { verdict } = readBack(write({ CHECK_OUTCOME: "skipped" }));
+  it("reads back infra when the check never ran", async () => {
+    const { verdict } = readBack(await write({ CHECK_OUTCOME: "skipped" }));
     expect(verdict?.kind).toBe("infra");
   });
 
-  it("names the tier of the ci/ ref it ran on", () => {
+  it("names the tier of the ci/ ref it ran on", async () => {
     const tier = tiers.tiers.at(-1);
     const { verdict } = readBack(
-      write({ CHECK_OUTCOME: "success", VERDICT_REF: `${tiers.refPrefix}${tier}/x` }),
+      await write({ CHECK_OUTCOME: "success", VERDICT_REF: `${tiers.refPrefix}${tier}/x` }),
     );
     expect(verdict?.tier).toBe(tier);
   });
@@ -634,7 +640,7 @@ describe("a verdict after the rerun", () => {
     for (const d of dirs.splice(0)) removeTemp(d);
   });
 
-  it("is a flake when every failed test passed on the rerun, read back and through the release gate", () => {
+  it("is a flake when every failed test passed on the rerun, read back and through the release gate", async () => {
     const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     const [firstFile, rerunFile] = [join(dir, "vitest.json"), join(dir, "vitest-rerun.json")];
@@ -649,10 +655,8 @@ describe("a verdict after the rerun", () => {
       ),
     );
     const out = join(dir, "verdict", VERDICT_FILE);
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
+    await writeVerdict(
+      {
         ...process.env,
         VERDICT_OUT: out,
         VERDICT_COMMIT: SHA,
@@ -662,8 +666,8 @@ describe("a verdict after the rerun", () => {
         VERDICT_REPORT: firstFile,
         VERDICT_RERUN: rerunFile,
       },
-    });
-    expect(r.status).toBe(0);
+      dir,
+    );
     const io = /** @type {any} */ ({
       gh: (/** @type {string[]} */ args) => {
         cpSync(out, join(args[args.indexOf("--dir") + 1] ?? "", VERDICT_FILE));
@@ -807,7 +811,7 @@ describe("a verdict's quarantine", () => {
     }
   });
 
-  it("reads the checkout's list by risa.json's paths.quarantine, read back and printed", () => {
+  it("reads the checkout's list by risa.json's paths.quarantine, read back and printed", async () => {
     const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     const own = JSON.parse(readFileSync(new URL("risa.json", root), "utf8"));
@@ -818,10 +822,8 @@ describe("a verdict's quarantine", () => {
     const reportFile = join(dir, "vitest.json");
     writeFileSync(reportFile, JSON.stringify(report));
     const out = join(dir, "verdict", VERDICT_FILE);
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
+    await writeVerdict(
+      {
         ...process.env,
         VERDICT_OUT: out,
         VERDICT_COMMIT: SHA,
@@ -830,9 +832,8 @@ describe("a verdict's quarantine", () => {
         CHECK_OUTCOME: "success",
         VERDICT_REPORT: reportFile,
       },
-    });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
+      dir,
+    );
     const io = /** @type {any} */ ({
       gh: (/** @type {string[]} */ args) => {
         cpSync(out, join(args[args.indexOf("--dir") + 1] ?? "", VERDICT_FILE));
@@ -845,23 +846,21 @@ describe("a verdict's quarantine", () => {
     expect(verdictLines(v)).toContain(`  quarantined (skipped): ${A}: a suite one`);
   });
 
-  it("leaves both empty when the checkout's list file is missing", () => {
+  it("leaves both empty when the checkout's list file is missing", async () => {
     const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     writeFileSync(join(dir, "risa.json"), readFileSync(new URL("risa.json", root), "utf8"));
     const out = join(dir, "verdict.json");
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
+    await writeVerdict(
+      {
         ...process.env,
         VERDICT_OUT: out,
         VERDICT_COMMIT: SHA,
         VERDICT_RUN_ID: "3",
         CHECK_OUTCOME: "success",
       },
-    });
-    expect(r.status).toBe(0);
+      dir,
+    );
     const v = JSON.parse(readFileSync(out, "utf8"));
     expect(v.quarantineList).toEqual([]);
     expect(v.quarantined).toEqual([]);
@@ -889,7 +888,7 @@ describe("a verdict from the shards' reports", () => {
    * The writer run as the verdict job runs it: each shard's reports in reports/ and
    * reruns/, FILES (path: text) written in its checkout first.
    */
-  const write = (
+  const write = async (
     /** @type {{ reports: any[], reruns?: any[], env: Record<string, string>, list?: boolean, files?: Record<string, string> }} */ o,
   ) => {
     const dir = tempDir("risa-verdict-");
@@ -911,10 +910,8 @@ describe("a verdict from the shards' reports", () => {
       });
     }
     const out = join(dir, "verdict", VERDICT_FILE);
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
+    await writeVerdict(
+      {
         ...process.env,
         VERDICT_OUT: out,
         VERDICT_COMMIT: SHA,
@@ -925,17 +922,16 @@ describe("a verdict from the shards' reports", () => {
         VERDICT_RERUN: o.list ? (paths.reruns ?? []).join("\n") : join(dir, "reruns"),
         ...o.env,
       },
-    });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
+      dir,
+    );
     return JSON.parse(readFileSync(out, "utf8"));
   };
   const failing = report([[A, { "a one": "failed", "a two": "passed" }]]);
   const clean = report([[B, { "b one": "passed" }]]);
 
-  it("joins a failing shard and a clean one into one verdict naming the failure, from a folder or a list", () => {
+  it("joins a failing shard and a clean one into one verdict naming the failure, from a folder or a list", async () => {
     for (const list of [false, true]) {
-      const v = write({ reports: [failing, clean], env: { CHECK_OUTCOME: "failure" }, list });
+      const v = await write({ reports: [failing, clean], env: { CHECK_OUTCOME: "failure" }, list });
       expect(v.kind).toBe("file");
       expect(v.failed.files).toEqual([A]);
       expect(v.failed.tests.map((/** @type {{ name: string }} */ t) => t.name)).toEqual(["a one"]);
@@ -944,9 +940,9 @@ describe("a verdict from the shards' reports", () => {
     }
   });
 
-  it("is a flake when every shard's failure passes on its rerun", () => {
+  it("is a flake when every shard's failure passes on its rerun", async () => {
     const failingB = report([[B, { "b one": "failed" }]]);
-    const v = write({
+    const v = await write({
       reports: [failing, failingB],
       reruns: [report([[A, { "a one": "passed" }]]), report([[B, { "b one": "passed" }]])],
       env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "success" },
@@ -956,9 +952,9 @@ describe("a verdict from the shards' reports", () => {
     expect(v.afterRerun).toEqual({ files: [], tests: [] });
   });
 
-  it("is file when one shard's rerun is missing", () => {
+  it("is file when one shard's rerun is missing", async () => {
     const failingB = report([[B, { "b one": "failed" }]]);
-    const v = write({
+    const v = await write({
       reports: [failing, failingB],
       reruns: [report([[A, { "a one": "passed" }]])],
       env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "success" },
@@ -966,8 +962,8 @@ describe("a verdict from the shards' reports", () => {
     expect(v.kind).toBe("file");
   });
 
-  it("is a failure when the static job failed and the shards are clean", () => {
-    const v = write({
+  it("is a failure when the static job failed and the shards are clean", async () => {
+    const v = await write({
       reports: [clean, report([[A, { "a two": "passed" }]])],
       env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "failure" },
     });
@@ -986,7 +982,7 @@ describe("a verdict from the shards' reports", () => {
     expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
   });
 
-  it("stays green when a passing run's tier total is over its ceiling, its breaches naming the files that grew", () => {
+  it("stays green when a passing run's tier total is over its ceiling, its breaches naming the files that grew", async () => {
     const C = "loops/c.test.mjs";
     const table = {
       ceiling: 120,
@@ -1020,9 +1016,9 @@ describe("a verdict from the shards' reports", () => {
         files: { "ci/test-times.json": JSON.stringify(table), "map.json": map },
       });
     const verdicts = [
-      run({ [A]: 12, [B]: 45, [C]: 100 }),
-      run({ [A]: 12, [B]: 30, [C]: 100 }),
-      run({ [A]: 12, [B]: 45 }, false),
+      await run({ [A]: 12, [B]: 45, [C]: 100 }),
+      await run({ [A]: 12, [B]: 30, [C]: 100 }),
+      await run({ [A]: 12, [B]: 45 }, false),
     ];
     expect(verdicts.map((v) => v.kind)).toEqual(["green", "green", "green"]);
     expect(verdicts[0].time.jobs).toEqual(["test"]);

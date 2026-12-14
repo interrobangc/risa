@@ -43,7 +43,7 @@
 // verdict's quarantineList, each listed test's status in the report its quarantined
 // (`skipped` for one the setup skipped); no key or no file leaves both empty.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { backlogIds, loadConfig } from "../loops/config/config.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 
@@ -457,14 +457,29 @@ function tierCheckInput(root, mapFile) {
   }
 }
 
-async function main() {
+/**
+ * The writer's run: ENV's inputs (the workflow's, above), a relative path read from CWD
+ * (the checkout); writes the verdict file and gives its path and the lines it prints.
+ * Tests call it in-process; main runs it as the workflow does.
+ * @param {Record<string, string | undefined>} [env]
+ * @param {string} [cwd]
+ */
+export async function writeVerdict(env = process.env, cwd = process.cwd()) {
   const { ciTiers } = await import("./tier-data.mjs");
   const tiers = ciTiers();
-  const env = process.env;
+  const at = (/** @type {string | undefined} */ p) => (p ? resolve(cwd, p) : p);
+  const reports = (/** @type {string | undefined} */ spec) =>
+    readReports(
+      spec
+        ?.split(/[,\n]/)
+        .map((e) => e.trim() && at(e.trim()))
+        .join(","),
+    );
   const tier = tiers.parseCiRef(env.VERDICT_REF ?? "")?.tier ?? tiers.TRUNK_TIER;
-  const narrowed = readJson(tiers.NARROWED_FILE);
-  const quarantine = checkoutQuarantine(process.cwd());
-  const tierInput = tierCheckInput(process.cwd(), env.VERDICT_PROJECTS);
+  const narrowed = readJson(at(tiers.NARROWED_FILE));
+  const quarantine = checkoutQuarantine(cwd);
+  const tierInput = tierCheckInput(cwd, at(env.VERDICT_PROJECTS));
+  const staticLog = at(env.STATIC_LOG);
   const verdict = buildVerdict({
     commit: env.VERDICT_COMMIT ?? "",
     runId: env.VERDICT_RUN_ID ?? "",
@@ -472,29 +487,36 @@ async function main() {
     jobs: tiers.jobsFor(tier).jobs,
     outcome: env.CHECK_OUTCOME ?? "",
     staticOutcome: env.STATIC_OUTCOME,
-    staticLog: env.STATIC_LOG && existsSync(env.STATIC_LOG) ? readFileSync(env.STATIC_LOG, "utf8") : null,
+    staticLog: staticLog && existsSync(staticLog) ? readFileSync(staticLog, "utf8") : null,
     testOutcome: env.TEST_OUTCOME,
     shards: Number(env.VERDICT_SHARDS) || 0,
-    report: readReports(env.VERDICT_REPORT),
-    rerun: readReports(env.VERDICT_RERUN),
-    root: process.cwd(),
+    report: reports(env.VERDICT_REPORT),
+    rerun: reports(env.VERDICT_RERUN),
+    root: cwd,
     narrowed: narrowed ? { target: narrowed.target, files: narrowed.files ?? [] } : null,
-    forcedFlake: readJson(tiers.FORCED_FLAKE_FILE)?.check ?? null,
+    forcedFlake: readJson(at(tiers.FORCED_FLAKE_FILE))?.check ?? null,
     quarantine: quarantine.text,
-    quarantineRuns: readReports(env.VERDICT_QUARANTINE),
+    quarantineRuns: reports(env.VERDICT_QUARANTINE),
     ids: quarantine.ids,
     tierCheck: tierInput.check,
     tierCheckOff: tierInput.why,
   });
-  const out = env.VERDICT_OUT || "verdict.json";
+  const out = resolve(cwd, env.VERDICT_OUT || "verdict.json");
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(verdict, null, 2)}\n`);
-  if (tierInput.why) console.log(`tier check not run: ${tierInput.why}`);
+  /** @type {string[]} */ const lines = [];
+  if (tierInput.why) lines.push(`tier check not run: ${tierInput.why}`);
   for (const b of verdict.time.breaches)
-    console.log(`warning: tier ${b.measure} over its ceiling at ${b.seconds} s`);
-  if (verdict.infra.crash)
-    console.log(`static job crashed (${verdict.infra.crash}): infra, not the branch's`);
-  console.log(`verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${out}`);
+    lines.push(`warning: tier ${b.measure} over its ceiling at ${b.seconds} s`);
+  if (verdict.infra.crash) lines.push(`static job crashed (${verdict.infra.crash}): infra, not the branch's`);
+  lines.push(
+    `verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${env.VERDICT_OUT || "verdict.json"}`,
+  );
+  return { out, lines };
+}
+
+async function main() {
+  for (const line of (await writeVerdict()).lines) console.log(line);
 }
 
 if (isMain(import.meta.url)) await main();
