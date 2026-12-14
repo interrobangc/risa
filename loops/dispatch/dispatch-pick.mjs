@@ -799,9 +799,27 @@ export function pick(facts) {
     return kept && why !== reservedText(kept) ? `${why}; and ${reservedText(kept)}` : why;
   };
   /**
+   * Why `r` waits on its planner, or null: a plan/<topic> branch worktree blocks (a repo topic's,
+   * or one from before the draft flag); a detached checkout alone doesn't: only its live planner
+   * does. A planner still ending after its folder went (rm, tidy) blocks nothing, as before.
+   * firstBlock and reserving both read it (RISA-3859).
+   * @param {PickRow} r @returns {string | null}
+   */
+  const plannerBlock = (r) => {
+    const plan = planWorktrees.find((w) => w.topic === r.topic && !w.detached);
+    if (plan)
+      return planning(byTopic.get(r.topic)?.state)
+        ? "being planned"
+        : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
+    const checkout = planWorktrees.find((w) => w.topic === r.topic && w.detached);
+    return checkout && sessions.get(checkout.session)?.live
+      ? `its planner ${checkout.session} is live`
+      : null;
+  };
+  /**
    * The running topic whose hot files hold back `o`, when `o` would start but for them: planned,
-   * not held, no open question, no late answer, no unmet `After` (as firstBlock's head), not under
-   * the wave minimum. Such a row reserves its hot files against rows after it (RISA-2041); a row
+   * not held, no open question, no late answer, no unmet `After` (as firstBlock's head), no plan
+   * worktree or live planner, not under the wave minimum. Such a row reserves its hot files against rows after it (RISA-2041); a row
    * held for any other reason may never start, so it reserves nothing. A missing slot or the
    * fixes share doesn't stop it.
    * @param {PickRow} o
@@ -813,6 +831,7 @@ export function pick(facts) {
     !questionOf(o.topic) &&
     !lateOf(o.topic) &&
     !unmet(o).length &&
+    !plannerBlock(o) &&
     !short(o)
       ? hotHold(o, runningRows)
       : null;
@@ -842,18 +861,8 @@ export function pick(facts) {
       return `its card ${late.id} was answered late: "${/** @type {any} */ (late).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
-    // A plan/<topic> branch worktree blocks (a repo topic's, or one from before the draft flag);
-    // a detached checkout alone doesn't: only its live planner does. A planner still ending
-    // after its folder went (rm, tidy) blocks nothing, as before.
-    const plan = planWorktrees.find((w) => w.topic === r.topic && !w.detached);
-    const checkout = planWorktrees.find((w) => w.topic === r.topic && w.detached);
-    if (plan) {
-      const state = byTopic.get(r.topic)?.state;
-      return planning(state)
-        ? "being planned"
-        : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
-    }
-    if (checkout && sessions.get(checkout.session)?.live) return `its planner ${checkout.session} is live`;
+    const planner = plannerBlock(r);
+    if (planner) return planner;
     if (!slotFree)
       return `no free slot (${lanesHeld} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
     if (standing(r) && !urgent(r) && fixesHeld >= share)
