@@ -56,6 +56,45 @@ const items = (...rows) =>
 const file = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
 const lastFiles = () => git(main, "show", "--name-only", "--format=", "HEAD");
 
+describe("claim and the commits on main naming an item (RISA-1734)", () => {
+  let wt, named;
+  beforeAll(() => {
+    const repo = join(root, "claim-repo");
+    wt = join(root, "claim-prd");
+    git(root, "init", "-q", "-b", "dev", repo);
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "config", "commit.gpgsign", "false");
+    mkdirSync(join(repo, "plans"));
+    const rows = items(["B-1", "bug", "Fixed one", "triaged"], ["B-2", "bug", "Open one", "triaged"]);
+    writeFileSync(join(repo, "plans/backlog.md"), `# Backlog\n\n## Items\n${rows}`);
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "fix(x): the fault is gone (B-1)");
+    named = git(repo, "rev-parse", "--short", "HEAD");
+    git(repo, "branch", "main", "HEAD");
+    git(repo, "worktree", "add", "-q", "-b", "prd/c", wt);
+  });
+  const warning = (id) => new RegExp(`^${id}: main already has ${named} .*still reproduces`, "m");
+
+  it("warns for a claimed item a main commit names, and still claims it; an unnamed one only claims", () => {
+    const out = cli(wt, "claim", "B-1");
+    expect(out).toMatch(warning("B-1"));
+    expect(out).toMatch(/^B-1 claimed by prd\/c$/m);
+    expect(cli(wt, "show", "B-1")).toContain("status: in-progress");
+    expect(cli(wt, "claim", "B-2")).toBe("B-2 claimed by prd/c");
+  });
+
+  it("claims two together and warns for the named one only", () => {
+    cli(wt, "release", "B-1", "B-2");
+    const out = cli(wt, "claim", "B-1", "B-2");
+    expect(out).toMatch(warning("B-1"));
+    expect(out).not.toMatch(/^B-2: main already has/m);
+    expect(out).toMatch(/^B-1 claimed by prd\/c$/m);
+    expect(out).toMatch(/^B-2 claimed by prd\/c$/m);
+  });
+});
+
 describe("backlog CLI", () => {
   it("adds from a prd worktree straight onto dev in the main checkout, committing only backlog.md", () => {
     writeFileSync(join(main, "other.txt"), "staged work\n");
