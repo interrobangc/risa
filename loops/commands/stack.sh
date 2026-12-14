@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Add, remove or read a worktree's dev stack, through the project's stack hooks
-# (the config's hooks.stackUp, stackDown, stackStatus, stackReady).
-# (prd stack up|down|status|ready [name])
+# (the config's hooks.stackUp, stackDown, stackStatus, stackReady, stackReset).
+# (prd stack up|down|status|ready [name] | reset)
 #
 #   stack.sh up [name]       lease a slot and bring the stack up (the hook writes
 #                            its env files, starts it, migrates and seeds); on a
@@ -12,6 +12,11 @@
 #                            read, risa watch --handoff, runs it; RISA-3108)
 #   stack.sh status [name]   the stack's facts, key=value lines (none: no stack)
 #   stack.sh ready [name]    the same, exit 0 only when the stack runs
+#   stack.sh reset           wipe the stack's data, then migrate, seed and start
+#                            it again (the stackReset hook): only the worktree
+#                            you're in, never a named one or the main checkout's,
+#                            and only when it has a stack, its slot lease is its
+#                            own and its host is local; else it runs nothing
 #
 # With no stack hooks there is no stack: down releases any slot lease and says
 # so, and status and ready say so on stderr; each exits 0.
@@ -23,7 +28,7 @@
 # --help (or -h) anywhere in the arguments prints this and exits 0, before any
 # lease, hook, docker, migrate or seed (RISA-1357).
 set -euo pipefail
-stack_usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+stack_usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; }
 for arg in "$@"; do
   case $arg in -h | --help) stack_usage; exit 0 ;; esac
 done
@@ -35,6 +40,11 @@ if_up="" args=()
 for arg in "$@"; do
   if [[ $arg == --if-up ]]; then if_up=1; else args+=("$arg"); fi
 done
+# reset takes no name: only the calling worktree's own stack (RISA-1385).
+if [[ $cmd == reset ]]; then
+  ((${#args[@]} == 0)) || die "stack reset: it takes no name; run it inside the worktree whose stack it resets"
+  [[ -n $(here_name) ]] || die "stack reset: run it inside a .loops worktree; the main checkout's stack is never reset"
+fi
 name=${args[0]:-$(here_name)}
 [[ -n $name ]] || die "stack $cmd: give a worktree name, or run it inside a .loops worktree"
 dir=$loops/$name
@@ -81,6 +91,22 @@ case $cmd in
     proj=$(fact project "$facts")
     [[ -n $proj ]] || { [[ -n $if_up ]] || echo "$name has no stack"; exit 0; }
     echo "Stack down for $name: $proj removed, slot released ($prd stack up $name brings it back)"
+    ;;
+  reset)
+    # Every check before any hook that changes anything: a refusal runs nothing.
+    facts=$(stack_hook stackStatus "$dir" 2>/dev/null || true)
+    proj=$(fact project "$facts")
+    [[ -n $proj ]] || die "stack reset: $name has no stack"
+    leased_by "$name" || die "stack reset: $name holds no slot lease, so the stack isn't its own"
+    host=$(fact host "$facts")
+    case ${host:-localhost} in
+      localhost | 127.0.0.1 | ::1) ;;
+      *) die "stack reset: $name's stack is on $host, not this machine" ;;
+    esac
+    # No reset hook: down and up would delete its data silently, so neither runs.
+    has_hook stackReset || die "stack reset: no stackReset hook in the config"
+    stack_hook stackReset "$dir" --base "$(parent_of "$branch")" >/dev/null || die "stack reset failed for $name"
+    echo "Stack reset for $name ($proj)"
     ;;
   status | ready)
     hook=stackStatus
