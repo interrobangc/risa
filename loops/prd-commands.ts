@@ -30,6 +30,7 @@ export const ROUTE_FILES = [
   // the session-start commands' modules (ddd-command-router-1-3-3)
   "loops/sessions/start-arms.ts",
   "loops/sessions/hotfix-arm.ts",
+  "loops/sessions/prototype.ts",
 ];
 /**
  * The help-text module (ddd-command-router-1-2): the usage text, word for word, as one

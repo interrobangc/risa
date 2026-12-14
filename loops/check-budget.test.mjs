@@ -4,7 +4,14 @@ import { spawnSync } from "node:child_process";
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { budgetBasis, checkBudget, describeBudget, expectedSeconds, hardLimit } from "./check-budget.ts";
+import {
+  budgetBasis,
+  checkBudget,
+  describeBudget,
+  expectedSeconds,
+  filesThatFit,
+  hardLimit,
+} from "./check-budget.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -197,6 +204,21 @@ describe("checkBudget with the test files the check will run (RISA-1462)", () =>
     expect(budgetBasis(b)).toBe("budget 620 s from history; 310 files to run");
     expect(budgetBasis(checkBudget([], query))).toBe("budget 1200 s from hard limit");
     expect(describeBudget(checkBudget(ten, query), at)).not.toMatch(/files to run|a test file/);
+  });
+});
+
+describe("filesThatFit (RISA-3535)", () => {
+  const ten = runs([90, 100, 100, 110, 120], { filesRun: 10 }); // 10 s a file, at load 10
+
+  it("is the hard limit over the samples' seconds a file, scaled for the load", () => {
+    expect(filesThatFit(ten, query)).toMatchObject({ files: 120, scale: 1 });
+    expect(filesThatFit(ten, { ...query, load: 25 })).toMatchObject({ files: 48, scale: 2.5 });
+  });
+
+  it("says nothing with too few samples that logged their files, or an unread load", () => {
+    expect(filesThatFit([...ten.slice(1), ...runs([100, 100])], query)).toBeNull();
+    expect(filesThatFit(ten, { ...query, load: null })).toBeNull();
+    expect(filesThatFit(ten, { ...query, load: 0 })).toBeNull();
   });
 });
 
