@@ -4,14 +4,15 @@
 // case's root holds a link, `compile-cache`, to one folder the whole file shares: a module at
 // the same place in every copy is compiled once. An entry also carries the source's hash, so a
 // case that rewrites a script never runs another's code.
-import { symlinkSync } from "node:fs";
+import { existsSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll } from "vitest";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /**
  * Call once at the top of a test file; the returned function links a case's ROOT to the
- * file's cache and gives the env its node starts need.
+ * file's cache and gives the env its node starts need. A ROOT linked already (a fixture
+ * calls this for its cases, and so may the file) keeps its link.
  */
 export function useCompileCache(): (root: string) => {
   NODE_COMPILE_CACHE: string;
@@ -21,7 +22,7 @@ export function useCompileCache(): (root: string) => {
   afterAll(() => removeTemp(shared));
   return (root) => {
     const link = join(root, "compile-cache");
-    symlinkSync(shared, link);
+    if (!existsSync(link)) symlinkSync(shared, link);
     return { NODE_COMPILE_CACHE: link, NODE_COMPILE_CACHE_PORTABLE: "1" };
   };
 }

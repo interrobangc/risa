@@ -29,7 +29,8 @@
 //   VERDICT_PROJECTS the file-to-tier map (`vitest list --filesOnly --json`'s output,
 //                    shard 1's tier-map artifact): with the checkout's durations table
 //                    (ci/test-times.json) setting tiers, a passing run whose tier total
-//                    (the reports' per-file seconds) is over its ceiling stays green,
+//                    (the reports' per-file seconds, at the table's speed) is over its
+//                    ceiling stays green,
 //                    each such tier a warning in time.breaches (test-times.mjs's
 //                    tierBreaches; RISA-2888); no map or no table: the check doesn't
 //                    run, and the writer says so
@@ -49,7 +50,7 @@ import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
 import { VERDICT_VERSION } from "./ci-runs.mjs";
-import { TABLE_FILE, tierBreaches, tierMap } from "./test-times.mjs";
+import { TABLE_FILE, speedText, tierBreaches, tierMap } from "./test-times.mjs";
 
 /** Failed tests named before the rest are left to the run's log. */
 export const MAX_TESTS = 50;
@@ -249,7 +250,8 @@ export function fileSeconds(report, root) {
 /**
  * The verdict's time breaches: one per tier of the durations table whose total in
  * REPORT is over its ceiling (tierBreaches), each a warning, never armed (it reports,
- * never refuses: RISA-2888), its detail the files that grew most against the table.
+ * never refuses: RISA-2888), its seconds at the table's speed and its detail the run's
+ * speed, when it can be read, and the files that grew most against the table.
  * @param {any} report
  * @param {{ table: import("./test-times.mjs").Table, map: Record<string, string> }} check
  * @param {string} root
@@ -262,7 +264,7 @@ function timeBreaches(report, check, root) {
     verdict: "warn",
     armed: false,
     detail: [
-      `over the tier's ${b.ceiling} s ceiling; ${b.grew.length ? "grew most against the table:" : "no file grew against the table"}`,
+      `over the tier's ${b.ceiling} s ceiling${b.speed === undefined ? "" : ` ${speedText(b.speed)}`}; ${b.grew.length ? "grew most against the table:" : "no file grew against the table"}`,
       ...b.grew.map((g) => `+${g.by} s  ${g.seconds} s  ${g.file}`),
     ],
   }));

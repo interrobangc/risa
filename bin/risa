@@ -44,7 +44,15 @@ fi
 # first run, about half a TypeScript module's start. A folder the caller set is kept, and
 # NODE_DISABLE_COMPILE_CACHE=1 turns it off; Node keys it by version and file content.
 # The default is the user's own: under TMPDIR when set, else the user's cache folder,
-# never a /tmp folder other users share.
+# never a /tmp folder other users share. Another session's default (RISA-3915), exactly
+# <session temp root>/<name>/node-compile-cache (sessions/session.sh) with TMPDIR not in that
+# session's folder, came with an inherited environment, not from the caller: dropped.
+cache_of=${NODE_COMPILE_CACHE:-}
+cache_of=${cache_of%/node-compile-cache}
+cache_root=${RISA_TMP_ROOT:-${HOME:-}/.risa/tmp}
+if [[ $cache_of != "${NODE_COMPILE_CACHE:-}" && ${cache_of%/*} == "$cache_root" && ${TMPDIR:-}/ != "$cache_of"/* ]]; then
+  unset NODE_COMPILE_CACHE
+fi
 if [[ -z ${NODE_COMPILE_CACHE:-} ]]; then
   if [[ -n ${TMPDIR:-} ]]; then
     export NODE_COMPILE_CACHE=$TMPDIR/node-compile-cache
