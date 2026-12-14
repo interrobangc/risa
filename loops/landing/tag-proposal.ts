@@ -694,6 +694,28 @@ export function answerStep(
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
     if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
       const answered = ask.answeredAt ?? null;
+      // A ship already under way for this yes (the backlog session's or the coordinator's task,
+      // or a run holding the lock) gets no second task: the kept ship clears on the tag and
+      // re-routes after REFILE_MS if that ship dies untagged (RISA-2089).
+      const ships = env.RISA_SHIPS_DIR || join(env.RISA_MAIN || p.main, ".loops", ".ships");
+      const held = shipHeld(ships);
+      if (inHand(version) || (held && held.version.replace(/^v/, "") === version.replace(/^v/, ""))) {
+        keep({
+          ship: {
+            version,
+            proposal: id,
+            ids,
+            answered,
+            via: "request",
+            brief: shipBriefFile(p.state, version),
+            request: null,
+            at: new Date(now).toISOString(),
+            refiles: 0,
+          },
+        });
+        out(`tag v${version}: the user said yes; the ship is already in hand, so none is routed`);
+        return;
+      }
       const first = route(version, id, ids, answered, 0);
       if (!first) return;
       keep({
