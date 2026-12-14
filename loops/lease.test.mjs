@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { CHECK_VARS } from "./test-support/test-env.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
@@ -35,12 +36,15 @@ const POLL_MS = 200;
 const POLLS = 3 * POLL_MS;
 
 let root, env;
+const compileCache = useCompileCache();
 const children = [];
 
 beforeAll(() => {
   root = realpathSync(tempDir("lease-test-"));
   env = {
     ...process.env,
+    // The file's own cache, not the session's: node stalls at exit writing to a huge one (RISA-3883).
+    ...compileCache(root),
     [ROOT_VAR]: join(root, "leases"),
     RISA_LEASE_POLL: String(POLL_MS / 1000),
     RISA_CHECK_LOG: join(root, "check-times.log"),
