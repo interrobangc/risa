@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { groupLive, readRecord, readRecords, runnerAlive, writeRecord } from "./job.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
+import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.ts";
 import { readRunLog } from "../asks/report.ts";
 import { foldLabel } from "../asks/signal.ts";
 import { processOf } from "../sessions/sessions.ts";

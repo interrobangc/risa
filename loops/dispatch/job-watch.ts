@@ -1,11 +1,11 @@
 // Waits (RISA-1708): a job that checks a condition until it is met, then tells a role.
 // A wait is a job record (job.mjs) with a `watch` field; its command is this module's
 // `poll`, its follow-up this module's `tell`, and it is re-armed by the job tick
-// (job-tick.mjs) whenever its runner is found gone. All pure but `poll`'s loop, the
+// (job-tick.ts) whenever its runner is found gone. All pure but `poll`'s loop, the
 // condition readers and `tell`'s write.
 //
 // The pure rules (declare, the role table, live, sameWatch, untold, told, the message
-// text) are job-watch-rules.mjs's, re-exported here.
+// text) are job-watch-rules.ts's, re-exported here.
 //
 //   job-watch.ts poll [--since <sha>] [--cwd <dir>] --for <condition> [-- <command…>]
 //       checks the condition every POLL_MS (60 s) until met, each check limited to
@@ -59,7 +59,7 @@ import {
   untold,
   waitMessage,
   declare,
-} from "./job-watch-rules.mjs";
+} from "./job-watch-rules.ts";
 import { deliverLocal } from "../asks/message.ts";
 import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../asks/messages.ts";
 import { headOf } from "../shared/is-main.mjs";

@@ -697,7 +697,7 @@ export function pickupStep(
 }
 
 /**
- * The drain's actions (drainStep), then the job tick (job-tick.mjs: a job's re-arm or
+ * The drain's actions (drainStep), then the job tick (job-tick.ts: a job's re-arm or
  * report); a failure is one line each. Whether the drain acted.
  */
 export function drainJobsStep(

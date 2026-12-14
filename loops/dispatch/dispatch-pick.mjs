@@ -274,7 +274,7 @@ export function hotHold(row, running) {
 /**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
- * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
+ * live watch records only (job-watch-rules.ts live); the first wait naming an id wins.
  * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
  * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
  * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that

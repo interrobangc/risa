@@ -1,11 +1,11 @@
 // The pure rules of a wait (RISA-1708), apart from job-watch.ts so the job modules
-// (job.mjs, job-tick.mjs) can import them and still run alone: this module imports only
+// (job.mjs, job-tick.ts) can import them and still run alone: this module imports only
 // those two and shared/ts-hook-args.ts (job-agent.test.mjs). job-watch.ts re-exports it.
 // It reads `declare`'s arguments, the role table, the live, twin and untold rules and
 // the result line; see job-watch.ts for the record's fields and the message text.
 import { fileURLToPath } from "node:url";
 import { JobRefusal, jobState, runnerAlive, settledOf } from "./job.mjs";
-import { parseAt } from "./job-tick.mjs";
+import { parseAt } from "./job-tick.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it, after ts-hook.mjs under node_modules. */
@@ -24,17 +24,20 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const USAGE =
   'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [-- <command…>]';
 
-/** A command's words as one readable line (a word with a space or quote JSON-quoted). @param {string[]} words */
-const shownCmd = (words) => words.map((w) => (w && !/[\s"'\\]/.test(w) ? w : JSON.stringify(w))).join(" ");
+/** A command's words as one readable line (a word with a space or quote JSON-quoted). */
+const shownCmd = (words: string[]) =>
+  words.map((w) => (w && !/[\s"'\\]/.test(w) ? w : JSON.stringify(w))).join(" ");
 
 /**
  * A condition: `{ kind, value, cmd, text }`, TEXT its fixed form (a `time:` fixed to an
  * ISO time, so a second parse leaves it unchanged; `cmd` with its command shown). CMD is
  * the command after `--`, which only `cmd` takes. Throws a one-line JobRefusal.
- * @param {string} text @param {string[]} [cmd] @param {Date} [now]
- * @returns {{ kind: string, value: string, cmd: string[], text: string }}
  */
-export function parseCondition(text, cmd = [], now = new Date()) {
+export function parseCondition(
+  text: string,
+  cmd: string[] = [],
+  now = new Date(),
+): { kind: string; value: string; cmd: string[]; text: string } {
   const t = String(text ?? "").trim();
   const kind = t === "cmd" ? "cmd" : t.includes(":") ? t.slice(0, t.indexOf(":")) : t;
   const value = t.slice(kind.length + 1);
@@ -67,9 +70,8 @@ export function parseCondition(text, cmd = [], now = new Date()) {
 /**
  * The session a role tells: `backlog` (its mailbox is the project's), `prd-<topic>`,
  * `plan-<topic>`. Throws a one-line JobRefusal on any other.
- * @param {string} role
  */
-export function sessionOf(role) {
+export function sessionOf(role: string) {
   const r = String(role ?? "").trim();
   if (r === "backlog") return "backlog";
   const m = /^(orchestrator|planner):(.+)$/.exec(r);
@@ -79,8 +81,8 @@ export function sessionOf(role) {
   );
 }
 
-/** A string quoted for bash. @param {string} s */
-const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** A string quoted for bash. */
+const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /**
  * `job watch`'s arguments read: the poll's command line (the fixed condition on it), its
@@ -90,14 +92,26 @@ const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
  * HEAD, the declarer's commit, is `since`. CHECKOUT, the declaring checkout's top, is kept
  * as `watch.checkout`, and a `cmd` poll runs its command there (`--cwd`, RISA-2418), while
  * the record's `cwd` stays MAIN (the tell finds the mailbox through it). Throws a one-line JobRefusal.
- * @param {string[]} args
- * @param {{ main: string, checkout?: string | null, branch?: string | null, head?: string | null, now?: Date, node?: string }} ctx
  */
 export function declare(
-  args,
-  { main, checkout = null, branch = null, head = null, now = new Date(), node = process.execPath },
+  args: string[],
+  {
+    main,
+    checkout = null,
+    branch = null,
+    head = null,
+    now = new Date(),
+    node = process.execPath,
+  }: {
+    main: string;
+    checkout?: string | null;
+    branch?: string | null;
+    head?: string | null;
+    now?: Date;
+    node?: string;
+  },
 ) {
-  /** @type {Record<string, string>} */ const opts = {};
+  const opts: Record<string, string> = {};
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
     const name = args[i].replace(/^--/, "");
@@ -137,18 +151,20 @@ export function declare(
  * Whether a record is a live wait: a watch record reading `running`, or `lost` (its
  * runner is gone and the tick is about to re-arm it), with no `watch.stopAsked`. STATE
  * is the record's read state (job.mjs jobState). The one rule for which waits are live.
- * @param {any} record @param {string} state
  */
-export const live = (record, state) =>
+export const live = (record: any, state: string) =>
   Boolean(record?.watch) && !record.watch.stopAsked && (state === "running" || state === "lost");
 
 /**
  * Whether RECORD is a twin of DECLARED (declare's output): a live wait with the same
  * condition, role and note, declared in the same checkout (`watch.checkout`, absent equal to
  * absent): a twin from another worktree is its own wait (RISA-2418).
- * @param {any} record @param {string} state @param {{ watch: { condition: string, tell: string, note?: string, checkout?: string } }} declared
  */
-export const sameWatch = (record, state, declared) =>
+export const sameWatch = (
+  record: any,
+  state: string,
+  declared: { watch: { condition: string; tell: string; note?: string; checkout?: string } },
+) =>
   live(record, state) &&
   record.watch.condition === declared.watch.condition &&
   record.watch.tell === declared.watch.tell &&
@@ -159,9 +175,8 @@ export const sameWatch = (record, state, declared) =>
  * The ended waits nobody was told of: `done` or `failed` watch records with no
  * `watch.toldAt`, `stopAsked` or `tellGaveUp`, whose follow-up has settled or whose
  * runner is gone (ALIVE: the runner's liveness), so a tell still running is left alone.
- * @param {any[]} records @param {(record: any) => boolean} alive
  */
-export const untold = (records, alive) =>
+export const untold = (records: any[], alive: (record: any) => boolean) =>
   records.filter(
     (r) =>
       r?.watch &&
@@ -172,8 +187,8 @@ export const untold = (records, alive) =>
       (settledOf(r) || !alive(r)),
   );
 
-/** A role's session, or null when it names none. @param {string} role */
-const sessionOrNull = (role) => {
+/** A role's session, or null when it names none. */
+const sessionOrNull = (role: string) => {
   try {
     return sessionOf(role);
   } catch {
@@ -183,13 +198,15 @@ const sessionOrNull = (role) => {
 
 /**
  * The live waits whose role resolves to SESSION. STATEOF reads a record's state.
- * @param {any[]} records @param {string} session @param {(record: any) => string} [stateOf]
  */
-export const told = (records, session, stateOf = (r) => jobState(r, runnerAlive(r))) =>
-  records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && live(r, stateOf(r)));
+export const told = (
+  records: any[],
+  session: string,
+  stateOf: (record: any) => string = (r) => jobState(r, runnerAlive(r)),
+) => records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && live(r, stateOf(r)));
 
-/** The result a poll printed in its log, or null. @param {string} log */
-export function resultOf(log) {
+/** The result a poll printed in its log, or null. */
+export function resultOf(log: string) {
   const lines = String(log ?? "").split("\n");
   for (let k = lines.length - 1; k >= 0; k--)
     if (lines[k].startsWith(RESULT_PREFIX)) return lines[k].slice(RESULT_PREFIX.length).trim();
@@ -202,9 +219,8 @@ const STORE_ID = /^wait:([A-Za-z0-9][A-Za-z0-9._-]*):([0-9a-f]+)$/;
  * Whether MESSAGE is a local wait's: marked `via: "wait"`, its storeId `wait:<id>:<key>`
  * naming a watch record READRECORD finds with that `watch.tellKey`. Another project's
  * message can't know a local key.
- * @param {any} message @param {(id: string) => any} readRecordOf
  */
-export function waitMessage(message, readRecordOf) {
+export function waitMessage(message: any, readRecordOf: (id: string) => any) {
   if (message?.via !== "wait") return false;
   const m = STORE_ID.exec(String(message.storeId ?? ""));
   if (!m) return false;
