@@ -5,7 +5,7 @@
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
 import { LookAlikeStop } from "./inbox-edit.mjs";
-import { toolCmd } from "../loops/config/config.mjs";
+import { toolCmd } from "../loops/config/config.ts";
 import { UsageError } from "./backlog-context.ts";
 import { onHubNow, read, ids } from "./backlog-store-io.ts";
 import { containment, hotfixNamed, looksLikeNote, refreshStatuses, similarPool } from "./backlog-shared.ts";

@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLAUDE } from "../config/host.mjs";
-import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.mjs";
+import { CLAUDE } from "../config/host.ts";
+import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
 import { agentFor, oneShot } from "../sessions/agent-cli.ts";
 import { SkepticError } from "./skeptics.mjs";
 

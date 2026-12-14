@@ -3,7 +3,7 @@
 // (backlog-context.ts) first.
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
-import { toolCmd } from "../loops/config/config.mjs";
+import { toolCmd } from "../loops/config/config.ts";
 import { archiveNow, backlogNow, checkFrozen, driftNow, read, readArchive } from "./backlog-store-io.ts";
 import {
   archivedRows,

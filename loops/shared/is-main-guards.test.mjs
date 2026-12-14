@@ -1,7 +1,7 @@
 // Every entry point's main guard goes through isMain (RISA-1093): a guard that
 // compares process.argv[1] with pathToFileURL(…) or fileURLToPath(import.meta.url)
 // directly misses a script run through a symlink (is-main.mjs says why). Files
-// that compare realpaths themselves (config.mjs and the like) are left alone.
+// that compare realpaths themselves (config.ts and the like) are left alone.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

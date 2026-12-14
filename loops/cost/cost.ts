@@ -49,7 +49,7 @@
 // plan-<topic> a topic of its own (isTopic). The projects folders are every Claude
 // account's on the machine (claudeProjectDirs, RISA-1891): RISA_CLAUDE_PROJECTS alone when
 // set, else the machine config's accounts', its repos' claudeConfigDir's and the current
-// one's (host.mjs's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
+// one's (host.ts's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
 // (cost/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
@@ -76,7 +76,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../../backlog/format.mjs";
-import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.mjs";
+import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
 import {
   costPerItem,
   formatItems,
@@ -89,11 +89,11 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.mjs";
 import { laneHours } from "./lane-hours.ts";
-import { claudeProjects, projectFolder } from "../config/host.mjs";
+import { claudeProjects, projectFolder } from "../config/host.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.mjs";
+import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

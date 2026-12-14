@@ -106,7 +106,7 @@
 // judged by this machine's session records: rankAsks (so relayPlan) and fallbackPushes treat
 // its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
 // so two dispatchers on one queue never push it twice. Everything else covers it alike.
-import { loadConfig, toolCmd } from "../config/config.mjs";
+import { loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "../sessions/coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -649,7 +649,7 @@ export function supersededLanding(ask, asks) {
   );
 }
 
-/** A report the tidy command files (commands/tidy-cli.mjs main: topic and session `tidy`), not the cleanup agent's (no session `tidy`). Pure. */
+/** A report the tidy command files (commands/tidy-cli.ts main: topic and session `tidy`), not the cleanup agent's (no session `tidy`). Pure. */
 export const isTidyReport = (ask) => ask.kind === "report" && ask.topic === "tidy" && ask.session === "tidy";
 
 /**

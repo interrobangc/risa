@@ -13,10 +13,10 @@
 //
 // Effects come from DEPS (loops/dispatch/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
-// ({ running, why }), `tabs()` (host.mjs tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
+// ({ running, why }), `tabs()` (host.ts tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tabsHost } from "../config/host.mjs";
+import { tabsHost } from "../config/host.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import {
@@ -29,7 +29,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
-import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
+import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/run-log.mjs";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";

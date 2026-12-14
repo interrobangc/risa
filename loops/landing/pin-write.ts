@@ -11,7 +11,7 @@
 //   risa pin <version>   prints `pin=v<x> risaVersion` and, with a package, `pin=<name> <sha>`;
 //                        exit 0, or 2 on a refusal (its reason on stderr)
 //
-// After a write, a project using the types link (types-link.mjs usesLink) has it relinked
+// After a write, a project using the types link (types-link.ts usesLink) has it relinked
 // to the new pin (RISA-2901): `pin=types <line>`, or a `warning=` line when it can't be
 // (the release not installed, no console types); the pin has moved either way.
 //
@@ -20,8 +20,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configIn, isVersion } from "../config/config.mjs";
-import { link, usesLink } from "../config/types-link.mjs";
+import { checkoutRoot, configIn, isVersion } from "../config/config.ts";
+import { link, usesLink } from "../config/types-link.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { gitLine } from "./install.mjs";
 

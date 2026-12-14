@@ -10,7 +10,7 @@ import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop } from "./inbox-edit.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
 import { pushInboxEdit } from "./origin.mjs";
-import { toolCmd } from "../loops/config/config.mjs";
+import { toolCmd } from "../loops/config/config.ts";
 import { GIT_TIMEOUT_MS, readText } from "./backlog-context.ts";
 import { read, showAt, withLock } from "./backlog-store-io.ts";
 import { similarPool } from "./backlog-shared.ts";

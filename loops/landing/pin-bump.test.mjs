@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { newestSafe, pinBumpBrief, pinBumpDue, pinName } from "./pin-bump.ts";
+import { createMessage, listMessages, ownMailbox } from "../asks/messages.mjs";
 import {
   T0,
   env,
@@ -288,6 +289,34 @@ console.log("opened");
     git("reset", "-q", "--hard", "dev");
     await tickWith(releases, marks);
     expect(hotfixes()).toEqual([opening("0.3.0")]);
+  }, 60_000);
+
+  it("answers pending release notices with one pin bump to the newest, setting every notice aside", async () => {
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.20.10" }, null, 2)}\n`);
+    const box = ownMailbox(main, env);
+    const post = (/** @type {string} */ text, session = "ship") =>
+      createMessage(box, { from: { project: "risa", machine: "mac-a", session }, to: "fixture", text });
+    const notice = (/** @type {string} */ v) =>
+      post(`risa v${v} carries RISA-7 (a fix), which you wait on or reported`);
+    // After an outage, three notices wait, oldest first, beside a peer's message.
+    for (const v of ["0.21.0", "0.21.1", "0.22.0"]) notice(v);
+    const peer = post("risa v0.22.0 carries news, which you wait on or reported", "backlog");
+    const marks = hub();
+    const releases = () => ["0.20.10", "0.21.0", "0.21.1", "0.22.0"].map((v) => rel(v));
+    await tickWith(releases, marks);
+    expect(hotfixes()).toEqual([
+      ["hotfix", pinName("0.22.0"), "--by", "coordinator", "--open", pinBumpBrief("0.22.0", "0.20.10")],
+    ]);
+    expect(existsSync(join(loops, ".requests"))).toBe(false);
+    expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
+
+    // One notice for a release at or below the pin opens nothing, and is set aside too.
+    writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.22.0" }, null, 2)}\n`);
+    notice("0.21.1");
+    await tickWith(releases, marks);
+    expect(hotfixes()).toHaveLength(1);
+    expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
   }, 60_000);
 
   it("opens nothing for a pin at the newest release", async () => {

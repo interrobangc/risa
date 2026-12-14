@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { displayName } from "./session-names.mjs";
 import {
@@ -45,7 +45,7 @@ import {
 } from "./sessions.mjs";
 import "../test-support/config-fixture.mjs";
 
-/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
@@ -488,9 +488,9 @@ beforeAll(() => {
       "asks/message-pickup.mjs",
       "sessions/session-names.mjs",
       "sessions/captain.mjs",
-      "config/host.mjs",
-      "config/machine.mjs",
-      "config/config.mjs",
+      "config/host.ts",
+      "config/machine.ts",
+      "config/config.ts",
       "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),
     extra: [

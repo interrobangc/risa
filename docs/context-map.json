@@ -112,7 +112,12 @@
     {
       "name": "shared",
       "purpose": "Small helpers every context uses: lib.sh and the main guard.",
-      "modules": ["loops/shared/is-main.mjs", "loops/shared/lib.sh", "loops/shared/run-group.ts"]
+      "modules": [
+        "loops/shared/is-main.mjs",
+        "loops/shared/lib.sh",
+        "loops/shared/run-group.ts",
+        "loops/shared/ts-hook-args.ts"
+      ]
     },
     {
       "name": "store",

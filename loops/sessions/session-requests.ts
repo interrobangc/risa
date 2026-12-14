@@ -37,11 +37,11 @@
 // (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session:
 // recorded, rotating within the grace, opened by hand (a claude process under a
 // backlog Remote Control name), or just opened and not up yet. With the repo's
-// work switch off (machine.mjs, the dispatcher's facts.work) a pending request
+// work switch off (machine.ts, the dispatcher's facts.work) a pending request
 // is refused, saying so, and nothing opens. A pause doesn't hold one: a request
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import {
   copyFileSync,
   linkSync,
@@ -63,7 +63,7 @@ import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.mjs";
-import { CLAUDE } from "../config/host.mjs";
+import { CLAUDE } from "../config/host.ts";
 import {
   ancestorClaude,
   claudeName,
@@ -353,7 +353,7 @@ export function fileRequest(
  */
 async function configPlanReader(): Promise<PlanReader> {
   try {
-    const { loadConfig } = await import("../config/config.mjs");
+    const { loadConfig } = await import("../config/config.ts");
     const { planText } = await import("../../backlog/plan-home.mjs");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();

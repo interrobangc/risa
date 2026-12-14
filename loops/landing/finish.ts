@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The finish of a landed topic whose orchestrator stopped short (RISA-811): its
 // sessions ended, its worktree and slot removed, its row done, with one report.
-// Pure decision, thin CLI (the dispatch/resume-decision.ts and commands/tidy.mjs pattern).
+// Pure decision, thin CLI (the dispatch/resume-decision.ts and commands/tidy.ts pattern).
 //
 //   - finishDecision(facts): what to do with one topic:
 //       running  not landed, a standing topic (it never finishes), or landed with
@@ -66,7 +66,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
+import { branchKinds, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
 import {

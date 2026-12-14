@@ -1,5 +1,5 @@
 // Moving a project's PRDs, plans and histories off its trunk into its planning store
-// (config.mjs's planningStore): the second half of `backlog to-store`, on the backlog
+// (config.ts's planningStore): the second half of `backlog to-store`, on the backlog
 // move's model (backlog/backlog-move.mjs).
 //
 //   1. refuse (checkPlans) without an `inbox` group, when gh doesn't say the store repo

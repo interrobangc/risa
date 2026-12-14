@@ -27,7 +27,7 @@ import {
 } from "./check-plan.ts";
 import { hotTopics } from "./asks/card-gate.mjs";
 import { commandFiles, commandRoutes } from "./prd-commands.ts";
-import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
+import { CONFIG_NAME, loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
 import { tempDir, removeTemp, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";

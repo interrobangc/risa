@@ -7,8 +7,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { configIn, inboxStore, loadConfig } from "../loops/config/config.mjs";
-import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
+import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
 import { withLock } from "./lock.mjs";
 import {
   BACKOFF_MS,

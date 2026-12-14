@@ -1,7 +1,7 @@
 // The backlog's home: the only code that knows where a project's backlog and archive
 // live. Without `inbox.planning` they are the main checkout's files (paths.backlog,
 // paths.archive); with it they are the inbox store's `<store>/backlog.md` and
-// `<store>/backlog-archive.md` (config.mjs's planningStore), read and written through
+// `<store>/backlog-archive.md` (config.ts's planningStore), read and written through
 // the store module (inbox-store.mjs), which alone runs git there. Every reader outside
 // backlog.mjs asks it.
 //
@@ -15,10 +15,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.mjs";
+import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.ts";
 import { hubCall } from "../loops/store/hub.ts";
 import { hubEnv } from "../loops/store/live-backend.ts";
-import { HUB_VAR } from "../loops/config/machine.mjs";
+import { HUB_VAR } from "../loops/config/machine.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.mjs";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
 

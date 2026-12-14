@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TierDataError } from "../ci/tier-data.mjs";
 import { CheckPlanRulesError, planToolingLint } from "./check-plan.ts";
-import { branchKinds, loadConfigOrExit } from "./config/config.mjs";
+import { branchKinds, loadConfigOrExit } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 const semver = (v: string): number[] | undefined =>

@@ -119,6 +119,16 @@
 # take's tries for it end at its own limit (RISA-3893). No running load run is stopped, and the load-free and
 # short slots go to load runs as to any take.
 #
+# Standing in for a load run (RISA-3923): one load run still leaves every check
+# the other shared slot (two slice checks once waited 14 minutes each behind one
+# that way, the load under the gate they would have met). So a check that is no
+# load run may also take a load-free slot while the 1-minute load is at most the
+# light load gate's limit (lease_light_x100_to), for as many of them as live load
+# runs hold shared slots, each check in a load-free slot counting as one
+# (lease_stand_ins_to). Such takes count and claim one at a time (<dir>/.stand-in,
+# lease_stand_in_may), so two can't both stand in for one load run; the taker says
+# so in its line. Past that count, and for load runs, the half-the-cores rule stays.
+#
 # Short checks' own slot (RISA-1561): a take whose expected time is under
 # RISA_LEASE_SHORT (default 180 s) may also take one of RISA_<KIND>_SHORT_SLOTS
 # more slots (check: default 1; else 0), numbered after the shared and
@@ -404,11 +414,45 @@ lease_load_x100_to() {
   [[ -n ${RISA_LEASE_LOAD:-} || -z ${RISA_LEASE_ROOT:-} ]] || return 0
   lease_loads
   for _lv in "$lease_l1" "$lease_l5"; do
-    [[ $_lv =~ ^([0-9]+)([.,]([0-9]*))?$ ]] || return 0
-    _lv=${BASH_REMATCH[3]}00
-    _lout+=" $((10#${BASH_REMATCH[1]} * 100 + 10#${_lv:0:2}))"
+    lease_x100_to _lv "$_lv"
+    [[ -n $_lv ]] || return 0
+    _lout+=" $_lv"
   done
   printf -v "$1" '%s' "${_lout# }"
+}
+# lease_x100_to OUT DECIMAL → DECIMAL (as 18.37) in hundredths; nothing when it isn't one.
+lease_x100_to() {
+  local _lf
+  if [[ $2 =~ ^([0-9]+)([.,]([0-9]*))?$ ]]; then
+    _lf=${BASH_REMATCH[3]}00
+    printf -v "$1" '%d' $((10#${BASH_REMATCH[1]} * 100 + 10#${_lf:0:2}))
+  else
+    printf -v "$1" '%s' ""
+  fi
+}
+# lease_light_x100_to OUT → the light load gate's limit in hundredths (RISA-3923):
+# RISA_LOAD_BUSY when set, else the cores times LIGHT_BUSY_PER_CORE, read from its
+# line in dispatch/load-gate.mjs by bash, once a process (a poll starts no node);
+# nothing, said once, when that line can't be read.
+lease_light_per_core="" lease_light_read=""
+lease_light_x100_to() {
+  local _lx _lline _lgate=$loops_lib_dir/dispatch/load-gate.mjs
+  lease_x100_to _lx "${RISA_LOAD_BUSY:-}"
+  if [[ -n $_lx ]] && ((_lx > 0)); then printf -v "$1" '%d' "$_lx"; return 0; fi
+  if [[ -z $lease_light_read ]]; then
+    lease_light_read=1
+    { while IFS= read -r _lline; do
+      [[ $_lline =~ ^export\ const\ LIGHT_BUSY_PER_CORE\ =\ ([0-9.]+)\;$ ]] || continue
+      lease_x100_to lease_light_per_core "${BASH_REMATCH[1]}"
+      break
+    done < "$_lgate"; } 2>/dev/null || true # said below
+    [[ -n $lease_light_per_core ]] ||
+      echo "lease: can't read LIGHT_BUSY_PER_CORE in $_lgate: no check stands in for a load run." >&2
+  fi
+  printf -v "$1" '%s' ""
+  [[ -n $lease_light_per_core ]] || return 0
+  lease_cores_to _lx
+  printf -v "$1" '%d' $((lease_light_per_core * _lx))
 }
 # lease_short_slots KIND → the slots after the shared and load-free ones that
 # only a short take may hold (RISA-1561): RISA_<KIND>_SHORT_SLOTS, else 1 for
@@ -1089,7 +1133,7 @@ lease_load_may() {
   fi
   ! lease_load_full "$1"
 }
-# lease_load_mutex_take DIR → take the load runs' mutex DIR (_mkdir_excl) and
+# lease_load_mutex_take DIR → take the load runs' (or stand-ins') mutex DIR (_mkdir_excl) and
 # record this process in it as the file DIR/<pid>. One whose recorded process is
 # gone is taken over at once; one killed before it recorded itself, or whose pid
 # runs as another process, once it is over 30 s old (RISA-3893). Only the taker
@@ -1110,7 +1154,56 @@ lease_load_mutex_take() {
   fi
   { : > "$1/$$"; } 2>/dev/null
 }
-# lease_load_unlock → drop the load runs' mutex, if this take holds it still.
+# lease_stand_ins_to OUT KIND → how many load-free slots this take may have as a
+# stand-in for a load run now (RISA-3923): the live load runs holding shared slots,
+# less the load-free slots checks hold (one being taken counts as a check's), at
+# most the load-free slots not held; 0 for a load run, and with the 1-minute load
+# over the light load gate's limit. The load is the round's last reading (lease_l1).
+lease_stand_ins_to() {
+  local _ln _lslots _lafter _ldir _lv _lruns=0 _lroom=0 _ll _lmax
+  printf -v "$1" 0
+  [[ -z $lease_load_run ]] || return 0
+  lease_slots_to _lslots "$2"
+  lease_short_after_to _lafter "$2"
+  ((_lafter > _lslots)) || return 0
+  lease_dir_to _ldir "$2"
+  for ((_ln = 1; _ln <= _lslots; _ln++)); do
+    lease_field_to _lv "$_ldir/$_ln" load
+    [[ $_lv != 1 ]] || ! lease_alive "$_ldir/$_ln" "$2" || _lruns=$((_lruns + 1))
+  done
+  ((_lruns > 0)) || return 0
+  lease_x100_to _ll "$lease_l1"
+  lease_light_x100_to _lmax
+  [[ -n $_ll && -n $_lmax ]] && ((_ll <= _lmax)) || return 0
+  for ((_ln = _lslots + 1; _ln <= _lafter; _ln++)); do
+    if [[ ! -d $_ldir/$_ln ]]; then _lroom=$((_lroom + 1)); continue; fi
+    lease_field_to _lv "$_ldir/$_ln" load
+    [[ $_lv == 1 ]] || _lruns=$((_lruns - 1))
+  done
+  ((_lruns <= _lroom)) || _lruns=$_lroom
+  ((_lruns <= 0)) || printf -v "$1" '%d' "$_lruns"
+}
+# lease_stand_in_may KIND → true when this take may claim a load-free slot as a
+# stand-in for a load run. It first takes the stand-ins' mutex, kept through the
+# claim and name file as the load runs' is (lease_load_held: no take needs both),
+# and counts again under it; while another check holds it, no stand-in this round
+# (lease_stand_busy: 1).
+lease_stand_busy=""
+lease_stand_in_may() {
+  local v
+  lease_stand_busy=""
+  lease_stand_ins_to v "$1"
+  ((v > 0)) || return 1
+  if [[ -z $lease_load_held ]]; then
+    lease_dir_to v "$1"
+    v+=/.stand-in
+    lease_load_mutex_take "$v" || { lease_stand_busy=1; return 1; }
+    lease_load_held=$v
+    lease_stand_ins_to v "$1"
+  fi
+  ((v > 0))
+}
+# lease_load_unlock → drop the load runs' mutex, or the stand-ins', if this take holds it still.
 lease_load_unlock() {
   [[ -z $lease_load_held ]] || { rm "$lease_load_held/$$" && rmdir "$lease_load_held"; } 2>/dev/null || true
   lease_load_held=""
@@ -1200,7 +1293,9 @@ lease_behind() {
     lease_cores_to c
     lease_slow_x100_to slow "$l1" "$c"
   fi
-  all=$after # a load-free slot counts only while held: the load may keep it shut
+  all=$after # a load-free slot counts only while held (the load may keep it shut) or open to a stand-in
+  lease_stand_ins_to n "$kind"
+  for ((; n > 0; n--)); do free+=(0); done
   ! lease_short_ok "$kind" || lease_all_slots_to all "$kind" # a short check waits for its own slot too
   for ((n = 1; n <= all; n++)); do
     d=$dir/$n
@@ -1470,7 +1565,7 @@ lease_mutex_take() {
   _mkdir_excl "$1"
 }
 # lease_group_unlock → drop the group mutex, if this take holds it, and any
-# second one (lease_other_unlock), and the load runs' (lease_load_unlock).
+# second one (lease_other_unlock), and the load runs' or stand-ins' (lease_load_unlock).
 lease_group_unlock() {
   lease_other_unlock
   lease_load_unlock
@@ -1646,7 +1741,7 @@ lease_wait() {
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
   local all short="" sahead="" sfree after loadfree efree t0 joining="" g key v held
-  local est="" reest_at="" reest grace over="" overtold="" freed last=""
+  local est="" reest_at="" reest grace over="" overtold="" freed last="" standin
   lease_queued="" # set once this take waits in the queue (RISA-2611)
   lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
@@ -1749,14 +1844,22 @@ lease_take() {
       fi
     done
     # A check with the shared slots taken takes a load-free one while the load
-    # leaves half the cores free (RISA-1614), by the queue as a shared one.
-    loadfree=""
-    if [[ -z $ahead ]] && ((after > slots && old == 0)) && lease_load_free; then
-      loadfree=1
+    # leaves half the cores free (RISA-1614), or, with no more than the light
+    # load gate's limit, as a stand-in for a load run holding a shared one
+    # (RISA-3923), by the queue as a shared one.
+    loadfree="" standin="" lease_stand_busy=""
+    if [[ -z $ahead ]] && ((after > slots && old == 0)); then
+      if lease_load_free; then loadfree=1; elif lease_stand_in_may "$kind"; then standin=1; fi
+    fi
+    if [[ -n $loadfree$standin ]]; then
       for ((n = slots + 1; n <= after; n++)); do
         if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
           lease_claim_yields "$kind" lease_ahead_to && continue 2
           lease_waiting_clear
+          if [[ -n $standin ]]; then
+            echo "The $slots shared $kind leases are taken, a load run among them, and the 1-minute load $lease_l1 is within the light load gate's limit: took load-free $kind slot $n, standing in for the load run${announced:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
+            return 0
+          fi
           lease_free_cores_to v
           lease_cores_to held
           echo "The $slots shared $kind leases are taken${lease_load_run:+ or kept for checks} and the 1-minute load leaves $v of $held cores free: took load-free $kind slot $n${announced:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
@@ -1799,6 +1902,9 @@ lease_take() {
     if [[ -n $loadfree ]]; then
       for ((n = slots + 1; n <= after; n++)); do [[ -d $dir/$n ]] || efree=1; done
       [[ -z $efree ]] || freed=1 # a load-free one was just freed
+    elif [[ -z $ahead && -z $lease_stand_busy ]] && ((old == 0)); then
+      lease_stand_ins_to v "$kind"
+      ((v == 0)) || freed=1 # a stand-in's was just freed (RISA-3923)
     fi
     if [[ -n $short ]]; then
       for ((n = after + 1; n <= all; n++)); do [[ -d $dir/$n ]] || sfree=1; done

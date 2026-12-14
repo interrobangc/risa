@@ -12,7 +12,7 @@ import { entries as queueEntries } from "../asks/asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
-import { inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
+import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -283,7 +283,7 @@ export function limitsOf(
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
-  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
+  // The automatic swap (account.ts autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
     auto = autoSwapOf(p, g, env, acct);
@@ -619,7 +619,7 @@ export function resumeActStep(
 }
 
 /**
- * The lanes' accounts (account.mjs laneAccountStep: a lane whose own account runs dry moves)
+ * The lanes' accounts (account.ts laneAccountStep: a lane whose own account runs dry moves)
  * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
  * Each failure is one line.
  */
@@ -869,7 +869,7 @@ function readHung(file: string): { hungAt: number; probedAt?: number } | null {
   }
 }
 
-/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.mjs TAB_HUNG, open-session.sh). */
+/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.ts TAB_HUNG, open-session.sh). */
 const TAB_HUNG_CODE = 124;
 
 /**

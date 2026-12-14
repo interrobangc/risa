@@ -24,7 +24,7 @@
 // one of flavor.ts's FLAVORS (`starfleet`, the default, or `none`).
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
-// absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
+// absolute or `~/…`); the first is the main one. account.ts keeps which is current.
 // `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
 // Claude Code background sessions instead of in a tab, a list of `plan`, `prd`,
 // `slice` and `side` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
@@ -78,28 +78,28 @@
 // tests use), else ~/.risa/machine.json. lib.sh reads the same variable to see
 // whether the file is there before it starts Node.
 //
-// The git floor: GIT_FLOOR, which `git init -b` needs. `machine.mjs check` (the
+// The git floor: GIT_FLOOR, which `git init -b` needs. `machine.ts check` (the
 // install's last step) and the Vitest global setup (test-global-setup.mjs) refuse an
 // older git with gitFloorLine's one line; risa's other commands don't check.
 //
-//   node machine.mjs check                  the git floor, then loads it, then each
-//                                           backup account's links (account-links.mjs:
+//   node machine.ts check                   the git floor, then loads it, then each
+//                                           backup account's links (account-links.ts:
 //                                           missing links and skips are problems, unknown
 //                                           entries notes); prints each problem; exit 2 on
 //                                           a git or config problem, 3 on link problems
 //                                           only (ACCOUNT_LINKS_EXIT: the machine's account
 //                                           folders, which a release's smoke only notes)
-//   node machine.mjs repo --cwd <dir>       the main checkout of DIR's repo when the
+//   node machine.ts repo --cwd <dir>        the main checkout of DIR's repo when the
 //                                           file lists it, then its project config's
 //                                           path (configFor: DIR's checkout's own
 //                                           config in either form, else the main
 //                                           checkout's); exit 1 when it doesn't; 2,
 //                                           one line, when a checkout has both forms
-//   node machine.mjs permission-mode       prints the sessions' permission mode
+//   node machine.ts permission-mode        prints the sessions' permission mode
 //                                           (permissionModeOf); exit 2 on a bad file
-//   node machine.mjs inbox-model           prints the inbox session's model
+//   node machine.ts inbox-model            prints the inbox session's model
 //                                           (inboxModelOf); exit 2 on a bad file
-//   node machine.mjs work --main <m> [--who <cmd>]   exit 0 when the switch is on;
+//   node machine.ts work --main <m> [--who <cmd>]   exit 0 when the switch is on;
 //                                           off: one line naming the switch and the
 //                                           variable on stderr, exit 3
 import { execFileSync } from "node:child_process";
@@ -107,8 +107,10 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.ts";
 import { FLAVORS } from "../prompts/flavor.ts";
+
+type Env = Record<string, string | undefined>;
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */
 export const MACHINE_NAME = "machine.json";
@@ -120,36 +122,29 @@ export const WORK_VAR = "RISA_WORK_SELF";
 export const GIT_FLOOR = "2.28";
 
 /**
- * `machine.mjs check`'s exit when its only problems are a backup account's links (a
+ * `machine.ts check`'s exit when its only problems are a backup account's links (a
  * skip, a missing link, a missing folder): the machine's own folders, which landing/install.mjs
  * passes on and a release's smoke notes without failing (RISA-1521).
  */
 export const ACCOUNT_LINKS_EXIT = 3;
 
-/** The major.minor `git --version` printed, or null when it isn't one. @param {string} text */
-const gitVersionOf = (text) => {
+/** The major.minor `git --version` printed, or null when it isn't one. */
+const gitVersionOf = (text: string): [number, number] | null => {
   const m = /^git version (\d+)\.(\d+)/.exec(text.trim());
   return m ? [Number(m[1]), Number(m[2])] : null;
 };
 
-/**
- * Whether `git --version`'s output names a git under GIT_FLOOR; an unreadable one is.
- * @param {string} versionText
- */
-export function gitTooOld(versionText) {
+/** Whether `git --version`'s output names a git under GIT_FLOOR; an unreadable one is. */
+export function gitTooOld(versionText: string): boolean {
   const v = gitVersionOf(versionText);
   if (!v) return true;
   const [fMajor, fMinor] = GIT_FLOOR.split(".").map(Number);
   return v[0] < fMajor || (v[0] === fMajor && v[1] < fMinor);
 }
 
-/**
- * The one line refusing the git on ENV's PATH, or null when it meets the floor.
- * @param {Record<string, string | undefined>} [env]
- * @returns {string | null}
- */
-export function gitFloorLine(env = process.env) {
-  let text;
+/** The one line refusing the git on ENV's PATH, or null when it meets the floor. */
+export function gitFloorLine(env: Env = process.env): string | null {
+  let text: string;
   try {
     text = execFileSync("git", ["--version"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
   } catch {
@@ -164,34 +159,31 @@ export function gitFloorLine(env = process.env) {
 
 /** A problem with the machine config: `problems` has one line per field. */
 export class MachineConfigError extends Error {
-  /** @param {string[]} problems */
-  constructor(problems) {
+  problems: string[];
+  constructor(problems: string[]) {
     super(problems.join("\n"));
     this.name = "MachineConfigError";
     this.problems = problems;
   }
 }
 
-/** @param {unknown} v */
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-/** @param {unknown} v */
-const absPath = (v) => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const absPath = (v: unknown): boolean => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
 /** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.mjs HEADLESS_KINDS). */
-const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side"]);
+const HEADLESS_KINDS = ["plan", "prd", "slice", "side"] as const;
 
 /** The highest machine-wide lane cap `lanes` may set. */
 export const MAX_LANES = 12;
 const TAG = /^[a-z0-9-]+$/;
 
-/** The problems with the `tags` value, one line each. @param {unknown} v */
-function tagProblems(v) {
+/** The problems with the `tags` value, one line each. */
+function tagProblems(v: unknown): string[] {
   if (!Array.isArray(v)) return ["tags: must be a list of tags (letters a-z, digits and -)"];
-  /** @type {string[]} */
-  const problems = [];
-  /** @type {Set<string>} */
-  const seen = new Set();
+  const problems: string[] = [];
+  const seen = new Set<string>();
   v.forEach((t, i) => {
     if (typeof t !== "string" || !TAG.test(t))
       problems.push(`tags.${i}: must be a tag of letters a-z, digits and -`);
@@ -201,12 +193,10 @@ function tagProblems(v) {
   return problems;
 }
 
-/** The problems with the `hub` value, one line each. @param {unknown} v */
-function hubProblems(v) {
-  if (!isObject(v)) return ['hub: must be an object ({ "url": "postgres://…" })'];
-  const h = /** @type {Record<string, unknown>} */ (v);
-  /** @type {string[]} */
-  const problems = [];
+/** The problems with the `hub` value, one line each. */
+function hubProblems(h: unknown): string[] {
+  if (!isObject(h)) return ['hub: must be an object ({ "url": "postgres://…" })'];
+  const problems: string[] = [];
   for (const k of Object.keys(h)) if (k !== "url") problems.push(`hub.${k}: unknown key`);
   if (typeof h.url !== "string" || !h.url.trim())
     problems.push("hub.url: must be a string (the hub's database URL, postgres://…)");
@@ -221,22 +211,22 @@ export const USAGE_LINES = Object.freeze({
   drain: Object.freeze({ fiveHour: 98, weekly: 99 }),
   stop: Object.freeze({ fiveHour: 99.5, weekly: 99.5 }),
 });
-const USAGE_KINDS = /** @type {const} */ (["drain", "stop", "notice"]);
-const USAGE_WINDOWS = /** @type {const} */ (["fiveHour", "weekly"]);
+const USAGE_KINDS = ["drain", "stop", "notice"] as const;
+const USAGE_WINDOWS = ["fiveHour", "weekly"] as const;
 const USAGE_SHAPE =
   '{ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } }';
 
-/**
- * @typedef {{ fiveHour: number, weekly: number }} WindowLines
- * @typedef {{ drain?: Partial<WindowLines>, stop?: Partial<WindowLines>, notice?: Partial<WindowLines> }} MachineUsage
- */
+export type WindowLines = { fiveHour: number; weekly: number };
+export type MachineUsage = {
+  drain?: Partial<WindowLines>;
+  stop?: Partial<WindowLines>;
+  notice?: Partial<WindowLines>;
+};
 
-/**
- * The usage lines MACHINE sets (`usage`), each part it leaves out USAGE_LINES'.
- * @param {{ usage?: MachineUsage } | null | undefined} machine
- * @returns {{ drain: WindowLines, stop: WindowLines }}
- */
-export const usageLinesOf = (machine) => ({
+/** The usage lines MACHINE sets (`usage`), each part it leaves out USAGE_LINES'. */
+export const usageLinesOf = (
+  machine: { usage?: MachineUsage } | null | undefined,
+): { drain: WindowLines; stop: WindowLines } => ({
   drain: { ...USAGE_LINES.drain, ...machine?.usage?.drain },
   stop: { ...USAGE_LINES.stop, ...machine?.usage?.stop },
 });
@@ -244,26 +234,23 @@ export const usageLinesOf = (machine) => ({
 /**
  * The usage notice's lines MACHINE sets (`usage.notice`, RISA-1503): only the windows it
  * names; null with none (off).
- * @param {{ usage?: MachineUsage } | null | undefined} machine
- * @returns {Partial<WindowLines> | null}
  */
-export function noticeLinesOf(machine) {
+export function noticeLinesOf(
+  machine: { usage?: MachineUsage } | null | undefined,
+): Partial<WindowLines> | null {
   const n = machine?.usage?.notice;
   if (!n) return null;
-  /** @type {Partial<WindowLines>} */
-  const out = {};
+  const out: Partial<WindowLines> = {};
   for (const w of USAGE_WINDOWS) if (typeof n[w] === "number") out[w] = n[w];
   return Object.keys(out).length ? out : null;
 }
 
-/** The problems with the `usage` value, one line per field. @param {unknown} v */
-function usageProblems(v) {
-  if (!isObject(v)) return [`usage: must be an object (${USAGE_SHAPE})`];
-  const u = /** @type {Record<string, unknown>} */ (v);
-  /** @type {string[]} */
-  const problems = [];
+/** The problems with the `usage` value, one line per field. */
+function usageProblems(u: unknown): string[] {
+  if (!isObject(u)) return [`usage: must be an object (${USAGE_SHAPE})`];
+  const problems: string[] = [];
   for (const [kind, lines] of Object.entries(u)) {
-    if (!(/** @type {readonly string[]} */ (USAGE_KINDS).includes(kind))) {
+    if (!(USAGE_KINDS as readonly string[]).includes(kind)) {
       problems.push(`usage.${kind}: unknown key`);
       continue;
     }
@@ -271,14 +258,13 @@ function usageProblems(v) {
       problems.push(`usage.${kind}: must be an object ({ "fiveHour": <percent>, "weekly": <percent> })`);
       continue;
     }
-    for (const [w, n] of Object.entries(/** @type {Record<string, unknown>} */ (lines)))
-      if (!(/** @type {readonly string[]} */ (USAGE_WINDOWS).includes(w)))
-        problems.push(`usage.${kind}.${w}: unknown key`);
+    for (const [w, n] of Object.entries(lines))
+      if (!(USAGE_WINDOWS as readonly string[]).includes(w)) problems.push(`usage.${kind}.${w}: unknown key`);
       else if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n > 100)
         problems.push(`usage.${kind}.${w}: must be a percent over 0, up to 100`);
   }
   if (problems.length) return problems;
-  const lines = usageLinesOf({ usage: /** @type {MachineUsage} */ (u) });
+  const lines = usageLinesOf({ usage: u as MachineUsage });
   for (const w of USAGE_WINDOWS)
     if (lines.drain[w] > lines.stop[w])
       problems.push(`usage.drain.${w}: ${lines.drain[w]} is above its stop line ${lines.stop[w]}`);
@@ -286,14 +272,14 @@ function usageProblems(v) {
 }
 
 /** The modes `claude --permission-mode` takes (Claude Code 2.1), and the one sessions get by default. */
-export const PERMISSION_MODES = /** @type {const} */ ([
+export const PERMISSION_MODES = [
   "auto",
   "acceptEdits",
   "bypassPermissions",
   "manual",
   "dontAsk",
   "plan",
-]);
+] as const;
 export const DEFAULT_PERMISSION_MODE = "auto";
 /** The model the inbox session opens on without `sessions.inboxModel`. */
 export const INBOX_MODEL = "sonnet";
@@ -301,34 +287,30 @@ export const INBOX_MODEL = "sonnet";
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
 /** The roles `agents` may name: here so this context imports nothing from sessions. */
-export const AGENT_ROLES = /** @type {const} */ (["skeptic", "review", "planner"]);
-const AGENT_CLIS = /** @type {const} */ (["claude", "codex"]);
+export const AGENT_ROLES = ["skeptic", "review", "planner"] as const;
+const AGENT_CLIS = ["claude", "codex"] as const;
 
-/**
- * @typedef {(typeof AGENT_ROLES)[number]} AgentRole
- * @typedef {(typeof AGENT_CLIS)[number]} AgentCli
- */
+export type AgentRole = (typeof AGENT_ROLES)[number];
+export type AgentCli = (typeof AGENT_CLIS)[number];
 
-/** The problems with the `agents` value, one line per field. @param {unknown} v */
-function agentsProblems(v) {
+/** The problems with the `agents` value, one line per field. */
+function agentsProblems(v: unknown): string[] {
   if (!isObject(v))
     return ['agents: must be an object ({ "<role>": { "cli": "codex", "model": "<model>" } })'];
-  /** @type {string[]} */
-  const problems = [];
-  for (const [role, entry] of Object.entries(/** @type {Record<string, unknown>} */ (v))) {
+  const problems: string[] = [];
+  for (const [role, a] of Object.entries(v)) {
     const at = `agents.${role}`;
-    if (!(/** @type {readonly string[]} */ (AGENT_ROLES).includes(role))) {
+    if (!(AGENT_ROLES as readonly string[]).includes(role)) {
       problems.push(`${at}: unknown role (one of ${AGENT_ROLES.join(", ")})`);
       continue;
     }
-    if (!isObject(entry)) {
+    if (!isObject(a)) {
       problems.push(`${at}: must be an object ({ cli, model })`);
       continue;
     }
-    const a = /** @type {Record<string, unknown>} */ (entry);
     for (const k of Object.keys(a))
       if (k !== "cli" && k !== "model") problems.push(`${at}.${k}: unknown key`);
-    if (!(/** @type {readonly unknown[]} */ (AGENT_CLIS).includes(a.cli)))
+    if (!(AGENT_CLIS as readonly unknown[]).includes(a.cli))
       problems.push(`${at}.cli: must be one of ${AGENT_CLIS.join(", ")}`);
     if ("model" in a && !(typeof a.model === "string" && MODEL_NAME.test(a.model)))
       problems.push(`${at}.model: must be a model name (letters, digits, . _ : -)`);
@@ -337,19 +319,14 @@ function agentsProblems(v) {
   return problems;
 }
 
-/** The problems with the `sessions` value, one line per field. @param {unknown} v */
-function sessionsProblems(v) {
-  if (!isObject(v)) return ['sessions: must be an object ({ "permissionMode": "auto" })'];
-  const o = /** @type {Record<string, unknown>} */ (v);
-  /** @type {string[]} */
-  const problems = [];
+/** The problems with the `sessions` value, one line per field. */
+function sessionsProblems(o: unknown): string[] {
+  if (!isObject(o)) return ['sessions: must be an object ({ "permissionMode": "auto" })'];
+  const problems: string[] = [];
   for (const k of Object.keys(o))
     if (k !== "permissionMode" && k !== "inboxModel" && k !== "landerModel")
       problems.push(`sessions.${k}: unknown key`);
-  if (
-    "permissionMode" in o &&
-    !(/** @type {readonly unknown[]} */ (PERMISSION_MODES).includes(o.permissionMode))
-  )
+  if ("permissionMode" in o && !(PERMISSION_MODES as readonly unknown[]).includes(o.permissionMode))
     problems.push(`sessions.permissionMode: must be one of ${PERMISSION_MODES.join(", ")}`);
   if ("inboxModel" in o && !(typeof o.inboxModel === "string" && MODEL_NAME.test(o.inboxModel)))
     problems.push("sessions.inboxModel: must be a model name (letters, digits, . _ : -)");
@@ -361,18 +338,15 @@ function sessionsProblems(v) {
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
-/** The problems with the `accounts` value, one line per field. @param {unknown} v */
-function accountProblems(v) {
+/** The problems with the `accounts` value, one line per field. */
+function accountProblems(v: unknown): string[] {
   if (!Array.isArray(v) || v.length < 2)
     return [`accounts: must be a list of at least two accounts (${ACCOUNT_SHAPE})`];
-  /** @type {string[]} */
-  const problems = [];
-  /** @type {Set<string>} */
-  const seen = new Set();
-  v.forEach((acct, i) => {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  v.forEach((a, i) => {
     const at = `accounts.${i}`;
-    if (!isObject(acct)) return void problems.push(`${at}: must be an object (${ACCOUNT_SHAPE})`);
-    const a = /** @type {Record<string, unknown>} */ (acct);
+    if (!isObject(a)) return void problems.push(`${at}: must be an object (${ACCOUNT_SHAPE})`);
     for (const k of Object.keys(a))
       if (!["name", "dir"].includes(k)) problems.push(`${at}.${k}: unknown key`);
     if (typeof a.name !== "string" || !ACCOUNT_NAME.test(a.name))
@@ -388,14 +362,11 @@ function accountProblems(v) {
 
 /**
  * The problems with a parsed machine config, one line per field; none when valid.
- * @param {unknown} raw what JSON.parse gave
- * @returns {string[]}
+ * TOP is what JSON.parse gave.
  */
-export function machineProblems(raw) {
-  if (!isObject(raw)) return ["the file must hold one JSON object"];
-  const top = /** @type {Record<string, unknown>} */ (raw);
-  /** @type {string[]} */
-  const problems = [];
+export function machineProblems(top: unknown): string[] {
+  if (!isObject(top)) return ["the file must hold one JSON object"];
+  const problems: string[] = [];
   for (const k of Object.keys(top))
     if (
       ![
@@ -415,7 +386,7 @@ export function machineProblems(raw) {
       ].includes(k)
     )
       problems.push(`${k}: unknown key`);
-  if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
+  if ("flavor" in top && !FLAVORS.includes(top.flavor as string))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
   if ("accounts" in top) problems.push(...accountProblems(top.accounts));
   if (
@@ -425,7 +396,7 @@ export function machineProblems(raw) {
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
   if ("followReleases" in top && typeof top.followReleases !== "boolean")
     problems.push("followReleases: must be true or false");
-  if ("accountMode" in top && !ACCOUNT_MODES.includes(/** @type {string} */ (top.accountMode)))
+  if ("accountMode" in top && !ACCOUNT_MODES.includes(top.accountMode as string))
     problems.push(`accountMode: must be one of ${ACCOUNT_MODES.join(", ")}`);
   if (
     "install" in top &&
@@ -441,7 +412,7 @@ export function machineProblems(raw) {
     "headless" in top &&
     !(
       Array.isArray(top.headless) &&
-      top.headless.every((k) => /** @type {readonly unknown[]} */ (HEADLESS_KINDS).includes(k))
+      top.headless.every((k) => (HEADLESS_KINDS as readonly unknown[]).includes(k))
     )
   )
     problems.push(
@@ -451,13 +422,11 @@ export function machineProblems(raw) {
     problems.push("repos: must be a list of repos ({ path, work?, claudeConfigDir? })");
     return problems;
   }
-  /** @type {Set<string>} */
-  const seen = new Set();
-  top.repos.forEach((repo, i) => {
+  const seen = new Set<string>();
+  top.repos.forEach((r, i) => {
     const at = `repos.${i}`;
-    if (!isObject(repo))
+    if (!isObject(r))
       return void problems.push(`${at}: must be an object ({ path, work?, claudeConfigDir? })`);
-    const r = /** @type {Record<string, unknown>} */ (repo);
     for (const k of Object.keys(r))
       if (!["path", "work", "claudeConfigDir"].includes(k)) problems.push(`${at}.${k}: unknown key`);
     if (!absPath(r.path)) problems.push(`${at}.path: must be an absolute path (the repo's main checkout)`);
@@ -467,7 +436,7 @@ export function machineProblems(raw) {
     if ("claudeConfigDir" in r) {
       const c = r.claudeConfigDir;
       if (isObject(c)) {
-        const roles = Object.entries(/** @type {Record<string, unknown>} */ (c));
+        const roles = Object.entries(c);
         if (!roles.length) problems.push(`${at}.claudeConfigDir: names no role`);
         for (const [role, dir] of roles)
           if (!ROLE.test(role)) problems.push(`${at}.claudeConfigDir.${role}: must be a role's name`);
@@ -481,11 +450,8 @@ export function machineProblems(raw) {
   return problems;
 }
 
-/**
- * Where the machine config is, or null when RISA_MACHINE_CONFIG is set empty (none).
- * @param {Record<string, string | undefined>} [env]
- */
-export function machineConfigPath(env = process.env) {
+/** Where the machine config is, or null when RISA_MACHINE_CONFIG is set empty (none). */
+export function machineConfigPath(env: Env = process.env): string | null {
   if (env.RISA_MACHINE_CONFIG !== undefined)
     return env.RISA_MACHINE_CONFIG ? resolve(env.RISA_MACHINE_CONFIG) : null;
   return join(env.HOME || homedir(), MACHINE_DIR, MACHINE_NAME);
@@ -493,31 +459,45 @@ export function machineConfigPath(env = process.env) {
 
 const ACCOUNT_MODES = ["balanced", "machine-locked"];
 
-/**
- * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
- * @typedef {{ name: string, dir: string }} MachineAccount
- * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
- *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
- *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
- *   accountMode?: "balanced" | "machine-locked", install?: string[],
- *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string },
- *   agents?: Partial<Record<AgentRole, { cli: AgentCli, model?: string }>> }} Machine
- */
+export type MachineRepo = {
+  path: string;
+  work?: boolean;
+  claudeConfigDir?: string | Record<string, string>;
+};
+export type MachineAccount = { name: string; dir: string };
+export type HeadlessKind = (typeof HEADLESS_KINDS)[number];
+export type Machine = {
+  repos: MachineRepo[];
+  path: string;
+  flavor?: string;
+  accounts?: MachineAccount[];
+  headless?: HeadlessKind[];
+  lanes?: number;
+  tags?: string[];
+  hub?: { url: string };
+  usage?: MachineUsage;
+  followReleases?: boolean;
+  accountMode?: "balanced" | "machine-locked";
+  install?: string[];
+  sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string };
+  agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string }>>;
+};
 
 /**
  * The machine config, checked; null when there is none (no file, or
  * RISA_MACHINE_CONFIG empty). Throws a MachineConfigError naming every problem.
- * @param {{ path?: string | null, env?: Record<string, string | undefined> }} [opts]
- * @returns {Machine | null}
  */
-export function loadMachineConfig({ path, env = process.env } = {}) {
+export function loadMachineConfig({
+  path,
+  env = process.env,
+}: { path?: string | null; env?: Env } = {}): Machine | null {
   const file = path === undefined ? machineConfigPath(env) : path;
   if (!file) return null;
-  let text;
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new MachineConfigError([
       `${file}: can't read the machine config (${e instanceof Error ? e.message : e})`,
     ]);
@@ -550,87 +530,69 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
 
 /**
  * The machine's account mode: `balanced` when unset or with no config.
- * @param {Machine | null} machine
- * @returns {"balanced" | "machine-locked"}
  */
-export function accountModeOf(machine) {
+export function accountModeOf(machine: Machine | null): "balanced" | "machine-locked" {
   return machine?.accountMode ?? "balanced";
 }
 
 /**
  * The machine config's Claude accounts, the main one first; none without `accounts`.
- * @param {Machine | null} machine
- * @returns {MachineAccount[]}
  */
-export const accountsOf = (machine) => machine?.accounts ?? [];
+export const accountsOf = (machine: Machine | null): MachineAccount[] => machine?.accounts ?? [];
 
 /**
  * The kinds the dispatcher starts headless on this machine (`headless`); none without it.
- * @param {Machine | null | undefined} machine
- * @returns {("plan" | "prd" | "slice" | "side")[]}
  */
-export const headlessKinds = (machine) => machine?.headless ?? [];
+export const headlessKinds = (machine: Machine | null | undefined): HeadlessKind[] => machine?.headless ?? [];
 
 /**
  * The machine-wide cap on running orchestrator lanes (`lanes`); null without one: no cap.
- * @param {Machine | null | undefined} machine
- * @returns {number | null}
  */
-export const laneCapOf = (machine) => machine?.lanes ?? null;
+export const laneCapOf = (machine: Machine | null | undefined): number | null => machine?.lanes ?? null;
 
 /**
  * The tags this machine offers placement (`tags`); none without them.
- * @param {Machine | null | undefined} machine
- * @returns {string[]}
  */
-export const tagsOf = (machine) => machine?.tags ?? [];
+export const tagsOf = (machine: Machine | null | undefined): string[] => machine?.tags ?? [];
 
 /**
  * The permission mode Risa's sessions are given (`sessions.permissionMode`), `auto` without one.
- * @param {Machine | null | undefined} machine
- * @returns {string}
  */
-export const permissionModeOf = (machine) => machine?.sessions?.permissionMode ?? DEFAULT_PERMISSION_MODE;
+export const permissionModeOf = (machine: Machine | null | undefined): string =>
+  machine?.sessions?.permissionMode ?? DEFAULT_PERMISSION_MODE;
 
 /**
  * The model the inbox session opens on (`sessions.inboxModel`), INBOX_MODEL without one.
- * @param {Machine | null | undefined} machine
- * @returns {string}
  */
-export const inboxModelOf = (machine) => machine?.sessions?.inboxModel ?? INBOX_MODEL;
+export const inboxModelOf = (machine: Machine | null | undefined): string =>
+  machine?.sessions?.inboxModel ?? INBOX_MODEL;
 
 /**
  * The machine-wide model of a lander topic's orchestrator (`sessions.landerModel`), undefined
  * without one (dispatch/lander-model.ts gives the default).
- * @param {Machine | null | undefined} machine
- * @returns {string | undefined}
  */
-export const landerModelOf = (machine) => machine?.sessions?.landerModel;
+export const landerModelOf = (machine: Machine | null | undefined): string | undefined =>
+  machine?.sessions?.landerModel;
 
 /**
  * The machine's install steps (RISA-1801): `install`, a list of commands run from the home
  * folder at the end of every `risa install`, after the projects' steps; `[]` without it.
- * @param {Machine | null | undefined} machine
- * @returns {string[]}
  */
-export const installStepsOf = (machine) => machine?.install ?? [];
+export const installStepsOf = (machine: Machine | null | undefined): string[] => machine?.install ?? [];
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";
 
 /**
  * The hub's database URL: RISA_HUB_URL when set (empty: none), else `hub.url`, else null.
- * @param {Machine | null | undefined} machine
- * @param {Record<string, string | undefined>} [env]
- * @returns {string | null}
  */
-export function hubUrlOf(machine, env = process.env) {
+export function hubUrlOf(machine: Machine | null | undefined, env: Env = process.env): string | null {
   if (env[HUB_VAR] !== undefined) return env[HUB_VAR] || null;
   return machine?.hub?.url ?? null;
 }
 
-/** A path with its symlinks resolved, when it exists. @param {string} p */
-const real = (p) => {
+/** A path with its symlinks resolved, when it exists. */
+const real = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {
@@ -638,12 +600,8 @@ const real = (p) => {
   }
 };
 
-/**
- * The machine config's entry for the repo whose main checkout is MAIN, or null.
- * @param {Machine | null} machine @param {string} main
- * @returns {MachineRepo | null}
- */
-export function repoEntry(machine, main) {
+/** The machine config's entry for the repo whose main checkout is MAIN, or null. */
+export function repoEntry(machine: Machine | null, main: string): MachineRepo | null {
   if (!machine) return null;
   const want = real(main);
   return machine.repos.find((r) => real(r.path) === want) ?? null;
@@ -652,9 +610,8 @@ export function repoEntry(machine, main) {
 /**
  * The Claude Code config folder the entry names for ROLE (its own, else `default`),
  * or for every role; null when it names none. For the host module (slice 7).
- * @param {MachineRepo | null} entry @param {string} [role]
  */
-export function claudeConfigDirOf(entry, role) {
+export function claudeConfigDirOf(entry: MachineRepo | null, role?: string): string | null {
   const c = entry?.claudeConfigDir;
   if (!c) return null;
   if (typeof c === "string") return c;
@@ -662,13 +619,21 @@ export function claudeConfigDirOf(entry, role) {
 }
 
 /**
- * The work switch for the repo whose main checkout is MAIN.
- * @param {{ main: string, config?: Record<string, any>, machine?: Machine | null,
- *   env?: Record<string, string | undefined> }} facts the repo's risa.json values
- *   (default: loadConfig's) and the machine config (default: loadMachineConfig's)
- * @returns {{ on: boolean, why: string }} why: what decided it, in words
+ * The work switch for the repo whose main checkout is MAIN, from the repo's risa.json values
+ * (default: loadConfig's) and the machine config (default: loadMachineConfig's); WHY is what
+ * decided it, in words.
  */
-export function workSwitch({ main, config, machine, env = process.env }) {
+export function workSwitch({
+  main,
+  config,
+  machine,
+  env = process.env,
+}: {
+  main: string;
+  config?: { tool?: { self?: unknown } };
+  machine?: Machine | null;
+  env?: Env;
+}): { on: boolean; why: string } {
   if (env[WORK_VAR] === "1") return { on: true, why: `${WORK_VAR}=1 turns it on for this process` };
   const m = machine === undefined ? loadMachineConfig({ env }) : machine;
   if (!m) return { on: true, why: "no machine config: on" };
@@ -685,15 +650,14 @@ export function workSwitch({ main, config, machine, env = process.env }) {
 }
 
 /**
- * The one line a command that would start work prints when the switch is off.
- * @param {string} who the command (start, queue, plan, slice, dispatch)
- * @param {{ why: string }} sw
+ * The one line a command that would start work prints when the switch is off; WHO is the
+ * command (start, queue, plan, slice, dispatch).
  */
-export const workOffLine = (who, sw) =>
+export const workOffLine = (who: string, sw: { why: string }): string =>
   `${who}: the work switch is off (${sw.why}); ${WORK_VAR}=1 turns it on for one shell or session`;
 
-/** The main checkout of the repo DIR is in, or null outside one. @param {string} dir */
-export function mainOf(dir) {
+/** The main checkout of the repo DIR is in, or null outside one. */
+export function mainOf(dir: string): string | null {
   try {
     const out = execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
       encoding: "utf8",
@@ -709,21 +673,29 @@ export function mainOf(dir) {
  * The project config a checkout reads: its own when it has one, in either form (a
  * worktree's, so a branch's config change shows there), else the main checkout's;
  * with neither, the main checkout's risa.json (the path the loader then names).
- * @param {{ top: string, main: string, exists?: (path: string) => boolean,
- *   find?: (dir: string) => string | null }} facts TOP, the checkout's root; MAIN, the
- *   repo's main checkout; FIND, a checkout's config (config.mjs configIn, which throws
- *   a ConfigError on both forms); EXISTS, a test's stand-in for the disk, which sees
- *   the risa.json form only
+ * TOP is the checkout's root; MAIN, the repo's main checkout; FIND, a checkout's config
+ * (config.ts configIn, which throws a ConfigError on both forms); EXISTS, a test's stand-in
+ * for the disk, which sees the risa.json form only.
  */
-export function configFor({ top, main, exists, find }) {
-  const own = (/** @type {string} */ dir) =>
+export function configFor({
+  top,
+  main,
+  exists,
+  find,
+}: {
+  top: string;
+  main: string;
+  exists?: (path: string) => boolean;
+  find?: (dir: string) => string | null;
+}): string {
+  const own = (dir: string): string | null =>
     exists?.(join(dir, CONFIG_NAME)) ? join(dir, CONFIG_NAME) : null;
   const look = find ?? (exists ? own : configIn);
   return look(top) ?? look(main) ?? join(main, CONFIG_NAME);
 }
 
-/** The root of the checkout DIR is in, or null outside one. @param {string} dir */
-function topOf(dir) {
+/** The root of the checkout DIR is in, or null outside one. */
+function topOf(dir: string): string | null {
   try {
     return execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -735,17 +707,17 @@ function topOf(dir) {
 }
 
 /** Exits 2 with one `machine.mjs: …` line on a machine config that doesn't load. */
-function loadOrExit() {
+function loadOrExit(): Machine | null {
   try {
     return loadMachineConfig();
   } catch (e) {
     if (!(e instanceof MachineConfigError)) throw e;
     process.stderr.write(`machine config: ${e.problems.join("; ")}\n`);
-    process.exit(2);
+    return process.exit(2);
   }
 }
 
-const isMain = () => {
+const isMain = (): boolean => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
@@ -753,19 +725,18 @@ const isMain = () => {
   }
 };
 
-/** The command line, ARGV after the script's path. @param {string[]} argv */
-export function main(argv) {
+/** The command line, ARGV after the script's path. */
+export function main(argv: string[]): void {
   const [verb, ...args] = argv;
-  /** @param {string} name */
-  const opt = (name) => {
+  const opt = (name: string): string | undefined => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
-  const usage = () => {
+  const usage = (): never => {
     console.error(
       "usage: machine.mjs check | repo --cwd <dir> | permission-mode | inbox-model | work --main <main> [--who <cmd>]",
     );
-    return process.exit(2);
+    return process.exit(2) as never;
   };
   if (verb === "check") {
     const git = gitFloorLine();
@@ -774,9 +745,9 @@ export function main(argv) {
       process.exit(2);
     }
     const m = loadOrExit();
-    // A backup account's links (account-links.mjs, loaded here: it imports this module).
+    // A backup account's links (account-links.ts, loaded here: it imports this module).
     if (accountsOf(m).length)
-      void import("./account-links.mjs").then(({ linkProblems }) => {
+      void import("./account-links.ts").then(({ linkProblems }) => {
         const { problems, notes } = linkProblems(m);
         for (const n of notes) console.log(`note: ${n}`);
         for (const p of problems) console.error(p);
@@ -787,7 +758,7 @@ export function main(argv) {
     const m = loadOrExit();
     const main = mainOf(cwd);
     const entry = main ? repoEntry(m, main) : null;
-    if (!entry || !main) process.exit(1);
+    if (!entry || !main) return process.exit(1);
     try {
       console.log(`${main}\n${configFor({ top: topOf(cwd) ?? main, main })}`);
     } catch (e) {

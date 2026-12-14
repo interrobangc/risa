@@ -36,6 +36,32 @@ if [[ ${loops_lib_dir%/*} == */node_modules/* && ${NODE_OPTIONS:-} != *"${loops_
   export NODE_OPTIONS="--import \"${loops_lib_dir%/*}/loops/commands/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
 fi
 
+# ts_node FILE ARG… → `node FILE ARG…` for a .ts FILE started while this file is sourced,
+# before any script can check or switch its Node: its output and its exit. When it fails and
+# the PATH's Node is older than 24 (too old to strip types), it runs again, that command
+# alone, on nvm's Node 24 (host.mjs node-dir); with none there, it returns ts_node_old,
+# printing nothing. A start that works costs no other: call it in a $(…), whose shell the
+# `exec` keeps to the one Node.
+ts_node_old=86
+# old_node_line → the line a script stops with on that code.
+old_node_line() {
+  echo "lib.sh: Risa needs Node 24 or newer, found $(node -v 2>/dev/null), and nvm has no Node 24" >&2
+}
+ts_node() {
+  local err rc=0 have dir
+  { err=$(exec node "$@" 2>&1 >&3 3>&-) || rc=$?; } 3>&1
+  if ((rc)) && [[ -n $err ]]; then
+    have=$(NODE_OPTIONS="" node -v 2>/dev/null) || have=""
+    if [[ $have =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] < 24)); then
+      dir=$(NODE_OPTIONS="" node "$loops_lib_dir/config/host.mjs" node-dir 24 2>/dev/null) || return "$ts_node_old"
+      PATH=$dir:$PATH node "$@"
+      return
+    fi
+  fi
+  [[ -z $err ]] || printf '%s\n' "$err" >&2
+  return "$rc"
+}
+
 # git_top_to VAR DIR → sets VAR to the top of the checkout DIR is in, as `git -C
 # DIR rev-parse --show-toplevel` prints it; git_main_to VAR DIR → to its main
 # checkout, the first line of `git -C DIR worktree list --porcelain`; both false,
@@ -120,7 +146,7 @@ if [[ ! -d $PWD ]]; then
   unset _at
 fi
 
-# machine_file → the machine config (machine.mjs, its loader, says what it holds):
+# machine_file → the machine config (machine.ts, its loader, says what it holds):
 # RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
 # see whether it is there, so a machine without one never starts Node for it.
 machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
@@ -174,7 +200,7 @@ file_text() {
   IFS= read -r -d '' file_text < "$1" 2> /dev/null || true
 }
 
-# config_in DIR → sets config_in_file to DIR's project config (config.mjs configIn:
+# config_in DIR → sets config_in_file to DIR's project config (config.ts configIn:
 # .risa/config.json, else risa.json), empty when it has none; false on both forms
 # (Node's loader names them).
 config_in() {
@@ -184,7 +210,7 @@ config_in() {
   if [[ -e $folder ]]; then config_in_file=$folder; elif [[ -e $file ]]; then config_in_file=$file; fi
 }
 
-# installed → whether this file is an installed copy (config.mjs's `installed`: a
+# installed → whether this file is an installed copy (config.ts's `installed`: a
 # path under node_modules, or a folder in $HOME/.risa/releases).
 # Compared as folders (-ef) where no symlink is on loops/'s path, so it starts no
 # subshell (RISA-3616); else by pwd -P, as before.
@@ -200,10 +226,10 @@ installed() {
   [[ ${tool%/*} == "$releases" ]]
 }
 
-# machine_repo CWD → machine.mjs repo --cwd CWD's lines and exit code (0: listed,
+# machine_repo CWD → machine.ts repo --cwd CWD's lines and exit code (0: listed,
 # the main checkout and the config; 1: not listed; 2: a machine config that doesn't
-# load). Whether a main checkout is listed comes from the cache while the machine
-# config is unchanged; the config beside it (machine.mjs configFor) is found here.
+# load; ts_node_old: no Node to read it). Whether a main checkout is listed comes from the cache while the machine
+# config is unchanged; the config beside it (machine.ts configFor) is found here.
 # machine_repo_to CWD → the same, its lines in machine_repo_out (no subshell:
 # find_repo's own call, RISA-3616).
 machine_repo() {
@@ -217,7 +243,7 @@ machine_repo_to() {
   machine_repo_out=""
   git_main_to m "$cwd" || m=""
   key="machine-repo $loops_lib_dir $machine_file $m"
-  if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.mjs"; then
+  if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.ts"; then
     [[ $cache_out == listed ]] || return 1
     git_top_to top "$cwd" || top=$m
     # The checkout's own config, else the main checkout's; both forms in the one
@@ -229,7 +255,7 @@ machine_repo_to() {
   fi
   file_text "$machine_file"
   before=$file_text
-  out=$(node "$loops_lib_dir/config/machine.mjs" repo --cwd "$cwd") || rc=$?
+  out=$(ts_node "$loops_lib_dir/config/machine.ts" repo --cwd "$cwd") || rc=$?
   file_text "$machine_file"
   if [[ $file_text == "$before" ]]; then
     case $rc in
@@ -246,9 +272,9 @@ machine_repo_to() {
 # the tool's state), for the repo DIR is in. With no DIR: the repo the current
 # directory is in when the machine config lists it, else the one this file is in,
 # as with no machine config, unless this file is an installed release or package
-# and the current directory's checkout has a config (the one config.mjs's
+# and the current directory's checkout has a config (the one config.ts's
 # configPath reads). Listed, it finds the config too: the current
-# checkout's risa.json, else the main checkout's (machine.mjs configFor), and
+# checkout's risa.json, else the main checkout's (machine.ts configFor), and
 # exports RISA_CONFIG and its mark RISA_CONFIG_FOUND as that path when RISA_CONFIG
 # is unset or equals the mark (a found one, inherited from the shell that started
 # this); any other RISA_CONFIG is a pin and stays. The one place a command finds
@@ -272,10 +298,18 @@ find_repo() {
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
+      "$ts_node_old")
+        # No Node reads the machine config. session.sh (old_node=ask, config_load below)
+        # goes on to its own stop, its log in the current checkout's .loops when that
+        # checkout has a project config, as a listed one's is; any other script stops here.
+        if [[ ${old_node:-} != ask ]]; then old_node_line; exit 2; fi
+        old_node=stop
+        if git_main_to from "$cwd" && config_in "$from" && [[ -z $config_in_file ]]; then from=""; fi
+        ;;
       *) exit 2 ;;
     esac
   fi
-  # Unlisted, from an installed copy (config.mjs's `installed`: a path under
+  # Unlisted, from an installed copy (config.ts's `installed`: a path under
   # node_modules, or a folder in $HOME/.risa/releases): the checkout configPath takes
   # the config from, the nearest folder up from here holding .git when it has one.
   local at
@@ -284,7 +318,7 @@ find_repo() {
     while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
     if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
   fi
-  # RISA_MAIN's stand-in: config.mjs reads the current directory, still outside any repo, so the
+  # RISA_MAIN's stand-in: config.ts reads the current directory, still outside any repo, so the
   # repo's config goes to Node as RISA_CONFIG (a found one, by the mark) when no listing gave one.
   if [[ -n $pinned ]]; then
     from=${from:-$pinned}
@@ -305,7 +339,7 @@ find_repo() {
   # A found config another checkout's (RISA-1356): a session started in the PRD
   # worktree carries its found pair into a slice worktree, a slice agent's shell
   # its orchestrator's. When the current directory's checkout has a config of its
-  # own, that one is found instead (config.mjs ownConfigElsewhere, the same rule),
+  # own, that one is found instead (config.ts ownConfigElsewhere, the same rule),
   # before any command, check or hook runs; a pin (no mark) stays.
   if [[ -z ${1:-} && -n ${RISA_CONFIG:-} && ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
     # The current directory by its name when no symlink is on it (pwd -P's answer
@@ -334,6 +368,7 @@ find_repo() {
   [[ -n $main ]]
 }
 find_repo || true
+[[ ${old_node:-} != stop ]] || return 0
 
 # The helpers lease.sh and lease-run.sh use, above the line it stops at: lease.sh sets
 # lib_base_only and sources this file only to here, so a lease take skips the
@@ -394,24 +429,24 @@ pid_tree() {
 [[ -z ${lib_base_only:-} ]] || return 0
 
 # work_switch WHO → returns when the machine config lets work start in $main (the
-# work switch, machine.mjs); off, it prints one line naming the switch and
+# work switch, machine.ts); off, it prints one line naming the switch and
 # RISA_WORK_SELF and exits 3. Only commands that start work ask it (start, queue,
 # plan, slice); reads never do. No machine config, or RISA_WORK_SELF=1: on.
 work_switch() {
   [[ ${RISA_WORK_SELF:-} != 1 && -n $machine_file && -f $machine_file ]] || return 0
   local rc=0
-  node "$loops_lib_dir/config/machine.mjs" work --main "$main" --who "$1" || rc=$?
+  node "$loops_lib_dir/config/machine.ts" work --main "$main" --who "$1" || rc=$?
   ((rc == 0)) || exit "$rc"
 }
 
 # permission_mode → the permission mode a session starts with (RISA-1391): the
-# machine config's sessions.permissionMode, default auto (machine.mjs
+# machine config's sessions.permissionMode, default auto (machine.ts
 # permissionModeOf, the one open-session.mjs and session.sh read), for a command
 # that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
-permission_mode() { node "$loops_lib_dir/config/machine.mjs" permission-mode; }
+permission_mode() { node "$loops_lib_dir/config/machine.ts" permission-mode; }
 leases=$loops/.slots
 
-# The project config (risa.json; config.mjs is its loader, and config_where below
+# The project config (risa.json; config.ts is its loader, and config_where below
 # finds the same file only to key the cache). Bash reads it once per process:
 # config_load starts Node once and keeps every value, and config_get answers from
 # that copy. It is loaded here, as lib.sh is sourced, so a $(config_get …) never
@@ -419,7 +454,7 @@ leases=$loops/.slots
 # same, so a source mostly starts none.
 #   config_get KEY → the value (a list: one item per line); fails, with a line
 #   on stderr, when the config has no value for KEY.
-# config_where → sets config_at to the file config.mjs's configPath reads, and
+# config_where → sets config_at to the file config.ts's configPath reads, and
 # config_key to its cache key (the file, and for the folder form which rule files
 # its folder has: RULE_FILES fill unset paths); false when bash can't tell.
 config_where() {
@@ -453,7 +488,7 @@ config_load() {
   [[ -n ${_config_loaded:-} ]] && return 0
   local before="" cacheable=""
   if config_where && [[ -f $config_at ]]; then
-    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config/config.mjs"; then
+    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config/config.ts"; then
       _config=$cache_out _config_loaded=1
       return 0
     fi
@@ -461,7 +496,7 @@ config_load() {
     file_text "$config_at"
     before=$file_text
   fi
-  _config=$(node "$loops_lib_dir/config/config.mjs" dump) || return 1
+  _config=$(ts_node "$loops_lib_dir/config/config.ts" dump) || return
   _config_loaded=1
   if [[ -n $cacheable ]]; then
     file_text "$config_at"
@@ -480,13 +515,22 @@ config_get() {
   [[ -n $found ]] || { echo "risa.json: no value for $1" >&2; return 1; }
 }
 # A config that doesn't load stops the sourcing script, not just this file: a
-# caller run on would have none of the functions below (lease.sh looped forever).
-config_load || { echo "lib.sh: the project config didn't load" >&2; exit 1; }
+# caller run on would have none of the functions below (lease.sh looped forever). Only
+# session.sh, which stops on an old Node with its own line and trace, asks to go on
+# (old_node=ask): with no Node to read the config it gets old_node=stop, and $loops.
+config_load || {
+  if (($? == ts_node_old)); then
+    if [[ ${old_node:-} == ask ]]; then old_node=stop; return 0; fi
+    old_node_line
+  fi
+  echo "lib.sh: the project config didn't load" >&2
+  exit 1
+}
 trunk=${TRUNK:-$(config_get branches.trunk)}
 # The rest of the project's names, from the config: its name (which the lock and
 # marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
 # plan/, hotfix/ here), the backlog's files and CI's two lists (either may be
-# unset). The protected branches are the git hooks' own constant and commands/tidy.mjs's
+# unset). The protected branches are the git hooks' own constant and commands/tidy.ts's
 # (from the config), so no script here reads them.
 project_name=$(config_get name)
 prd_prefix=$(config_get branches.prefixes.prd)
@@ -495,18 +539,18 @@ plan_prefix=$(config_get branches.prefixes.plan)
 hotfix_prefix=$(config_get branches.prefixes.hotfix)
 backlog_files=("$(config_get paths.backlog)" "$(config_get paths.inbox)" "$(config_get paths.archive)")
 ci_lists=()
-# The keys are config.mjs's CI_LIST_KEYS, from dump's _ciListKeys lines (RISA-2717).
+# The keys are config.ts's CI_LIST_KEYS, from dump's _ciListKeys lines (RISA-2717).
 while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
 done < <(config_get _ciListKeys)
-# The files trunk_drift skips: config.mjs's DRIFT_SKIP_KEYS, from dump's _driftSkipKeys
+# The files trunk_drift skips: config.ts's DRIFT_SKIP_KEYS, from dump's _driftSkipKeys
 # lines; land's carry check reads the same keys (codex-review's driftSkipped, RISA-3065).
 drift_skipped=()
 while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && [[ -n $_b ]] && drift_skipped+=("$_b")
 done < <(config_get _driftSkipKeys)
 unset _b _k
-# Backlog ids are <idPrefix>-<n> (config.mjs's backlogIds builds the rest from the
+# Backlog ids are <idPrefix>-<n> (config.ts's backlogIds builds the rest from the
 # same value): backlog_id_prefix is "B-" here.
 backlog_id_prefix=$(config_get backlog.idPrefix)-
 # A former prefix (backlog.formerIdPrefix: B- for items moved in from another
@@ -528,7 +572,7 @@ backlog_id_normalize() {
 }
 
 # tool_command NAME → what the tool's own command NAME (prd, backlog) is called
-# in this repo: the config's tool.NAME (config.mjs's toolCommands and toolCmd in Node).
+# in this repo: the config's tool.NAME (config.ts's toolCommands and toolCmd in Node).
 tool_command() { config_get "tool.$1"; }
 # prd_cmd, backlog_cmd → the two, as every printed hint, prompt and usage line names
 # them (the boundary lint refuses the literal names in a core file).
@@ -565,7 +609,7 @@ run_hook() {
 has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 
 # doc_budget_hook TRUNK HEAD REPO → the project's docBudget hook through the seam
-# `ci run` reads (hooks.mjs docBudgetHook, its arguments docBudgetArgs: `land TRUNK
+# `ci run` reads (hooks.ts docBudgetHook, its arguments docBudgetArgs: `land TRUNK
 # --head HEAD --repo REPO`, from the config's main checkout), so no caller keeps a
 # copy of the call: its lines (stdout, then stderr) and its exit code: 1 a breach,
 # another non-zero a hook that didn't run (125 when this node step itself fails, a
@@ -573,7 +617,7 @@ has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 # silent, with no hook. HEAD is read in the main checkout: a worktree's caller
 # passes a commit, not `HEAD`.
 doc_budget_hook() {
-  HOOKS_MJS="$loops_lib_dir/config/hooks.mjs" node --input-type=module -e '
+  HOOKS_MJS="$loops_lib_dir/config/hooks.ts" node --input-type=module -e '
     const [trunk, head, repo] = process.argv.slice(1);
     let r;
     try {
@@ -662,7 +706,7 @@ doc_budget_note() {
 # project's config is in (on the trunk), even when the config is a worktree's
 # own, not the checkout the shell is in: a worktree made from an older branch may
 # not have the hook's script, and the tool lives outside the project (B-846,
-# RISA-972); the config's repo root (config.mjs dump's _root: a .risa folder's
+# RISA-972); the config's repo root (config.ts dump's _root: a .risa folder's
 # parent) when it is in no checkout. ARGs that name a worktree must be absolute.
 stack_hook() {
   local cfg_root top
@@ -722,7 +766,7 @@ parent_of() {
 }
 
 # branch_name BRANCH → what follows its kind's prefix (prd/x, plan/x, hotfix/x → x;
-# slice/x/2 → x/2), else the branch itself: config.mjs's nameOf in bash.
+# slice/x/2 → x/2), else the branch itself: config.ts's nameOf in bash.
 branch_name() {
   local p
   for p in "$prd_prefix" "$slice_prefix" "$plan_prefix" "$hotfix_prefix"; do
@@ -1274,8 +1318,8 @@ use_node() {
 }
 
 # host_cli claude|codex|gh ARG… → that CLI run through the host layer
-# (host.mjs): its output and its exit. No other core script runs the three.
-host_cli() { node "$loops_lib_dir/config/host.mjs" "$@"; }
+# (host.ts): its output and its exit. No other core script runs the three.
+host_cli() { node "$loops_lib_dir/config/host.ts" "$@"; }
 
 # gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub
 # error worth trying again: GraphQL's "Something went wrong", an HTTP 5xx, a timeout.
@@ -1416,10 +1460,19 @@ load_gate() {
 # 5-minute load must be under its reading at the window's start and the
 # 1-minute load (load_gate_1m) under the 5-minute one. Either not, it goes
 # ahead at once and says the load isn't falling; both, a new window starts.
+#
+# A load plainly rising doesn't wait the window out (RISA-2714): LOAD_RISING_POLLS busy
+# readings in a row with the 1-minute load over the 5-minute one, and the 5-minute one
+# not under the reading before, end the wait, said in one line and load_gated "trend"
+# too. One reading that isn't so starts the count again; with no 1-minute load, the
+# window alone judges. Four: over 40 sampled minutes (2026-12-14) it ended 18 of the 23
+# simulated waits the window ended, 58 s sooner on average, and 1 of 55 whose load
+# dropped; five ended 3 of the 23, three cut 2 of the 55.
+LOAD_RISING_POLLS=4
 load_waited=0 load_gated=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
-  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now
+  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 pl=""
   load_waited=0 load_gated=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
@@ -1439,10 +1492,21 @@ load_gate_wait() {
       return 0
     fi
     if [[ $state == busy ]]; then
+      m1=$(load_gate_1m)
+      if [[ -n $m1 ]] && load_lt "$l" "$m1" && { [[ -z $pl ]] || ! load_lt "$l" "$pl"; }; then
+        rising=$((rising + 1))
+      else
+        rising=0
+      fi
+      pl=$l
+      if ((rising >= LOAD_RISING_POLLS)); then
+        echo "The load is rising (5-minute load $l, 1-minute $m1, on $rising polls in a row; over $thr) after ${load_waited}s: starting $what now."
+        load_gated=trend
+        return 0
+      fi
       if [[ -z $w0 ]]; then
         w0=$now wl=$l
       elif ((now - w0 >= trend)); then
-        m1=$(load_gate_1m)
         if ! load_lt "$l" "$wl" || { [[ -n $m1 ]] && ! load_lt "$m1" "$l"; }; then
           echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND)."
           load_gated=trend
@@ -2025,11 +2089,11 @@ _move_trunk() {
 }
 # relink_types DIR BEFORE → after a landing, sync or dev-sync moved the checkout at
 # DIR from commit BEFORE: relinks .risa-types when the move changed the project's
-# risaVersion (types-link.mjs moved, RISA-1981), in a project that uses the link (one
+# risaVersion (types-link.ts moved, RISA-1981), in a project that uses the link (one
 # there, or its .gitignore line; else node never starts). One line or none, never a
 # failure: one that can't relink names the hand command.
 relink_types() {
   [[ -n ${2:-} && $(git -C "$1" rev-parse HEAD 2>/dev/null) != "$2" ]] || return 0
   [[ -L $1/.risa-types ]] || grep -qsE '^[[:space:]]*/?\.risa-types/?[[:space:]]*$' "$1/.gitignore" || return 0
-  node "$loops_lib_dir/config/types-link.mjs" moved "$1" "$2" || true
+  node "$loops_lib_dir/config/types-link.ts" moved "$1" "$2" || true
 }

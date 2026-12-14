@@ -91,7 +91,11 @@ function fixture({ commit = true } = {}) {
     );
     return { status: r.status, workers: r.status === 0 ? JSON.parse(String(r.stdout)).workers : null };
   };
-  return { git, head, checked, handOff, watch, wait };
+  /** `watch --handoff 3`: its exit status. */
+  const readIt = () =>
+    runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--handoff", "3"], { encoding: "utf8", env })
+      .status;
+  return { git, head, checked, handOff, watch, wait, readIt };
 }
 
 describe("a lost hand-off (RISA-2557)", () => {
@@ -114,12 +118,15 @@ describe("a lost hand-off (RISA-2557)", () => {
     }
   });
 
-  it("an ended headless slice that handed off reads as before: its hand-off once, then nothing", () => {
-    const { handOff, wait } = fixture();
+  it("an ended headless slice that handed off wakes --wait until --handoff reads it, then nothing", () => {
+    const { handOff, wait, readIt } = fixture();
     handOff(true);
-    const r = wait();
-    expect(r.status).toBe(0);
-    expect(r.workers[0]).toMatchObject({ name: "T-3", action: "handoff" });
+    for (let i = 0; i < 2; i++) {
+      const r = wait();
+      expect(r.status).toBe(0);
+      expect(r.workers[0]).toMatchObject({ name: "T-3", action: "handoff" });
+    }
+    expect(readIt()).toBe(0);
     expect(wait().status).toBe(75);
   });
 

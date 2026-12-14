@@ -6,7 +6,7 @@ import * as fmt from "./format.mjs";
 import { withLock as withLockAt } from "./lock.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.mjs";
+import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { readText } from "./backlog-context.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 

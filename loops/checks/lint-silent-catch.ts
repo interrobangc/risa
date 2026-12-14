@@ -15,7 +15,7 @@
 import type { Rule } from "eslint";
 import { execFileSync } from "node:child_process";
 import { relative, sep } from "node:path";
-import { configIn, loadConfig } from "../config/config.mjs";
+import { configIn, loadConfig } from "../config/config.ts";
 import { firstRef } from "./git-refs.ts";
 
 const MARK = /^\s*fallback:[ \t]*\S/;

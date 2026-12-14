@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadMachineConfig, machineProblems } from "../config/machine.mjs";
+import { loadMachineConfig, machineProblems } from "../config/machine.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { agentFor, codexPreface, oneShot } from "./agent-cli.ts";
 

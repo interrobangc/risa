@@ -14,7 +14,7 @@ import {
   planningStore,
   storeNameOf,
   toolCmd,
-} from "../loops/config/config.mjs";
+} from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";

@@ -1,7 +1,7 @@
 // watch [<topic>] [--json] [--wait [--timeout <s>]] [--mark <slice> nudged|replied|restarted|left|asked]
 //       [--handoff <slice>]
 // The watch: each slice agent of a topic, its state and the orchestrator's next
-// action, from the worker reader's facts (commands/workers.mjs).
+// action, from the worker reader's facts (commands/workers.ts).
 //
 // States: ok, slow (past the slowest usual slice), quiet (no tool call for the
 // quiet limit), no-progress (calls, but no commit or tracked or unignored change
@@ -44,16 +44,17 @@
 // A raise no one read (RISA-3316): `--wait` records each hand-off it raises as unread too
 // (state.json's `handoffsUnread`), and only `--handoff <slice>` clears it. A headless slice's
 // final hand-off raised but unread (its `at` the unread one) still reads action `handoff` in
-// every reading. A `--wait` returns on a hand-off raised while it waited, even by another
-// `--wait` (RISA-3352: two waits on one topic, the first to poll raising it), never on one
-// raised before it started (hasAction's `seen`, its snapshot of `handoffsUnread`): a `--wait`
-// whose output went nowhere (a redo's chained `watch --wait > /dev/null`) no longer swallows it. It does
+// every reading, and every `--wait` returns on it until then: one waiting when another `--wait`
+// raised it (RISA-3352: two waits on one topic, the first to poll raising it; a restarted
+// slice's re-hand-off), and one started while it is unread, at once (RISA-3316, m3167). A
+// `--wait` whose output went nowhere (a redo's chained `watch --wait > /dev/null`) no longer
+// swallows it; once `--handoff` reads it, no `--wait` wakes on it again. It does
 // whatever its _Status_ says while its head isn't in `prd/<topic>` (RISA-3537: a merged
 // slice's row still says merged when its fix round hands off); once its head is in, it is a
 // re-send.
 //
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
-// commands/workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
+// commands/workers.ts): its session's own heartbeat is its agent, so it is never unknown,
 // and it is stopped only once its record has `ended`. A turn that ended without a
 // final hand-off and no call since for the quiet limit is quiet, as for a subagent
 // (with a final hand-off in, quiet is left alone). Its nudge line names the
@@ -161,14 +162,14 @@ import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
-import { workerFacts } from "../commands/workers.mjs";
+import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { redoModel, rerunDuePath } from "./slice-redo.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
 export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown", "handoff-missing"];
@@ -580,8 +581,8 @@ export function decide({
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
         };
-      // Raised by a --wait and never read (RISA-3316): still a hand-off to read, though a
-      // --wait doesn't return on it again (raisedUnread; hasAction). Its _Status_ doesn't
+      // Raised by a --wait and never read (RISA-3316): still a hand-off to read, and every
+      // --wait returns on it until it is read (raisedUnread; hasAction). Its _Status_ doesn't
       // count: a merged slice's fix round hands off under a row that says merged (RISA-3537).
       const notRead = ms(handoffsUnread[w.n]);
       if (!resend && !fresh && (w.headless || w.ended) && notRead !== null && notRead === hAt)
@@ -741,16 +742,13 @@ export function decide({
 
 /**
  * Whether a decision has something for the orchestrator to do now. A hand-off raised and not
- * read counts only for a `--wait` that passes `seen`, its snapshot of `handoffsUnread` from
- * before it started, and only if raised since (RISA-3352); without `seen` it never counts.
+ * read counts only for a `--wait` (WAITING): it wakes one waiting when another raised it and
+ * returns one started while it is unread (RISA-3316); a raise's own test passes none, so a
+ * reading never raises it twice. Read with `--handoff`, it is no action at all.
  */
-export const hasAction = (d: ReturnType<typeof decide>, seen?: Record<string, string>) =>
-  d.workers.some(
-    (w) =>
-      w.action !== "none" &&
-      (!("raisedUnread" in w && w.raisedUnread) ||
-        (seen !== undefined && "handoffAt" in w && seen[w.n] !== w.handoffAt)),
-  ) || Boolean(d.finding && !d.finding.raised);
+export const hasAction = (d: ReturnType<typeof decide>, waiting = false) =>
+  d.workers.some((w) => w.action !== "none" && (waiting || !("raisedUnread" in w && w.raisedUnread))) ||
+  Boolean(d.finding && !d.finding.raised);
 
 // ---- files ----
 
@@ -1309,11 +1307,10 @@ async function main(argv: string[]) {
   }
 
   const deadline = Date.now() + timeout * 1000;
-  // Hand-offs raised before this wait started: another --wait raising one since wakes it (RISA-3352).
-  const seen: Record<string, string> = { ...(readState(watchDir, topic)?.handoffsUnread ?? {}) };
   for (;;) {
     const r = reading({ topic, env, raise: wait });
-    if (!wait || hasAction(r, seen)) {
+    // A hand-off raised and unread wakes it, raised before it started or since (RISA-3316).
+    if (!wait || hasAction(r, true)) {
       process.stdout.write(json ? `${JSON.stringify(r, null, 2)}\n` : formatReading(r));
       return 0;
     }

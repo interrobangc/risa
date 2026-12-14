@@ -27,7 +27,7 @@ import {
   standingRun,
 } from "./dispatch-pick.mjs";
 import { drainSettings, stalledSessions } from "./drain-core.mjs";
-import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.mjs";
+import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
@@ -43,9 +43,9 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { claudeName } from "../config/host.mjs";
+import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.mjs";
-import { topicFolder } from "../commands/topic-folder.mjs";
+import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
@@ -54,7 +54,7 @@ import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../cost/usage.ts";
-import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
+import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import {
   HELPER_SESSION,
@@ -1231,7 +1231,7 @@ function tickOnce(
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
-      // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
+      // included, takes the record's (host.ts claudeChoiceFor). None: today's choice.
       if (choice.action === "start") accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
       // A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why.
@@ -1434,7 +1434,7 @@ function tickOnce(
     default:
       tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
-        const r = run("node", [releaseCommand(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
+        const r = run("node", [releaseCommand(bin, "tidy-cli.ts"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);

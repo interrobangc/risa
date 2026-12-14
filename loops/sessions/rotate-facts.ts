@@ -123,7 +123,7 @@ export async function rotationFacts({
     let runs = "";
     try {
       const { describeRun, isTopicRun, outstandingRuns } = await import("../../ci/outstanding.mjs");
-      const { gh } = await import("../config/host.mjs");
+      const { gh } = await import("../config/host.ts");
       const all = outstandingRuns({
         git: (a: string[]) => {
           const r = spawnSync("git", a, {

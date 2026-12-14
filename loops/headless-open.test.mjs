@@ -147,15 +147,15 @@ cat > /dev/null
 `;
 const LOOPS_COPY = {
   roots: [
-    "loops/config/config.mjs",
+    "loops/config/config.ts",
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
-    "loops/config/host.mjs",
+    "loops/config/host.ts",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
     "loops/prompts/flavor-line.ts",
     "loops/sessions/session-names.mjs",
-    "loops/config/machine.mjs",
+    "loops/config/machine.ts",
     "loops/sessions/open-session.ts",
     "loops/sessions/planner-model.ts",
     "loops/asks/message-pickup.mjs",

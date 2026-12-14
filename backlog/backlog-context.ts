@@ -9,8 +9,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
-import { inboxStore, planningStore } from "../loops/config/config.mjs";
-import type { loadConfigOrExit } from "../loops/config/config.mjs";
+import { inboxStore, planningStore } from "../loops/config/config.ts";
+import type { loadConfigOrExit } from "../loops/config/config.ts";
 
 /** A project config, as loadConfigOrExit gives it. */
 export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];

@@ -5,7 +5,7 @@
 // its own machine config, cache folder and HOME; a stub `node` on PATH counts the
 // calls and runs the real one.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
@@ -59,6 +59,26 @@ describe("sourcing lib.sh", () => {
     expect(source(main).node).toEqual([]);
   });
 
+  it("on a Node too old for TypeScript, reads both configs with nvm's Node 24 and leaves the PATH's", () => {
+    // Runs .mjs, as a real Node 20 does, and fails a .ts.
+    const old = join(tmp, "old-node");
+    const nvm = join(tmp, "nvm");
+    const nvmBin = join(nvm, "versions/node/v24.1.0/bin");
+    const cache = join(tmp, "old-cache");
+    for (const d of [old, nvmBin, cache]) mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(old, "node"),
+      `#!/bin/sh\ncase "$*" in -v) echo v20.14.0 ;; *.ts*) echo ERR_UNKNOWN_FILE_EXTENSION >&2; exit 1 ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+    );
+    chmodSync(join(old, "node"), 0o755);
+    symlinkSync(join(bin, "node"), join(nvmBin, "node"));
+    const path = { PATH: `${old}:${env.PATH}`, TMPDIR: cache };
+    // source() asserts exit 0 and an empty stderr: the old Node's own error is not shown.
+    const read = source(main, "config_get name; echo $RISA_CONFIG_FOUND; node -v", { ...path, NVM_DIR: nvm });
+    expect(read.out).toBe(`sample\n${join(main, "risa.json")}\nv20.14.0\n`);
+    expect(read.node.map((c) => c.split(" ")[1])).toEqual(["repo", "dump"]);
+  });
+
   it("gives a script the same values as Node's own read", () => {
     source(main);
     const read = source(
@@ -66,7 +86,7 @@ describe("sourcing lib.sh", () => {
       'printf "%s\\n" "$_config"; echo "trunk=$trunk name=$project_name"; config_get name',
     );
     expect(read.node).toEqual([]);
-    const dump = execFileSync(process.execPath, [join(main, "loops/config/config.mjs"), "dump"], {
+    const dump = execFileSync(process.execPath, [join(main, "loops/config/config.ts"), "dump"], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json") },
@@ -105,12 +125,12 @@ describe("sourcing lib.sh", () => {
     expect(at().out).toBe(`${main} ${join(main, "risa.json")}\n`);
   });
 
-  it("finds a worktree's own config from the cache, as machine.mjs does", () => {
+  it("finds a worktree's own config from the cache, as machine.ts does", () => {
     const wt = join(tmp, "wt");
     git(main, "worktree", "add", "-q", "-b", "wt", wt);
     source(main);
     const read = source(wt, 'echo "$main $RISA_CONFIG"');
     expect(read.out).toBe(`${main} ${join(wt, "risa.json")}\n`);
-    expect(read.node.filter((c) => c.includes("machine.mjs"))).toEqual([]);
+    expect(read.node.filter((c) => c.includes("machine.ts"))).toEqual([]);
   });
 });

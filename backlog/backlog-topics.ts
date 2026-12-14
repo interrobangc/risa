@@ -7,7 +7,7 @@ import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { liveHot, neverHot, toolCmd } from "../loops/config/config.mjs";
+import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
 import { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.ts";
 import { UsageError } from "./backlog-context.ts";
 import { archivedRows, containment } from "./backlog-shared.ts";

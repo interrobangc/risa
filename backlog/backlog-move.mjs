@@ -1,5 +1,5 @@
 // Moving a project's backlog and archive off its trunk into its inbox store, the
-// planning store (config.mjs's planningStore): `backlog to-store`, the user's one
+// planning store (config.ts's planningStore): `backlog to-store`, the user's one
 // command for it, on the inbox move's model (backlog/inbox-move.mjs).
 //
 //   1. refuse without an `inbox` group, with `inbox.planning` already set (here or on
@@ -24,8 +24,8 @@ import * as fmt from "./format.mjs";
 import { ghTarget } from "./inbox-move.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { pushBacklogAhead } from "./origin.mjs";
-import { planningStore } from "../loops/config/config.mjs";
-import { gh } from "../loops/config/host.mjs";
+import { planningStore } from "../loops/config/config.ts";
+import { gh } from "../loops/config/host.ts";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;

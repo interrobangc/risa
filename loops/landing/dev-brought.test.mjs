@@ -14,7 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkPlanFor } from "../check-plan.mjs";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { devBrought as brought } from "./dev-brought.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -153,6 +153,25 @@ describe("devBrought", () => {
       drift: true,
       shared: [],
       sharedMarkdown: ["docs/a.md"],
+      refusal: null,
+    });
+  });
+
+  it("treats the context map both sides changed as shared docs, code beside it still shared (RISA-2460)", () => {
+    on("branch");
+    commit("docs/context-map.json", "shared.ts");
+    on("dev");
+    commit("docs/context-map.json", "shared.ts");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      shared: ["shared.ts"],
+      sharedMarkdown: ["docs/context-map.json"],
+    });
+    on("branch");
+    git("reset", "-q", "--hard", "HEAD~1");
+    commit("docs/context-map.json");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      shared: [],
+      sharedMarkdown: ["docs/context-map.json"],
       refusal: null,
     });
   });

@@ -287,7 +287,7 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("not live, a context-map change still runs the context check: it is run_gate's, at every tier (RISA-2444)", () => {
+  it("not live, a context-map change still runs the context check: it is run_gate's, at tier none (RISA-2444)", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     contextStub();
     const tip = prdBranch(MAP);

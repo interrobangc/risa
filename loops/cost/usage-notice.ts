@@ -1,6 +1,6 @@
 // The usage notice (chore-automation, RISA-1503): the watchdog tells the user once when an
 // account's 5-hour or weekly window reaches the line the machine config sets
-// (`usage.notice`, machine.mjs noticeLinesOf; off when unset), so no session keeps a usage
+// (`usage.notice`, machine.ts noticeLinesOf; off when unset), so no session keeps a usage
 // watch of its own.
 //
 //   accountReadings(readings, { now, staleMs, nameOf })

@@ -5,7 +5,7 @@ import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
 import * as edits from "./inbox-edit.mjs";
 import { pushBacklogAhead } from "./origin.mjs";
-import { toolCmd } from "../loops/config/config.mjs";
+import { toolCmd } from "../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";
 import {
   checkFrozen,

@@ -4,7 +4,7 @@
 // first; backlog-cli.ts loads this module only with `inbox.planning`.
 import * as fmt from "./format.mjs";
 import { LookAlikeStop } from "./inbox-edit.mjs";
-import { storeNameOf } from "../loops/config/config.mjs";
+import { storeNameOf } from "../loops/config/config.ts";
 import { Checked, FiledEarlier } from "./backlog-context.ts";
 import { parseArgs } from "./backlog-store-io.ts";
 import { six } from "./backlog-filing.ts";

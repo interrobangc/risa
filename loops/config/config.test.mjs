@@ -36,7 +36,7 @@ import {
   loadConfig,
   neverHot,
   toolCommands,
-} from "./config.mjs";
+} from "./config.ts";
 import { hotCollision } from "../dispatch/dispatch-pick.mjs";
 import { projectProblems } from "../project-check.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -64,7 +64,7 @@ const changed = (change) => {
 };
 const env = (extra = {}) => ({ ...process.env, RISA_CONFIG: FILE, ...extra });
 const cli = (args, extra) =>
-  spawnSync(process.execPath, [join(HERE, "config/config.mjs"), ...args], {
+  spawnSync(process.execPath, [join(HERE, "config/config.ts"), ...args], {
     encoding: "utf8",
     env: env(extra),
   });
@@ -110,7 +110,7 @@ describe("the loader", () => {
         [
           "--input-type=module",
           "-e",
-          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.mjs"))});
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.ts"))});
            loadConfig(${path ? `{ path: ${JSON.stringify(path)} }` : ""});`,
         ],
         { encoding: "utf8", env: env({ RISA_CONFIG: config }) },
@@ -145,7 +145,7 @@ describe("the loader", () => {
         [
           "--input-type=module",
           "-e",
-          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.mjs"))});
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.ts"))});
            for (let i = 0; i < ${times}; i++) loadConfig({ path: ${JSON.stringify(path)} });`,
         ],
         { cwd: worktree, encoding: "utf8", env: env({ RISA_CONFIG: join(worktree, CONFIG_NAME) }) },
@@ -468,7 +468,7 @@ describe("the folder form (.risa/config.json)", () => {
     return dir;
   };
   const where = (args, cwd) =>
-    spawnSync(process.execPath, [join(HERE, "config/config.mjs"), "where", ...args], {
+    spawnSync(process.execPath, [join(HERE, "config/config.ts"), "where", ...args], {
       cwd,
       encoding: "utf8",
       env: env(),
@@ -936,13 +936,13 @@ describe("config get", () => {
     );
     const lines = readFileSync(starts, "utf8").trimEnd().split("\n");
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/config\.mjs dump$/);
+    expect(lines[0]).toMatch(/config\.ts dump$/);
   });
 });
 
 // The tool's names for its own commands, the project's commands it runs, and how
 // a command finds its repo: lib.sh's tool_command, project_command, run_project
-// and find_repo, and config.mjs's toolCommands.
+// and find_repo, and config.ts's toolCommands.
 describe("commands through the config", () => {
   const sample = join(tmp, "commands.json");
   writeFileSync(
