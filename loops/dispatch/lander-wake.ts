@@ -35,6 +35,7 @@ import {
 } from "./lander-store.ts";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { planAnswer } from "../../backlog/plan-copy.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
@@ -209,7 +210,13 @@ export const jobSteps = {
         const ids = idsOf(wave);
         const message = `docs(${topic}): wave ${wave.wave} handed back${ids.length ? ` (${ids.join(", ")})` : ""}`;
         const st = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
-        if (!/in the repo/.test(`${st.stdout}`)) {
+        // Only a recognised answer picks a path: a failed status throws (RISA-3911).
+        const home = planAnswer(`${st.stdout}`);
+        if (!home)
+          throw new Error(
+            `risa backlog plans status ${topic} exited ${st.status}: ${String(st.stderr ?? "").trim()}`,
+          );
+        if (home === "store") {
           const r = deps.run(["backlog", "plans", "save", topic, "-m", message, "--dir", dir], { cwd: dir });
           if (r.status !== 0) throw new Error(`risa backlog plans save ${topic} exited ${r.status}`);
           return { said: "plan saved to the store" };

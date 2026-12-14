@@ -4,7 +4,8 @@
 // It exits 0 with a verdict, refusals included, and 2 on a bad command line.
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
-// Markdown both sides changed isn't shared: no check reads it, and a conflict in it
+// Markdown both sides changed isn't shared, nor is the context map (check-plan's
+// isDocsFile, RISA-2460): no test gate reads them, and a conflict in one
 // stops the landing's merge anyway; `sharedMarkdown` names it, so the landing's
 // report can say the merge took it (RISA-1482). A prompt's words are code here, shared
 // as its script is (package-diff.ts's isMarkdownDoc, RISA-3555). Nor is a CI list the branch only took from dev
@@ -19,9 +20,8 @@
 // (`guards`, RISA-1997, check-plan's guardCrossings); a sync sends the merged tip through
 // CI, and ci gate carries no pre-sync verdict past it (RISA-3408).
 import { execFileSync } from "node:child_process";
-import { checkPlan, GUARD_TESTS, guardCrossings } from "../check-plan.ts";
+import { checkPlan, GUARD_TESTS, guardCrossings, isDocsFile } from "../check-plan.ts";
 import type { CheckPlan } from "../check-plan.ts";
-import { isMarkdownDoc } from "../package-diff.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** backlog commits these onto dev; two branches sharing them means nothing. */
@@ -114,9 +114,9 @@ export function devBrought(
       return devs.some((c) => blob(c, f) === mine);
     };
     const shared = devFiles.filter(
-      (f) => own.has(f) && !BACKLOG.has(f) && !isMarkdownDoc(f) && !(plan.isCiList(f) && taken(f)),
+      (f) => own.has(f) && !BACKLOG.has(f) && !isDocsFile(f) && !(plan.isCiList(f) && taken(f)),
     );
-    const sharedMarkdown = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && isMarkdownDoc(f));
+    const sharedMarkdown = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && isDocsFile(f));
     const risky: { file: string; kind: string }[] = [];
     // the risky files a lint doesn't vouch for
     const blocking: { file: string; kind: string }[] = [];

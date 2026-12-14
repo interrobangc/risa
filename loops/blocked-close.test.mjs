@@ -75,9 +75,9 @@ describe("landing/landed.mjs work-left", () => {
   });
 
   it("prints the work left and exits 1", () => {
-    const r = cli("work-left", [blocked, triaged]);
+    const r = cli("work-left", [blocked, { id: "RC-18", status: "inbox" }]);
     expect(r.status).toBe(1);
-    expect(r.stdout.trim()).toBe("RC-15");
+    expect(r.stdout.trim()).toBe("RC-18");
   });
 
   it("leaves items-left as it was: blocked counts", () => {

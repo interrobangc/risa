@@ -506,6 +506,22 @@ export function status(config, topic, dir, { env = process.env, fetch = true } =
 }
 
 /**
+ * Where `status`'s output TEXT puts the plan: "store" (`saved`, `unsaved: …`, `new store topic,
+ * no files yet: …`: `plans save` saves it), "repo" (`in the repo` or the no-plan line: a commit
+ * saves it) or null (anything else, a failed status among them: no save may guess; the lander's
+ * saves, RISA-3911).
+ * @param {string} text
+ * @returns {"store" | "repo" | null}
+ */
+export function planAnswer(text) {
+  const [first] = `${text ?? ""}`.trim().split("\n");
+  if (first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet"))
+    return "store";
+  if (first === "in the repo" || /^no plan for \S+ in the store or the repo:/.test(first)) return "repo";
+  return null;
+}
+
+/**
  * The topic's KIND text (planText at REF), exit 1 when missing.
  * @param {Record<string, any>} config a valid config
  * @param {string} main the project's main checkout
