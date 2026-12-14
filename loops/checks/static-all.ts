@@ -67,7 +67,7 @@ export function runStatic(
 
 if (isMain(import.meta.url)) {
   const named = process.argv.slice(2);
-  const steps = named.length ? named.map((script) => ({ script })) : STATIC_SCRIPTS;
+  const steps = named.length ? named.map((script: string) => ({ script })) : STATIC_SCRIPTS;
   const failed = runStatic(steps);
   if (failed.length) {
     writeSync(1, `static failed: ${failed.join(", ")}\n`);
