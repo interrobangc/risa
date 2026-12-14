@@ -214,6 +214,8 @@
 //   backlog prd set <topic> flags+=hold | flags-=hold   adds or removes flags, keeping the others
 //   backlog prd set <topic> flags+=hold why="<reason>"   a hold with its reason and today's date
 //                                            (list prints it under the row); clearing the hold clears it
+//   backlog prd set <topic> flags-=hold why="<word>"   a lift with its word (the user's, dated): the
+//                                            commit reads "hold lifted: <word>"; the row keeps none
 //   backlog prd set <topic> review="<hash> <skeptic id> <date>" | review=—   a design review's go (skeptic record sets it)
 //   backlog prd move <topic> --first|--last|--before T|--after T
 //   backlog prd archive                 move done rows (but one with a prd/ worktree) to the archive's
@@ -2170,19 +2172,28 @@ function prd(pos, opts) {
     case "set":
       if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
       refuseUnknownAreas(pairs);
-      write("prd set", { ids: [], text: `prd set ${topic}: ${pairs.join(", ")}` }, (b) => {
-        const rows = reg.rowsOf(b.preamble);
-        // The archive is read only for a missing row, to name the way back.
-        const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows();
-        const next = reg.updateRow(rows, topic, pairs, { today: today(), archived });
-        // A follow-on released empty starts with nothing to build (RISA-2333).
-        const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
-        const row = (/** @type {import("./registry.mjs").Row[]} */ r) =>
-          /** @type {import("./registry.mjs").Row} */ (r.find((x) => x.topic === topic));
-        const why = reg.liftRefusal(row(rows), row(next), left);
-        if (why) throw new fmt.BacklogError(why);
-        b.preamble = reg.withRows(b.preamble, next);
-      });
+      // A lift with why= carries the lift's word in the commit, never on the row (RISA-1876).
+      write(
+        "prd set",
+        (/** @type {{ lifted?: string } | undefined} */ x) => ({
+          ids: [],
+          text: `prd set ${topic}: ${x?.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
+        }),
+        (b) => {
+          const rows = reg.rowsOf(b.preamble);
+          // The archive is read only for a missing row, to name the way back.
+          const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows();
+          const next = reg.updateRow(rows, topic, pairs, { today: today(), archived });
+          // A follow-on released empty starts with nothing to build (RISA-2333).
+          const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
+          const row = (/** @type {import("./registry.mjs").Row[]} */ r) =>
+            /** @type {import("./registry.mjs").Row} */ (r.find((x) => x.topic === topic));
+          const why = reg.liftRefusal(row(rows), row(next), left);
+          if (why) throw new fmt.BacklogError(why);
+          b.preamble = reg.withRows(b.preamble, next);
+          return { lifted: reg.liftWord(row(rows), row(next), pairs) };
+        },
+      );
       return console.log(`updated ${topic}`);
     case "move": {
       if (!topic)

@@ -189,6 +189,14 @@ describe("a hold's reason", () => {
     expect(() => reg.setRow(row("s"), ["why=no hold"])).toThrow(/isn't held/);
   });
 
+  it("takes why= on a lift as the lift's word, kept off the row (RISA-1876)", () => {
+    const held = reg.setRow(row("s"), ["flags=hold", "why=later"], { today });
+    expect(reg.setRow(held, ["flags-=hold", "why=user: go"])).toEqual(row("s"));
+    expect(reg.liftWord(held, row("s"), ["flags-=hold", "why=user: go"])).toBe("user: go");
+    expect(reg.liftWord(held, row("s"), ["flags-=hold"])).toBe("");
+    expect(() => reg.setRow(row("s"), ["flags-=hold", "why=user: go"])).toThrow(/isn't held/);
+  });
+
   it("is absent from an old row's bare hold, which still parses", () => {
     const [r] = reg.rowsOf(NEW.replace("| `x` | — |", "| `x` | standing, hold |"));
     expect(r).toEqual(row("x", { flags: ["standing", "hold"] }));
