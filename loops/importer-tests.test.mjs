@@ -167,6 +167,24 @@ describe("cappedImporters past the cap (RISA-1576, RISA-2416)", () => {
       skipped: [],
     });
   });
+
+  // RISA-3838: dispatch/pick.mjs has 3 importers; dispatch.mjs, its folder's module, 3 more.
+  // caller.test imports both, as dispatch-deaths.test does dispatch-pick.mjs and dispatch.mjs.
+  const PICK = [
+    { file: "src/dispatch/pick.test.mjs", text: 'import "./pick.mjs";\n' },
+    { file: "src/dispatch/cheap.test.mjs", text: 'import "./pick.mjs";\n' },
+    { file: "src/dispatch/caller.test.mjs", text: 'import "../dispatch.mjs";\nimport "./pick.mjs";\n' },
+    ...["a", "b", "c"].map((n) => ({ file: `src/${n}.test.mjs`, text: 'import "./dispatch.mjs";\n' })),
+  ];
+  it("keeps a file's direct importers when only its folder's module's importers pass the cap", () => {
+    const seconds = { "src/dispatch/cheap.test.mjs": 1, "src/dispatch/caller.test.mjs": 40 };
+    expect(cappedImporters(["src/dispatch/pick.mjs"], PICK, 4, 2, seconds)).toEqual({
+      tests: ["src/dispatch/cheap.test.mjs", "src/dispatch/pick.test.mjs"],
+      dropped: 3,
+      // the bound keeps the cheapest, not the test running the caller too: CI runs it
+      skipped: ["src/dispatch/caller.test.mjs"],
+    });
+  });
 });
 
 // RISA-2628: few.mjs reaches m and both through mid.mjs; hub.mjs reaches v and both through via.mjs.
