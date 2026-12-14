@@ -49,7 +49,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { thisMachine } from "../store/live-backend.mjs";
-import { readRecord, readRecords, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
@@ -365,13 +365,14 @@ function rotatingAt(rec: any, file: string) {
 
 /**
  * Whether wake ID's side session still runs: the record `risa job agent` writes
- * (`side-<id>.json`, loops/dispatch/job-agent.mjs) with a live pid (RISA-2172).
+ * (`side-<id>.json`, loops/dispatch/job-agent.mjs) read live by the sessions module, its pid
+ * and start time (RISA-2172; a reused pid is no live wake, RISA-3880; an unknown read is live).
  */
 function sideLiveOf(deps: Deps, id: string) {
   if (deps.sideLive) return deps.sideLive(id);
   const dir = deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
-  const rec = readJson(join(dir, `side-${id}.json`));
-  return Boolean(rec?.pid && alive(Number(rec.pid)));
+  // A record with no start time reads on its pid alone, as the module's startless readers do.
+  return recordLive(readRecord(dir, `side-${id}`), { startless: true });
 }
 
 /** Whether slice N's session holds a usage stall (the usage module's stalled mark). */

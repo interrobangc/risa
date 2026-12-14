@@ -4,7 +4,8 @@
 //
 //   steps.wake                 one `risa job agent --model opus` in the topic's worktree, under
 //                              the machine's current account's folder, this release's bin first
-//                              on its PATH, with wakePrompt's prompt; reports { agent }
+//                              on its PATH, with wakePrompt's prompt; reports { agent }; a live
+//                              wake the wave doesn't name is reported, not doubled (unnamedWake)
 //   jobSteps["hand-back"]      parts: status (the wave's rows in the plan's _Status_), save
 //                              (`risa backlog plans save`, or a commit for a repo topic), report
 //   facts                      the answers of the asks an open exception waits on
@@ -120,8 +121,29 @@ function startAgent(a: {
   return String(r.stdout).trim().split(/\s+/).pop();
 }
 
+/**
+ * A live wake for TOPIC's EXCEPTION no exception of WAVE names: a job record labelled
+ * `wake-<topic>-<exception>`, not ended, left by a tick killed between the start and its save
+ * (RISA-3876). Its id, or null. A failed listing throws (read as none, a second wake would start).
+ */
+export function unnamedWake(deps: any, topic: string, exception: string, wave: any) {
+  const r = deps.run(["job", "list", "--json"]);
+  if (r.status !== 0)
+    throw new Error(
+      `risa job list failed (exit ${r.status}): ${String(r.stderr ?? "").trim() || "no output"}`,
+    );
+  const named = new Set((wave?.exceptions ?? []).flatMap((e: any) => e.wakes ?? []));
+  const label = `wake-${topic}-${exception}`;
+  const rec = (JSON.parse(r.stdout || "[]") as any[]).find(
+    (j) => j?.label === label && (j.state === "waiting" || j.state === "running") && !named.has(j.id),
+  );
+  return rec?.id ?? null;
+}
+
 export const steps = {
-  wake(step: any, { topic, deps }: { topic: string; deps: any }) {
+  wake(step: any, { topic, deps, wave }: { topic: string; deps: any; wave?: any }) {
+    const orphan = unnamedWake(deps, topic, step.exception, wave);
+    if (orphan) return { agent: orphan };
     const prompt = wakePrompt(topic, { id: step.exception, ...step });
     const agent = (deps.agent ?? startAgent)({
       label: `wake-${topic}-${step.exception}`,

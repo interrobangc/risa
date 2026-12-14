@@ -855,6 +855,33 @@ describe("the review's fixes", () => {
       expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
       expect(facts.jobs).toMatchObject({ w1: { state: "ended" }, w2: { state: "ended" } });
     }, 60_000);
+
+    it("with no sideLive a side record whose pid lives but whose start is an hour off reads ended (a reused pid, RISA-3880)", async () => {
+      const { f } = endedWake();
+      const w = f.read();
+      w.exceptions.push({
+        id: "e2",
+        case: "red-check",
+        slice: 1,
+        state: "open",
+        wakes: ["w2"],
+        tries: 1,
+        ask: null,
+      });
+      f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
+      const born = Date.now() - process.uptime() * 1000;
+      const dir = join(testTempDir("lander-side-"), "sessions");
+      mkdirSync(dir);
+      const side = (/** @type {string} */ id, /** @type {number} */ at) =>
+        writeFileSync(
+          join(dir, `side-${id}.json`),
+          JSON.stringify({ session: `side-${id}`, pid: process.pid, started: new Date(at).toISOString() }),
+        );
+      side("w1", born);
+      side("w2", born - 3_600_000);
+      const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
+      expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
+    }, 60_000);
   });
 
   it("a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)", async () => {
