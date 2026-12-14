@@ -293,6 +293,8 @@ export async function splitAgainstDev(
     ids,
     code: blameExit(split, failures.partial, failures.setup),
     runId: run?.databaseId ?? verdict.runId,
+    // The trunk comparison split against, when one was usable (RISA-3845).
+    trunkRunId: dev ? (dev.runId ?? null) : null,
   };
 }
 

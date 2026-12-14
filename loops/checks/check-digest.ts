@@ -26,6 +26,11 @@
 // Prettier list, no typecheck, lint or test lines; RISA-3204); the CLI's
 // --format-only --out <file> exits 0 when it holds, else 1, printing nothing
 // (check-run.sh logs a static failure that holds as step `format`).
+//
+// static-all.ts's output (RISA-3851): its `── static: <script> ──` sections and its
+// last line, `static failed: <a>, <b>`. Each failed script whose section the
+// parsers above don't recognise gets a section of its own, its name and its last
+// lines; formatOnly then holds only when format:check is the one failed script.
 import { readFileSync } from "node:fs";
 
 import { isMain } from "../shared/is-main.mjs";
@@ -149,9 +154,49 @@ function tests(lines: string[], { failed, testFile }: { failed: string[]; testFi
   return out;
 }
 
+// static-all.ts's lines: a script's header, a failed script's line, the last line.
+const STATIC_HEAD = /^── static: (\S+) ──$/;
+const STATIC_FAILED = /^static failed: (.+)$/;
+const STATIC_TAIL = 5;
+
+/** The scripts static-all.ts names as failed, or null when the output isn't its. */
+function staticFailed(lines: string[]) {
+  const last = lines.findLast((l) => STATIC_FAILED.test(l));
+  return last
+    ? STATIC_FAILED.exec(last)![1]
+        .split(", ")
+        .map((s) => s.trim())
+    : null;
+}
+
+/** A script's section in static-all.ts's output: the lines after its header, up to the next. */
+function staticSection(lines: string[], script: string) {
+  const start = lines.findIndex((l) => STATIC_HEAD.exec(l)?.[1] === script);
+  if (start < 0) return [];
+  const out: string[] = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith("── static: ") || STATIC_FAILED.test(l)) break;
+    if (l.trim()) out.push(l);
+  }
+  return out;
+}
+
+/** A section per failed static script the parsers don't recognise: its name and last lines. */
+function staticRest(lines: string[]) {
+  const out: string[] = [];
+  for (const script of staticFailed(lines) ?? []) {
+    const section = staticSection(lines, script);
+    if (typecheck(section).length || lint(section).length || format(section, "").length) continue;
+    out.push(`${script}:`, ...section.slice(-STATIC_TAIL).map((l) => clip(`  ${l.trim()}`)));
+  }
+  return out;
+}
+
 /** Whether OUTPUT's only recognised section is format: a Prettier list, and no typecheck, lint or test lines. */
 export function formatOnly(output: string) {
   const lines = linesOf(output);
+  const failed = staticFailed(lines);
+  if (failed) return failed.length === 1 && failed[0] === "format:check" && format(lines, "").length > 0;
   return (
     format(lines, "").length > 0 &&
     !typecheck(lines).length &&
@@ -194,7 +239,12 @@ export function digest({
   const head = `${(step ?? "").trim() || "check"} failed (exit ${exit})`;
   const foot = `full log: ${logPath}`;
   const room = LIMITS.lines - 2;
-  let body = [...typecheck(lines), ...lint(lines), ...format(lines, (formatCmd ?? "").trim())];
+  let body = [
+    ...typecheck(lines),
+    ...lint(lines),
+    ...format(lines, (formatCmd ?? "").trim()),
+    ...staticRest(lines),
+  ];
   body.push(...tests(lines, { failed: failedList, testFile: (testFile ?? "").trim() }, room - body.length));
   if (!body.length) {
     while (lines.length && !lines.at(-1)) lines.pop();
