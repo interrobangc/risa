@@ -24,7 +24,7 @@ import {
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
-import { claudeName } from "../config/host.mjs";
+import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";

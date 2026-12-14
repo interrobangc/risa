@@ -26,7 +26,7 @@ import { mainOf } from "./machine.mjs";
 import { copyOf, landingConfig, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
 import { release } from "./service-ports.ts";
 import { remove } from "./service.ts";
-import type { serviceHost } from "./host.mjs";
+import type { serviceHost } from "./host.ts";
 import type { Service } from "./service-config.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

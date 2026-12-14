@@ -43,7 +43,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
-import { serviceHost } from "./host.mjs";
+import { serviceHost } from "./host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";

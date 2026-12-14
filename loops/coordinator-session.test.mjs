@@ -32,7 +32,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config/config.mjs",
   "loops/sessions/sessions.mjs",
-  "loops/config/host.mjs",
+  "loops/config/host.ts",
   "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
   "loops/prompts/flavor-line.ts",

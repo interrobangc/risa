@@ -47,7 +47,7 @@ import {
 } from "./sessions.mjs";
 import "../test-support/config-fixture.mjs";
 
-/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
@@ -473,7 +473,7 @@ beforeAll(() => {
       "asks/message-pickup.mjs",
       "sessions/session-names.mjs",
       "sessions/captain.mjs",
-      "config/host.mjs",
+      "config/host.ts",
       "config/machine.mjs",
       "config/config.mjs",
       "sessions/planner-model.ts",

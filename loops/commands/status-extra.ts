@@ -68,7 +68,7 @@ import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
-import { serviceHost } from "../config/host.mjs";
+import { serviceHost } from "../config/host.ts";
 import { loadServicesFile, servicesFor } from "../config/service-config.ts";
 import { SERVE_UNKNOWN, serveCheck } from "../config/service-serve.ts";
 import { serviceLine, stateOf } from "../config/service-state.ts";

@@ -63,7 +63,7 @@ import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.mjs";
-import { CLAUDE } from "../config/host.mjs";
+import { CLAUDE } from "../config/host.ts";
 import {
   ancestorClaude,
   claudeName,

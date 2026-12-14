@@ -150,7 +150,7 @@
 // The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
 // RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
 // Either kind also shows a desktop notification
-// (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
+// (the host layer, host.ts, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
@@ -220,7 +220,7 @@ import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "../config/config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
-import { notify, runBounded } from "../config/host.mjs";
+import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import {

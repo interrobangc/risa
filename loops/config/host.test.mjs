@@ -1,11 +1,11 @@
-// The host layer (host.mjs): tabs, notifications, launchd and the CLIs, each
+// The host layer (host.ts): tabs, notifications, launchd and the CLIs, each
 // against a stub osascript, tmux, notify-send, launchctl, claude, codex or gh that records its
 // arguments (never the real ones), and Node in a made-up nvm folder.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentTranscript } from "../sessions/context.mjs";
 import {
@@ -27,7 +27,7 @@ import {
   settingsFor,
   trustFolder,
   withSettings,
-} from "./host.mjs";
+} from "./host.ts";
 import { writerArgs } from "../fleet/fleet-brief.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { readUsage, runStatusLine } from "../cost/usage.ts";
@@ -53,11 +53,11 @@ import {
   TAB_HUNG,
   serviceHost,
   tabsHost,
-} from "./host.mjs";
+} from "./host.ts";
 import { remove } from "./service.ts";
 import { stampAccount } from "../sessions/slice-session.ts";
 
-const HOST = new URL("./host.mjs", import.meta.url).pathname;
+const HOST = new URL("./host.ts", import.meta.url).pathname;
 
 let root, bin, empty, iterm, log, env;
 const stub = (/** @type {string} */ name, /** @type {string} */ body) => {
@@ -536,6 +536,19 @@ describe("Node", () => {
     expect(run(["24"]).stdout).toBe(`${join(nvm, "versions/node/v24.10.1/bin")}\n`);
     expect(run(["20"]).status).toBe(1);
     expect(run([]).status).toBe(2);
+  });
+
+  it("prints the same folder from host.mjs, which an older Node runs: no .ts import", () => {
+    const finder = new URL("./host.mjs", import.meta.url).pathname;
+    for (const script of [finder, HOST]) {
+      const r = runGroup(process.execPath, [script, "node-dir", "24"], {
+        encoding: "utf8",
+        limit: 30,
+        env: { ...env, NVM_DIR: nvm },
+      });
+      expect(r.stdout, script).toBe(`${join(nvm, "versions/node/v24.10.1/bin")}\n`);
+    }
+    expect(readFileSync(finder, "utf8")).not.toMatch(/(?:from|import|require)\b[\s(]*["'][^"']*\.ts["']/);
   });
 });
 

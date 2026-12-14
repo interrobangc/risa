@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { branchKinds } from "../config/config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { topicFolders } from "../cost/cost.ts";
-import { folderTrusted, hasConversation, projectFolder } from "../config/host.mjs";
+import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { migratePlan, runSteps } from "./workspace-steps.ts";

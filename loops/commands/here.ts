@@ -24,7 +24,7 @@ import {
   loadConfig,
   ownConfigElsewhere,
 } from "../config/config.mjs";
-import { nvmNode, onPath } from "../config/host.mjs";
+import { nvmNode, onPath } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.mjs";
 

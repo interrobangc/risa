@@ -1,6 +1,6 @@
 // The Claude accounts a machine's sessions open on: the machine config's `accounts`
 // (machine.mjs: at least two `{ name, dir }`, the first the main one) and which one is
-// current. The host layer's folder choice (host.mjs claudeChoiceFor) takes the current
+// current. The host layer's folder choice (host.ts claudeChoiceFor) takes the current
 // account's folder after a repo's own pin; with no `accounts` nothing here applies.
 //
 // The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
@@ -11,7 +11,7 @@
 // reset, in `left`.
 //
 // The account a start opens on (headroomAccount, pure; the dispatcher writes it to the session
-// record's `account`, and host.mjs claudeChoiceFor opens every launch of that session on it):
+// record's `account`, and host.ts claudeChoiceFor opens every launch of that session on it):
 // the usable account with the lowest reading, another machine's record counting when newer.
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
@@ -26,12 +26,12 @@
 // none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
 // file renamed in). Missing, or naming an account no longer listed: the first account.
 //
-// An account's folder goes through host.mjs accountKey: Claude Code's default folder
+// An account's folder goes through host.ts accountKey: Claude Code's default folder
 // (~/.claude) is the default account (CLAUDE_CONFIG_DIR unset, readings with no
 // `account`).
 //
-// host.mjs requires this module (synchronously) while it may itself be running as the
-// CLI, so nothing here imports host.mjs, or a module that does, at load: `hostLayer`
+// host.ts requires this module (synchronously) while it may itself be running as the
+// CLI, so nothing here imports host.ts, or a module that does, at load: `hostLayer`
 // requires it when first used, and the CLI imports the rest (dispatch/drain-core.mjs's planOf and
 // drainSettings among them, injected into accountStatus).
 //
@@ -66,8 +66,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./host.mjs")} the host layer, loaded when first used */
-const hostLayer = () => require("./host.mjs");
+/** @returns {typeof import("./host.ts")} the host layer, loaded when first used */
+const hostLayer = () => require("./host.ts");
 
 /** The state file's name, beside the machine config. */
 export const ACCOUNT_STATE_NAME = "account.json";
@@ -119,7 +119,7 @@ export function writeAccountState(file, state) {
  * After a swap or `use` made ACCOUNT current at AT (RISA-1508): drop `account` and `accountAt`
  * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
  * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
- * this a record's account outranks the current one (host.mjs claudeChoiceFor), and the lane
+ * this a record's account outranks the current one (host.ts claudeChoiceFor), and the lane
  * reopens on the old account. Each record rewritten atomically. The names cleared.
  * @param {string | null} dir @param {string} account @param {string} at an ISO time
  * @returns {string[]}
@@ -157,7 +157,7 @@ export function clearLaneAccounts(dir, account, at) {
  * record (PRD, prd-<topic>'s) `account` when ACCOUNTS lists it, else the listed account whose
  * folder is DIR, the folder the slice runs under (sessions/slice-session.ts configDirFor, the one
  * place that chooses it); null when neither names a listed one (the slice opens as any
- * session does). Folders compare through host.mjs accountKey.
+ * session does). Folders compare through host.ts accountKey.
  * @param {{ accounts: Account[], prd?: Record<string, any> | null, dir?: string | null,
  *   env?: Record<string, string | undefined> }} at
  * @returns {Account | null}
@@ -182,7 +182,7 @@ export const currentAccount = (accounts, state) =>
   accounts.find((a) => a.name === state?.account) ?? accounts[0] ?? null;
 
 /**
- * The current account of MACHINE, its state file read now (host.mjs claudeChoiceFor's).
+ * The current account of MACHINE, its state file read now (host.ts claudeChoiceFor's).
  * @param {import("./machine.mjs").Machine | null} machine
  */
 export const currentAccountOf = (machine, env = process.env) =>
@@ -235,7 +235,7 @@ export function swapPercent(/** @type {Record<string, string | undefined>} */ en
 
 /**
  * @typedef {{ usage: any, line: number }} AccountDrain an account's merged reading (usage.mjs
- *   mergeReadings, read through host.mjs accountKey) and its own drain line (dispatch/drain-core.mjs drainSettings)
+ *   mergeReadings, read through host.ts accountKey) and its own drain line (dispatch/drain-core.mjs drainSettings)
  */
 
 /** A time the state file holds (an ISO string or ms), in ms; null when none. */
@@ -884,5 +884,5 @@ async function main() {
   else process.stdout.write(statusText(s, (u) => statusLine(u, { now, staleMs: staleMsOf() })));
 }
 
-// No top-level await: host.mjs loads this module with require.
+// No top-level await: host.ts loads this module with require.
 if (isMain(import.meta.url)) void main();

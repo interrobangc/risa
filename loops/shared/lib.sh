@@ -1274,8 +1274,8 @@ use_node() {
 }
 
 # host_cli claude|codex|gh ARG… → that CLI run through the host layer
-# (host.mjs): its output and its exit. No other core script runs the three.
-host_cli() { node "$loops_lib_dir/config/host.mjs" "$@"; }
+# (host.ts): its output and its exit. No other core script runs the three.
+host_cli() { node "$loops_lib_dir/config/host.ts" "$@"; }
 
 # gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub
 # error worth trying again: GraphQL's "Something went wrong", an HTTP 5xx, a timeout.

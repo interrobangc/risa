@@ -368,7 +368,7 @@ export async function tellUsageNotices(
     await import("../cost/usage-notice.ts");
   const { listHubRecords, putHubRecord } = await import("../store/hub-kinds.ts");
   const { readReadings, staleMsOf, clock } = await import("../cost/usage.ts");
-  const { accountKey } = await import("../config/host.mjs");
+  const { accountKey } = await import("../config/host.ts");
   const now = opts.now ?? nowOf(env);
   const p = pathsOf(main, env);
   const hubOpts = {

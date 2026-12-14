@@ -869,7 +869,7 @@ function readHung(file: string): { hungAt: number; probedAt?: number } | null {
   }
 }
 
-/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.mjs TAB_HUNG, open-session.sh). */
+/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.ts TAB_HUNG, open-session.sh). */
 const TAB_HUNG_CODE = 124;
 
 /**

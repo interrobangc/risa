@@ -101,7 +101,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
-import { accountKey } from "../config/host.mjs";
+import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
 import {
@@ -170,7 +170,7 @@ export function configDirFor(
 /**
  * Stamps slice N of TOPIC's record in SESSIONS with its orchestrator's account (RISA-2733:
  * sliceAccount over the machine config's `accounts`, the prd-<topic> record and CONFIGDIR,
- * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (host.mjs claudeChoiceFor, the
+ * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (host.ts claudeChoiceFor, the
  * record's `account`) opens it, and every --continue and --restart of it, on that account,
  * not the current one. A fresh start (not CONTINUING) whose orchestrator names none drops
  * an old stamp; a --continue keeps it. A machine config that doesn't load stamps nothing.

@@ -225,7 +225,7 @@ function transcripts(/** @type {string} */ dir) {
 
 /**
  * The denied land calls in FOLDERS (names under PROJECTS, Claude Code's projects
- * folder: host.mjs claudeProjects and projectFolder), oldest first. With SINCE (a
+ * folder: host.ts claudeProjects and projectFolder), oldest first. With SINCE (a
  * date), a transcript last written before it is skipped, and so is an earlier denial.
  * A call a continuation copy repeats in another file counts once, by its tool-use
  * id, as cost/cost.ts counts a message (RISA-1604).

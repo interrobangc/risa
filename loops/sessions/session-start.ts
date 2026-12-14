@@ -14,7 +14,7 @@
 // exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
 // permission-mode (machine.mjs; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
-// claude-session (host.mjs sessionLines; 2 on a failure) and session-names
+// claude-session (host.ts sessionLines; 2 on a failure) and session-names
 // (session-names.mjs startNamed: the display name, then the persona). Each writes
 // <step>.out (its answer), <step>.err (its failure's words, also on stderr) and last
 // <step>.code ("<exit> <ms>"); a step that fails ends the run, but for the names, the last.
@@ -158,7 +158,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
       step: "claude-session",
       run: async () => {
         const [kind = "", main = "", session = "", dir = ""] = host;
-        const { sessionLines } = await import("../config/host.mjs");
+        const { sessionLines } = await import("../config/host.ts");
         try {
           return { code: 0, out: sessionLines(kind, main, process.env, session || null, dir || null) };
         } catch (e) {

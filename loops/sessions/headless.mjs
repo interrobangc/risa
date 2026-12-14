@@ -61,9 +61,9 @@
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
 //       makes the launch's UUID (launchId), writes its settings file (a slice's and a
-//       side's from the host layer's prd settings; with what its role drops, host.mjs dropsFor)
+//       side's from the host layer's prd settings; with what its role drops, host.ts dropsFor)
 //       and auto memory off when the main checkout of the folder it runs in retired it,
-//       host.mjs memoryOff, RISA-1957)
+//       host.ts memoryOff, RISA-1957)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
 //       --session-id <launchId> --settings <file> <args…>` (no --name of its own
@@ -108,7 +108,7 @@ import {
   roleOfKind,
   settingsFor as hostSettingsFor,
   withSettings,
-} from "../config/host.mjs";
+} from "../config/host.ts";
 import {
   choiceOf,
   daemonPid,

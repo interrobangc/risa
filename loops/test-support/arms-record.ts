@@ -180,7 +180,7 @@ function installTool(dir: string): void {
       "loops/commands/launch.ts",
       "loops/config/machine.mjs",
       "loops/config/config.mjs",
-      "loops/config/host.mjs",
+      "loops/config/host.ts",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });

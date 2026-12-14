@@ -25,7 +25,7 @@ import { ghTarget } from "./inbox-move.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { pushBacklogAhead } from "./origin.mjs";
 import { planningStore } from "../loops/config/config.mjs";
-import { gh } from "../loops/config/host.mjs";
+import { gh } from "../loops/config/host.ts";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;

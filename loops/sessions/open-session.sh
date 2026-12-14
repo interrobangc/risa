@@ -32,7 +32,7 @@
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
 # plan session the carry-on prompt as its first message (sessions/open-session.ts).
 #
-# It opens the command in a new iTerm2 tab, else a tmux window (the host layer, host.mjs) and
+# It opens the command in a new iTerm2 tab, else a tmux window (the host layer, host.ts) and
 # writes it to that tab as `exec`, so the tab closes when the session ends: in
 # the current window, else (iTerm2 hidden, minimised, no key window) the first
 # window, else a new window. --background leaves iTerm2 where it is (no
@@ -79,13 +79,13 @@
 # holds a claim. A TERM, INT or exit revokes any launcher of this open that hasn't run.
 # Leftover launchers (.launch, .ran, .revoked) older than a day go on the next open.
 # A tab host's own failure exits 1, but iTerm2 not answering the tab's AppleEvent in time
-# (host.mjs TAB_HUNG, -1712: a dialog open in it) exits 124, so a caller can start the
+# (host.ts TAB_HUNG, -1712: a dialog open in it) exits 124, so a caller can start the
 # session another way (RISA-2298); no terminal here (its exit 3) prints the command and
 # exits 0. --print and the no-terminal path print as before.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
-# layer's (host.mjs), the saved conversations' folder among them.
+# layer's (host.ts), the saved conversations' folder among them.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -302,7 +302,7 @@ if ((print == 0)); then
   if [[ -d $RISA_SESSIONS_DIR ]]; then
     find "$RISA_SESSIONS_DIR" -maxdepth 1 -type f \( -name '*.launch' -o -name '*.ran' -o -name '*.revoked' \) -mtime +0 -delete 2>/dev/null || true
   fi
-  # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
+  # The host layer (host.ts) opens the tab and prints its kind: exit 3 is no tab here
   # (it prints where it looked).
   rc=0 tries=0 tab=${title:-$session} claimer="" ran_pid=""
   while :; do
@@ -313,7 +313,7 @@ if ((print == 0)); then
     else
       line=$(tab_line "$command")
     fi
-    out=$(node "$bin/config/host.mjs" tab "$line" "$tab" "$background") || rc=$?
+    out=$(node "$bin/config/host.ts" tab "$line" "$tab" "$background") || rc=$?
     ((rc == 0)) && [[ -n $wait_for ]] || break
     up=0
     started "$prior" "$prior_start" "$prior_claim" || up=$?

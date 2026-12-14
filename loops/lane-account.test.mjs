@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./config/account.mjs";
 import { hookDecision, swapNotice } from "./sessions/context.mjs";
-import { claudeChoiceFor } from "./config/host.mjs";
+import { claudeChoiceFor } from "./config/host.ts";
 import { processOf } from "./sessions/sessions.mjs";
 import { childEnv } from "./test-support/test-env.mjs";
 

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../loops/config/config.mjs";
 import { docBudgetHook } from "../loops/config/hooks.mjs";
-import { gh } from "../loops/config/host.mjs";
+import { gh } from "../loops/config/host.ts";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/asks/notices.mjs";
 import { appendEvent, runLogPath } from "../loops/landing/run-log.mjs";

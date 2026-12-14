@@ -224,8 +224,8 @@
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
-// RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
-// RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
+// RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.ts: where iTerm2 is);
+// RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //
 // Home machines (home.mjs, loaded only for a project with `inbox`; the config file is
@@ -304,7 +304,7 @@ import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.mjs";
-import { canOpenTabs, tabsHost } from "../config/host.mjs";
+import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.mjs";
 import { branchKinds, toolCmd } from "../config/config.mjs";
 import type { backlogIds } from "../config/config.mjs";
