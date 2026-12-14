@@ -54,6 +54,12 @@ const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(5000)) => 
   throw new Error("timed out");
 };
 
+/** Shell words holding a job until `letGo` (or until the test's dir is gone), so no case races a sleep. */
+const held = () => `until [ -e "${dir}/go" ] || [ ! -d "${dir}" ]; do sleep 0.05; done`;
+const letGo = () => writeFileSync(join(dir, "go"), "");
+/** A `--timeout` in seconds, scaled for the load. */
+const seconds = (/** @type {number} */ s) => String(scaledWait(s * 1000) / 1000);
+
 beforeEach(() => {
   dir = tempDir("risa-jobs-");
   env = { ...process.env, RISA_JOBS_DIR: dir, RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "2" };
@@ -134,11 +140,12 @@ describe("risa job", () => {
     const idFile = join(dir, "id");
     const starter = spawn(
       "bash",
-      ["-c", `node ${CLI} start -- bash -c "sleep 1; echo finished" > ${idFile}; sleep 30`],
+      ["-c", `node ${CLI} start -- bash -c '${held()}; echo finished' > ${idFile}; sleep 30`],
       { detached: true, stdio: "ignore", env },
     );
     await until(() => existsSync(idFile) && readFileSync(idFile, "utf8").includes("\n"));
     process.kill(-(/** @type {number} */ (starter.pid)), "SIGKILL");
+    letGo();
     const id = readFileSync(idFile, "utf8").trim();
     const w = cli(["wait", id]);
     expect(w.out).toBe("finished\n");
@@ -220,8 +227,9 @@ describe("risa job", () => {
     expect(readRecord(dir, id)).toMatchObject({ state: "stopped", signal: "SIGTERM" });
   });
 
-  it("wait --timeout says a running job still runs and exits 75; an ended one as before (RISA-1450)", () => {
+  it("wait --timeout says a running job still runs and exits 75; an ended one as before (RISA-1450)", async () => {
     const id = startJob(["--", "bash", "-c", "echo started; sleep 30"]);
+    await until(() => readFileSync(join(dir, `${id}.log`), "utf8") === "started\n");
     const w = cli(["wait", id, "--timeout", "1"]);
     expect(w.status).toBe(75);
     expect(w.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
@@ -334,19 +342,27 @@ describe("risa job", () => {
     removeTemp(root);
   });
 
-  it("a second run of a running command in the same checkout attaches to it (RISA-1443)", () => {
+  it("a second run of a running command in the same checkout attaches to it (RISA-1443)", async () => {
     const marker = join(dir, "starts");
-    const cmd = ["bash", "-c", `echo x >> ${marker}; echo hi; sleep 1; exit 4`];
+    const cmd = ["bash", "-c", `echo x >> ${marker}; echo hi; ${held()}; exit 4`];
     const first = startJob(["--label", "slice check", "--", ...cmd]);
     const t = cli(["start", "--", ...cmd]);
     expect(t.status).toBe(0);
     expect(t.out.trim()).toBe(first);
     expect(t.err).toBe(`job ${first} (already running: attached)`);
-    const r = cli(["run", "--label", "slice check", "--timeout", "5", "--", ...cmd]);
-    expect(r.err).toBe(`job ${first} (already running: attached)`);
+    const args = ["run", "--label", "slice check", "--timeout", seconds(10), "--", ...cmd];
+    const r = spawnGroup("node", [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let [out, err] = ["", ""];
+    r.stdout?.on("data", (d) => (out += d));
+    r.stderr?.on("data", (d) => (err += d));
+    const code = new Promise((done) => r.on("close", done));
+    // The job ends only once the run has said which job it follows (RISA-3896).
+    await until(() => err.includes("\n") || r.exitCode !== null);
+    letGo();
+    expect(await code).toBe(4);
+    expect(err).toBe(`job ${first} (already running: attached)\n`);
     // The twin's id first on stdout, before its log (RISA-1629).
-    expect(r.out).toBe(`job ${first}\nhi\n`);
-    expect(r.status).toBe(4);
+    expect(out).toBe(`job ${first}\nhi\n`);
     expect(readRecords(dir).map((j) => j.id)).toEqual([first]);
     expect(readFileSync(marker, "utf8")).toBe("x\n");
     // Ended: the same command starts a new job.
@@ -440,23 +456,24 @@ describe("risa job", () => {
       "--label",
       "slow",
       "--timeout",
-      "1",
+      seconds(1),
       "--",
       "bash",
       "-c",
-      "echo started; sleep 2; exit 6",
+      `echo started; ${held()}; exit 6`,
     ]);
     const id = r.err.replace(/^job /, "");
     expect(r.status).toBe(75);
     expect(r.out).toBe(`job ${id}\nstarted\njob ${id} still running: risa job wait ${id} again\n`);
     expect(readRecord(dir, id)).toMatchObject({ state: "running", label: "slow" });
+    letGo();
     const w = cli(["wait", id]);
     expect(w.status).toBe(6);
     expect(w.out).toBe("started\n");
   });
 
   it("run --timeout on a quick command exits with its code", () => {
-    const r = cli(["run", "--timeout", "5", "--", "bash", "-c", "echo hi; exit 3"]);
+    const r = cli(["run", "--timeout", seconds(5), "--", "bash", "-c", "echo hi; exit 3"]);
     expect(r.status).toBe(3);
     expect(r.out).toBe(`${r.err}\nhi\n`);
   });
