@@ -57,7 +57,9 @@
 //     (camelCase, snake_case, a call `fn()` or a dotted name, its last name at
 //     least 4 characters), is looked for as a word anywhere in <ref>'s tree
 //     (outside the plans directory, `git grep -w`): one found nowhere is a
-//     warning, likely removed or renamed (RISA-1447). Not one after an adding
+//     warning, likely removed or renamed (RISA-1447); one that is a file's
+//     stem (its basename cut at the first dot) counts as found (RISA-1750).
+//     Not one after an adding
 //     word ("add `newThing`"), one an earlier slice of the plan names, or one in
 //     the slice's own Check field.
 //     A name the slice says it adds is neither a symbol miss nor loose, at every
@@ -341,6 +343,8 @@ export function checkAnchors({
 }) {
   const files = new Set(base.files);
   const tops = new Set(base.files.map((f) => f.split("/")[0]));
+  // each file's basename cut at its first dot: a loose name that is one counts as found (RISA-1750)
+  const stems = new Set(base.files.map((f) => (f.split("/").pop() ?? "").split(".")[0]));
   const merged = mergedSlices([planText, historyText], { subjects, topic });
   /**
    * The base's files a path names: itself, or, short of the full path (a bare
@@ -443,6 +447,7 @@ export function checkAnchors({
     for (const id of loose) {
       if (!base.grep || earlier.has(symbolWord(id)) || added.has(symbolWord(id))) continue;
       if (own.some((c) => c.includes(id))) continue;
+      if (stems.has(symbolWord(id))) continue;
       if (!base.grep(symbolWord(id)))
         warnings.push({ slice: n, text: `\`${id}\` is found nowhere in the tree: removed or renamed?` });
     }
