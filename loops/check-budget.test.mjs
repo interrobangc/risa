@@ -215,6 +215,12 @@ describe("filesThatFit (RISA-3535)", () => {
     expect(filesThatFit(ten, { ...query, load: 25 })).toMatchObject({ files: 48, scale: 2.5 });
   });
 
+  it("fits the time gate's cutoff when it is below the hard limit, the hard limit else (RISA-3835)", () => {
+    expect(filesThatFit(ten, query, 360)).toMatchObject({ files: 36, limit: 360, by: "cutoff" });
+    expect(filesThatFit(ten, { ...query, load: 20 }, 360)).toMatchObject({ files: 18 });
+    expect(filesThatFit(ten, query, 3600)).toMatchObject({ files: 120, limit: 1200, by: "hard" });
+  });
+
   it("says nothing with too few samples that logged their files, or an unread load", () => {
     expect(filesThatFit([...ten.slice(1), ...runs([100, 100])], query)).toBeNull();
     expect(filesThatFit(ten, { ...query, load: null })).toBeNull();

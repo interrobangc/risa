@@ -28,6 +28,10 @@
 // The files that fit (RISA-3535): the scale and the rate above also say how many
 // test files a check can run within the hard limit at this load (filesThatFit, the
 // CLI's --fit), which no budget can stretch; check-hook.sh leaves the rest to CI.
+// A slice or quick check fits the time gate's cutoff for its mode as well (RISA-3835,
+// time-gate.ts: the local measure's, 360 s by default), whichever is lower: a one-line
+// change to a shared test-support module ran 40 tests, 6m46s, past it on a quiet machine
+// where the hard limit let all of them through.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -40,6 +44,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parseLog, prdOf, type Run } from "./check-times.ts";
 import { branchKind } from "./cost/metrics.mjs";
 import { isMain } from "./shared/is-main.mjs";
+import { gatesFrom, measureForMode, type Gates } from "./time-gate.ts";
 
 export const DEFAULTS = Object.freeze({
   last: 20,
@@ -160,19 +165,41 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
 }
 
 /**
- * How many test files a check can run within the hard limit (the query's ceiling) at the
- * samples' seconds a test file times the load scale (RISA-3535: 78 files at a load of 64
- * were stopped at the limit, and passed in 9 minutes at 29); at least one. Null, so nothing
+ * How many test files a check can run within the hard limit (the query's ceiling), or the
+ * time gate's cutoff when given and lower (RISA-3835), at the samples' seconds a test file
+ * times the load scale (RISA-3535: 78 files at a load of 64 were stopped at the limit, and
+ * passed in 9 minutes at 29); at least one. `by` names the limit it fits. Null, so nothing
  * shrinks, with too few samples that logged their files or a load that couldn't be read.
  */
 export function filesThatFit(
   runs: Run[],
   query: BudgetQuery,
-): { files: number; rate: number; scale: number } | null {
+  cutoff: number | null = null,
+): { files: number; rate: number; scale: number; limit: number; by: "hard" | "cutoff" } | null {
   if (!query.load || query.load <= 0) return null;
   const { rate, rated, scale } = checkBudget(runs, query);
   if (!rate || rated < (query.minSamples ?? DEFAULTS.minSamples)) return null;
-  return { files: Math.max(1, Math.floor(query.ceiling / (rate * scale))), rate, scale };
+  const by = cutoff !== null && cutoff > 0 && cutoff < query.ceiling ? "cutoff" : "hard";
+  const limit = by === "cutoff" ? (cutoff as number) : query.ceiling;
+  return { files: Math.max(1, Math.floor(limit / (rate * scale))), rate, scale, limit, by };
+}
+
+/**
+ * The time gate's cutoff for a check mode (the local measure's, for its modes), or null for a
+ * mode no measure covers (full). Gates that don't load give the time gate's defaults, said.
+ */
+export async function gateCutoff(mode: string): Promise<number | null> {
+  let g: Readonly<Gates>;
+  try {
+    g = (await import("../ci/tier-data.mjs")).tierData().GATES;
+  } catch (e) {
+    console.error(
+      `check-budget: the time gate's data didn't load (${e instanceof Error ? e.message : e}), so the check fits its default cutoff.`,
+    );
+    g = gatesFrom(undefined);
+  }
+  const measure = measureForMode(g, mode);
+  return measure ? (g.measures[measure]?.cutoff ?? null) : null;
 }
 
 /**
@@ -275,8 +302,9 @@ if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W] [--fit 1]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
-  //   --fit: print only "<files> <seconds a file> <load scale> <hard limit>", the test files
-  //   that fit the hard limit (filesThatFit), or an empty line.
+  //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff>", the
+  //   test files that fit the hard limit or the time gate's cutoff for the mode, the lower
+  //   (filesThatFit), or an empty line.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -317,13 +345,16 @@ if (isMain(import.meta.url)) {
     floor: num(env.RISA_CHECK_BUDGET_FLOOR, DEFAULTS.floor),
     silence: num(env.RISA_CHECK_SILENCE, DEFAULTS.silence),
   };
-  if (opt.fit) {
-    const f = filesThatFit(runs, query);
-    console.log(f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${ceiling}` : "");
-    process.exit(0);
+  if (opt.fit)
+    void gateCutoff(mode).then((cutoff) => {
+      const f = filesThatFit(runs, query, cutoff);
+      console.log(f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by}` : "");
+      process.exit(0);
+    });
+  else {
+    const b = checkBudget(runs, query);
+    console.log(`${b.budget} ${b.silence}`);
+    console.log(describeBudget(b, { mode, branch: opt.branch ?? "" }));
+    console.log(budgetBasis(b));
   }
-  const b = checkBudget(runs, query);
-  console.log(`${b.budget} ${b.silence}`);
-  console.log(describeBudget(b, { mode, branch: opt.branch ?? "" }));
-  console.log(budgetBasis(b));
 }
