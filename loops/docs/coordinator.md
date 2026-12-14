@@ -1,0 +1,17 @@
+# Coordinator
+
+Not read by the session; its rules are in `{{prd}} prompt coordinator`.
+
+## What it is
+
+The project's standing session for the backlog session's work that isn't the user's: the mailbox, the reports the tender leaves, healing stalled lanes and tooling (a code fix is a hotfix it opens), releases, and row moves on priorities the user stated. Each act gets a one-line report the user can veto after; nobody answers in its tab.
+
+## Starting it
+
+- **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery`).
+- **Its notes carry the state:** a fresh one reads `{{prd}} coordinator --notes`, never a brief; it never rotates itself.
+- **Context:** 60k/90k/110k (soft/urgent/hard) by default; a project's `roles.coordinator.context` may set its own. Past its limit it notes each open thread and runs `{{prd}} bye`.
+
+## Its limits
+
+It asks the user only for dropped work, a forced step, data changed in place, money, a new dependency, a release that deploys, or another project's work, and never lifts a hold; the rest it decides and reports (`{{backlog}}` for items and rows).
