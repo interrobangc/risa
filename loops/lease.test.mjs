@@ -58,7 +58,10 @@ beforeAll(() => {
       /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SLOTS_MAX|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT|LEASE_PASS|LEASE_LOAD|LEASE_CORES)$/.test(
         k,
       ) ||
-      /_WAIT$/.test(k)
+      /_WAIT$/.test(k) ||
+      // An outer check's file list: the gate cases' check-run.sh hands it to the load
+      // gate, which skips its wait for short files (RISA-3961: inside a slice check).
+      /^RISA_(CHECK_FILES\w*|CHECK_GATE\w*|LOAD_CHECK_\w+|CHECK_BUDGET_\w+|CHECK_STEPS)$/.test(k)
     )
       delete env[k];
   }
