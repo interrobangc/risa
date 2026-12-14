@@ -1405,6 +1405,9 @@ describe("planBudget", () => {
     expect(clean("web/a.test.js -t name")).toEqual([]);
     expect(clean("`pnpm x && (pnpm y)`")).toEqual([]);
     expect(clean("web/a.test.js")).toEqual([]);
+    for (const check of ["risa types link --check", "pytest -q", "go test ./...", "cargo test"]) {
+      expect(clean(check)).toEqual([]);
+    }
   });
 
   it("--plan refuses a plan with a prose Check, the line on stderr (RISA-2154)", () => {
