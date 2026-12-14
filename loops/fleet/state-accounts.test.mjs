@@ -4,7 +4,7 @@
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { drainLineFor } from "../dispatch/drain-core.mjs";
+import { drainLineFor } from "../dispatch/drain-core.ts";
 import { LOGIN_TTL_MS, fingerprintOf, loginOf, scanAccounts } from "./state-accounts.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

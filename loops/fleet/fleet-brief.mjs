@@ -12,7 +12,7 @@
 //
 // writeBrief: reads the stored brief and the two records from the store's last fetched
 // copy, decides, refuses while this account's drain state is limited (the tick's reading:
-// dispatch/drain-core.mjs drainDecision on the account a new backlog session here opens on; probeAllowed),
+// dispatch/drain-core.ts drainDecision on the account a new backlog session here opens on; probeAllowed),
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
+import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";

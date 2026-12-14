@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { installPlan, reinstallAutostart, tagCommit } from "./install.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { relink } from "./link-check.ts";
-import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
+import { keepAliveDecision } from "../dispatch/keep-alive.ts";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { readRecord, writeRecord } from "../sessions/sessions.ts";

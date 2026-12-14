@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { readDrain } from "./drain-core.mjs";
+import { readDrain } from "./drain-core.ts";
 import { followers, projectOf, readPause, setPause } from "./dispatch-pause.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { lastResume } from "../sessions/coordinator.ts";

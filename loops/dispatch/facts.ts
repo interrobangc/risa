@@ -21,7 +21,7 @@ import {
   withTickMemo,
   workItemsLeft,
 } from "../landing/landed.ts";
-import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../config/host.ts";
@@ -45,9 +45,9 @@ import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.t
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
-import type { UrgentItem } from "./urgent-hotfix.mjs";
+import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { PickSession } from "./dispatch-pick.mjs";
-import type { Drain } from "./drain-core.mjs";
+import type { Drain } from "./drain-core.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -310,7 +310,7 @@ export type TickItem = { id: string; status: string; prd?: string; notes?: strin
 
 /**
  * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
- * claim, urgent-hotfix.mjs), and its done ones whose notes hold a claim, with them (the hotfix's
+ * claim, urgent-hotfix.ts), and its done ones whose notes hold a claim, with them (the hotfix's
  * worktree keeps its lane until `risa rm`, RISA-1746), from ITEMS (the tick's one backlog read, RISA-3725), when ROWS has
  * its row and it isn't done; else undefined (the pick reads the row's waiting ids then), as when
  * the backlog's items weren't read. Pure.

@@ -40,9 +40,9 @@
 //      limit passes it over as any reopen. Marked `opened` (that reopen taken) it is an ordinary
 //      dead session.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
-//      (drain-core.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
+//      (drain-core.ts, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
-//      still may (drain-core.mjs drainHolds).
+//      still may (drain-core.ts drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no earlier
 //      planned topic held back only by a running topic's hot files shares one
@@ -70,9 +70,9 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (sessions/rotate.ts standingClose).
-//      A lone urgent item (urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
+//      A lone urgent item (urgent-hotfix.ts loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
-//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.mjs
+//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts
 //      hotfixLanes) counts as a running urgent session, in the lanes, in the share and against an
 //      `alone` topic (RISA-1741); an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
@@ -119,7 +119,7 @@
 import { fromHere, holdsTopic, isLateCard } from "../asks/asks.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
 
@@ -129,7 +129,7 @@ export { ROTATING_GRACE_MS, URGENT_TOPIC };
 export const MAX_REOPENS = 2;
 /** The `session` of the asks the dispatcher files itself. */
 export const DISPATCH_SESSION = "dispatch";
-/** The `session` of the keep-alive's own question (keep-alive.mjs): no topic's question, never a reopen one. */
+/** The `session` of the keep-alive's own question (keep-alive.ts): no topic's question, never a reopen one. */
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
@@ -164,7 +164,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
  *   bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
- *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
+ *   reset is still ahead (drain-core.ts stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
  *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean,
  *   machine?: string | null }} PickAsk
@@ -175,13 +175,13 @@ export const SHARE_WHY = "fixes topics hold";
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   parked?: Record<string, StandingRun>, selfEnds?: Record<string, SelfEnd>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
- *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
+ *   urgentItems?: import("./urgent-hotfix.ts").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.ts fromHere, RISA-1798);
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
  *   selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
- *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
+ *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  * @typedef {{ items: string[], by: string[], parked?: boolean, coordinator?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
@@ -196,7 +196,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
  *   item?: string, name?: string, counted?: false, reasons: Reason[] }} Pick
  *   counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
- *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.mjs loneUrgent)
+ *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.ts loneUrgent)
  */
 
 const asTime = (/** @type {number | string | null | undefined} */ t) =>
@@ -588,7 +588,7 @@ export function coordinatorTells(told = {}, facts) {
 
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
-  // An idle urgent row with a stranded claim waiting (urgent-hotfix.mjs) is planned: it has work.
+  // An idle urgent row with a stranded claim waiting (urgent-hotfix.ts) is planned: it has work.
   const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
   // A planned urgent row's waiting count has only its triaged items: its stranded claims are
   // startable work too (RISA-2175). An idle row turned planned counts them in `waiting` already.
@@ -616,10 +616,10 @@ export function pick(facts) {
     if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
-  // Near or past a usage limit: nothing new opens (drain-core.mjs).
+  // Near or past a usage limit: nothing new opens (drain-core.ts).
   const held = facts.drain && facts.drain.state !== "normal" ? facts.drain : null;
   const heldWhy = held ? `usage is ${held.state}: ${held.why}` : "";
-  // Whether the drain holds TOPIC: as drain-core.mjs drainHolds (not imported: drain-core.mjs imports keep-alive.mjs, which imports this).
+  // Whether the drain holds TOPIC: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
   const holds = (/** @type {string} */ topic) =>
     !!held && !(held.state === "draining" && held.allow && held.allow === topic);
   // The work switch (rule 9): off, nothing new starts or is planned in this repo.

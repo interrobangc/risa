@@ -1,4 +1,4 @@
-// The drain (drain-core.mjs): the decision at the lines, the limited tick's actions and the
+// The drain (drain-core.ts): the decision at the lines, the limited tick's actions and the
 // landing test, pure; the pick holding starts, plans and reopens; and commands/new.sh refusing a
 // slice worktree while draining, against a throwaway repo with the stub stack hook and
 // fake pnpm, lsof and nvm. Every reading here is made up; nothing reads the real .loops.
@@ -38,7 +38,7 @@ import {
   stalledSessions,
   swapActions,
   swapGraceMs,
-} from "./drain-core.mjs";
+} from "./drain-core.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { resumePrep } from "./resume.ts";
 import { markStalled, mergeReadings, readReadings } from "../cost/usage.ts";

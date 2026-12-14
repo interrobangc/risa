@@ -1,4 +1,4 @@
-// The coordinator's keep-alive (agent-roles): dispatch/keep-alive.mjs keptKinds and the decision for
+// The coordinator's keep-alive (agent-roles): dispatch/keep-alive.ts keptKinds and the decision for
 // the `coordinator` kind, and dispatch.mjs's tick on dispatch-fixture.mjs's throwaway repo:
 // kept beside the tender only with a hub configured (a PGlite URL nothing connects to on a dry run; a migrated hub for a live tick), the
 // open through the stub opener, the work switch, a live record, a blocked home and the
@@ -13,7 +13,7 @@ import {
   hubConfigured,
   keepAliveDecision,
   keptKinds,
-} from "./keep-alive.mjs";
+} from "./keep-alive.ts";
 import { createRequest } from "../sessions/session-requests.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
