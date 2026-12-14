@@ -8,9 +8,9 @@ The project's standing session for the backlog session's work that isn't the use
 
 ## Starting it
 
-- **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery`).
+- **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery "The dispatcher"`).
 - **Its notes carry the state:** a fresh one reads `{{prd}} coordinator --notes`, never a brief; it never rotates itself.
-- **Context:** 60k/90k/110k (soft/urgent/hard) by default; a project's `roles.coordinator.context` may set its own. Past its limit it notes each open thread and runs `{{prd}} bye`.
+- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); a project's `roles.coordinator.context` may set its own. Past its limit it notes each open thread and runs `{{prd}} bye`.
 
 ## Its limits
 
