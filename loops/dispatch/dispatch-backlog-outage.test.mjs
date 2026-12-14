@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
   T0,
@@ -102,42 +103,46 @@ const said = (/** @type {{ lines: string[] }} */ r, /** @type {string} */ line) 
 const stateFile = () => join(loops, ".dispatch.json");
 
 describe("a moved project's outage tick", () => {
-  it("reads no backlog, says its line once, starts, plans and reopens nothing, keeps the standing memory; the backlog back, a full tick", async () => {
-    const { BACKLOG_HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
-    worktree("d", "prd/d");
-    deadRecord("prd-d", { kind: "prd", topic: "d" });
-    setRows([
-      { topic: "a", state: "planned" },
-      { topic: "p", state: "to-write", waiting: 2 },
-      { topic: "d", state: "running" },
-      // Its wave landed but the hub went before its row was marked done.
-      { topic: "m", state: "planned", waiting: 0 },
-    ]);
-    const standing = { fixes: { items: ["RISA-3"], by: ["d"], parked: true } };
-    writeFileSync(stateFile(), JSON.stringify({ standing }));
-    const before = JSON.stringify(JSON.parse(readFileSync(stateFile(), "utf8")).standing);
+  it(
+    "reads no backlog, says its line once, starts, plans and reopens nothing, keeps the standing memory; the backlog back, a full tick",
+    async () => {
+      const { BACKLOG_HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
+      worktree("d", "prd/d");
+      deadRecord("prd-d", { kind: "prd", topic: "d" });
+      setRows([
+        { topic: "a", state: "planned" },
+        { topic: "p", state: "to-write", waiting: 2 },
+        { topic: "d", state: "running" },
+        // Its wave landed but the hub went before its row was marked done.
+        { topic: "m", state: "planned", waiting: 0 },
+      ]);
+      const standing = { fixes: { items: ["RISA-3"], by: ["d"], parked: true } };
+      writeFileSync(stateFile(), JSON.stringify({ standing }));
+      const before = JSON.stringify(JSON.parse(readFileSync(stateFile(), "utf8")).standing);
 
-    const first = await tick({}, down);
-    expect(first.action).toBe("none");
-    expect(said(first, BACKLOG_HUB_DOWN_LINE)).toBe(1);
-    expect(openCalls()).toEqual([]);
-    expect(calls("new")).toEqual([]);
-    expect(dstate().lastTickAt).toBe(T0 * 1000);
-    expect(dstate().hubDown).toBe(true);
-    expect(JSON.stringify(dstate().standing)).toBe(before);
+      const first = await tick({}, down);
+      expect(first.action).toBe("none");
+      expect(said(first, BACKLOG_HUB_DOWN_LINE)).toBe(1);
+      expect(openCalls()).toEqual([]);
+      expect(calls("new")).toEqual([]);
+      expect(dstate().lastTickAt).toBe(T0 * 1000);
+      expect(dstate().hubDown).toBe(true);
+      expect(JSON.stringify(dstate().standing)).toBe(before);
 
-    const second = await tick({}, down);
-    expect(said(second, BACKLOG_HUB_DOWN_LINE)).toBe(0);
-    expect(openCalls()).toEqual([]);
-    expect(calls("new")).toEqual([]);
-    expect(JSON.stringify(dstate().standing)).toBe(before);
+      const second = await tick({}, down);
+      expect(said(second, BACKLOG_HUB_DOWN_LINE)).toBe(0);
+      expect(openCalls()).toEqual([]);
+      expect(calls("new")).toEqual([]);
+      expect(JSON.stringify(dstate().standing)).toBe(before);
 
-    const back = await tick({}, {});
-    expect(dstate().hubDown).toBeUndefined();
-    expect(back.lines.join("\n")).toMatch(/^ {2}m: no waiting items left: mark it done/m);
-    expect(calls("new").filter((c) => / m( |$)/.test(c))).toEqual([]);
-    expect(openCalls().filter((c) => c.includes("m"))).toEqual([]);
-  }, 60_000);
+      const back = await tick({}, {});
+      expect(dstate().hubDown).toBeUndefined();
+      expect(back.lines.join("\n")).toMatch(/^ {2}m: no waiting items left: mark it done/m);
+      expect(calls("new").filter((c) => / m( |$)/.test(c))).toEqual([]);
+      expect(openCalls().filter((c) => c.includes("m"))).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
   it("a session due to resume after its limit's reset is resumed", async () => {
     const usage = join(loops, ".usage");
