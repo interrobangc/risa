@@ -71,7 +71,7 @@ Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pa
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate, no `--force`); the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a pass-1 `go` or `findings`, any pass-2 record, or a `send-back` on a held row (written before the one pass). Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate, no `--force`); the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a pass-1 `go` or `findings`, any pass-2 record, or a `send-back` on a held row, or one an ask used (written before the one pass). Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
 
 A store topic's checkout is detached at the trunk: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, for area docs only).
 
