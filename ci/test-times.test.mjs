@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import {
+  SPEED_FILES,
   TIER_MARGIN,
   main,
   mergeTimes,
@@ -399,6 +400,69 @@ describe("tiers", () => {
     expect(main(["refresh", "--from", slow, "--check"], { ...over.deps, vitest: () => list(root) })).toBe(0);
     expect(over.lines.join("\n")).toContain("src/b.test.mjs");
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
+  });
+});
+
+describe("a run's speed", () => {
+  const paths = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => `src/t${i}.test.mjs`);
+  /** N files of 20 s in a tier with CEILING; `ran` is a run of them SPEED times slower. */
+  const world = (/** @type {number} */ n, /** @type {number} */ ceiling) => {
+    const files = Object.fromEntries(paths(n).map((p) => [p, 20]));
+    return {
+      table: { ceiling: 120, tiers: { "core:unit": { ceiling } }, files },
+      map: Object.fromEntries(paths(n).map((p) => [p, "core:unit"])),
+      ran: (/** @type {number} */ speed) =>
+        Object.fromEntries(paths(n).map((p) => [p, Math.round(200 * speed) / 10])),
+    };
+  };
+  const N = SPEED_FILES;
+  const [first] = paths(1);
+
+  it("reads a run 1.1x slower in every file as no growth: over only when the total at the table's speed is", () => {
+    const under = world(N, 20 * N);
+    expect(tierBreaches(under.table, under.map, under.ran(1.1))).toEqual([]);
+    const over = world(N, 20 * N - 1);
+    expect(tierBreaches(over.table, over.map, over.ran(1.1))).toEqual([
+      { tier: "core:unit", total: 20 * N, ceiling: 20 * N - 1, speed: expect.closeTo(1.1), grew: [] },
+    ]);
+  });
+
+  it("names only the file that doubled in a run 1.1x slower", () => {
+    const w = world(N, 20 * N);
+    const [breach] = tierBreaches(w.table, w.map, { ...w.ran(1.1), [first]: 44 });
+    expect(breach.grew).toEqual([{ file: first, seconds: 40, by: 20 }]);
+  });
+
+  it("compares a run as it is when it shares too few files with the table", () => {
+    const w = world(N - 1, 20 * (N - 1));
+    const [breach] = tierBreaches(w.table, w.map, w.ran(1.1));
+    expect(breach.total).toBe(22 * (N - 1));
+    expect(breach).not.toHaveProperty("speed");
+  });
+
+  it("lowers no ceiling after a fast run, nor after the usual run that follows it", () => {
+    const w = world(N, 20 * N * 10);
+    const root = repo(paths(N), w.table);
+    const vitest = () => ({
+      ok: true,
+      out: JSON.stringify(paths(N).map((p) => ({ file: join(root, p), projectName: "core:unit" }))),
+    });
+    const refresh = (/** @type {number} */ speed) => {
+      const dir = testTempDir("test-times-from-");
+      put(dir, { "reports/vitest-1.json": vitestReport(w.ran(speed)) });
+      const m = machine(root, []);
+      expect(main(["refresh", "--from", dir], { ...m.deps, vitest })).toBe(0);
+      const { ceiling, tiers } = JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8"));
+      return { ceiling, tiers, lines: m.lines.join("\n") };
+    };
+    const usual = refresh(1);
+    const fast = refresh(0.5);
+    const after = refresh(1);
+    expect(fast.lines).toContain("0.50x");
+    for (const r of [fast, after]) {
+      expect(r.tiers).toEqual(usual.tiers);
+      expect(r.ceiling).toBe(usual.ceiling);
+    }
   });
 });
 
