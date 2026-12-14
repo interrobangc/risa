@@ -4,6 +4,25 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`risa machine show` masks passwords:** it masks the hub password, including one holding spaces or URL punctuation, answers `show --help` and runs from the release asked; a session can't print `~/.risa/machine.json` whole, and the guard on that file is tightened. A project does nothing. (RISA-3937)
+- **Lanes and budget follow the user's order:** the backlog prompt leaves an account's lanes and budget to the user's order, with sessions proposing, and the fleet budget line names the order's entry in `--why`. A project does nothing. (RISA-2587)
+- **`rm` suggestion corrected:** run from a topic's own session, `rm` no longer suggests the `--force` it refuses. A project does nothing. (RISA-2655)
+- **`risa card` reads more Later lines:** it reads a line's `(row, note):` prefix after the colon and a `;` inside parentheses, and a rerun after a part was filed by hand exits clean. A project does nothing. (RISA-2619, RISA-2692)
+- **`message --sent` watcher blame:** it blames a stopped watcher only for a project whose home is this machine. A project does nothing. (RISA-2595)
+- **Stuck tenders are reported:** the dispatcher reports a tender stuck on a permission prompt or dialog. A project does nothing. (RISA-2530)
+- **Loaded slice checks keep changed tests:** a loaded slice check keeps every test file the slice changed, and says when those files alone pass the fit. A project does nothing. (RISA-3932)
+- **`risa sync` names broken imports:** it names every import the merge left pointing at a file the trunk renamed or removed. A project does nothing. (RISA-3944)
+- **Load gate logs more at a wait's end:** it logs the 1- and 5-minute loads and its rising polls, and `check-times` reads them. A project does nothing. (RISA-3935)
+
+### Other changes
+
+- **Sessions, landing and install tooling in TypeScript:** the session, coordinator, captain, heartbeat, context, headless, landing, review, release-cycle and install modules, among others, move to `.ts`, with their importers and shell starts; `bye` matches both `context.mjs` (a session on an older release) and `context.ts`. (RISA-3782)
+- **Backlog in strict TypeScript:** the backlog's store, commands, filing and inbox store move to strict TypeScript modules, with `backlog.mjs` and `inbox-store.mjs` remaining as doors to them. (RISA-3903, RISA-3904, RISA-3933)
+- **Relative paths in plans:** a relative path is tried against every earlier repo path's folder, newest first. (RISA-2641)
+- **Code-go gate retries Codex:** the no-review gate asks Codex again once per tip before it refuses. (RISA-3943)
+
 ## v0.22.1
 
 ### Other changes
