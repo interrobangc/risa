@@ -456,6 +456,15 @@ beforeAll(() => {
     ["commit.gpgsign", "false"],
   ])
     git(main, "config", k, v);
+  writeFileSync(join(main, ".gitignore"), ".loops/\n");
+  mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans/backlog.md"), BACKLOG_MD);
+  writeFileSync(join(main, "plans/w-plan.md"), "# Plan: W\n\n## Status\n\nNot started.\n");
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "chore: init");
+  // Cut before the scripts are committed: every case copies these two, and runs main's.
+  git(main, "worktree", "add", "-q", "-b", "prd/w", join(loops, "w"), "dev");
+  git(main, "worktree", "add", "-q", "-b", "plan/v", join(loops, "plan-v"), "dev");
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
@@ -482,14 +491,11 @@ beforeAll(() => {
   mkdirSync(join(main, "backlog"), { recursive: true });
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);
-  writeFileSync(join(main, ".gitignore"), ".loops/\n");
-  mkdirSync(join(main, "plans"));
-  writeFileSync(join(main, "plans/backlog.md"), BACKLOG_MD);
-  writeFileSync(join(main, "plans/w-plan.md"), "# Plan: W\n\n## Status\n\nNot started.\n");
   git(main, "add", ".");
-  git(main, "commit", "-q", "-m", "chore: init");
-  git(main, "worktree", "add", "-q", "-b", "prd/w", join(loops, "w"), "dev");
-  git(main, "worktree", "add", "-q", "-b", "plan/v", join(loops, "plan-v"), "dev");
+  git(main, "commit", "-q", "-m", "chore: the scripts");
+  // One pack, not a file an object, and no sample hooks: fewer files in each copy.
+  git(main, "repack", "-adq");
+  rmSync(join(main, ".git", "hooks"), { recursive: true, force: true });
 }, scaledWait(60_000));
 afterAll(() => removeTemp(template));
 
