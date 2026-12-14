@@ -72,7 +72,8 @@ function expand(path: string, env: Env): string {
 export function isMachineFile(path: string, env: Env = process.env): boolean {
   const full = expand(path.trim(), env);
   if (!full) return false;
-  if (/(^|\/)\.risa\/+machine\.json$/.test(full)) return true;
+  // normalized first, so `~/.risa/./machine.json` names it too
+  if (/(^|\/)\.risa\/machine\.json$/.test(resolve(full))) return true;
   const set = env.RISA_MACHINE_CONFIG;
   return Boolean(set) && resolve(full) === resolve(expand(set as string, env));
 }

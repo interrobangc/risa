@@ -37,7 +37,7 @@ describe("risa machine show", () => {
   });
 
   it("masks a password holding URL punctuation whole", () => {
-    for (const pw of ["don't-tell", "a:b@c", 'q"x`y', "sl/ash"]) {
+    for (const pw of ["don't-tell", "a:b@c", 'q"x`y', "sl/ash", "two words"]) {
       const url = `postgres://fleet:${pw}@hub:5432/fleet`;
       const got = show({ hub: { url, alt: `postgres://hub/fleet?password=${pw}` } });
       expect(got.out).not.toContain(pw);

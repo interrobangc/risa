@@ -11,6 +11,7 @@ describe("readRefusal", () => {
       "~/.risa/machine.json",
       "/Users/sample/.risa/machine.json",
       "/Users/other/.risa/machine.json",
+      "/Users/sample/.risa/./machine.json",
     ].map((p) => readRefusal(p, env));
     expect(refused.every((why) => why?.includes("risa machine show"))).toBe(true);
     expect(readRefusal("/srv/m.json", { ...env, RISA_MACHINE_CONFIG: "/srv/m.json" })).not.toBeNull();
@@ -37,6 +38,8 @@ describe("bashRefusal", () => {
       "head -50 ~/.risa/machine.json | cat",
       "cat < ~/.risa/machine.json",
       "cat<~/.risa/machine.json",
+      "cat ~/.risa/./machine.json",
+      "cat ~/.risa//machine.json",
       "cat <~/.risa/machine.json",
       "sudo cat ~/.risa/machine.json",
       "ls && echo $(cat ~/.risa/machine.json)",

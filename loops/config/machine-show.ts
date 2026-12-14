@@ -22,8 +22,9 @@ const USAGE = `usage: risa machine show   the machine config with every URL's pa
 export function maskSecrets(text: string): string {
   return (
     text
-      // greedy to the token's last `@`: a password may hold any punctuation, and masking too much is safe
-      .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):\S*@/gi, "$1:***@")
+      // greedy to the string's last `@`: a password may hold any punctuation or a space, and
+      // masking too much is safe (each JSON string is masked alone, maskedMachine)
+      .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):.*@/gi, "$1:***@")
       .replace(/([?&]password=)[^&#]*/gi, "$1***")
   );
 }
