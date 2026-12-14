@@ -127,6 +127,30 @@ describe("the blocked status", () => {
     expect(read.items.find((i) => i.id === "B-1")).toEqual({ id: "B-1", status: "blocked", prd: "alpha" });
   });
 
+  it("prd list --json --items gives a done item's notes only when they hold a hotfix's claim (RISA-1746)", () => {
+    // A hotfix's worktree keeps its lane while its done item's claim is read; other notes stay out.
+    const saved = file();
+    const done = (id, note) =>
+      `\n### ${id} · bug · Fixed\n\n- status: done\n- prd: alpha\n- owner:\n- commit:\n\n${note}\n`;
+    const claim = "- 2026-12-02 (agent): Hotfix hotfix-urgent-4 opened by agent";
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      saved + done("B-4", claim) + done("B-5", "- 2026-12-02 (agent): fixed"),
+    );
+    try {
+      const read = JSON.parse(cli(main, "prd", "list", "--json", "--items"));
+      expect(read.items.find((i) => i.id === "B-4")).toEqual({
+        id: "B-4",
+        status: "done",
+        prd: "alpha",
+        notes: claim,
+      });
+      expect(read.items.find((i) => i.id === "B-5")).toEqual({ id: "B-5", status: "done", prd: "alpha" });
+    } finally {
+      writeFileSync(join(main, "plans/backlog.md"), saved);
+    }
+  });
+
   it("prd list --json --items --digest has list --json's items and the archived ids apart (RISA-3734)", () => {
     const archive = join(main, "plans/backlog-archive.md");
     writeFileSync(

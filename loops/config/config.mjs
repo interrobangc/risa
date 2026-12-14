@@ -273,6 +273,9 @@ export const SHAPE = [
   ["hooks.stackReady", "command?"],
   ["hooks.stackStop", "command?"],
   ["hooks.stackStart", "command?"],
+  // Called with a worktree's path (stack.sh reset, after its own checks): wipes that stack's
+  // data, then migrates, seeds and starts it again; its facts as key=value lines (RISA-1385).
+  ["hooks.stackReset", "command?"],
   ["hooks.stackEngine", "command?"],
   ["hooks.stackLeftovers", "command?"],
   ["hooks.serve", "command?"],

@@ -12,10 +12,11 @@
 //     the topic has no wave go (`dispatch --wave-go fixes-urgent`); else null. A running
 //     hotfix doesn't stop it: a second lone item gets its own.
 //   - hotfixLanes(facts): the live hotfix-urgent-* worktrees whose session opened: with
-//     urgentItems given, only one an in-progress item's claim names (the claim follows the
-//     open), so a failed open's worktree holds no lane and its item's next hotfix reuses it
-//     (RISA-1739). The pick counts each as a running urgent session, in the lanes and in the
-//     fixes share.
+//     urgentItems given, only one an in-progress or done item's claim names (the claim follows
+//     the open), so a failed open's worktree holds no lane and its item's next hotfix reuses it
+//     (RISA-1739). A done item's hotfix keeps its lane until `risa rm` removes its worktree (the
+//     checklist marks the item done first, RISA-1746); a done item never waits nor strands. The
+//     pick counts each as a running urgent session, in the lanes and in the fixes share.
 
 import { branchKinds } from "../config/config.mjs";
 
@@ -26,7 +27,8 @@ export const URGENT_HOTFIX = "urgent-";
 
 /**
  * @typedef {{ id: string, status: string, notes?: string }} UrgentItem
- *   an urgent item, triaged or in progress, with its notes (backlog show)
+ *   an urgent item, triaged, in progress or done (a done one only with a hotfix's claim), with
+ *   its notes (backlog show)
  * @typedef {{ rows?: { topic: string, state: string, waitingIds?: string[] }[],
  *   worktrees?: { name: string, branch: string }[], urgentItems?: UrgentItem[],
  *   waveGo?: Record<string, unknown> }} UrgentFacts
@@ -74,7 +76,7 @@ export function hotfixLanes(facts) {
   if (!facts.urgentItems) return names;
   const opened = new Set(
     facts.urgentItems
-      .filter((i) => i.status === "in-progress")
+      .filter((i) => i.status === "in-progress" || i.status === "done")
       .flatMap((i) => claimedBy(i.notes).map((n) => `hotfix-${n}`)),
   );
   return names.filter((n) => opened.has(n));

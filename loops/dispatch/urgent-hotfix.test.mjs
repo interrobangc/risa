@@ -18,7 +18,7 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 
 useDispatchRepo();
 
@@ -35,6 +35,8 @@ const claimed = (id, hotfix) => ({
   status: "in-progress",
   notes: `- 2026-12-02 (agent): Hotfix hotfix-${hotfix} opened by agent`,
 });
+/** Done by the hotfix's checklist (`risa backlog done`) before `risa rm` removes its worktree. */
+const doneClaimed = (id, hotfix) => ({ ...claimed(id, hotfix), status: "done" });
 const hotfixTree = (name) => ({ name: `hotfix-${name}`, branch: `hotfix/${name}` });
 const facts = (extra = {}) => ({ rows: [urgentRow()], urgentItems: [triaged("RISA-5")], ...extra });
 const go = { by: "user", why: "a big one", at: "2026-12-02T00:00:00Z" };
@@ -83,6 +85,23 @@ describe("loneUrgent", () => {
     expect(loneUrgent(failed)).toEqual({ item: "RISA-5", name: "urgent-5" });
     // With no items given, every hotfix-urgent-* worktree counts, as before.
     expect(hotfixLanes({ worktrees: [hotfixTree("urgent-5")] })).toEqual(["hotfix-urgent-5"]);
+  });
+
+  it("a done item's hotfix keeps its lane until its worktree goes, and never waits (RISA-1746)", () => {
+    const done = facts({
+      urgentItems: [doneClaimed("RISA-5", "urgent-5")],
+      worktrees: [hotfixTree("urgent-5")],
+    });
+    expect(hotfixLanes(done)).toEqual(["hotfix-urgent-5"]);
+    const unclaimed = { id: "RISA-5", status: "done", notes: "- 2026-12-02 (agent): fixed" };
+    expect(hotfixLanes(facts({ urgentItems: [unclaimed], worktrees: [hotfixTree("urgent-5")] }))).toEqual([]);
+    const gone = facts({ urgentItems: [doneClaimed("RISA-5", "urgent-5")] });
+    expect(hotfixLanes(gone)).toEqual([]);
+    for (const f of [done, gone]) {
+      expect(urgentWaiting(f)).toEqual([]);
+      expect(strandedClaims(f)).toEqual([]);
+      expect(loneUrgent(f)).toBeNull();
+    }
   });
 
   it("with no items given, reads the row's waiting ids", () => {
@@ -162,6 +181,33 @@ describe("the pick", () => {
     });
     expect(p.action).toBe("none");
     expect(p.reasons.find((r) => r.topic === "big")?.why).toBe("runs alone, and hotfix-urgent-5 is running");
+  });
+
+  it("at the cap, an alone topic and another fixes topic give way to a done but unremoved hotfix (RISA-1746)", () => {
+    const done = {
+      urgentItems: [doneClaimed("RISA-5", "urgent-5")],
+      worktrees: [hotfixTree("urgent-5")],
+    };
+    const idle = urgentRow({ state: "idle", waiting: 0 });
+    const alone = pick({
+      ...done,
+      rows: [idle, { topic: "big", flags: ["alone"], state: "planned", waiting: 1 }],
+      caps: { prds: 4 },
+    });
+    expect(alone.action).toBe("none");
+    expect(alone.reasons.find((r) => r.topic === "big")?.why).toBe(
+      "runs alone, and hotfix-urgent-5 is running",
+    );
+    const share = pick({ ...done, rows: [idle, fixesBug(5)], caps: { prds: 2 } });
+    expect(share.action).toBe("none");
+    expect(share.reasons.find((r) => r.topic === "fixes-bug")?.why).toContain(`${SHARE_WHY} 1 of the 1 lane`);
+    const full = pick({
+      ...done,
+      rows: [idle, { topic: "a", state: "running" }, { topic: "b", state: "planned", waiting: 1 }],
+      caps: { prds: 2 },
+    });
+    expect(full.action).toBe("none");
+    expect(full.reasons.find((r) => r.topic === "b")?.why).toBe("no free slot (2 of 2 running)");
   });
 
   it("with an urgent hotfix live, another fixes topic gives way, as to the urgent orchestrator", () => {
