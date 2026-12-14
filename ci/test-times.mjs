@@ -265,7 +265,7 @@ export function tierBreaches(
   /** @type {Table} */ table,
   /** @type {Record<string, string>} */ map,
   /** @type {Record<string, number>} */ times,
-  /** @type {Record<string, number>=} */ scaledBy,
+  /** @type {Record<string, number> | undefined} */ scaledBy = undefined,
 ) {
   if (!table.tiers) return [];
   const speeds = scaledBy ?? runSpeeds(table, map, times);
