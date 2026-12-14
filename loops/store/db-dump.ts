@@ -44,8 +44,8 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
-import type { Machine } from "../config/machine.mjs";
+import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
+import type { Machine } from "../config/machine.ts";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.ts";
 
 /** How many dumps are kept. */

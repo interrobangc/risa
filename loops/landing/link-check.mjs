@@ -33,7 +33,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
-import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 
 /** The variable naming the link (tests point it elsewhere; empty: no link). */
 export const LINK_VAR = "RISA_BIN_LINK";

@@ -183,7 +183,7 @@ import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs"
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";
-import { MachineConfigError } from "../config/machine.mjs";
+import { MachineConfigError } from "../config/machine.ts";
 import {
   MAX_TEXT,
   checkText,

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
 import { compareVersions, versionParts } from "../landing/link-check.mjs";
-import { HUB_VAR, MachineConfigError } from "../config/machine.mjs";
+import { HUB_VAR, MachineConfigError } from "../config/machine.ts";
 import {
   keepNote,
   liveHolder,

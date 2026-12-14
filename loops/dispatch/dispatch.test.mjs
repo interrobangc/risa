@@ -47,7 +47,7 @@ import {
 import { parse } from "./main.ts";
 import { prdCapOf } from "./state.ts";
 import { waveMinOf } from "./wave-min.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 
 useDispatchRepo();
 

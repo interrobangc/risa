@@ -550,6 +550,18 @@ describe("Node", () => {
     }
     expect(readFileSync(finder, "utf8")).not.toMatch(/(?:from|import|require)\b[\s(]*["'][^"']*\.ts["']/);
   });
+
+  it("prints it from host.mjs on a Node with no Array.prototype.at, as Node 14 is (RISA-3936)", () => {
+    const pre = join(root, "no-at.cjs");
+    writeFileSync(pre, "delete Array.prototype.at;\n");
+    const finder = new URL("./host.mjs", import.meta.url).pathname;
+    const r = runGroup(process.execPath, ["-r", pre, finder, "node-dir", "24"], {
+      encoding: "utf8",
+      limit: 30,
+      env: { ...env, NVM_DIR: nvm },
+    });
+    expect(r.stdout).toBe(`${join(nvm, "versions/node/v24.10.1/bin")}\n`);
+  });
 });
 
 describe("Claude Code's files", () => {

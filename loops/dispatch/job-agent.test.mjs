@@ -51,7 +51,7 @@ const SCRIPTS = {
     "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
     "loops/config/account.mjs",
-    "loops/config/machine.mjs",
+    "loops/config/machine.ts",
     "loops/asks/message-pickup.mjs",
   ],
   extra: [

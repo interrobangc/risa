@@ -360,7 +360,7 @@ export async function tellUsageNotices(
     now?: number;
   } = {},
 ) {
-  const { loadMachineConfig, noticeLinesOf } = await import("../config/machine.mjs");
+  const { loadMachineConfig, noticeLinesOf } = await import("../config/machine.ts");
   const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
   const notice = noticeLinesOf(machine);
   if (!notice) return null;

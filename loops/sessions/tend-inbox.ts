@@ -28,7 +28,7 @@ export async function inboxPending(
 ): Promise<number> {
   try {
     const { inboxStore, loadConfig } = await import("../config/config.ts");
-    const { configFor } = await import("../config/machine.mjs");
+    const { configFor } = await import("../config/machine.ts");
     const { config } = loadConfig({ path: configFor({ top: main, main }) });
     const store = inboxStore(config);
     if (!store) return 0;

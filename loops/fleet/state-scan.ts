@@ -36,8 +36,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "../sessions/activity.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { accountsOf } from "../config/machine.mjs";
-import type { Machine, MachineAccount } from "../config/machine.mjs";
+import { accountsOf } from "../config/machine.ts";
+import type { Machine, MachineAccount } from "../config/machine.ts";
 import {
   ancestorClaude,
   claudeName,

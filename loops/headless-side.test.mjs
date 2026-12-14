@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.mjs";
-import { headlessKinds, loadMachineConfig } from "./config/machine.mjs";
+import { headlessKinds, loadMachineConfig } from "./config/machine.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -36,7 +36,7 @@ const LOOPS_COPY = {
     "loops/sessions/captain.mjs",
     "loops/prompts/flavor-line.ts",
     "loops/sessions/session-names.mjs",
-    "loops/config/machine.mjs",
+    "loops/config/machine.ts",
     "loops/config/account.mjs",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],

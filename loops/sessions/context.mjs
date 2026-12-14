@@ -1694,8 +1694,8 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
       handOffLine,
       readAccountState,
     } = require("../config/account.mjs");
-    /** @type {typeof import("../config/machine.mjs")} */
-    const { accountsOf, loadMachineConfig } = require("../config/machine.mjs");
+    /** @type {typeof import("../config/machine.ts")} */
+    const { accountsOf, loadMachineConfig } = require("../config/machine.ts");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per

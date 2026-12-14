@@ -49,7 +49,7 @@ import { lockHolder } from "../dispatch.mjs";
 import { claudeName as hostClaudeName, serviceHost } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.mjs";
-import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.mjs";
+import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
 import { servicesHere } from "../config/service-cli.ts";
 import { servicesPath } from "../config/service-config.ts";
 import { stateOf } from "../config/service-state.ts";

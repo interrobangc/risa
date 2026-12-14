@@ -38,7 +38,7 @@ const ROOTS = [
   "sessions/sessions.mjs",
   "config/host.ts",
   "sessions/captain.mjs",
-  "config/machine.mjs",
+  "config/machine.ts",
   "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];

@@ -2,7 +2,7 @@
 // The slice launcher (RISA-912): a slice run as its own headless session
 // (session.sh --headless, kind slice, record slice-<topic>-<n>) in its worktree,
 // in place of a subagent inside the orchestrator's session. commands/new.sh slice runs it
-// when the machine config's `headless` lists `slice` (machine.mjs headlessKinds).
+// when the machine config's `headless` lists `slice` (machine.ts headlessKinds).
 //
 // Pure parts:
 //   headlessPrompt({ prompt, brief, n })  the session's first prompt: BRIEF first
@@ -103,7 +103,7 @@ import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
-import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
+import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import {
   readRecord,
   readRecords,

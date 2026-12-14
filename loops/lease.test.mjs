@@ -2283,7 +2283,7 @@ describe("a take and a release start few subshells (RISA-3616)", SLOW, () => {
 
   it("forks at most half of the 27 a listed worktree's take and release did", () => {
     const extra = { ...base, [ROOT_VAR]: join(root, "subshells", "listed"), RISA_MACHINE_CONFIG: machine };
-    takeAndRelease(extra); // the first fills the cache (machine.mjs's answer)
+    takeAndRelease(extra); // the first fills the cache (machine.ts's answer)
     expect(takeAndRelease(extra)).toBeLessThanOrEqual(13);
   });
 

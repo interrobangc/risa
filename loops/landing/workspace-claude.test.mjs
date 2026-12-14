@@ -19,7 +19,7 @@ import { branchKinds } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { topicFolders } from "../cost/cost.ts";
 import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
-import { loadMachineConfig } from "../config/machine.mjs";
+import { loadMachineConfig } from "../config/machine.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { migratePlan, runSteps } from "./workspace-steps.ts";
 

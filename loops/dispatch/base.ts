@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
-import { MACHINE_DIR } from "../config/machine.mjs";
+import { MACHINE_DIR } from "../config/machine.ts";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";

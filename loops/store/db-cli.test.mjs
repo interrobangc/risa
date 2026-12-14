@@ -1,6 +1,6 @@
 // `risa db migrate` and `risa db status` (loops/store/db-cli.ts) in process through dbMain,
 // each hub a fresh database on the test Postgres (freshHub), and once through bin/risa as a
-// child; and the machine config's `hub` key (loops/config/machine.mjs).
+// child; and the machine config's `hub` key (loops/config/machine.ts).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { PGLITE_MISSING, dbMain, maskUrl, pinsOf, storePins } from "./db-cli.ts"
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.ts";
-import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.mjs";
+import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.ts";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

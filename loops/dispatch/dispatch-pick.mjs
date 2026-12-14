@@ -107,7 +107,7 @@
 //      plan) is never started or reopened, whatever its row says: the guard
 //      beside the `done` flag (B-431: planner-3 landed with its row still
 //      planned, and was started nine times). A standing topic is never one.
-//   9. The work switch off (machine.mjs; facts.work): no start and no plan,
+//   9. The work switch off (machine.ts; facts.work): no start and no plan,
 //      each planned, to-write and replan row's reason naming it (reopens still happen).
 //  10. Retired: a `design` row once waited on a design review's go; it starts on
 //      its landed plan like any row (skeptic-placement, RISA-2207).
@@ -118,7 +118,7 @@
 
 import { fromHere, holdsTopic, isLateCard } from "../asks/asks.mjs";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
-import { WORK_VAR } from "../config/machine.mjs";
+import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.mjs";

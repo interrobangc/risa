@@ -40,7 +40,7 @@ import {
   toolCmd,
 } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.mjs";
 import { MessageError } from "./messages.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";

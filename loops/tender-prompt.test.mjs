@@ -30,7 +30,7 @@ beforeAll(() => {
     roots: [
       "config/config.ts",
       "landing/cross.ts",
-      "config/machine.mjs",
+      "config/machine.ts",
       "prompts/flavor-line.ts",
       "prompts/doc.ts",
     ].map((f) => `loops/${f}`),

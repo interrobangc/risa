@@ -4,7 +4,7 @@
 //   normal    nothing held;
 //   draining  a plan window at its drain line or more (RISA-1402: 98% of the 5-hour window,
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
-//             either, machine.mjs USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
+//             either, machine.ts USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
 //             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.mjs check`);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
@@ -61,7 +61,7 @@ import { toolCmd } from "../config/config.ts";
 import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
-import { loadMachineConfig, usageLinesOf } from "../config/machine.mjs";
+import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
 import {
   clock,
   mergeReadings,
@@ -170,9 +170,9 @@ export function planOf(account, env = process.env) {
 /** @typedef {{ drain: WindowLines, stop: WindowLines }} UsageLines */
 
 /**
- * The usage lines the machine config sets (`usage`: machine.mjs usageLinesOf), read now, so
- * an edit counts at the next call; the defaults (machine.mjs USAGE_LINES) with none, or with
- * one that doesn't load (`machine.mjs check` names its problems). ENV names the file
+ * The usage lines the machine config sets (`usage`: machine.ts usageLinesOf), read now, so
+ * an edit counts at the next call; the defaults (machine.ts USAGE_LINES) with none, or with
+ * one that doesn't load (`machine.ts check` names its problems). ENV names the file
  * (RISA_MACHINE_CONFIG, HOME) over the process's own.
  * @param {Record<string, string | undefined>} [env]
  * @returns {UsageLines}

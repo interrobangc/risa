@@ -24,7 +24,7 @@
 // (its entry's `swapped`, set by the swap step after the open) is no death: it reopens on the
 // current account with its count as it was (RISA-2574).
 //
-// The repo's work switch (machine.mjs's workSwitch, the dispatcher's
+// The repo's work switch (machine.ts's workSwitch, the dispatcher's
 // facts.work) off: no kind is opened, and the why says so. Session requests
 // (sessions/session-requests.ts) read the same switch.
 //
@@ -36,7 +36,7 @@ import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "../sessions/sessions.mjs";
 import { CLAUDE } from "../config/host.ts";
-import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
+import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
@@ -92,7 +92,7 @@ export const QUICK_DEATH_MS = 30 * 60_000;
 export const START_GRACE_MS = 2 * 60_000;
 
 /**
- * Why nothing opens with the work switch off (machine.mjs's workSwitch result), or null when it is on
+ * Why nothing opens with the work switch off (machine.ts's workSwitch result), or null when it is on
  * or unknown.
  */
 export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | undefined} */ work) =>
