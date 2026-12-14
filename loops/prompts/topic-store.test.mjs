@@ -3,13 +3,13 @@
 // files yet") gets the store planner's section, as a saved one does; a repo topic's
 // planner does not (RISA-3821). A throwaway repo on the sample config, prompt.sh run in
 // it as prompt-store.test.mjs does, the store a temp bare repo and HOME a temp folder.
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -19,12 +19,12 @@ const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/,
 /** @type {Record<string, string>} */ let env;
 
 const backlog = (/** @type {string[]} */ ...args) =>
-  spawnSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+  runGroup("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
 /** The sections prompt.sh's render of ARGS chose. */
 const sections = (/** @type {string[]} */ ...args) => {
   const file = join(root, "sections");
   rmSync(file, { force: true });
-  const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
+  const r = runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, RISA_PROMPT_SECTIONS: file },
@@ -37,15 +37,13 @@ beforeEach(() => {
   root = realpathSync(testTempDir("topic-store-"));
   main = join(root, "main");
   const remote = join(root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", remote]);
+  expect(runGroup("git", ["init", "-q", "--bare", remote]).status).toBe(0);
   const home = join(root, "home");
   mkdirSync(home);
   const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   makeRepo(main, { files: { [`${raw.paths.plans}/r-plan.md`]: "# Plan: r\n" } });
-  cpSync(join(TOOL_DIR, "backlog"), join(main, "backlog"), {
-    recursive: true,
-    filter: (src) => !src.endsWith(".test.mjs"),
-  });
+  // The prompts' store calls run backlog/ beside loops/, as in an install.
+  copyBacklog(main);
   writeFileSync(
     join(main, "risa.json"),
     JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }, null, 2),
