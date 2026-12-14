@@ -16,6 +16,17 @@
 // (tests, one shell, or the check's tooling rerun: check-tooling.ts), else
 // RISA_LOAD_FILE (as the load gate reads it, dispatch/load-gate.mjs), else the OS.
 //
+// The CPU's speed (RISA-3885): a hot Mac throttles its CPU while its load stays low, so
+// on macOS the limits also grow with what the CPU has lost: `CPU_Speed_Limit` in
+// `pmset -g therm`, a percentage of full speed. The lost part is as steep as the load's,
+// 1 + 2 × (100/speed − 1), since the run heats the CPU further after its one reading: 1.86
+// at a limit of 70, where cases that take 10-50 s took 120-296 s at loads of 6-19. The two
+// multiply (a busy machine can be throttled too), together at most 5 times. No such line
+// (Apple silicon prints none), a failed command or another OS is full speed. From
+// RISA_TEST_SPEED when set (tests, one shell), else the command, whose answer a process
+// keeps for 30 s, as scaledWait asks at each call. It changes neither the worker count nor
+// the check budget.
+//
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
 //
@@ -26,6 +37,7 @@
 // scale above a load of 15 (at a load of 38 on 16 cores and 2 slots, 3), so a
 // busy machine's run adds less to its own load: its workers each run git by the
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "../check-budget.ts";
@@ -35,13 +47,20 @@ export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });
 /** The test scale's steepness against the check budget's, and its cap. */
 export const STEEP = Object.freeze({ slope: 2, max: 5 });
 
+/** How long a process keeps one reading of the CPU's speed, in ms. */
+export const SPEED_KEPT_MS = 30_000;
+
 /**
  * The scale for the test limits and waits: 1 at a load of 15 or under or unread,
- * then 1 + 2 × (load/15 − 1), at most 5.
+ * then 1 + 2 × (load/15 − 1); times 1 + 2 × (100/speed − 1) for a CPU held to SPEED
+ * percent (1 at full speed or unread); at most 5.
  * @param {number | null | undefined} load
+ * @param {number | null} [speed]
  */
-export function testScale(load) {
-  return Math.min(STEEP.max, 1 + STEEP.slope * (loadScale(load, undefined, Infinity) - 1));
+export function testScale(load, speed = null) {
+  const steep = (/** @type {number} */ times) => 1 + STEEP.slope * (times - 1);
+  const slowed = speed !== null && speed > 0 && speed < 100 ? 100 / speed : 1;
+  return Math.min(STEEP.max, steep(loadScale(load, undefined, Infinity)) * steep(slowed));
 }
 
 /**
@@ -68,12 +87,37 @@ export function testLoad(env = process.env) {
   return peakLoad(loadavg().join(" "));
 }
 
+/** @type {{ at: number, speed: number | null } | undefined} */
+let kept;
+
+/** macOS's own CPU speed limit in percent, read at most once in SPEED_KEPT_MS; null when there is none. */
+function machineSpeed() {
+  if (process.platform !== "darwin") return null;
+  const now = performance.now();
+  if (!kept || now - kept.at >= SPEED_KEPT_MS) {
+    const r = spawnSync("/usr/bin/pmset", ["-g", "therm"], { encoding: "utf8", timeout: 5_000 });
+    const limit = r.status === 0 ? /CPU_Speed_Limit\s*=\s*(\d+)/.exec(r.stdout) : null;
+    kept = { at: now, speed: limit ? Number(limit[1]) : null };
+  }
+  return kept.speed;
+}
+
 /**
- * @param {{ load?: number | null }} [facts]
+ * The CPU's speed the limits scale for, in percent of full: RISA_TEST_SPEED when set, else the
+ * machine's; null (full speed) when it can't be read.
+ */
+export function testSpeed(env = process.env) {
+  if (!env.RISA_TEST_SPEED) return machineSpeed();
+  const speed = Number(env.RISA_TEST_SPEED);
+  return Number.isFinite(speed) ? speed : null;
+}
+
+/**
+ * @param {{ load?: number | null, speed?: number | null }} [facts]
  * @returns {{ testTimeout: number, hookTimeout: number, scale: number }}
  */
-export function testLimits({ load = null } = {}) {
-  const scale = testScale(load);
+export function testLimits({ load = null, speed = null } = {}) {
+  const scale = testScale(load, speed);
   return {
     testTimeout: Math.round(BASE.testTimeout * scale),
     hookTimeout: Math.round(BASE.hookTimeout * scale),
@@ -83,12 +127,13 @@ export function testLimits({ load = null } = {}) {
 
 /**
  * MS, a test's own wait, scaled as the limits are: unchanged at a load of 15 or
- * under, up to five times above it. The load is read at each call unless given.
+ * under on a full-speed CPU, up to five times past either. Unless given, the load is
+ * read at each call and the speed as machineSpeed keeps it.
  * @param {number} ms
- * @param {{ load?: number | null }} [facts]
+ * @param {{ load?: number | null, speed?: number | null }} [facts]
  */
-export function scaledWait(ms, { load = testLoad() } = {}) {
-  return Math.round(ms * testScale(load));
+export function scaledWait(ms, { load = testLoad(), speed = testSpeed() } = {}) {
+  return Math.round(ms * testScale(load, speed));
 }
 
 /**

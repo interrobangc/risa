@@ -19,6 +19,8 @@ const BACKLOG = `# Backlog tracker
 | --- | ----- | ----- | --------- | ------------- |
 | \`beta\` | — | — | — | [plan](beta-plan.md) |
 | \`fixes-bug\` | standing | — | — | standing fixes |
+| \`fixes-old\` | done | — | — | retired fixes |
+| \`fixes-ui\` | standing | — | — | standing fixes |
 
 ## Items
 
@@ -31,15 +33,15 @@ const BACKLOG = `# Backlog tracker
 - status: inbox
 `;
 
-/** A throwaway repo with the backlog above. */
-function repo() {
+/** A throwaway repo with BACKLOG_TEXT (the backlog above by default). */
+function repo(backlogText = BACKLOG) {
   const dir = join(testTempDir("set-topic-row-"), "repo");
   execFileSync("git", ["init", "-q", "-b", "dev", dir]);
   git(dir, "config", "user.email", "test@example.com");
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "commit.gpgsign", "false");
   mkdirSync(join(dir, "plans"));
-  writeFileSync(join(dir, "plans/backlog.md"), BACKLOG);
+  writeFileSync(join(dir, "plans/backlog.md"), backlogText);
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
   return dir;
@@ -57,6 +59,7 @@ describe("set prd=<topic>", () => {
     expect(r.stderr).toMatch(/prd add orphan/);
     expect(item(dir, "B-1")).not.toContain("- prd: orphan");
     expect(item(dir, "B-1")).toContain("- status: inbox");
+    expect(r.stderr).not.toMatch(/fix topics: fixes-|has no fix topic/);
   });
 
   it("to a fixes topic with no row is refused the same", () => {
@@ -65,6 +68,24 @@ describe("set prd=<topic>", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/fixes-perf has no PRD row.*prd add fixes-perf/);
     expect(item(dir, "B-2")).not.toContain("- prd: fixes-perf");
+  });
+
+  // RISA-2362: the refusal names this project's live fix topics, so the item isn't refiled by guess.
+  it("to a fixes topic with no row names the project's live fix topics", () => {
+    const dir = repo();
+    const r = set(dir, "B-2", "prd=fixes-perf");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/fix topics: fixes-bug, fixes-ui/);
+    expect(r.stderr).not.toMatch(/fixes-old/);
+    expect(item(dir, "B-2")).not.toContain("- prd: fixes-perf");
+  });
+
+  it("to a fixes topic on a project with no live fix row says it has none", () => {
+    const dir = repo(BACKLOG.replace(/^\| `fixes-(bug|ui)` .*\n/gm, ""));
+    const r = set(dir, "B-2", "prd=fixes-perf");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/has no fix topic/);
+    expect(r.stderr).not.toMatch(/fix topics: fixes-/);
   });
 
   it("to a topic with a row is silent", () => {

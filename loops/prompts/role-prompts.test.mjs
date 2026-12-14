@@ -184,3 +184,63 @@ describe("prompt.sh task", () => {
     }
   });
 });
+
+// RISA-2390: a session's Remote Control name is `<role> (<project>)`, so a bare
+// `coordinator` in SendMessage or ListAgents matches every project's coordinator on the
+// account. The message-fallback fragment names the qualified one, from the project.
+describe("the SendMessage name of a project session", () => {
+  const ROLES = {
+    hotfix: ["hotfix", "r", "the menu closes twice"],
+    orchestrator: ["orchestrator", "T"],
+    coordinator: ["coordinator"],
+    backlog: ["backlog"],
+    tender: ["tender"],
+  };
+  /** @type {Map<string, Map<string, string>>} */
+  const byProject = new Map();
+  beforeAll(() => {
+    const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    for (const name of ["alpha", "beta"]) {
+      const config = join(dir, `${name}.json`);
+      writeFileSync(config, JSON.stringify({ ...sample, name }, null, 2));
+      const parts = renderPrompts(config, { cases: Object.values(ROLES) })
+        .split(/^===== /m)
+        .slice(1);
+      byProject.set(name, new Map(Object.keys(ROLES).map((key, i) => [key, parts[i] ?? ""])));
+    }
+  });
+  const out = (/** @type {string} */ name, /** @type {string} */ key) => byProject.get(name)?.get(key) ?? "";
+  /** Each sentence that names SendMessage or ListAgents. */
+  const sendSentences = (/** @type {string} */ text) =>
+    text.split(/(?<=\.)\s+|\n/).filter((s) => /SendMessage|ListAgents/.test(s));
+
+  it("offers `coordinator (<project>)` and `backlog (<project>)`, never the bare role", () => {
+    for (const key of Object.keys(ROLES)) {
+      const t = out("alpha", key);
+      expect(t, key).toMatch(/\(exit 0\)/);
+      expect(t, key).toContain(
+        "A SendMessage or ListAgents name for a project session is its Remote Control name, `<role> (alpha)` (`coordinator (alpha)`, `backlog (alpha)`), never the bare role",
+      );
+      for (const s of sendSentences(t)) {
+        expect(s, key).not.toMatch(/SendMessage (to )?(the )?`?coordinator`?(?! \()/);
+        expect(s, key).not.toMatch(/ListAgents[^.]*`coordinator`/);
+      }
+    }
+  });
+
+  it("derives the name from the project", () => {
+    for (const key of Object.keys(ROLES)) {
+      const beta = out("beta", key);
+      expect(beta, key).toContain("`coordinator (beta)`");
+      expect(beta, key).not.toContain("`coordinator (alpha)`");
+      expect(out("alpha", key), key).not.toContain("`coordinator (beta)`");
+    }
+  });
+
+  it("still sends a failed SendMessage again by the message command", () => {
+    for (const key of Object.keys(ROLES))
+      expect(out("alpha", key), key).toMatch(
+        /SendMessage is only the faster path within one account, and one that fails, with any error \(`session is not active` included\), is never dropped: send the same text by that command\./,
+      );
+  });
+});
