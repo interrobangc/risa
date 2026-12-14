@@ -536,6 +536,50 @@ describe("answerStep", () => {
     expect(r.g().state.tagProposal.ship).toMatchObject({ via: "request", refiles: 2 });
   });
 
+  // RISA-2089: a ship the backlog session or the coordinator started on the same yes.
+  it("a yes while the ship's session is live routes nothing; the tag clears it, or its death re-routes", () => {
+    for (const end of ["tag", "dies"]) {
+      const r = proposed();
+      answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+      const box = mailbox(r);
+      const live = { coordinatorLive: () => true, message: box.message };
+      tick(r, T0, { ...live, sessions: [{ name: "backlog-ship-v0-1-1", live: true }] });
+      expect(box.posts()).toEqual([]);
+      expect(readRequests(r.p.requests)).toEqual([]);
+      expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", request: null, refiles: 0 });
+      expect(r.g().state.tagProposal.ask).toBeUndefined();
+      if (end === "tag") {
+        r.git(T0, ["tag", "v0.1.1"]);
+        r.git(T0, ["push", "-q", "--no-verify", "origin", "v0.1.1"]);
+        tick(r, T0 + HOUR / 2, live);
+        expect(r.g().state.tagProposal).toBeUndefined();
+        expect(box.posts()).toEqual([]);
+      } else {
+        tick(r, T0 + HOUR / 2, live); // dead, but under the refile wait
+        expect(box.posts()).toEqual([]);
+        tick(r, T0 + HOUR, live);
+        expect(box.posts()).toHaveLength(1);
+        expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", refiles: 1 });
+      }
+    }
+  });
+
+  it("a yes while a ship's lock names this version routes nothing; another version's lock routes", () => {
+    for (const [locked, routes] of /** @type {const} */ ([
+      ["0.1.1", false],
+      ["v0.1.1", false],
+      ["0.1.0", true],
+    ])) {
+      const r = proposed();
+      answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+      const ships = testTempDir("ships-yes-");
+      writeFileSync(join(ships, ".lock"), `${process.pid} ${locked}\n`);
+      answerStep(r.p, r.g(T0), { env: { RISA_SHIPS_DIR: ships }, out: r.out, sessions: [], now: T0 });
+      expect(readRequests(r.p.requests)).toHaveLength(routes ? 1 : 0);
+      expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", refiles: 0 });
+    }
+  });
+
   it("a down hub logs one line, changes no state, and the next tick acts on the answer", () => {
     const r = proposed();
     answerAsk(r.p.asks, r.id, "Tag v0.1.1");
