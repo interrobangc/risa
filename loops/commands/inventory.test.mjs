@@ -59,6 +59,12 @@ describe("classify", () => {
     expect(classify(wt("x", "feature/x", { stack: "sample-loop9" })).class).toBe("stackless");
     expect(classify(wt("y", "")).why).toMatch(/detached/);
   });
+
+  // A review worktree can hold the only copy of a prototype: never offered to gc as merged.
+  it("calls a review worktree stackless, with or without a stack, even when marked merged", () => {
+    for (const stack of [null, "sample-loop9"])
+      expect(classify(wt("review-demo", "review/demo", { stack, merged: true })).class).toBe("stackless");
+  });
 });
 
 describe("actions without a down record", () => {
