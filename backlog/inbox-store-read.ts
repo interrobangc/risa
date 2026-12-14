@@ -1,0 +1,571 @@
+// The inbox store's reading half (backlog/inbox-store.mjs is its door, and has the store's
+// whole story): its constants and errors, the clone (made on first use, in a temporary
+// folder renamed into place), git in it, the fetch and its retries, the tip and blob
+// caches, and every read: read, readMany, view, files, notes, names and head.
+// inbox-store-write.ts builds the writes on the same clone and joins both into storeFor.
+//
+// A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
+// folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
+// and a project's planning (config.mjs's planningStore, with `inbox.planning`) is
+// `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
+// backlog-home.mjs. `files` lists the root only, so neither is read as a project's inbox.
+//
+// The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at the top,
+// optionally: a test's temp repo that copies the store's files but not those gets no
+// wake-up, not an import error.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+/** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
+export const TRIES = 7;
+/** The first wait after a refused push; each next one doubles. */
+export const BACKOFF_MS = 200;
+/** No wait is longer. TRIES' waits stay under the lock's 30 s stale age. */
+export const BACKOFF_CAP_MS = 5_000;
+/** Fetches tried when each loses the tracking ref's lock to another fetch on the clone. */
+export const FETCH_TRIES = 4;
+/** The first wait after a fetch lost the ref lock; each next one doubles. */
+export const FETCH_BACKOFF_MS = 100;
+/** The write lock's folder in the clone. */
+export const WRITE_LOCK = "write.lock";
+/** A write's edit gives this in place of a file's text to remove the file. */
+export const REMOVE: unique symbol = Symbol("inbox-store.remove");
+/** A file's new text, null to leave it, or REMOVE. */
+export type EditedText = string | null | typeof REMOVE;
+/** The store's one branch. */
+export const BRANCH = "main";
+export const REMOTE = "origin";
+/** The clone's copy of the store's branch: the last fetched tip. */
+export const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
+/** A git command that talks to the remote (NETWORK) may take this long. */
+const GIT_TIMEOUT_MS = 120_000;
+/** A local git command in the clone may take this long: none needs more than a moment. */
+export const LOCAL_TIMEOUT_MS = 30_000;
+/** The git commands that reach the remote. */
+const NETWORK = new Set(["fetch", "push", "ls-remote"]);
+/** A failed write's edited files are saved under this folder in the clones' folder (storeRoot) (RISA-3110). */
+export const UNWRITTEN = "unwritten";
+/** The store-moved wake-up's hub call may take this long. */
+export const MOVED_TIMEOUT_MS = 2_000;
+
+/** An environment, as the store's options take it. */
+export type Env = Record<string, string | undefined>;
+/** git's runner: execFileSync, or a test's seam. */
+export type Exec = typeof execFileSync;
+/** The store-moved wake-up's hub call. */
+export type HubFn = (op: string, args?: unknown) => unknown;
+
+/** A missing module is no wake-up; any other failure to load is thrown. */
+const absent = (e: unknown): null => {
+  if ((e as NodeJS.ErrnoException | null)?.code === "ERR_MODULE_NOT_FOUND") return null;
+  throw e;
+};
+/** The wake-up's modules, or null where they aren't (a test's partial copy). */
+export const wakeUp = await Promise.all([
+  import("../loops/store/live-backend.ts"),
+  import("../loops/store/hub.ts"),
+]).then(([live, hub]) => ({ ...live, hubCall: hub.hubCall }), absent);
+
+/** A store that can't be cloned, fetched for a write, or pushed to. */
+export class StoreError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StoreError";
+  }
+}
+
+/**
+ * The wait after the TRIES-th refused push (1 first): BASE doubled TRIES - 1 times,
+ * plus up to as much again at random, capped at BACKOFF_CAP_MS.
+ */
+export const backoffMs = (
+  tries: number,
+  { base = BACKOFF_MS, random = Math.random }: { base?: number; random?: () => number } = {},
+): number => {
+  const step = Math.min(BACKOFF_CAP_MS, base * 2 ** (tries - 1));
+  return Math.min(BACKOFF_CAP_MS, Math.round(step + random() * step));
+};
+
+export const sleepSync = (ms: number): void => {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/**
+ * Repeat reads a command makes of one clone, answered without a git child (RISA-3645): a
+ * backlog command reads the switch file and the tip many times over. TIPS holds each clone's
+ * last `rev-parse` of the tracking ref with the stamp of the files git keeps it in (the loose
+ * ref and packed-refs: a ref update renames a new file into place), so any update since is
+ * read again; a reftable clone isn't stamped. BLOBS holds `show`'s answers by full commit id,
+ * which never change, at most BLOB_CAP of them; null is kept only for a path git says the
+ * commit doesn't have. Only the default exec reads them: a test's exec sees every call.
+ */
+const TIPS = new Map<string, { stamp: string; tip: string | null }>();
+const BLOBS = new Map<string, string | null>();
+const BLOB_CAP = 256;
+export const refStamp = (dir: string): string | null => {
+  if (existsSync(join(dir, "reftable"))) return null;
+  return [join(dir, TRACKING), join(dir, "packed-refs")]
+    .map((f) => {
+      const st = statSync(f, { bigint: true, throwIfNoEntry: false });
+      return st ? `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}` : "-";
+    })
+    .join("|");
+};
+/** A failed child's fields, as execFileSync's error has them. */
+type ChildError = { stderr?: unknown; message?: string; signal?: unknown; code?: string } | null | undefined;
+/** git's error for a path the commit doesn't hold. */
+const noSuchPath = (e: unknown): boolean =>
+  !(e as ChildError)?.signal &&
+  /does not exist in|exists on disk, but not in/.test(String((e as ChildError)?.stderr ?? ""));
+/** The git options that keep a write's own fetch and push from starting auto maintenance. */
+const NO_MAINTENANCE = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+
+/**
+ * The clone's folder name for a repo URL: its host and path, one safe name, then a
+ * short hash of the whole URL, so URLs the safe name folds together (a/b-c, a-b/c)
+ * never share a clone (git@github.com:me/ideas.git → github.com-me-ideas-<8 hex>).
+ */
+export const cloneName = (repo: string): string => {
+  const readable =
+    repo
+      .replace(/^[a-z+]+:\/\//i, "")
+      .replace(/^[^@/]+@/, "")
+      .replace(/\.git\/?$/, "")
+      .replace(/[^\w.-]+/g, "-")
+      .replace(/^[-.]+|-+$/g, "") || "store";
+  return `${readable}-${createHash("sha256").update(repo).digest("hex").slice(0, 8)}`;
+};
+
+/**
+ * The store's identity on the hub: a short hash of its remote in a normalised form (no
+ * scheme, user or port; an scp-style `host:path` as `host/path`; the host lower-cased; no
+ * `.git` or trailing slash), so an ssh and an https spelling of one store give one id.
+ */
+export const storeIdOf = (repo: string): string => {
+  let s = String(repo).trim();
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(s);
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]+@/, "");
+  if (scheme) s = s.replace(/^([^/:]+):\d*(?=\/|$)/, "$1");
+  else s = s.replace(/^([^/:]+):(?!\/)/, "$1/");
+  s = s
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+    .replace(/\/+$/, "");
+  s = s.replace(/^[^/]+/, (host) => host.toLowerCase());
+  return createHash("sha256").update(s).digest("hex").slice(0, 12);
+};
+
+/** An error's own text: its message, else itself. */
+export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Git's error from a failed run: its first fatal or error line, else its first line. */
+export const gitError = (e: unknown): string => {
+  const err = e as ChildError;
+  const lines = String(err?.stderr || err?.message || e)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "";
+};
+
+/**
+ * Whether a failed git command lost a ref's lock to another process: "cannot lock ref",
+ * or its "is at X but expected Y" (the ref moved under it).
+ */
+export const refLockLost = (e: unknown): boolean => {
+  const err = e as ChildError;
+  return /cannot lock ref|is at [0-9a-f]+ but expected [0-9a-f]+/i.test(
+    `${err?.stderr ?? ""}\n${err?.message ?? ""}`,
+  );
+};
+
+export const NAME = /^[\w][\w.-]*$/;
+/**
+ * A store file is a name at the store's root (risa.md) or one folder and a name
+ * (research/topic.md); never two folders, `..` or a leading slash.
+ */
+export function checkFile(file: string): void {
+  const parts = file.split("/");
+  if (parts.length > 2 || !parts.every((p) => NAME.test(p) && !p.includes("..")))
+    throw new StoreError(`${file}: not a store file (a name like risa.md, or research/topic.md)`);
+}
+
+/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance. */
+export interface RunOpts {
+  input?: string;
+  extraEnv?: Record<string, string>;
+  quiet?: boolean;
+}
+
+/** The clone of one store and git in it: what the reads and the writes share. */
+export interface Clone {
+  repo: string;
+  dir: string;
+  env: Env;
+  /** Whether the caches serve it (the default exec). */
+  cached: boolean;
+  /** The git command a failure stops at, and the last fetch's error. */
+  state: { step: string; fetchError: string };
+  run: (args: string[], opts?: RunOpts) => string;
+  runRaw: (args: string[], opts?: RunOpts) => InstanceType<typeof Buffer>;
+  tryRun: (args: string[]) => string | null;
+  ensure: () => void;
+  fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean }) => boolean;
+  tip: () => string | null;
+  show: (rev: string | null, file: string) => string | null;
+  showMany: (rev: string | null, files: string[]) => Record<string, string | null>;
+}
+
+/**
+ * The clone of REPO in ROOT (inbox-store-write.ts's storeRoot), made on first use; EXEC runs
+ * each git command in it.
+ */
+export function cloneOf(
+  repo: string,
+  root: string,
+  { env = process.env, exec = execFileSync }: { env?: Env; exec?: Exec } = {},
+): Clone {
+  const dir = join(root, cloneName(repo));
+  const state = { step: "", fetchError: "" };
+  let inputs = 0;
+  /**
+   * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
+   * an INPUT is written to a file in the clone and given as stdin, and a call with none
+   * gets no stdin, so git never waits on a pipe to close; no prompt (GIT_TERMINAL_PROMPT)
+   * either. A local command times out at LOCAL_TIMEOUT_MS, a NETWORK one at
+   * GIT_TIMEOUT_MS (RISA-3110). The state's step names the command a failure stops at.
+   */
+  const git = (
+    args: string[],
+    { input, extraEnv, quiet = false }: RunOpts,
+    raw: boolean,
+  ): string | InstanceType<typeof Buffer> => {
+    state.step = args[0];
+    const inFile = input === undefined ? null : join(dir, `inbox-store-input-${process.pid}-${++inputs}`);
+    let fd: number | null = null;
+    try {
+      if (inFile) {
+        writeFileSync(inFile, input as string);
+        fd = openSync(inFile, "r");
+      }
+      return exec("git", ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args], {
+        encoding: raw ? undefined : "utf8",
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: [fd ?? "ignore", "pipe", "pipe"],
+        timeout: NETWORK.has(args[0]) ? GIT_TIMEOUT_MS : LOCAL_TIMEOUT_MS,
+      });
+    } finally {
+      if (fd !== null) closeSync(fd);
+      if (inFile) rmSync(inFile, { force: true });
+    }
+  };
+  const run = (args: string[], opts: RunOpts = {}) => git(args, opts, false) as string;
+  const runRaw = (args: string[], opts: RunOpts = {}) => git(args, opts, true) as InstanceType<typeof Buffer>;
+  const tryRun = (args: string[]): string | null => {
+    try {
+      return run(args).trim();
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Makes the clone when there is none: a bare repo with the URL as its remote, made
+   * in a temporary folder and renamed into place. A process that loses the race to
+   * rename (another made the clone first) drops its own and uses the winner's.
+   */
+  const ensure = (): void => {
+    if (existsSync(join(dir, "HEAD"))) return;
+    const tmp = `${dir}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      mkdirSync(tmp, { recursive: true });
+      execFileSync("git", ["init", "-q", "--bare", tmp], { stdio: "pipe" });
+      execFileSync("git", ["-C", tmp, "remote", "add", REMOTE, repo], { stdio: "pipe" });
+    } catch (e) {
+      rmSync(tmp, { recursive: true, force: true });
+      throw new StoreError(
+        `couldn't make the inbox store's clone at ${dir}: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+    try {
+      renameSync(tmp, dir);
+    } catch (e) {
+      rmSync(tmp, { recursive: true, force: true });
+      if (!existsSync(join(dir, "HEAD")))
+        throw new StoreError(
+          `couldn't make the inbox store's clone at ${dir}: ${e instanceof Error ? e.message : e}`,
+        );
+    }
+  };
+  /**
+   * Fetches the branch; false when the remote can't be reached. A remote that answers
+   * with no branch (empty) is reachable, and clears the tracking ref: its old tip is gone.
+   * A fetch that lost the tracking ref's lock to another one (refLockLost) is tried
+   * again after a short wait (SLEEP: a test's seam), FETCH_TRIES times in all.
+   * A fetch that found no branch where ls-remote then finds one (another writer's
+   * first push came between them) fetches once more.
+   */
+  const fetch = ({
+    sleep = sleepSync,
+    quiet = false,
+  }: { sleep?: (ms: number) => void; quiet?: boolean } = {}) => {
+    state.fetchError = "";
+    for (let tries = 1; tries <= FETCH_TRIES; tries++) {
+      try {
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
+        return true;
+      } catch (e) {
+        state.fetchError = gitError(e);
+        if (!refLockLost(e) || tries === FETCH_TRIES) break;
+      }
+      sleep(FETCH_BACKOFF_MS * 2 ** (tries - 1));
+    }
+    const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+    if (heads && /couldn't find remote ref/i.test(state.fetchError)) {
+      // The branch was born between the fetch and ls-remote: another writer's first
+      // push (RISA-1441). Fetch it now.
+      try {
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
+        state.fetchError = "";
+        return true;
+      } catch (e) {
+        state.fetchError = gitError(e);
+        return false;
+      }
+    }
+    if (heads !== "") return false;
+    tryRun(["update-ref", "-d", TRACKING]);
+    return true;
+  };
+  const cached = exec === execFileSync;
+  const tip = (): string | null => {
+    const stamp = cached ? refStamp(dir) : null;
+    const was = stamp && TIPS.get(dir);
+    if (was && was.stamp === stamp) return was.tip;
+    const at = tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
+    // A stamp taken before the read: a ref moved meanwhile is read again next time.
+    if (stamp) TIPS.set(dir, { stamp, tip: at });
+    return at;
+  };
+  /** BLOBS' key for FILE at REV: a full commit id only. */
+  const blobKey = (rev: string, file: string) =>
+    cached && /^[0-9a-f]{40,64}$/.test(rev) ? `${dir}\0${rev}\0${file}` : null;
+  const keepBlob = (key: string | null, text: string | null) => {
+    if (!key) return;
+    if (BLOBS.size >= BLOB_CAP) BLOBS.clear();
+    BLOBS.set(key, text);
+  };
+  /** The file at a commit, or null. */
+  const show = (rev: string | null, file: string): string | null => {
+    if (!rev) return null;
+    const key = blobKey(rev, file);
+    if (key && BLOBS.has(key)) return BLOBS.get(key) ?? null;
+    try {
+      const text = run(["show", `${rev}:${file}`]);
+      keepBlob(key, text);
+      return text;
+    } catch (e) {
+      if (noSuchPath(e)) keepBlob(key, null);
+      return null;
+    }
+  };
+  /**
+   * FILES at a commit in one `git cat-file --batch`: `{ [file]: text | null }`, null
+   * for a file that isn't there (or isn't a file).
+   */
+  const showMany = (rev: string | null, files: string[]): Record<string, string | null> => {
+    const texts: Record<string, string | null> = Object.fromEntries(files.map((f) => [f, null]));
+    if (!rev) return texts;
+    // Files read before at this commit come from BLOBS; the rest from one cat-file.
+    const todo = files.filter((f) => {
+      const key = blobKey(rev, f);
+      if (key && BLOBS.has(key)) texts[f] = BLOBS.get(key) ?? null;
+      else return true;
+      return false;
+    });
+    if (!todo.length) return texts;
+    // The wake-up's marker rides along, unasked, for a write's wake-up to find (moved).
+    const marker = wakeUp?.MARKER_FILE;
+    const markerKey = marker && !files.includes(marker) ? blobKey(rev, marker) : null;
+    const batch = markerKey && !BLOBS.has(markerKey) ? [...todo, marker as string] : todo;
+    const out = runRaw(["cat-file", "--batch"], { input: batch.map((f) => `${rev}:${f}\n`).join("") });
+    let at = 0;
+    for (const file of batch) {
+      const eol = out.indexOf(10, at);
+      if (eol < 0) break;
+      const line = out.toString("utf8", at, eol);
+      at = eol + 1;
+      // `<name> missing` (or ambiguous) has no body; the name may hold spaces, so a
+      // found object is told by its whole `<oid> <type> <size>` shape (RISA-2801).
+      const header = /^[0-9a-f]+ (\S+) (\d+)$/.exec(line);
+      if (!header) {
+        if (line === `${rev}:${file} missing`) keepBlob(blobKey(rev, file), null);
+        continue;
+      }
+      const end = at + Number(header[2]);
+      if (header[1] === "blob") {
+        const text = out.toString("utf8", at, end);
+        if (file in texts) texts[file] = text;
+        keepBlob(blobKey(rev, file), text);
+      }
+      at = end + 1;
+    }
+    return texts;
+  };
+  return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, tip, show, showMany };
+}
+
+/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy throws. */
+export interface ReadOpts {
+  fetch?: boolean;
+  strict?: boolean;
+}
+
+/** The store's reads, on CLONE. */
+export function readsOf(clone: Clone) {
+  const { repo, dir, state, tryRun, ensure, fetch, tip, show, showMany } = clone;
+  /**
+   * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
+   * one ls-tree (`files` and `view` list by it).
+   */
+  const inboxFiles = (at: string | null): string[] => {
+    const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+    return (names ? names.split("\n") : [])
+      .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
+      .sort();
+  };
+  /**
+   * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
+   * on throws (the store couldn't be read), where a plain read sees no file.
+   */
+  const refresh = (doFetch: boolean, strict: boolean) => {
+    if (doFetch && !fetch() && strict && !tip())
+      throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`);
+  };
+  /** Whether there is a clone to read; makes one when DOFETCH. */
+  const present = (doFetch: boolean): boolean => {
+    if (existsSync(join(dir, "HEAD"))) return true;
+    if (!doFetch) return false;
+    ensure();
+    return true;
+  };
+  return {
+    /**
+     * The file's text at the store's tip, or null when there is no such file. Fetches
+     * first, best effort (offline: the last fetched copy); `fetch: false` reads that
+     * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
+     * repo and git's error, when the fetch fails and there is no fetched copy to read.
+     * FILE is a store file (risa.md, research/topic.md).
+     */
+    read(file: string, { fetch: doFetch = true, strict = false }: ReadOpts = {}): string | null {
+      checkFile(file);
+      if (!present(doFetch)) return null;
+      refresh(doFetch, strict);
+      return show(tip(), file);
+    },
+    /**
+     * `read` for many files in one git call: `{ [file]: text | null }`, each as `read`
+     * gives it, from one fetch (as `read`'s) and one tip.
+     */
+    readMany(
+      files: string[],
+      { fetch: doFetch = true, strict = false }: ReadOpts = {},
+    ): Record<string, string | null> {
+      files.forEach(checkFile);
+      if (!present(doFetch)) return showMany(null, files);
+      refresh(doFetch, strict);
+      return showMany(tip(), files);
+    },
+    /**
+     * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls
+     * (the tip, the texts, the listing): a send's facts (message.mjs gather, RISA-2598).
+     */
+    view(
+      files: string[],
+      { fetch: doFetch = true }: { fetch?: boolean } = {},
+    ): { texts: Record<string, string | null>; files: string[] } {
+      files.forEach(checkFile);
+      if (!present(doFetch)) return { texts: showMany(null, files), files: [] };
+      refresh(doFetch, false);
+      const at = tip();
+      return { texts: showMany(at, files), files: inboxFiles(at) };
+    },
+    /**
+     * The store's files at its tip (a project's inbox each: `<project>.md`), sorted; none
+     * when there is no clone or branch. Fetches as `read` does; `fetch: false` lists
+     * the last fetched copy with no network.
+     */
+    files({ fetch: doFetch = true }: { fetch?: boolean } = {}): string[] {
+      if (!present(doFetch)) return [];
+      if (doFetch) fetch();
+      return inboxFiles(tip());
+    },
+    /**
+     * The `.md` files in FOLDER (a folder at the store's root: research) at the store's tip,
+     * sorted, each with the date (YYYY-MM-DD) of the last commit that changed it; none when
+     * there is no clone, branch or folder. Fetches as `files` does; `fetch: false` lists the
+     * last fetched copy with no network; `strict` throws as `read`'s does; `dates: false`
+     * leaves each date "" (the dates take one git walk for the folder, not one per file).
+     */
+    notes(
+      folder: string,
+      { fetch: doFetch = true, strict = false, dates = true }: ReadOpts & { dates?: boolean } = {},
+    ): { name: string; changed: string }[] {
+      checkFile(`${folder}/x.md`);
+      if (!present(doFetch)) return [];
+      refresh(doFetch, strict);
+      const at = tip();
+      const paths = at ? tryRun(["ls-tree", "--name-only", at, "--", `${folder}/`]) : null;
+      const notes = (paths ? paths.split("\n") : []).filter((p) => /\.md$/.test(p)).sort();
+      /** Each path's last change: the first commit naming it in one newest-first walk. */
+      const changed = new Map<string, string>();
+      if (dates && notes.length)
+        for (const entry of (
+          tryRun(["log", "--format=%x00%cs", "--name-only", at as string, "--", `${folder}/`]) ?? ""
+        ).split("\0")) {
+          const [day, ...files] = entry.split("\n");
+          for (const f of files) if (f && !changed.has(f)) changed.set(f, day);
+        }
+      return notes.map((path) => ({ name: path.slice(folder.length + 1), changed: changed.get(path) ?? "" }));
+    },
+    /**
+     * Every file name at the store's tip (the inbox files and every other store file,
+     * `<project>.status.json` among them), sorted; none when there is no clone or
+     * branch. Fetches as `files` does; `fetch: false` lists the last fetched copy.
+     */
+    names({ fetch: doFetch = true }: { fetch?: boolean } = {}): string[] {
+      if (!present(doFetch)) return [];
+      if (doFetch) fetch();
+      const at = tip();
+      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+      return (names ? names.split("\n") : []).filter(Boolean).sort();
+    },
+    /**
+     * The remote branch's head as the remote has it now (`git ls-remote`: no fetch, no
+     * objects), making the clone when there is none: its sha, "" for a remote with no
+     * branch, null when the remote can't be reached (or the clone can't be made). The message watcher polls it.
+     */
+    head(): string | null {
+      try {
+        ensure();
+      } catch {
+        return null;
+      }
+      const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+      if (heads === null) return null;
+      return heads.split(/\s+/)[0] ?? "";
+    },
+  };
+}
