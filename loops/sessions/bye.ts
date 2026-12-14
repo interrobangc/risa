@@ -30,7 +30,9 @@
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
 //     context.mjs, which restart under a new pid on each tool call; nor the
-//     harness's own git wrapper: its helpers and fsmonitor daemon);
+//     harness's own git wrapper: its helpers and fsmonitor daemon; nor the
+//     session's own watcher, `risa tend --watch` or `risa asks --watch`, its
+//     long-running listener rather than unfinished work);
 //   - questions it filed that still await an answer;
 //   - a prd session's plan unsaved: a store topic whose pulled copy in its worktree
 //     `backlog plans status` reads as `unsaved:` (a plan in the repo is the dirty
@@ -93,6 +95,22 @@ const CONTEXT_HOOK =
  */
 const HARNESS_GIT =
   /\s-c\s+exec 3<&0;\s*"\$@" & watcher=\$!;.*\bkill \$stopper\s+\S+\s+(?:\S*\/)?git(?:\s|$)/;
+
+/**
+ * A shell running the session's own watcher, `risa tend --watch` or `risa asks --watch`
+ * (sessions/tend.ts, asks/ask.ts; either word order), the session's long-running listener and
+ * not unfinished work (RISA-1768). The risa call (`risa`, or a path ending `/risa`) is the
+ * shell's whole command: the `-c` text, or the harness's `eval '…'`, after at most a `cd DIR &&`,
+ * ending in optional redirects and `&` or `& disown`. A chain (`sleep 30; risa tend --watch`),
+ * another subcommand or another program's `--watch` still counts as a job.
+ */
+const SESSION_WATCHER = new RegExp(
+  String.raw`(?:\s-c\s+|&&\s+eval\s+')(?:cd\s+[^\s;&|<>']+\s+&&\s+)?(?:[^\s;&|<>']*\/)?risa` +
+    String.raw`(?=(?:\s+--?[\w-]+)*\s+(?:tend|asks)(?=[\s&']|$))` +
+    String.raw`(?=(?:\s+(?:tend|asks|--?[\w-]+))*?\s+--watch(?=[\s&']|$))` +
+    String.raw`(?:\s+(?:tend|asks|--?[\w-]+))+` +
+    String.raw`(?:\s+\d?>>?\s*[^\s;&|<>']+|\s+2>&1)*(?:\s*&(?:\s*disown)?)?\s*(?:$|')`,
+);
 
 /** Exit code when something is open. */
 export const OPEN = 3;
@@ -383,7 +401,8 @@ const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 /**
  * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
  * command's own chain), not running the session's context hook (RISA-1507, RISA-1514) and
- * not the harness's own git wrapper (RISA-3283, RISA-3245).
+ * not the harness's own git wrapper (RISA-3283, RISA-3245), nor the session's own watcher
+ * (RISA-1768).
  */
 export function jobsOf(
   table: Map<number, { ppid: number; args: string }>,
@@ -397,7 +416,8 @@ export function jobsOf(
         !mine.has(pid) &&
         SHELL.test(row.args.split(/\s+/)[0]) &&
         !CONTEXT_HOOK.test(row.args) &&
-        !HARNESS_GIT.test(row.args),
+        !HARNESS_GIT.test(row.args) &&
+        !SESSION_WATCHER.test(row.args),
     )
     .map(([pid, row]) => ({ pid, args: row.args }));
 }
