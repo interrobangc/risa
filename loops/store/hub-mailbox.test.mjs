@@ -1,13 +1,13 @@
 // A mailbox's state on the hub (loops/store/hub-mailbox.ts, the mailbox.* operations in
-// hub-ops.mjs, and what messages.taken prunes of filed rows), on one freshHub for the file:
+// hub-ops.ts, and what messages.taken prunes of filed rows), on one freshHub for the file:
 // a database of its own on the test Postgres, else a PGlite folder. Each test has a project
 // of its own; projects, machines and sessions are fictional.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { mailboxSchema } from "./hub-mailbox.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 

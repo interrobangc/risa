@@ -1,5 +1,5 @@
 // A mailbox's state on the hub (direct-messaging-3, RISA-1525): the mailbox.* operations of
-// hub-ops.mjs, over the columns and the counter table of db/migrations/NNN-mailbox.sql.
+// hub-ops.ts, over the columns and the counter table of db/migrations/NNN-mailbox.sql.
 //
 // A mailbox is PROJECT, MACHINE (each machine has its own) and BOX: "" the project's,
 // `backlog`, or a session's name. A row is filed once, in one box, under a number that box
@@ -32,7 +32,7 @@
 // migration. A transaction locks its message rows first, then its counters, each in one order,
 // so two never wait on each other.
 import { DONE_KEEP_MS, stampGen } from "../asks/messages.mjs";
-import { HubOld, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
 
 /** The mailbox migration's number, from the release's files (renumbered at landing). */
 export const mailboxSchema = () =>
@@ -334,7 +334,7 @@ async function mailSummary(db: any, a: any) {
   );
 }
 
-/** The mailbox operations, by name (hub-ops.mjs OPS): async (db, args) → a JSON value. */
+/** The mailbox operations, by name (hub-ops.ts OPS): async (db, args) → a JSON value. */
 export const MAILBOX_OPS = {
   "mailbox.file": fileMail,
   "mailbox.list": listMail,

@@ -28,6 +28,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
       kind: "node_modules",
       why: "ci/ci-runs.mjs, a package export CT imports, reaches it through loops/dispatch/job.mjs",
     },
+    "ci/ci-runs.mjs": {
+      kind: "node_modules",
+      why: "a package export CT imports; it loads the hook before its other imports",
+    },
     "loops/machine.mjs": {
       kind: "release",
       why: "an older release's install runs the new release's machine.mjs check",
@@ -35,6 +39,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
     "loops/dispatch.mjs": {
       kind: "release",
       why: "an older dispatcher restarts through <root>/loops/dispatch.mjs",
+    },
+    "loops/cost/usage.mjs": {
+      kind: "release",
+      why: "Claude's status line and stop hook run this path with plain node (context-settings.json)",
     },
   });
 

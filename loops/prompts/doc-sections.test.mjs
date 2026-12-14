@@ -1,8 +1,8 @@
 // Each generic role doc ends with a pinned heading: a project's additions continue
-// the generic doc's last section (loops/prompts/doc.mjs), so a fold-in must not move it.
+// the generic doc's last section (loops/prompts/doc.ts), so a fold-in must not move it.
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { sectionOf } from "./doc.mjs";
+import { sectionOf } from "./doc.ts";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
 const docs = new URL("../docs/", import.meta.url);

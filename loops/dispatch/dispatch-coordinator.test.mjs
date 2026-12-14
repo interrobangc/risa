@@ -147,7 +147,7 @@ describe("the coordinator's keep-alive tick", () => {
     // migrations and packages.
     const { url, drop } = await freshHub(join(root, "live-hub"));
     onTestFinished(drop);
-    copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
+    copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
     cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
     const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };

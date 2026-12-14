@@ -9,11 +9,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 import { KINDS } from "./db-cutover.ts";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, markerKinds, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
-import { connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { markerText } from "./live-backend.mjs";
+import { connect, migrate } from "./hub-db.ts";
+import { OPS } from "./hub-ops.ts";
+import { markerText } from "./live-backend.ts";
 import { outboxDir, put } from "../asks/outbox.mjs";
-import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
+import { findPgTools, pgEnv, urlParts } from "./pg-tools.ts";
 import { tenderFacts } from "../fleet/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

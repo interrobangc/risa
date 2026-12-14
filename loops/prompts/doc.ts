@@ -32,6 +32,15 @@ export const GENERIC_DIR = fileURLToPath(new URL("../docs", import.meta.url));
 
 export class DocError extends Error {}
 
+/** What the doc command reads of a config. */
+type DocConfig = {
+  roles?: Record<string, { additions?: string; replacement?: string }>;
+  branches?: { prefixes?: { hotfix?: string } };
+  tool?: { prd?: string; backlog?: string };
+};
+type Heading = { level: number; text: string };
+type Part = { heading?: string; lines: string[] };
+
 /**
  * The roles a project only appends to: a `replacement` for one is refused, never
  * read (RISA-2117, the user: "no override, just append").
@@ -46,37 +55,33 @@ const LEADING_COMMENT = /^<!--[\s\S]*?-->[ \t]*\n(\s*\n)*/;
  * its # title, a one-line paragraph sending them to the doc command (`Read after
  * the generic planner doc (\`risa doc planner\`).`). The merged doc already is
  * what it points to, so it is left out; the title stays.
- * @param {string} additions
- * @param {string} role
  */
-export const dropPointer = (additions, role) =>
+export const dropPointer = (additions: string, role: string) =>
   additions.replace(
     /^(# [^\n]*\n\s*\n)[^\n#][^\n]*`[^`\n]*\bdoc ([\w-]+)`[^\n]*(?:\n(?:[ \t]*\n)+|\n?$)/,
     (m, title, named) => (named === role ? title : m),
   );
 
-const read = (file, what) => {
+const read = (file: string, what: string): string => {
   try {
     return readFileSync(file, "utf8");
   } catch (e) {
-    if (e.code === "ENOENT") throw new DocError(`${what} is missing (${file})`);
+    if ((e as { code?: string }).code === "ENOENT") throw new DocError(`${what} is missing (${file})`);
     throw e;
   }
 };
 
 /**
  * The roles there are: the config's, and the core's generic docs.
- * @param {Record<string, any>} config
- * @param {string} [genericDir]
  */
-export function knownRoles(config, genericDir = GENERIC_DIR) {
-  let generic = [];
+export function knownRoles(config: DocConfig, genericDir = GENERIC_DIR) {
+  let generic: string[] = [];
   try {
     generic = readdirSync(genericDir)
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => f.slice(0, -3));
+      .filter((f: string) => f.endsWith(".md"))
+      .map((f: string) => f.slice(0, -3));
   } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+    if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
   return [...new Set([...Object.keys(config.roles ?? {}), ...generic])].sort();
 }
@@ -85,12 +90,10 @@ export function knownRoles(config, genericDir = GENERIC_DIR) {
  * Each line's ATX heading (level and text), or undefined for a line that is none:
  * fenced lines never are. A fence closes only on its own marker (the same
  * character, at least as long, nothing after it); a heading's closing #s don't count.
- * @param {string[]} lines
- * @returns {({ level: number, text: string } | undefined)[]}
  */
-export function headingsOf(lines) {
-  /** @type {string | undefined} the open fence's marker */
-  let fence;
+export function headingsOf(lines: string[]): (Heading | undefined)[] {
+  /** The open fence's marker. */
+  let fence: string | undefined;
   return lines.map((l) => {
     if (fence) {
       const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
@@ -112,14 +115,11 @@ export function headingsOf(lines) {
 /**
  * A doc cut at its # and ## headings: the part before the first, then one part
  * per heading, each with its ## heading's text (none for a # part or the first).
- * @param {string} markdown
- * @returns {{ heading?: string, lines: string[] }[]}
  */
-const partsOf = (markdown) => {
+const partsOf = (markdown: string) => {
   const lines = markdown.split("\n");
   const heads = headingsOf(lines);
-  /** @type {{ heading?: string, lines: string[] }[]} */
-  const parts = [{ lines: [] }];
+  const parts: Part[] = [{ lines: [] }];
   lines.forEach((l, i) => {
     const h = heads[i];
     if (h && h.level <= 2) parts.push({ heading: h.level === 2 ? h.text : undefined, lines: [] });
@@ -133,16 +133,13 @@ const partsOf = (markdown) => {
  * heading is one of the generic doc's ## headings has its body put at the end of
  * that section; the rest (the part before any heading, the sections matching
  * none) follow the generic doc's last line, in their order.
- * @param {string} generic
- * @param {string} additions
  */
-export function mergeAdditions(generic, additions) {
+export function mergeAdditions(generic: string, additions: string) {
   const target = partsOf(generic);
   const byHeading = new Map();
   for (const p of target)
     if (p.heading !== undefined && !byHeading.has(p.heading)) byHeading.set(p.heading, p);
-  /** @type {string[][]} */
-  const rest = [];
+  const rest: string[][] = [];
   let merged = false;
   for (const part of partsOf(additions)) {
     const into = part.heading === undefined ? undefined : byHeading.get(part.heading);
@@ -179,15 +176,14 @@ export function mergeAdditions(generic, additions) {
  * character, at least as long, nothing after it); a heading's closing #s don't
  * count. The first heading with the text wins, at any level, and its section
  * runs to the next heading at that level or above.
- * @param {string} markdown
- * @param {string} heading the heading's text, without its #s
+ * `heading` is the heading's text, without its #s.
  */
-export function sectionOf(markdown, heading) {
+export function sectionOf(markdown: string, heading: string) {
   const lines = markdown.split("\n");
   const heads = headingsOf(lines);
   const start = heads.findIndex((h) => h?.text === heading.trim());
   if (start < 0) return undefined;
-  const level = /** @type {{ level: number }} */ (heads[start]).level;
+  const level = heads[start]!.level;
   const end = heads.findIndex((h, i) => i > start && h !== undefined && h.level <= level);
   return lines
     .slice(start, end < 0 ? undefined : end)
@@ -205,20 +201,24 @@ export const NAME_PLACEHOLDER = /\{\{(prd|backlog|hotfix)\}\}/g;
  * A doc with the config's command names (tool.prd, tool.backlog) in place of its placeholders,
  * and its hotfix branch prefix (branches.prefixes.hotfix, default `hotfix/`); a config without
  * the command names leaves those placeholders.
- * @param {string} text
- * @param {Record<string, any>} config
  */
-export const fillNames = (text, config) =>
-  text.replace(NAME_PLACEHOLDER, (m, name) =>
+export const fillNames = (text: string, config: DocConfig) =>
+  text.replace(NAME_PLACEHOLDER, (m, name: "prd" | "backlog" | "hotfix") =>
     name === "hotfix" ? (config.branches?.prefixes?.hotfix ?? "hotfix/") : (config.tool?.[name] ?? m),
   );
 
 /**
  * A role's doc: the generic one, then the additions; or the replacement alone.
- * @param {string} role
- * @param {{ config: Record<string, any>, root: string, section?: string, genericDir?: string }} opts
  */
-export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR }) {
+export function roleDoc(
+  role: string,
+  {
+    config,
+    root,
+    section,
+    genericDir = GENERIC_DIR,
+  }: { config: DocConfig; root: string; section?: string; genericDir?: string },
+) {
   const entry = config.roles?.[role] ?? {};
   if (entry.replacement && entry.additions)
     throw new DocError(`the ${role} role names both a replacement and additions; keep one`);
@@ -229,7 +229,7 @@ export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR 
   const roles = knownRoles(config, genericDir);
   if (!roles.includes(role))
     throw new DocError(`no role "${role}" (the roles: ${roles.join(", ") || "none"})`);
-  let text;
+  let text: string;
   if (entry.replacement) {
     text = read(join(root, entry.replacement), `the ${role} role's replacement, ${entry.replacement},`);
   } else {
@@ -254,11 +254,13 @@ export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR 
  * leading comment and pointer left out), or undefined when the role has no additions
  * or they have no such section: whether a project replaces part of a generic doc, such
  * as the backlog's _Fix topics_ (RISA-1324). A named file that is missing throws.
- * @param {string} role
- * @param {string} heading the heading's text, without its #s
- * @param {{ config: Record<string, any>, root: string }} opts
+ * `heading` is the heading's text, without its #s.
  */
-export function additionsSection(role, heading, { config, root }) {
+export function additionsSection(
+  role: string,
+  heading: string,
+  { config, root }: { config: DocConfig; root: string },
+) {
   const file = config.roles?.[role]?.additions;
   if (!file) return undefined;
   const additions = read(join(root, file), `the ${role} role's additions, ${file},`);

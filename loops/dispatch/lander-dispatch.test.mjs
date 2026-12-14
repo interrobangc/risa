@@ -37,7 +37,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
@@ -329,7 +329,7 @@ beforeAll(async () => {
   ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
   // The hub child the copy's store spawns, the hub's migrations it reads its schema from, and
   // the packages it loads.
-  copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
+  copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
   cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   if (!existsSync(join(main, "node_modules")))
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));

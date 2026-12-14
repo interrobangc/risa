@@ -7,8 +7,8 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "../store/hub-db.mjs";
-import { OPS, RECORD_KINDS } from "../store/hub-ops.mjs";
+import { connect, migrate } from "../store/hub-db.ts";
+import { OPS, RECORD_KINDS } from "../store/hub-ops.ts";
 import {
   NEXT_KEY,
   NEXT_KIND,
@@ -21,7 +21,7 @@ import {
   stagedFingerprint,
   stagedUrl,
   withPassword,
-} from "../store/hub-rotate.mjs";
+} from "../store/hub-rotate.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { listFacts } from "./state-facts.ts";
 import { LOG_FILE, releaseOf, run } from "./state-tender.ts";

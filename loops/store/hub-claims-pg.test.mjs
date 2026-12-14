@@ -4,8 +4,8 @@
 // Locally, `risa test-db`'s shared Postgres serves it. Each test makes a database of its
 // own on that server, a random name dropped after, so shards and reruns never meet.
 import { describe, expect, it, onTestFinished } from "vitest";
-import { connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { connect, migrate, migrationFiles } from "./hub-db.ts";
+import { OPS } from "./hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

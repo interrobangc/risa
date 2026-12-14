@@ -5,7 +5,7 @@
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
 import { cpSync, rmSync } from "node:fs";
-import { connect, migrate } from "../store/hub-db.mjs";
+import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
 /**

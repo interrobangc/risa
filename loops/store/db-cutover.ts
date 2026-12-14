@@ -22,7 +22,7 @@
 //   imports the kind's git files into the hub (claims.import: every claim a new fence;
 //   records.import: every digest
 //   or machine record; answers.import: every answers file, its n and seq kept) and adds the kind to the
-//   marker (live-backend.mjs) in one store write, which also checks the git files are
+//   marker (live-backend.ts) in one store write, which also checks the git files are
 //   still what was imported (else: a dispatcher or sender wrote one; stop it and rerun;
 //   the marker isn't written, so git stays live). The git files are left as they are.
 // - Back (--back): refuses while a dispatcher runs here or the hub can't serve; exports the
@@ -52,9 +52,9 @@ import { parseAnswers } from "../fleet/fleet-asks.mjs";
 import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.mjs";
 import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/fleet-machine.mjs";
 import { ANSWERS_SUFFIX } from "../fleet/fleet.mjs";
-import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
+import { OPS } from "./hub-ops.ts";
+import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.ts";
 
 /**
  * The first release that reads messages on the hub (the outbox, pickup from the hub, signed

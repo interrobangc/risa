@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.mjs";
-import { namesOf } from "../prompts/flavor.mjs";
+import { namesOf } from "../prompts/flavor.ts";
 import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,
@@ -65,7 +65,7 @@ import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-/** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
+/** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
 /** The name session.sh shows claude for a session (session-names.mjs). */
 const shown = (name, kind, remote) => displayName({ name, kind, remote, project: loadConfig().config.name });

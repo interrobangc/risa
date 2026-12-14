@@ -107,7 +107,7 @@ import {
   undoneMinOf,
 } from "../asks/messages.mjs";
 import { liveState, readRecords, passProbe } from "./sessions.mjs";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";

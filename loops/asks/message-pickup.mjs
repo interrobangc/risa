@@ -9,7 +9,7 @@
 // written or committed.
 //
 // The watcher (`watch`, this module's CLI) runs the pickup apart from the dispatcher's tick:
-// it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and, as
+// it holds one listening connection (loops/store/hub-db.ts listen on `messages`) and, as
 // hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.mjs) when a notification
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
 // listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
@@ -88,7 +88,7 @@
 // the homes file names this machine, else away) and drains the outbox first in a moved checkout,
 // never in another. A store it can't
 // reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr. Its hub calls
-// try a failed connect again twice, 2 and 5 s later (store/hub-db.mjs withRetry, RISA-3446), so one
+// try a failed connect again twice, 2 and 5 s later (store/hub-db.ts withRetry, RISA-3446), so one
 // failed connect never marks the hub down for the machine; after a `hubDown` pass the wait's
 // next pass comes PICKUP_DOWN_SEC later, not PICKUP_SEC (nextPassSec).
 import {
@@ -107,9 +107,9 @@ import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "../fleet/home.mjs";
-import { connect as connectHub, withRetry } from "../store/hub-db.mjs";
+import { connect as connectHub, withRetry } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.mjs";
+import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.mjs";
 import {
   MessageError,
@@ -1077,7 +1077,7 @@ export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
  * returning the result, or null for a failure. HUB and STATEDIR as pickup's; each hub call is
  * tried again on a failed connect (RETRY: withRetry's options, for tests).
  * @param {{ main: string, env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
- *   stateDir?: string, err?: (line: string) => void, retry?: import("../store/hub-db.mjs").RetryOpts }} opts
+ *   stateDir?: string, err?: (line: string) => void, retry?: import("../store/hub-db.ts").RetryOpts }} opts
  * @returns {Promise<PickupResult | null>}
  */
 export async function pickupPass({
@@ -1141,7 +1141,7 @@ export async function pickupPass({
 
 /**
  * The watcher for MAIN's project: returns when the dispatcher's lock goes or names a
- * dead pid (TERM exits the process). CONNECT (default: hub-db.mjs connect) opens the hub
+ * dead pid (TERM exits the process). CONNECT (default: hub-db.ts connect) opens the hub
  * the watcher listens on, given the URL hubEnv resolves; HUB (default: hubCall with that
  * URL) is the hub call its pickup and drain make. Both are injectable so a test runs them
  * on one in-process database. AWAY (a machine that isn't the project's home): its pickups

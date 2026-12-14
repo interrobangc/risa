@@ -25,7 +25,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
@@ -55,10 +55,10 @@ afterAll(async () => {
 
 useDispatchRepo();
 
-// The hub child in the fixture's copy (hub-ops.mjs, with the packages it loads), so the
+// The hub child in the fixture's copy (hub-ops.ts, with the packages it loads), so the
 // drain's `risa ask --report` child meets the dead hub as HubDown and queues.
 beforeAll(() => {
-  copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
+  copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
   symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
 });
 

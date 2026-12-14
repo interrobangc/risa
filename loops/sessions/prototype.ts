@@ -53,7 +53,7 @@ const prototype: Command = (_word, args, h) => {
   }
   const trunk = env.TRUNK || configText(h, "branches.trunk");
   // A child, never an import: `doc` is its own command, and every ts command's start loads this file.
-  const doc = nodeChild("prompts/doc.mjs", ["prototype", "The opening prompt"], h.dir, env);
+  const doc = nodeChild("prompts/doc.ts", ["prototype", "The opening prompt"], h.dir, env);
   if (doc.status !== 0) return doc.status ?? 1;
   const prompt = openingPrompt(doc.out, { name, worktree, branch, trunk });
   if (prompt === null)

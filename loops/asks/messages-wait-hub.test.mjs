@@ -11,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { formatSent, lastWords, reply, waitForMessages } from "./message.mjs";
 import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { HubDown } from "../store/hub-db.mjs";
-import { HUB_STATE, cacheDir } from "../store/live-backend.mjs";
+import { HubDown } from "../store/hub-db.ts";
+import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { idleWait } from "../test-support/idle-wait.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -26,8 +26,8 @@ const wire = vi.hoisted(() => ({
   /** An operation whose answer is lost once it is done, once. @type {string | null} */ lose: null,
   /** How often each operation is still to fail with a plain error. @type {Record<string, number>} */ fail: {},
 }));
-vi.mock("../store/hub.mjs", async (original) => {
-  const real = /** @type {typeof import("../store/hub.mjs")} */ (await original());
+vi.mock("../store/hub.ts", async (original) => {
+  const real = /** @type {typeof import("../store/hub.ts")} */ (await original());
   /** @type {typeof real.hubCall} */
   const hubCall = (op, args, opts) => {
     wire.calls.push(`${op} ${args.box}`);
@@ -40,7 +40,7 @@ vi.mock("../store/hub.mjs", async (original) => {
   };
   return { ...real, hubCall, realCall: real.hubCall };
 });
-const { realCall } = /** @type {any} */ (await import("../store/hub.mjs"));
+const { realCall } = /** @type {any} */ (await import("../store/hub.ts"));
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1.

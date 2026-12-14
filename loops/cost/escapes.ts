@@ -36,24 +36,20 @@ import { execFileSync } from "node:child_process";
 import { backlogIds, loadConfig } from "../config/config.mjs";
 
 const DAY = 86_400_000;
-/** An ISO time or a YYYY-MM-DD day → its UTC day. @param {string} t */
-const dayOf = (t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
+/** An ISO time or a YYYY-MM-DD day → its UTC day. */
+const dayOf = (t: string) => new Date(Date.parse(t)).toISOString().slice(0, 10);
 
-/**
- * @typedef {{ sha: string, date: string, ids: string[], files: string[] }} Landing
- * @typedef {{ id: string, filed: string | null, named: string[], reopens: string[], commits: string[] }} Bug
- * @typedef {{ id: string, rules: ("reopen" | "named" | "files")[] }} Escape
- */
+type Landing = { sha: string; date: string; ids: string[]; files: string[] };
+type Bug = { id: string; filed: string | null; named: string[]; reopens: string[]; commits: string[] };
+type Escape = { id: string; rules: ("reopen" | "named" | "files")[] };
+type Escaped = { landings: (Landing & { escapes: Escape[] })[]; common: string[] };
 
 /**
  * The files changed by more than `share` of the landings and by at least `floor` of
  * them, most changed first (then by name).
- * @param {Landing[]} landings @param {number} share @param {number} floor
- * @returns {string[]}
  */
-function commonFiles(landings, share, floor) {
-  /** @type {Map<string, number>} */
-  const counts = new Map();
+function commonFiles(landings: Landing[], share: number, floor: number): string[] {
+  const counts = new Map<string, number>();
   for (const l of landings) for (const f of new Set(l.files)) counts.set(f, (counts.get(f) ?? 0) + 1);
   return [...counts]
     .filter(([, n]) => n >= floor && n > share * landings.length)
@@ -61,33 +57,40 @@ function commonFiles(landings, share, floor) {
     .map(([f]) => f);
 }
 
-/**
- * @param {{ landings: Landing[], bugs: Bug[], filesOf: (commit: string) => string[], days?: number, share?: number, floor?: number }} input
- * @returns {{ landings: (Landing & { escapes: Escape[] })[], common: string[] }}
- */
-export function escapes({ landings, bugs, filesOf, days = 7, share = 0.1, floor = 3 }) {
+export function escapes({
+  landings,
+  bugs,
+  filesOf,
+  days = 7,
+  share = 0.1,
+  floor = 3,
+}: {
+  landings: Landing[];
+  bugs: Bug[];
+  filesOf: (commit: string) => string[];
+  days?: number;
+  share?: number;
+  floor?: number;
+}): Escaped {
   const common = commonFiles(landings, share, floor);
   const aside = new Set(common);
-  /** @type {Map<string, string[]>} */
-  const files = new Map();
-  const touched = (/** @type {string} */ c) => {
+  const files = new Map<string, string[]>();
+  const touched = (c: string) => {
     if (!files.has(c)) files.set(c, filesOf(c) ?? []);
-    return /** @type {string[]} */ (files.get(c));
+    return files.get(c)!;
   };
   const result = landings.map((l) => {
     const start = Date.parse(dayOf(l.date));
-    const inWindow = (/** @type {string | null} */ d) => {
+    const inWindow = (d: string | null) => {
       if (!d || Number.isNaN(Date.parse(d))) return false;
       const n = (Date.parse(dayOf(d)) - start) / DAY;
       return n >= 0 && n <= days;
     };
     const ids = new Set(l.ids);
     const changed = new Set(l.files.filter((f) => !aside.has(f)));
-    /** @type {Escape[]} */
-    const out = [];
+    const out: Escape[] = [];
     for (const b of bugs) {
-      /** @type {Escape["rules"]} */
-      const rules = [];
+      const rules: Escape["rules"] = [];
       if (ids.has(b.id) && b.reopens.some(inWindow)) rules.push("reopen");
       if (!ids.has(b.id) && inWindow(b.filed)) {
         if (b.named.some((id) => ids.has(id))) rules.push("named");
@@ -100,8 +103,7 @@ export function escapes({ landings, bugs, filesOf, days = 7, share = 0.1, floor 
   return { landings: result, common };
 }
 
-/** @param {ReturnType<typeof escapes>} escaped */
-export function escapeTotals({ landings: result }) {
+export function escapeTotals({ landings: result }: Escaped) {
   const withEscapes = result.filter((l) => l.escapes.length).length;
   const byKind = { reopen: 0, named: 0, files: 0 };
   for (const l of result) for (const e of l.escapes) for (const r of e.rules) byKind[r] += 1;
@@ -114,16 +116,16 @@ export function escapeTotals({ landings: result }) {
   };
 }
 
-const git = (/** @type {string} */ repo, /** @type {string[]} */ args) =>
+const git = (repo: string, args: string[]) =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 64 * 1024 * 1024,
   });
-const lines = (/** @type {string} */ s) => s.split("\n").filter(Boolean);
+const lines = (s: string) => s.split("\n").filter(Boolean);
 
-/** A commit's changed files ([] when it can't be read). @param {string} repo */
-export const filesIn = (repo) => (/** @type {string} */ commit) => {
+/** A commit's changed files ([] when it can't be read). */
+export const filesIn = (repo: string) => (commit: string) => {
   try {
     return lines(git(repo, ["show", "--name-only", "--no-renames", "--format=", commit, "--"]));
   } catch {
@@ -131,12 +133,13 @@ export const filesIn = (repo) => (/** @type {string} */ commit) => {
   }
 };
 
-/**
- * @param {string} repo @param {string} trunk @param {string} [since] a date git reads
- * @param {{ ids?: ReturnType<typeof backlogIds> }} [opts]
- * @returns {Landing[]}
- */
-export function readLandings(repo, trunk, since, { ids = backlogIds() } = {}) {
+/** The trunk's landings since SINCE, a date git reads. */
+export function readLandings(
+  repo: string,
+  trunk: string,
+  since?: string,
+  { ids = backlogIds() }: { ids?: ReturnType<typeof backlogIds> } = {},
+): Landing[] {
   const find = new RegExp(ids.lookupPattern, "gi");
   const args = ["log", "--first-parent", "--merges", "--format=%H%x09%cI%x09%s"];
   if (since) args.push(`--since=${since}`);
@@ -154,16 +157,14 @@ export function readLandings(repo, trunk, since, { ids = backlogIds() } = {}) {
 const NOTE = /^- (\d{4}-\d{2}-\d{2}) \([^)]*\): (.*)$/m;
 const REOPEN = /^- Reopened \((\d{4}-\d{2}-\d{2})\b/gm;
 
-/**
- * @param {{ id: string, type: string, commit: string, notes: string }[]} items
- * @param {ReturnType<typeof backlogIds>} [ids]
- * @returns {Bug[]}
- */
-export function bugsOf(items, ids = backlogIds()) {
+export function bugsOf(
+  items: { id: string; type: string; commit: string; notes: string }[],
+  ids: ReturnType<typeof backlogIds> = backlogIds(),
+): Bug[] {
   const find = new RegExp(ids.lookupPattern, "gi");
   return items.flatMap((it) => {
     const id = ids.normalize(it.id);
-    const reopens = [...(it.notes ?? "").matchAll(REOPEN)].map((m) => /** @type {string} */ (m[1]));
+    const reopens = [...(it.notes ?? "").matchAll(REOPEN)].map((m) => m[1]!);
     if (it.type !== "bug")
       return reopens.length ? [{ id, filed: null, named: [], reopens, commits: [] }] : [];
     const first = NOTE.exec(it.notes ?? "");
@@ -180,12 +181,11 @@ export function bugsOf(items, ids = backlogIds()) {
   });
 }
 
-/**
- * The backlog's and the archive's items as bugsOf reads them.
- * @param {string} main the main checkout @param {Record<string, any>} [config]
- * @returns {Promise<Bug[]>}
- */
-export async function readBugs(main, config = loadConfig().config) {
+/** The backlog's and the archive's items of the main checkout, as bugsOf reads them. */
+export async function readBugs(
+  main: string,
+  config: ReturnType<typeof loadConfig>["config"] = loadConfig().config,
+): Promise<Bug[]> {
   const fmt = await import("../../backlog/format.mjs");
   const { archiveText, backlogText } = await import("../../backlog/backlog-home.mjs");
   const items = [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
@@ -194,10 +194,9 @@ export async function readBugs(main, config = loadConfig().config) {
   return bugsOf(items, backlogIds(config));
 }
 
-const pct = (/** @type {number | null} */ r) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
+const pct = (r: number | null) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
 
-/** @param {ReturnType<typeof escapes>} escaped @param {string} [since] */
-export function formatEscapes(escaped, since) {
+export function formatEscapes(escaped: Escaped, since?: string) {
   const { landings: result, common } = escaped;
   const out = [`Bug escapes${since ? ` since ${since}` : ""} (bugs filed within 7 days of a landing)`];
   for (const l of result) {

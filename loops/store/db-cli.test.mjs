@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { PGLITE_MISSING, dbMain, maskUrl, pinsOf, storePins } from "./db-cli.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
+import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.ts";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.mjs";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

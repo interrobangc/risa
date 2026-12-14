@@ -72,8 +72,8 @@ function project({ own, additions = ADDITIONS, env = {} }) {
   copyLoops(main, {
     roots: [
       "loops/config/config.mjs",
-      "loops/prompts/doc.mjs",
-      "loops/prompts/slice-fields.mjs",
+      "loops/prompts/doc.ts",
+      "loops/prompts/slice-fields.ts",
       "loops/prompts/slice-brief.ts",
       "loops/landing/cross.ts",
     ],

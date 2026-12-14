@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import * as fmt from "../../backlog/format.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { PHASES, nextPhases, noticeText, previousTag, recordPhase, reportText } from "./ship.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

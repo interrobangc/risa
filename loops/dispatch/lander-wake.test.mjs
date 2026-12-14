@@ -281,6 +281,65 @@ describe("the wake", () => {
     expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
   }, 60_000);
 
+  describe("a wake started by a tick killed before its save (RISA-3876)", () => {
+    /** F's deps with `risa job list --json` listing RECORDS (STATUS its exit). */
+    const listing = (/** @type {any} */ f, /** @type {any[]} */ records, status = 0) => ({
+      ...f.deps,
+      run: (/** @type {string[]} */ args, /** @type {any} */ opts) =>
+        args[0] === "job" && args[1] === "list"
+          ? { status, stdout: status ? "" : JSON.stringify(records), stderr: status ? "hub down" : "" }
+          : f.deps.run(args, opts),
+    });
+
+    it("a live record labelled for the exception and named by no exception is the wake; else one starts", () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      const step = { kind: "wake", exception: id, case: "red-check", slice: 1 };
+      const label = `wake-crust-${id}`;
+      const wake = (/** @type {any[]} */ records, wave = f.read()) =>
+        wakeSeam.steps.wake(step, { topic: "crust", deps: listing(f, records), wave });
+      expect(wake([{ id: "o1", label, state: "running" }])).toEqual({ agent: "o1" });
+      expect(f.agents).toEqual([]);
+      const named = f.read();
+      named.exceptions[0].wakes = ["o1"];
+      expect(wake([{ id: "o1", label, state: "running" }], named)).toEqual({ agent: "w1" });
+      expect(wake([{ id: "o1", label, state: "done", exit: 0 }])).toEqual({ agent: "w2" });
+      expect(wake([{ id: "o1", label: "wake-crust-e9", state: "running" }])).toEqual({ agent: "w3" });
+      expect(f.agents).toHaveLength(3);
+      expect(() =>
+        wakeSeam.steps.wake(step, { topic: "crust", deps: listing(f, [], 1), wave: f.read() }),
+      ).toThrow(/job list/);
+      expect(f.agents).toHaveLength(3);
+    });
+
+    it("a tick that started the wake but never saved: the next tick holds one wake, not two", async () => {
+      const f = fixture();
+      const id = f.raise("red-check", 1, { exit: 1 });
+      /** @type {any[]} */
+      const records = [];
+      let calls = 0;
+      const deps = listing(f, records);
+      deps.agent = (/** @type {any} */ a) => {
+        const agent = f.deps.agent(a);
+        records.push({ id: agent, label: a.label, state: "running" });
+        return agent;
+      };
+      deps.handlers = {
+        wake: (/** @type {any} */ step, /** @type {any} */ ctx) => {
+          const r = wakeSeam.steps.wake(step, ctx);
+          // The first tick is killed between the start and its save.
+          if (calls++ === 0) throw new Error("killed");
+          return r;
+        },
+      };
+      await stepWave("crust", deps).catch(() => {});
+      expect(f.read().exceptions[0].wakes ?? []).toEqual([]);
+      await stepWave("crust", deps);
+      expect(f.agents).toHaveLength(1);
+      expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === id).wakes).toEqual(["w1"]);
+    }, 60_000);
+  });
+
   it("tells the wake to end with its job result line after its resolve, and after a refused one (RISA-2201)", () => {
     const p = wakeSeam.wakePrompt("crust", { id: "e1", case: "red-check", slice: 1 });
     const end = p.slice(p.lastIndexOf("--by ask"));

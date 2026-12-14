@@ -5,7 +5,7 @@ import { appendFileSync, chmodSync, mkdirSync, statSync, utimesSync, writeFileSy
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { hookTurn } from "../sessions/context.mjs";
-import { connect } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.ts";
 import { createReader } from "../../types/hub-read.mjs";
 import { run, tenderFacts } from "./state-tender.ts";
 import { wakeFile, wakeSleep, wakeTender } from "./tender-wake.ts";

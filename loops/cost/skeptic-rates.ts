@@ -12,8 +12,24 @@ export const RATES_SINCE = "2026-12-06";
 /** Past this share of plan topics taking a second pass, the rate prints its alarm. */
 export const ALARM_RATE = 0.1;
 
+type SkepticRecord = {
+  kind?: string;
+  verdict?: string;
+  pass?: number | null;
+  topic?: string;
+  at?: string;
+};
+type Rates = {
+  since: string;
+  planTopics: number;
+  secondPass: number;
+  rate: number | null;
+  alarm: boolean;
+  overridesByWeek: Record<string, number>;
+};
+
 /** A time's ISO week, as 2026-W49 (weeks start on Monday; week 1 holds the year's first Thursday). */
-export function isoWeek(time) {
+export function isoWeek(time: string) {
   const d = new Date(time);
   const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   day.setUTCDate(day.getUTCDate() + 3 - ((day.getUTCDay() + 6) % 7));
@@ -22,13 +38,11 @@ export function isoWeek(time) {
   return `${year}-W${String(week).padStart(2, "0")}`;
 }
 
-/**
- * @param {{ kind?: string, verdict?: string, pass?: number | null, topic?: string, at?: string }[]} records
- * @param {{ since?: string }} [options] a date Date parses; RATES_SINCE when unset
- * @returns {{ since: string, planTopics: number, secondPass: number, rate: number | null,
- *   alarm: boolean, overridesByWeek: Record<string, number> }}
- */
-export function skepticRates(records, { since = RATES_SINCE } = {}) {
+/** The rates since a date Date parses (RATES_SINCE when unset). */
+export function skepticRates(
+  records: SkepticRecord[],
+  { since = RATES_SINCE }: { since?: string } = {},
+): Rates {
   const cutoff = Date.parse(since);
   if (Number.isNaN(cutoff)) throw new Error(`skeptic rates: can't read the date "${since}"`);
   const recent = records.filter((r) => Date.parse(r.at ?? "") >= cutoff);
@@ -36,23 +50,23 @@ export function skepticRates(records, { since = RATES_SINCE } = {}) {
   const planTopics = new Set(plans.map((r) => r.topic)).size;
   const secondPass = new Set(plans.filter((r) => r.pass === 2).map((r) => r.topic)).size;
   const rate = planTopics ? secondPass / planTopics : null;
-  /** @type {Record<string, number>} */
-  const weeks = {};
+  const weeks: Record<string, number> = {};
   for (const r of recent)
-    if (r.kind === "code" && r.verdict === "override") weeks[isoWeek(r.at)] = (weeks[isoWeek(r.at)] ?? 0) + 1;
+    if (r.kind === "code" && r.verdict === "override")
+      weeks[isoWeek(r.at!)] = (weeks[isoWeek(r.at!)] ?? 0) + 1;
   const overridesByWeek = Object.fromEntries(Object.entries(weeks).sort(([a], [b]) => a.localeCompare(b)));
   return { since, planTopics, secondPass, rate, alarm: rate !== null && rate > ALARM_RATE, overridesByWeek };
 }
 
 /** The rates over a record folder; a missing folder has no records. */
-export function readSkepticRates(dir, options) {
+export function readSkepticRates(dir: string, options?: { since?: string }) {
   return skepticRates(existsSync(dir) ? listRecords(dir) : [], options);
 }
 
-const pct = (r) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
+const pct = (r: number | null) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
 
 /** The Reviews block of risa metrics; null rates (no folder given) print one line saying so. */
-export function formatRates(rates) {
+export function formatRates(rates: Rates | null) {
   if (!rates) return "Reviews: no skeptic record folder given (--skeptic-dir)";
   const weeks = Object.entries(rates.overridesByWeek);
   const lines = [

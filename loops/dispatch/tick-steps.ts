@@ -9,7 +9,7 @@ import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.mjs";
 import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.mjs";
 import { entries as queueEntries } from "../asks/asks-queue.mjs";
-import { defaultHub, thisMachine } from "../store/live-backend.mjs";
+import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
@@ -41,7 +41,7 @@ import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
 
-/** Whether E is the hub down or too old (hub-db.mjs HubDown, HubOld; by name across the bridge). */
+/** Whether E is the hub down or too old (hub-db.ts HubDown, HubOld; by name across the bridge). */
 export const hubOut = (e: unknown) => {
   const name = (e as any)?.name;
   return name === "HubDown" || name === "HubOld";

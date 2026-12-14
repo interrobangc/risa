@@ -63,14 +63,14 @@ export const TENDER_KIND = "tender";
 export const COORDINATOR_KIND = "coordinator";
 /**
  * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
- * plus the coordinator when opts.hub (a hub URL is configured: live-backend.mjs hubEnv).
+ * plus the coordinator when opts.hub (a hub URL is configured: live-backend.ts hubEnv).
  */
 export const keptKinds = (
   /** @type {Record<string, string | undefined>} */ env = process.env,
   /** @type {{ hub?: boolean }} */ { hub = false } = {},
 ) => [...KEPT_KINDS, ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]), ...(hub ? [COORDINATOR_KIND] : [])];
 /**
- * Whether a hub is configured, as live-backend.mjs hubEnv reads it: RISA_HUB_URL when set (empty:
+ * Whether a hub is configured, as live-backend.ts hubEnv reads it: RISA_HUB_URL when set (empty:
  * none), else the machine config's `hub.url`; an unreadable machine config is none. For keptKinds.
  */
 export function hubConfigured(/** @type {Record<string, string | undefined>} */ env = process.env) {
