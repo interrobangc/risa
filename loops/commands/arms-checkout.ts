@@ -85,6 +85,8 @@ function run(file: string, args: string[], dir: string, env: Env, io: Io = {}) {
     input: io.input,
     stdio: [io.input === undefined ? "inherit" : "pipe", io.stdout ?? "pipe", "inherit"],
     encoding: "utf8",
+    // No cap on what's read: the bash arm's `$(...)` had none (RISA-2489).
+    maxBuffer: Infinity,
   });
   return { status: codeOf(r), out: (r.stdout ?? "").replace(/\n+$/, "") };
 }
@@ -188,8 +190,13 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   const hookArgs = [p.mode, p.base, p.tooling, ...p.own.split(/[ \t\n]+/).filter(Boolean)];
   const quiet = (file: string, args: string[]): string =>
     (
-      spawnSync(file, args, { cwd: dir, env: sub, stdio: ["inherit", "pipe", "ignore"], encoding: "utf8" })
-        .stdout ?? ""
+      spawnSync(file, args, {
+        cwd: dir,
+        env: sub,
+        stdio: ["inherit", "pipe", "ignore"],
+        encoding: "utf8",
+        maxBuffer: Infinity,
+      }).stdout ?? ""
     ).replace(/\n+$/, "");
   const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
   // No check state yet: the step it runs is no running check's (a check run inside one, a test's).
@@ -199,6 +206,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     env: unstated,
     stdio: ["inherit", "pipe", "ignore"],
     encoding: "utf8",
+    maxBuffer: Infinity,
   });
   if (budget.status !== 0) {
     const bare: Env = { ...sub };
@@ -378,19 +386,36 @@ function need(h: Here, key: string): string {
   return configText(h, key);
 }
 
-/** `out=$(git ARGS 2>&1)`: git run in DIR with ENV, its stdout and stderr read as one, in their order. */
-function merged(args: string[], dir: string, env: Env): string {
-  const tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-sync.`);
-  const path = join(tmp, "out");
-  const fd = openSync(path, "w");
+/**
+ * `out=$(git ARGS 2>&1)`: git run in DIR with ENV, its stdout and stderr read as one, in their
+ * order, through a temp file removed however the read ends; with no temp folder to be had (an
+ * unwritable TMPDIR), through sh's `2>&1` on one pipe instead (RISA-2506).
+ */
+export function merged(args: string[], dir: string, env: Env): string {
+  let tmp = "";
   try {
-    spawnSync("git", args, { cwd: dir, env, stdio: ["inherit", fd, fd] });
-  } finally {
-    closeSync(fd);
+    tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-sync.`);
+  } catch {
+    const r = spawnSync("sh", ["-c", 'exec git "$@" 2>&1', "sh", ...args], {
+      cwd: dir,
+      env,
+      encoding: "utf8",
+      maxBuffer: Infinity,
+    });
+    return (r.stdout ?? "").replace(/\n+$/, "");
   }
-  const out = readFileSync(path, "utf8").replace(/\n+$/, "");
-  rmSync(tmp, { recursive: true, force: true });
-  return out;
+  try {
+    const path = join(tmp, "out");
+    const fd = openSync(path, "w");
+    try {
+      spawnSync("git", args, { cwd: dir, env, stdio: ["inherit", fd, fd] });
+    } finally {
+      closeSync(fd);
+    }
+    return readFileSync(path, "utf8").replace(/\n+$/, "");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.mjs");
