@@ -21,14 +21,17 @@
 //   its config failing to load logs it and publishes that repo's limits null. Then one `tail`
 //   fact per row with a transcript (tailFacts), keyed `<project>/<name>`: { project, session,
 //   turns } (sessions/transcript-tail.ts transcriptTail, at its own limits), CACHE
-//   keeping each file's turns by size and mtime so an unchanged transcript isn't reread.
+//   keeping each file's turns by size and mtime so an unchanged transcript isn't reread; a
+//   file no row of any project names this pass is dropped from it, a removed repo's or a
+//   failed scan's too (RISA-3858).
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
 //   holder's lock is taken over, a live one's is not (message-pickup.mjs takeWatchLock).
 // - run({ env, connect, now, collect, sleep, once, rounds }): no hub URL (as hubEnv resolves
 //   it for hubCall) is one log line and 0; a held lock is 0; else the loop: collect, step,
-//   act, sleep SCAN_SEC. One hub connection, its URL resolved afresh (hubEnv) at each
+//   act, sleep SCAN_SEC (SLEEP, by default tender-wake.ts wakeSleep: a session's hook wakes it
+//   sooner, never sooner than a second after the scan began; given the scan's start). One hub connection, its URL resolved afresh (hubEnv) at each
 //   connect attempt, so a reconnect after a rotation uses the promoted `hub.url`; any hub
 //   error closes it and counts as down; a collect error is logged and the last facts kept.
 //   At each connect it puts its lasting row (records kind TENDER_KIND, key the machine's
@@ -73,6 +76,7 @@ import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
 import { transcriptTail } from "../sessions/transcript-tail.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
+import { wakeFile, wakeSleep } from "./tender-wake.ts";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;
@@ -281,13 +285,15 @@ function activityFacts(rows: any[], project: string): Fact[] {
 }
 
 /** CACHE's key for PROJECT's FILE: its own prefix, so no other scan's entry is met. */
-const tailKey = (project: string, file: string) => `tail\u0000${project}\u0000${file}`;
+const TAIL_PREFIX = "tail\u0000";
+const tailKey = (project: string, file: string) => `${TAIL_PREFIX}${project}\u0000${file}`;
 
 /**
  * One `tail` fact per row of PROJECT's ROWS with a transcript, keyed `<project>/<name>`:
  * { project, session, turns }. CACHE keeps each file's turns by its size and mtime, so an
- * unchanged file isn't reread (READ, transcriptTail); the project's entries for files no row
- * names are dropped. A file that can't be stat'ed is read anyway (READ gives [] and logs).
+ * unchanged file isn't reread (READ, transcriptTail); each file's key goes into SEEN, and
+ * the caller drops the entries not in it (pruneTails). A file that can't be stat'ed is read
+ * anyway (READ gives [] and logs).
  */
 export function tailFacts(
   rows: any[],
@@ -295,9 +301,9 @@ export function tailFacts(
   cache: Map<string, any>,
   log: (line: string) => void,
   read: typeof transcriptTail = transcriptTail,
+  seen: Set<string> = new Set(),
 ): Fact[] {
   const facts: Fact[] = [];
-  const seen = new Set<string>();
   for (const r of rows) {
     if (typeof r?.transcript !== "string" || !r.transcript) continue;
     const key = tailKey(project, r.transcript);
@@ -319,9 +325,12 @@ export function tailFacts(
     }
     facts.push({ kind: "tail", key: `${project}/${r.name}`, fact: { project, session: r.name, turns } });
   }
-  const prefix = tailKey(project, "");
-  for (const key of [...cache.keys()]) if (key.startsWith(prefix) && !seen.has(key)) cache.delete(key);
   return facts;
+}
+
+/** Drops CACHE's tail entries not in SEEN, whatever their project (RISA-3858). */
+export function pruneTails(cache: Map<string, any>, seen: Set<string>) {
+  for (const key of [...cache.keys()]) if (key.startsWith(TAIL_PREFIX) && !seen.has(key)) cache.delete(key);
 }
 
 /**
@@ -361,13 +370,18 @@ export function tenderFacts({
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
   const scanned = repoRows(repos, now, activity, log);
+  const seen = new Set<string>();
+  const tails = scanned.flatMap(([project, rows]) =>
+    tailFacts(rows, project, cache, log, transcriptTail, seen),
+  );
+  pruneTails(cache, seen);
   return withHubFacts(
     [
       { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
       ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
       ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
       ...scanned.flatMap(([project, rows]) => activityFacts(rows, project)),
-      ...scanned.flatMap(([project, rows]) => tailFacts(rows, project, cache, log)),
+      ...tails,
     ],
     { hubNext, hubNow },
   );
@@ -473,7 +487,7 @@ export async function run({
   connect = connectHub,
   now = Date.now,
   collect,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = (ms, since) => wakeSleep({ file: wakeFile(env), ms, since }),
   once = false,
   rounds = once ? 1 : Infinity,
   start = startNightly,
@@ -483,7 +497,7 @@ export async function run({
   connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
   now?: () => number;
   collect?: () => Fact[] | Promise<Fact[]>;
-  sleep?: (ms: number) => Promise<any>;
+  sleep?: (ms: number, since: number) => Promise<any>;
   once?: boolean;
   rounds?: number;
   start?: (env: Record<string, string | undefined>) => number;
@@ -611,6 +625,7 @@ export async function run({
   let state: TenderState = {};
   try {
     for (let round = 0; round < rounds; round++) {
+      const began = now();
       try {
         facts = await gather();
       } catch (e) {
@@ -659,7 +674,7 @@ export async function run({
           await close();
         }
       }
-      if (round + 1 < rounds) await sleep(SCAN_SEC * 1000);
+      if (round + 1 < rounds) await sleep(SCAN_SEC * 1000, began);
     }
   } finally {
     process.off("SIGTERM", onTerm);
