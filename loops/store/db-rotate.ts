@@ -33,6 +33,9 @@
 // 5. For the rest of the wait, `switched: <machine>` as each tender fact's `hubNow` carries
 //    the fingerprint; `not switched yet: …` for the rest; exit 0. Closing lines: the
 //    machines left out, and ~/.risa/hub-url (db-setup.ts URL_FILE) while it is there.
+// Steps 1-5 run holding the rotation lock (rotate-lock.ts), taken after the refusals above and
+// released on every way out, a signal's too; a live run holding it: `db rotate: another
+// rotation is running on this machine; nothing changed`, exit 1.
 //
 // The password is never in an argument, an output line or an error: every URL shown is
 // redacted, and every line has the password masked.
@@ -61,6 +64,7 @@ import {
 import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import { releaseOf } from "../fleet/state-tender.ts";
+import { takeRotateLock } from "./rotate-lock.ts";
 import type { Run } from "./db-setup.ts";
 
 /** Milliseconds between polls of the machines. */
@@ -181,170 +185,179 @@ export async function rotate({
     );
   const { user, port, database } = urlParts(current);
   secrets.push(urlParts(current).password);
-
-  // 1. The password.
-  let db: any = null;
-  let resumed = false;
-  let password: string;
-  const staged = stagedUrl({ env });
-  const usable = staged && sameServer(staged, current) ? staged : null;
-  if (usable) {
-    secrets.push(urlParts(usable).password);
-    try {
-      db = await connect(usable, { env });
-    } catch (e) {
-      if (!refusedForPassword(e)) return fail(`db rotate: ${why(e)}; nothing changed`);
-    }
-    resumed = !!db && usable !== current;
-  }
-  if (!db) {
-    try {
-      db = await connect(current, { env });
-    } catch (e) {
-      return fail(`db rotate: ${why(e)}; nothing changed`);
-    }
-  }
-  if (resumed) password = urlParts(usable as string).password;
-  else if (usable && usable !== current) {
-    // Refused for its password: an earlier run's, not yet set on the role.
-    password = urlParts(usable).password;
-    if (stagedBase({ env }) !== current) stage({ password, env });
-  } else {
-    password = randomBytes(24).toString("base64url");
-    secrets.push(password);
-    stage({ password, env });
-  }
-  const fingerprint = fingerprintOf(password);
-  const next = stagedUrl({ env }) as string;
-  const put = (record: object) => OPS["records.put"](db, { kind: NEXT_KIND, key: NEXT_KEY, record });
-
-  let holding = false;
-  const clear = async () => {
-    if (!holding) return;
-    await put({});
-    holding = false;
-  };
-  const handlers: [string, () => void][] = Object.entries(SIGNALS).map(([sig, code]) => [
-    sig,
-    () => {
-      err(`not rotated: stopped (${sig}); the old password still works`);
-      clear()
-        .catch(() => {})
-        .finally(() => process.exit(code));
-    },
-  ]);
-  for (const [sig, h] of handlers) process.on(sig, h);
-  const deadline = now() + Math.max(0, wait) * 1000;
-  let code = 0;
+  // The lock, held from the staged file's read through promote and the proof (RISA-1625).
+  const lock = takeRotateLock({ env, now });
+  if (!lock) return fail("db rotate: another rotation is running on this machine; nothing changed");
   try {
-    let names: string[];
-    if (resumed) names = [...(await machinesOn(db, left)).keys()];
-    else {
-      // 2. The row, and the wait for every machine to stage.
-      holding = true;
-      await put({ password, fingerprint });
-      const done: Set<string> = new Set();
-      // Every machine seen during the wait, with its last-known fact: one whose fact
-      // expires mid-wait still has to stage.
-      const seen: Map<string, any> = new Map();
-      for (;;) {
-        for (const [m, f] of await machinesOn(db, left)) {
-          const was = seen.get(m);
-          seen.set(m, was && f.release === null ? { ...f, release: was.release } : f);
-        }
-        for (const [m, f] of seen)
-          if (f.hubNext === fingerprint && !done.has(m)) {
-            done.add(m);
-            say(`staged: ${m}`);
-          }
-        if ([...seen.keys()].every((m) => done.has(m)) || now() >= deadline) break;
-        await sleep(POLL_MS);
+    // 1. The password.
+    let db: any = null;
+    let resumed = false;
+    let password: string;
+    const staged = stagedUrl({ env });
+    const usable = staged && sameServer(staged, current) ? staged : null;
+    if (usable) {
+      secrets.push(urlParts(usable).password);
+      try {
+        db = await connect(usable, { env });
+      } catch (e) {
+        if (!refusedForPassword(e)) return fail(`db rotate: ${why(e)}; nothing changed`);
       }
-      const missing = [...seen.keys()].sort((a, b) => a.localeCompare(b)).filter((m) => !done.has(m));
-      if (missing.length) {
-        await clear();
-        for (const m of missing) {
-          const r = seen.get(m)?.release;
-          let old = false;
-          try {
-            old = !!(r && release && versionBelow(r, release));
-          } catch {
-            // fallback: this release's own version doesn't read; the line goes without its hint.
-            old = false;
+      resumed = !!db && usable !== current;
+    }
+    if (!db) {
+      try {
+        db = await connect(current, { env });
+      } catch (e) {
+        return fail(`db rotate: ${why(e)}; nothing changed`);
+      }
+    }
+    if (resumed) password = urlParts(usable as string).password;
+    else if (usable && usable !== current) {
+      // Refused for its password: an earlier run's, not yet set on the role.
+      password = urlParts(usable).password;
+      if (stagedBase({ env }) !== current) stage({ password, env });
+    } else {
+      password = randomBytes(24).toString("base64url");
+      secrets.push(password);
+      stage({ password, env });
+    }
+    const fingerprint = fingerprintOf(password);
+    const next = stagedUrl({ env }) as string;
+    const put = (record: object) => OPS["records.put"](db, { kind: NEXT_KIND, key: NEXT_KEY, record });
+
+    let holding = false;
+    const clear = async () => {
+      if (!holding) return;
+      await put({});
+      holding = false;
+    };
+    const handlers: [string, () => void][] = Object.entries(SIGNALS).map(([sig, code]) => [
+      sig,
+      () => {
+        err(`not rotated: stopped (${sig}); the old password still works`);
+        clear()
+          .catch(() => {})
+          .finally(() => {
+            lock.release();
+            process.exit(code);
+          });
+      },
+    ]);
+    for (const [sig, h] of handlers) process.on(sig, h);
+    const deadline = now() + Math.max(0, wait) * 1000;
+    let code = 0;
+    try {
+      let names: string[];
+      if (resumed) names = [...(await machinesOn(db, left)).keys()];
+      else {
+        // 2. The row, and the wait for every machine to stage.
+        holding = true;
+        await put({ password, fingerprint });
+        const done: Set<string> = new Set();
+        // Every machine seen during the wait, with its last-known fact: one whose fact
+        // expires mid-wait still has to stage.
+        const seen: Map<string, any> = new Map();
+        for (;;) {
+          for (const [m, f] of await machinesOn(db, left)) {
+            const was = seen.get(m);
+            seen.set(m, was && f.release === null ? { ...f, release: was.release } : f);
           }
-          say(
-            `waiting: ${m} (${r ? `tender on ${r}` : "no tender"}${old ? ": run risa autostart install from this release there" : ""})`,
+          for (const [m, f] of seen)
+            if (f.hubNext === fingerprint && !done.has(m)) {
+              done.add(m);
+              say(`staged: ${m}`);
+            }
+          if ([...seen.keys()].every((m) => done.has(m)) || now() >= deadline) break;
+          await sleep(POLL_MS);
+        }
+        const missing = [...seen.keys()].sort((a, b) => a.localeCompare(b)).filter((m) => !done.has(m));
+        if (missing.length) {
+          await clear();
+          for (const m of missing) {
+            const r = seen.get(m)?.release;
+            let old = false;
+            try {
+              old = !!(r && release && versionBelow(r, release));
+            } catch {
+              // fallback: this release's own version doesn't read; the line goes without its hint.
+              old = false;
+            }
+            say(
+              `waiting: ${m} (${r ? `tender on ${r}` : "no tender"}${old ? ": run risa autostart install from this release there" : ""})`,
+            );
+          }
+          return fail(
+            `not rotated: waiting on ${listOf(missing)} (rerun risa db rotate; --without <machine> leaves one out)`,
           );
         }
-        return fail(
-          `not rotated: waiting on ${listOf(missing)} (rerun risa db rotate; --without <machine> leaves one out)`,
+        names = [...seen.keys()].sort((a, b) => a.localeCompare(b));
+        // 3. The password leaves the row before the role changes.
+        await clear();
+        // 4. The change.
+        const r = run(
+          join(dir, "psql"),
+          ["-X", "-q", "-v", "ON_ERROR_STOP=1", ...(port ? ["-p", port] : []), "-d", database || "fleet"],
+          { env: socketEnv(env), input: `alter role ${ident(user)} password ${literal(password)};\n` },
+        );
+        if (r.status !== 0) {
+          const line = (r.err.trim() || r.out.trim()).split("\n")[0] || `exit ${r.status}`;
+          return fail(`not rotated: psql refused the change: ${line}; the old password still works`);
+        }
+      }
+      try {
+        await put({ rotated: fingerprint });
+      } catch (e) {
+        code = 1;
+        err(
+          hide(
+            `db rotate: the rotated row couldn't be put, so tenders switch on their first refused call: ${why(e)}`,
+          ),
         );
       }
-      names = [...seen.keys()].sort((a, b) => a.localeCompare(b));
-      // 3. The password leaves the row before the role changes.
-      await clear();
-      // 4. The change.
-      const r = run(
-        join(dir, "psql"),
-        ["-X", "-q", "-v", "ON_ERROR_STOP=1", ...(port ? ["-p", port] : []), "-d", database || "fleet"],
-        { env: socketEnv(env), input: `alter role ${ident(user)} password ${literal(password)};\n` },
-      );
-      if (r.status !== 0) {
-        const line = (r.err.trim() || r.out.trim()).split("\n")[0] || `exit ${r.status}`;
-        return fail(`not rotated: psql refused the change: ${line}; the old password still works`);
+      promote({ env });
+      try {
+        const proof = await connect(next, { env });
+        await proof.end().catch(() => {});
+      } catch (e) {
+        return fail(`db rotate: the password changed, but the new URL doesn't connect: ${why(e)}`);
       }
-    }
-    try {
-      await put({ rotated: fingerprint });
-    } catch (e) {
-      code = 1;
-      err(
-        hide(
-          `db rotate: the rotated row couldn't be put, so tenders switch on their first refused call: ${why(e)}`,
-        ),
-      );
-    }
-    promote({ env });
-    try {
-      const proof = await connect(next, { env });
-      await proof.end().catch(() => {});
-    } catch (e) {
-      return fail(`db rotate: the password changed, but the new URL doesn't connect: ${why(e)}`);
-    }
-    say(`rotated: ${user} on ${names.length} machines`);
-    for (const m of left)
-      await OPS["records.put"](db, { kind: TENDER_KIND, key: m, record: { retired: true } });
+      say(`rotated: ${user} on ${names.length} machines`);
+      for (const m of left)
+        await OPS["records.put"](db, { kind: TENDER_KIND, key: m, record: { retired: true } });
 
-    // 5. The switch.
-    const switched: Set<string> = new Set();
-    for (;;) {
-      const seen = await machinesOn(db, left);
-      for (const m of names)
-        if (!switched.has(m) && seen.get(m)?.hubNow === fingerprint) {
-          switched.add(m);
-          say(`switched: ${m}`);
-        }
-      if (names.every((m) => switched.has(m)) || now() >= deadline) break;
-      await sleep(POLL_MS);
-    }
-    const behind = names.filter((m) => !switched.has(m));
-    if (behind.length) say(`not switched yet: ${listOf(behind)} (each switches on its tender's next scan)`);
-    if (left.length)
-      say(
-        `left out: ${listOf(left)}: locked out until its hub.url is set by hand from this machine's ~/${NEXT_URL_FILE}; --without is for a retired machine (one that is off: rerun when it is up)`,
-      );
-    if (existsSync(join(env.HOME || homedir(), URL_FILE)))
-      say(`~/${URL_FILE} holds the old password: delete it; a new machine's URL is this machine's hub.url`);
-    return code;
-  } catch (e) {
-    return fail(`db rotate: ${why(e)}`);
-  } finally {
-    try {
-      await clear();
+      // 5. The switch.
+      const switched: Set<string> = new Set();
+      for (;;) {
+        const seen = await machinesOn(db, left);
+        for (const m of names)
+          if (!switched.has(m) && seen.get(m)?.hubNow === fingerprint) {
+            switched.add(m);
+            say(`switched: ${m}`);
+          }
+        if (names.every((m) => switched.has(m)) || now() >= deadline) break;
+        await sleep(POLL_MS);
+      }
+      const behind = names.filter((m) => !switched.has(m));
+      if (behind.length) say(`not switched yet: ${listOf(behind)} (each switches on its tender's next scan)`);
+      if (left.length)
+        say(
+          `left out: ${listOf(left)}: locked out until its hub.url is set by hand from this machine's ~/${NEXT_URL_FILE}; --without is for a retired machine (one that is off: rerun when it is up)`,
+        );
+      if (existsSync(join(env.HOME || homedir(), URL_FILE)))
+        say(`~/${URL_FILE} holds the old password: delete it; a new machine's URL is this machine's hub.url`);
+      return code;
     } catch (e) {
-      err(hide(`db rotate: the hub's row still holds the password; the next run takes it out: ${why(e)}`));
+      return fail(`db rotate: ${why(e)}`);
+    } finally {
+      try {
+        await clear();
+      } catch (e) {
+        err(hide(`db rotate: the hub's row still holds the password; the next run takes it out: ${why(e)}`));
+      }
+      for (const [sig, h] of handlers) process.off(sig, h);
+      await db.end().catch(() => {});
     }
-    for (const [sig, h] of handlers) process.off(sig, h);
-    await db.end().catch(() => {});
+  } finally {
+    lock.release();
   }
 }
