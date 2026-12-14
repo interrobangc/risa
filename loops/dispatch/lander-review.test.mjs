@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { recordVerdict } from "../asks/skeptics.mjs";
 import { applyResult, newWave } from "./lander-plan.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { BIN, commands, sliceCriteria } from "./lander-review.ts";
@@ -106,6 +107,7 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
     RISA_LANDER_DIR: join(root, "lander"),
     RISA_SESSIONS_DIR: join(root, "sessions"),
     RISA_JOBS_DIR: join(root, "jobs"),
+    RISA_SKEPTIC_DIR: join(root, "skeptic"),
   };
   const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
   writeWave(
@@ -127,6 +129,8 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
   const lines = [];
   /** @type {string[]} */
   const stops = [];
+  /** @type {{ label: string, cmd: string[] }[]} */
+  const started = [];
   const deps = /** @type {any} */ ({
     env,
     now: () => (t += 1000),
@@ -149,7 +153,10 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
     },
     git: (/** @type {string[]} */ args, /** @type {string} */ cwd) => git(cwd, args),
     job: {
-      start: () => "j0",
+      start: (/** @type {any} */ j) => {
+        started.push(j);
+        return `j${started.length}`;
+      },
       list: () => Object.values(jobs),
       stop: (/** @type {string} */ id) => stops.push(id),
     },
@@ -173,6 +180,9 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
     commands.review(["crust", "1", "--head", at, ...more], deps);
   return {
     main,
+    topicDir,
+    skeptic: env.RISA_SKEPTIC_DIR,
+    started,
     sliceDir,
     project,
     head,
@@ -430,4 +440,95 @@ describe("the review agent's command", () => {
       "read",
     ]);
   });
+});
+
+describe("Codex out of credits: the code go before the landing (RISA-2525)", () => {
+  /** F's wave with slice 1 passed and merged, the PR open and `--no-review` set (or not). */
+  async function atLanding(/** @type {any} */ f, noReview = true) {
+    f.deps.trunk = "main";
+    f.deps.handlers = {
+      wake: () => ({ agent: "w1" }),
+      land: (/** @type {any} */ s) => ({
+        job: f.deps.job.start({ label: "land", cmd: ["land", ...(s.noReview ? ["--no-review"] : [])] }),
+      }),
+    };
+    await stepWave("crust", f.deps);
+    expect(f.review(["--verdict", "pass", "--why", "fine"])).toBe(0);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(true);
+    const w = f.read();
+    writeWave(
+      { ...w, landing: { ...w.landing, pr: true, codex: noReview ? null : "pass", noReview } },
+      f.hub,
+    );
+    return gitOut(f.topicDir, ["rev-parse", "prd/crust"]);
+  }
+  const go = (/** @type {any} */ f, /** @type {string} */ tip) =>
+    recordVerdict(f.skeptic, { kind: "code", verdict: "go", why: "holds up", topic: "crust", tip, round: 1 });
+  const landJobs = (/** @type {any} */ f) =>
+    f.started.filter((/** @type {any} */ j) => j.cmd.includes("land"));
+  const refused = (/** @type {any} */ f) =>
+    f.read().exceptions.filter((/** @type {any} */ e) => e.case === "land-refused");
+
+  it("the fact: no record refuses naming the review, a go for the tip passes, a go carried past a docs commit passes", async () => {
+    const f = fixture();
+    const tip = await atLanding(f);
+    const read = () => reviewSeam.facts(f.read(), {}, f.deps).codeGo;
+    const none = read();
+    expect(none.ok).toBe(false);
+    expect(none.tip).toBe(tip);
+    expect(none.line).toContain(`prompt skeptic code --topic crust --tip ${tip}`);
+    go(f, tip);
+    expect(read()).toMatchObject({ ok: true, tip });
+    writeFileSync(join(f.topicDir, "NOTES.md"), "rises twice\n");
+    git(f.topicDir, ["add", "-A"]);
+    git(f.topicDir, ["commit", "-q", "-m", "docs"]);
+    const carried = read();
+    expect(carried.tip).not.toBe(tip);
+    expect(carried.ok).toBe(true);
+  }, 60_000);
+
+  it("with no go no land job starts and land-refused is raised once; after the go one land job starts with --no-review", async () => {
+    const f = fixture();
+    const tip = await atLanding(f);
+    await stepWave("crust", f.deps);
+    await stepWave("crust", f.deps);
+    expect(landJobs(f)).toEqual([]);
+    const [ex] = refused(f);
+    expect(refused(f)).toHaveLength(1);
+    expect(ex.evidence).toMatchObject({ cause: "code-review", exit: 1 });
+    expect(ex.evidence.why).toContain("prompt skeptic code");
+    writeWave(
+      applyResult(f.read(), { kind: "resolve", exception: ex.id, by: "pass" }, {}, f.deps.now()),
+      f.hub,
+    );
+    await stepWave("crust", f.deps);
+    expect(landJobs(f)).toEqual([]);
+    expect(refused(f)).toHaveLength(1);
+    go(f, tip);
+    await stepWave("crust", f.deps);
+    await stepWave("crust", f.deps);
+    expect(landJobs(f)).toHaveLength(1);
+    expect(landJobs(f)[0].cmd).toContain("--no-review");
+  }, 60_000);
+
+  it("a wave without --no-review, or whose code go can't be read, starts its land job as before", async () => {
+    const plain = fixture();
+    await atLanding(plain, false);
+    expect(reviewSeam.facts(plain.read(), {}, plain.deps).codeGo).toBeUndefined();
+    await stepWave("crust", plain.deps);
+    expect(landJobs(plain)).toHaveLength(1);
+    expect(landJobs(plain)[0].cmd).not.toContain("--no-review");
+    const unread = fixture();
+    await atLanding(unread);
+    unread.deps.topicDir = () => join(unread.main, "gone");
+    expect(reviewSeam.facts(unread.read(), {}, unread.deps).codeGo).toBeUndefined();
+    unread.deps.topicDir = () => unread.topicDir;
+    unread.deps.seams = [
+      { ...reviewSeam, facts: (/** @type {any} */ w, /** @type {any} */ x) => reviewSeam.facts(w, x) },
+    ];
+    await stepWave("crust", unread.deps);
+    expect(landJobs(unread)).toHaveLength(1);
+    expect(landJobs(unread)[0].cmd).toContain("--no-review");
+  }, 60_000);
 });
