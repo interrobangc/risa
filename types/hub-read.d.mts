@@ -160,6 +160,16 @@ export interface ConsoleActivityRow {
   fact: JsonRecord;
 }
 
+/** A live session's last turns a machine's state tender published (`fleet_read.session_tails`, unexpired). */
+export interface SessionTailRow {
+  machine: string;
+  key: string; // "<project>/<name>"
+  project: string | null;
+  session: string | null;
+  turns: unknown[];
+  seen_at: string;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -176,6 +186,7 @@ export interface HubReader {
   console_sends(): Promise<ConsoleSendRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
+  session_tails(): Promise<SessionTailRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

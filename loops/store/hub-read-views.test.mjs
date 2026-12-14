@@ -130,6 +130,14 @@ const GOLDEN = {
     ["sent_at", TIME],
     ["taken_at", TIME],
   ],
+  session_tails: [
+    ["machine", TEXT],
+    ["key", TEXT],
+    ["project", TEXT],
+    ["session", TEXT],
+    ["turns", JSONB],
+    ["seen_at", TIME],
+  ],
   sessions: [
     ["machine", TEXT],
     ["pid", NUM],
@@ -543,6 +551,33 @@ describe("the read views", () => {
     expect(iso(got[0].sent_at)).toBe(T0);
     expect(iso(got[0].shown_at)).toBeTruthy();
     expect(iso(got[0].done_at)).toBe(T1);
+  });
+
+  it("a published tail reads back through the reader; an expired one does not, and wrong-typed fields read empty", async () => {
+    const turns = [
+      { role: "user", text: "is the dough proved", at: T0 },
+      { role: "assistant", text: "yes, shaping it now", at: T1 },
+    ];
+    const fact = { project: "bakery", session: "bakery-baker", turns };
+    await publishFacts(db, {
+      machine: "oven",
+      facts: [
+        { kind: "tail", key: "bakery/bakery-baker", fact },
+        { kind: "tail", key: "bakery/bakery-odd", fact: { project: 7, session: [], turns: "lots" } },
+      ],
+      ttlSec: 3600,
+    });
+    await db.query(
+      `insert into machine_facts (machine, kind, key, fact, seen_at, expires_at)
+       values ('attic', 'tail', 'bakery/bakery-gone', $1::text::jsonb, $2, $2)`,
+      [JSON.stringify(fact), LONG_AGO],
+    );
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text)).session_tails();
+    expect(got.map(({ seen_at, ...r }) => r)).toEqual([
+      { machine: "oven", key: "bakery/bakery-baker", project: "bakery", session: "bakery-baker", turns },
+      { machine: "oven", key: "bakery/bakery-odd", project: null, session: null, turns: [] },
+    ]);
   });
 
   it("adds nothing to public", async () => {
