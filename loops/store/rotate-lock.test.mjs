@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { HOLDER_FILE, LOCK_DIR, STALE_MS, takeRotateLock } from "./rotate-lock.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const MODULE = fileURLToPath(new URL("./rotate-lock.ts", import.meta.url));
@@ -69,34 +70,42 @@ describe("takeRotateLock", () => {
     expect(existsSync(join(h.lock, HOLDER_FILE))).toBe(true);
   });
 
-  it("two processes racing to take over one stale lock: exactly one holds it", async () => {
-    const script = `import { takeRotateLock } from ${JSON.stringify(MODULE)};
+  it(
+    "two processes racing to take over one stale lock: exactly one holds it",
+    async () => {
+      const script = `import { takeRotateLock } from ${JSON.stringify(MODULE)};
 const lock = takeRotateLock({ env: { HOME: process.argv[1] } });
 console.log(lock ? "held" : "refused");
 setTimeout(() => {}, 1500);
 `;
-    for (let round = 0; round < 4; round++) {
-      const h = home();
-      heldBy(h.lock, deadPid());
-      const said = await Promise.all(
-        [0, 1, 2].map(
-          () =>
-            new Promise((resolve) => {
-              const child = spawnGroup(process.execPath, ["--input-type=module", "-e", script, h.env.HOME], {
-                limit: 30,
-              });
-              let text = "";
-              child.stdout?.on("data", (d) => (text += d));
-              child.on("exit", () => resolve(text.trim()));
-            }),
-        ),
-      );
-      expect(
-        said.filter((s) => s === "held"),
-        said.join(" "),
-      ).toHaveLength(1);
-    }
-  }, 60_000);
+      for (let round = 0; round < 4; round++) {
+        const h = home();
+        heldBy(h.lock, deadPid());
+        const said = await Promise.all(
+          [0, 1, 2].map(
+            () =>
+              new Promise((resolve) => {
+                const child = spawnGroup(
+                  process.execPath,
+                  ["--input-type=module", "-e", script, h.env.HOME],
+                  {
+                    limit: 30,
+                  },
+                );
+                let text = "";
+                child.stdout?.on("data", (d) => (text += d));
+                child.on("exit", () => resolve(text.trim()));
+              }),
+          ),
+        );
+        expect(
+          said.filter((s) => s === "held"),
+          said.join(" "),
+        ).toHaveLength(1);
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("leaves a fresh lock a live pid holds", () => {
     const h = home();
