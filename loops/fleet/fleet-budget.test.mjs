@@ -22,6 +22,7 @@ import {
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
@@ -226,7 +227,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
   );
   const config = join(root, name, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH ?? "",
     HOME: join(root, name, "home"),
     // The store's commits need a git identity: the temp HOME hides the user's, and git on
@@ -239,7 +240,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     RISA_MACHINE_NAME: name,
     RISA_INBOX_STORE: join(root, name, "clones"),
     RISA_SESSION: "backlog",
-  };
+  });
   return (/** @type {string[]} */ args) =>
     spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
 };

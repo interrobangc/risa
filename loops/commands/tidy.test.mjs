@@ -354,6 +354,50 @@ describe("branches", () => {
   });
 });
 
+// A review/<name> worktree can hold the only copy of an outside tool's prototype (RISA-3776).
+describe("review worktrees and branches", () => {
+  it("a review worktree gets no action, merged and clean or not", () => {
+    const review = { name: "review-demo", branch: "review/demo", dirty: false };
+    for (const done of [true, false])
+      expect(one({ worktrees: [{ ...review, merged: done, landed: done, level: done }] })).toEqual({
+        safe: [],
+        ask: [],
+        kept: [],
+      });
+  });
+
+  it("an unmerged review branch is untouched with its worktree, and kept without one", () => {
+    const repo = tempDir("tidy-review-");
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" }); // raw-child: a synchronous git on a temp repo
+    try {
+      git("init", "-q", "-b", "main");
+      for (const [k, v] of [
+        ["user.email", "test@example.com"],
+        ["user.name", "Test"],
+        ["commit.gpgsign", "false"],
+      ])
+        git("config", k, v);
+      git("commit", "-q", "--allow-empty", "-m", "base");
+      git("checkout", "-q", "-b", "review/demo");
+      git("commit", "-q", "--allow-empty", "-m", "prototype");
+      git("checkout", "-q", "main");
+      const lists = (/** @type {string[]} */ ...checkedOut) =>
+        tidy({
+          branches: collectBranches({ main: repo, env: { TRUNK: "main" }, checkedOut: new Set(checkedOut) }),
+        });
+      expect(lists("main", "review/demo")).toEqual({ safe: [], ask: [], kept: [] });
+      const gone = lists("main");
+      expect(gone.safe).toEqual([]);
+      expect(gone.ask.map((f) => [f.target, f.why])).toEqual([
+        ["review/demo", "no worktree, not merged into main: kept, never deleted"],
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("leftovers", () => {
   const old = TICKET_GRACE_SECS + 1;
 

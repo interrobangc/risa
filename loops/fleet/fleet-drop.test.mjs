@@ -12,6 +12,7 @@ import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../sto
 import { OPS, recordsSchema } from "../store/hub-ops.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -116,7 +117,7 @@ function checkout(/** @type {string} */ name, /** @type {string[]} */ kinds, /**
   );
   const config = join(base, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH ?? "",
     HOME: join(base, "home"),
     ...IDENTITY,
@@ -125,7 +126,7 @@ function checkout(/** @type {string} */ name, /** @type {string[]} */ kinds, /**
     RISA_INBOX_STORE: join(base, "clones"),
     RISA_ASKS_DIR: join(base, "asks"),
     RISA_HUB_URL: hubUrl,
-  };
+  });
   return (/** @type {string[]} */ args, extra = {}) =>
     runGroup("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env: { ...env, ...extra } });
 }

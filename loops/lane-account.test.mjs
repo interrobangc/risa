@@ -12,6 +12,7 @@ import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from ".
 import { hookDecision, swapNotice } from "./sessions/context.mjs";
 import { claudeChoiceFor } from "./config/host.mjs";
 import { processOf } from "./sessions/sessions.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -151,13 +152,13 @@ describe("swapNotice with a record's account", () => {
       state,
       JSON.stringify({ account: "harbor", from: "lantern", at: "2026-03-04T10:00:00.000Z" }),
     );
-    env = {
+    env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
       RISA_SESSIONS_DIR: sessions,
-    };
+    });
   });
   afterAll(() => removeTemp(root));
 
@@ -250,12 +251,12 @@ describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
       join(sessions, "prd-dusk.json"),
       JSON.stringify({ ...live, topic: "dusk", account: "lantern" }),
     );
-    env = {
+    env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: join(root, "account.json"),
-    };
+    });
     p = { usage, sessions };
   });
   afterAll(() => removeTemp(root));
@@ -323,12 +324,12 @@ describe("the lane step under accountMode (laneAccountsTick)", () => {
           account: "harbor",
         }),
       );
-      const env = {
+      const env = childEnv({
         PATH: process.env.PATH,
         HOME: join(root, "home"),
         RISA_MACHINE_CONFIG: machine,
         RISA_ACCOUNT_STATE: join(root, "account.json"),
-      };
+      });
       const { laneAccountsTick } = await import("./dispatch.mjs");
       laneAccountsTick(/** @type {any} */ ({ usage, sessions }), {
         fleet: null,
@@ -366,13 +367,13 @@ describe("a swap unpins the lanes stamped before it (clearLaneAccounts, RISA-150
     mkdirSync(join(root, "home"), { recursive: true });
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }], accounts: PEOPLE }));
-    env = {
+    env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: join(root, "account.json"),
       RISA_SESSIONS_DIR: sessions,
-    };
+    });
   });
   afterAll(() => removeTemp(root));
 
@@ -467,7 +468,7 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
     const state = join(root, "account.json");
     writeFileSync(state, JSON.stringify({ account: "personal", at: "2026-03-04T09:00:00.000Z" }));
     mkdirSync(join(root, "usage"), { recursive: true });
-    const env = {
+    const env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       VITEST: "true",
@@ -476,7 +477,7 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
       RISA_ACCOUNT_STATE: state,
       RISA_USAGE_DIR: join(root, "usage"),
       RISA_SESSIONS_DIR: join(root, "harbor", ".loops", ".sessions"),
-    };
+    });
     const r = runGroup(process.execPath, [ACCOUNT, "swap", "work"], { encoding: "utf8", env });
     expect([r.status, r.stderr]).toEqual([0, ""]);
     const read = (/** @type {string} */ f) => JSON.parse(readFileSync(f, "utf8"));

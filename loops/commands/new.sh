@@ -6,6 +6,7 @@
 #   commands/new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from the trunk      no stack
 #                               (a store topic's: detached at the trunk, no branch; the row gets draft)
 #   commands/new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from the trunk      no stack
+#   commands/new.sh review <name>        .loops/review-<name>  review/<name>      from the trunk      no stack, never one
 #
 # Options (before the kind): --slot N (pin a slot), --stack / --no-stack
 # (override the default), --base B (branch from B instead), --plan-file F (a
@@ -84,7 +85,7 @@ while [[ ${1:-} == --* ]]; do
   esac
 done
 base_opt=$base
-kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
+kind=${1:?kind: prd, slice, plan, hotfix or review}; topic=${2:?topic}
 # A topic (or hotfix name) starts with a lowercase letter or digit: `plan --help`
 # is refused here, before any worktree, branch or install (RISA-1070).
 [[ $topic =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
@@ -398,7 +399,10 @@ case $kind in
     name=$topic-$n branch=$slice_prefix$topic/$n base=${base:-$prd_prefix$topic} stack=${stack:-$planned} ;;
   plan) name=plan-$topic branch=$plan_prefix$topic base=${base:-$trunk} stack=${stack:-0} ;;
   hotfix) name=hotfix-$topic branch=$hotfix_prefix$topic base=${base:-$trunk} stack=${stack:-0} ;;
-  *) echo "kind must be prd, slice, plan or hotfix" >&2; exit 1 ;;
+  # A prototype worked by hand in an outside tool: its branch prefix is fixed, not a config key.
+  review) name=review-$topic branch=review/$topic base=${base:-$trunk} stack=${stack:-0}
+    ((!stack)) || { echo "refused: a review worktree is stackless: no --stack" >&2; exit 1; } ;;
+  *) echo "kind must be prd, slice, plan, hotfix or review" >&2; exit 1 ;;
 esac
 # A repo with no stack hooks (Risa's own) has no stacks: no slot to lease and
 # nothing to bring up, so every worktree there is stackless (RISA-985).
@@ -652,7 +656,7 @@ else
   echo
   echo "Worktree $name ready (no stack) at $dir $on_what"
   echo "  checks       pnpm check; integration tests use $(fact summary "$test_facts")"
-  echo "  a stack      $prd stack up   (dev server, browser checks), $prd stack down when done"
+  [[ $kind == review ]] || echo "  a stack      $prd stack up   (dev server, browser checks), $prd stack down when done"
 fi
 [[ $kind != slice ]] || echo "  model        spawn its agent on $model (the plan's Model field)"
 [[ $kind != slice || -z ${RISA_CROSS_HOME:-} ]] ||
