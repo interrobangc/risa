@@ -53,7 +53,7 @@ import { heldText } from "../../backlog/registry.mjs";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
-import { readReadings } from "../cost/usage.mjs";
+import { readReadings } from "../cost/usage.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import {

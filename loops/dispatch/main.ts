@@ -95,7 +95,7 @@
 // tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
 // Each tick first takes the drain decision (drain-core.mjs) from the usage readings
-// (usage.mjs, .loops/.usage/), at the lines read from the machine config each tick (its
+// (usage.ts, .loops/.usage/), at the lines read from the machine config each tick (its
 // `usage`, so an edit counts at the next tick; RISA-1402): draining (98% of the 5-hour
 // window or 99% of the weekly by default; RISA_USAGE_DRAIN overrides both) holds starts,
 // plans, reopens and the keep-alive (--resume doesn't override it; --allow <topic> lets that

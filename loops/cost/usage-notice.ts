@@ -4,7 +4,7 @@
 // watch of its own.
 //
 //   accountReadings(readings, { now, staleMs, nameOf })
-//       each account's merged reading (usage.mjs mergeReadings over that account's
+//       each account's merged reading (usage.ts mergeReadings over that account's
 //       readings only): [{ account, fiveHour, weekly }], each window { percent, resetsAt }
 //       or null. Pure.
 //   noticeDue(readings, notice, told)
@@ -21,7 +21,7 @@
 //
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
-import { mergeReadings } from "./usage.mjs";
+import { mergeReadings } from "./usage.ts";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
 export const NOTICE_WINDOWS = [
@@ -35,7 +35,7 @@ export const NOTICE_KIND = "usage-notice";
 /** The ask topic a notice is filed under. */
 export const NOTICE_TOPIC = "usage";
 
-/** Two resets this close are one window (usage.mjs's rule). */
+/** Two resets this close are one window (usage.ts's rule). */
 const SAME_RESET_MS = 60_000;
 
 export type NoticeWindow = { percent: number; resetsAt: number | null };
@@ -51,7 +51,7 @@ export type Notice = {
 /**
  * Each account's merged reading. NAMEOF names an account by its reading's `account` (the
  * Claude config folder, null for Claude Code's default). Pure.
- * READINGS: every session's (usage.mjs readReadings).
+ * READINGS: every session's (usage.ts readReadings).
  */
 export function accountReadings(
   readings: any[],
