@@ -66,38 +66,7 @@ export const commit = (files, msg) => {
 // and gives the local dev a commit of its own, so the landing's dev-sync merges origin's. With $GH_NO_PR set the branch has no
 // open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
 // \`pr comment\` (landing/pr.sh's Codex ask) succeeds.
-//
-// With $GH_CI_QUICK naming the same stub as $GH_CI, quick_ci gives GH_CI's own answers below
-// that need no JSON read, without starting node: a landing asks 20-30 times, and those starts
-// were a third of its node processes (RISA-3867). A download, and a list of a commit the
-// fixture or a pending run knows, still go to GH_CI; so does all of a case's own stub.
 const GH = `#!/usr/bin/env bash
-quick_ci() {
-  [[ -n "$GH_CI_QUICK" && "$GH_CI_QUICK" == "$GH_CI" ]] || return 0
-  local call="$1 $2" id=$3 commit="" ref="" sha pending=""
-  [[ -z "$GH_RUN_PENDING" || ! -e "$GH_RUN_PENDING" ]] || pending=1
-  case $call in
-    "api -X") echo "{}" ;;
-    "run view") if [[ -n $pending ]]; then echo '{"status":"in_progress","url":"https://example.test/run","attempt":1}'
-      else echo '{"status":"completed","conclusion":"success","url":"https://example.test/run","attempt":1}'; fi ;;
-    "run cancel") [[ -z "$GH_CANCEL_LOG" ]] || echo "$id" >> "$GH_CANCEL_LOG"
-      [[ -z "$GH_RUN_PENDING" ]] || rm -f "$GH_RUN_PENDING" ;;
-    "run list") while (($#)); do case $1 in --commit) commit=$2 ;; --branch) ref=$2 ;; esac; shift; done
-      if [[ -n $commit ]]; then
-        [[ -z $pending && "$(< "$GH_CI_FIXTURE")" != *"\\"$commit\\""* ]] || return 0
-        echo "[]"
-      elif [[ -z $ref ]]; then echo "[]"
-      else
-        sha=$(git ls-remote origin "refs/heads/$ref") || exit 1
-        sha=\${sha%%[[:space:]]*}; id=902; [[ $ref != *dev-narrowed* ]] || id=900
-        [[ -n $sha ]] || { echo "[]"; exit 0; }
-        printf %s "$sha" > "$GH_CI_FIXTURE.$id"
-        printf '[{"databaseId":%s,"headSha":"%s","headBranch":"%s","status":"completed","conclusion":"success","createdAt":"2026-01-01T00:00:00Z","url":"https://example.test/run/%s","workflowName":"CI","attempt":1}]\\n' "$id" "$sha" "$ref" "$id"
-      fi ;;
-    *) return 0 ;;
-  esac
-  exit 0
-}
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
@@ -114,7 +83,7 @@ case "$1 $2" in
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
     elif [[ -n "$GH_MERGE_LOG" && -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") quick_ci "$@"; exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
   "api graphql") head=$PR_HEAD; [[ -z "$PR_HEAD_REMOTE" ]] || head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     if [[ -n "$PR_HEAD_LAG" && $head != "$PR_HEAD" ]] && (( $(cat "$PR_HEAD_LAG") > 0 )); then
       echo $(( $(cat "$PR_HEAD_LAG") - 1 )) > "$PR_HEAD_LAG"; head=$PR_HEAD
@@ -153,7 +122,7 @@ if (process.argv[2] === "prd" && process.argv[3] === "show") {
 }
 `;
 
-// The stub of GitHub's runs (its simple answers again in quick_ci above: change both). $GH_CI_FIXTURE holds the verdicts already there
+// The stub of GitHub's runs. $GH_CI_FIXTURE holds the verdicts already there
 // (byCommit: sha → [{ id, tier, verdict }]), what a requested run returns
 // (requested), and the tests dev fails in blame's narrowed run (devFails). While the
 // file $GH_RUN_PENDING exists, the requested run is in progress (listed by its commit
