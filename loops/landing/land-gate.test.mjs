@@ -223,9 +223,12 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
 
   it("file refuses naming the branch's failing tests", async ({ expect, onTestFinished }) => {
     const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("file", { failed })));
-    expect(r.status).toBe(2);
-    expect(out(r)).toContain(`${TEST}: fails`);
+    // In a file the branch changed: one in a file it didn't is blame's unknown (RISA-1851).
+    const own = { job: "unit", file: "web/b.ts", name: "fails" };
+    const mine = { tests: [own], files: ["web/b.ts"], jobs: ["unit"], unnamedJobs: [] };
+    const r = await g.land(g.on(g.verdict("file", { failed: mine })));
+    expect(r.status, out(r)).toBe(2);
+    expect(out(r)).toContain("web/b.ts: fails");
     expect(g.merged()).toBe(false);
   });
 

@@ -274,9 +274,10 @@ wait`,
   });
 
   it("a gate's refusal at the head leaves the queue, and the landing behind it lands", () => {
+    // In a file the branch changed: one in a file it didn't is blame's unknown (RISA-1851).
     const failed = {
-      tests: [{ job: "unit", file: "web/x.test.ts", name: "fails" }],
-      files: ["web/x.test.ts"],
+      tests: [{ job: "unit", file: "web/b.ts", name: "fails" }],
+      files: ["web/b.ts"],
       jobs: ["unit"],
     };
     const x = prdBranch("throwaway-x", { "web/b.ts": "2" });
