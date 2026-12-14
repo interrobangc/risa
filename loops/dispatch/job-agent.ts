@@ -1,7 +1,7 @@
 // Agent jobs (RISA-1202): side work that needs an agent, run as a side session
 // (`side-<job id>`, kind `side`) in a terminal tab with Remote Control (RISA-1926: the user
 // sees and can steer it), under a job's runner, so a hand-off doesn't cut it off and the
-// next session under the same owner re-attaches with `risa job wait`. `job.mjs` owns the
+// next session under the same owner re-attaches with `risa job wait`. `job.ts` owns the
 // records; this module reads and writes them through its reader and writer.
 //
 //   risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"
@@ -15,12 +15,12 @@
 //       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
 //       agentFor), the entry's model winning over --model; with no entry, or no role,
 //       the job runs on Claude as described here.
-//   node job-agent.mjs stop-hook
+//   node job-agent.ts stop-hook
 //       the side session's Stop hook (host.ts sessionSettings adds it for the kind side):
 //       writes `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
-//   node job-agent.mjs codex-run <id>
+//   node job-agent.ts codex-run <id>
 //       what the tab runs (under `session.sh --plain`) for a role that isn't on Claude, which
 //       has no Stop hook: the CLI's one-shot on the job's prompt as this step's child, in a
 //       process group of its own, then the same result file from the last message it left, or
@@ -87,26 +87,23 @@ import {
   spawnRunner,
   unknownOption,
   writeRecord,
-} from "./job.mjs";
+} from "./job.ts";
+import type { JobRecord } from "./job.ts";
 
 // machine.ts and sessions.ts (and what they import) load only when a function here
-// needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
+// needs them: job.ts imports this module, and the tick (dispatch/job-tick.ts) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("../config/machine.ts")} */
-const machineMod = () => require("../config/machine.ts");
-/** @returns {typeof import("../sessions/sessions.ts")} */
-const sessionsMod = () => require("../sessions/sessions.ts");
-/** @returns {typeof import("../config/host.ts")} */
-const hostMod = () => require("../config/host.ts");
+const machineMod = (): typeof import("../config/machine.ts") => require("../config/machine.ts");
+const sessionsMod = (): typeof import("../sessions/sessions.ts") => require("../sessions/sessions.ts");
+const hostMod = (): typeof import("../config/host.ts") => require("../config/host.ts");
 /**
  * The URL of a .ts module at PATH from here, ts-hook.mjs loaded first under node_modules,
  * where Node strips no types. By URL, not a literal specifier, as landing/install.ts does:
  * a project's node_modules copy reaches this module, and the node_modules guard
  * (checks/node-modules-ts.ts) reads a literal, a JSDoc type's too, as a load with no hook.
- * @param {string} path
  */
-const tsUrl = (path) => {
+const tsUrl = (path: string) => {
   if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
   return new URL(path, import.meta.url).href;
 };
@@ -114,12 +111,18 @@ const tsUrl = (path) => {
  * agent-cli.ts, only for a job with a role. This is a dispatch -> sessions import that
  * checks/context-pairs.json's count leaves out: the context check counts literal import
  * specifiers, and one for a .ts here fails the node_modules guard (tsUrl).
- * @returns {{ agentFor: (role: string, machine: import("../config/machine.ts").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[], outboxFolder: (env?: Record<string, string | undefined>) => string }}
  */
-const agentCliMod = () => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
+const agentCliMod = (): {
+  agentFor: (
+    role: string,
+    machine: import("../config/machine.ts").Machine | null | undefined,
+  ) => { cli: string; model?: string };
+  oneShot: (run: Record<string, unknown>) => string[];
+  outboxFolder: (env?: Record<string, string | undefined>) => string;
+} => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
-// grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
+// grace (job.ts RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
 /** How long a TERMed opener has to exit (its trap revokes an unrun launcher). */
 export const OPENER_EXIT_MS = 2000;
 /** From the TERM to a starting wrapper (and all under it) to the KILL. */
@@ -149,38 +152,35 @@ export const AGENT_USAGE =
 export const DEFAULT_MODEL = "opus";
 /** The model `--planner <kind>` gives (RISA-1825): both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
 export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "opus" });
-/** The refusal where no terminal tab can open. @param {string} where host.ts tabsHost's */
-export const noTabLine = (where) =>
+/** The refusal where no terminal tab can open. @param where host.ts tabsHost's */
+export const noTabLine = (where: string) =>
   `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;
 
 // ---- pure ----------------------------------------------------------------------
 
-/** The first line an agent job's final message opens with. @param {string} id */
-export const resultLine = (id) => `Job result: ${id}`;
+/** The first line an agent job's final message opens with. */
+export const resultLine = (id: string) => `Job result: ${id}`;
 
-/** A result's second line that fails the job, saying why (the context watch's past its hard limit). @param {string} why */
-export const failedLine = (why) => `Job failed: ${why}`;
+/** A result's second line that fails the job, saying why (the context watch's past its hard limit). */
+export const failedLine = (why: string) => `Job failed: ${why}`;
 
-/** Whether result TEXT fails its job: its second line (trimmed) is a failedLine. @param {string} text */
-export const isFailedResult = (text) => /^Job failed:/.test((text.split("\n")[1] ?? "").trim());
+/** Whether result TEXT fails its job: its second line (trimmed) is a failedLine. */
+export const isFailedResult = (text: string) => /^Job failed:/.test((text.split("\n")[1] ?? "").trim());
 
-/**
- * Whether TEXT is job ID's result: its first line (trimmed) is `Job result: <id>`.
- * @param {unknown} text @param {string} id
- */
-export function isResult(text, id) {
+/** Whether TEXT is job ID's result: its first line (trimmed) is `Job result: <id>`. */
+export function isResult(text: unknown, id: string) {
   if (typeof text !== "string" || !id) return false;
   return text.split("\n")[0].trim() === resultLine(id);
 }
 
-/** The session name of job ID. @param {string} id */
-export const sessionOf = (id) => `side-${id}`;
+/** The session name of job ID. */
+export const sessionOf = (id: string) => `side-${id}`;
 
-/** The result file of job ID. @param {string} dir @param {string} id */
-export const resultPath = (dir, id) => join(dir, `${id}.result.json`);
+/** The result file of job ID. */
+export const resultPath = (dir: string, id: string) => join(dir, `${id}.result.json`);
 
-/** Where codexRun's child leaves its last message. @param {string} dir @param {string} id */
-export const lastMessagePath = (dir, id) => join(dir, `${id}.last.md`);
+/** Where codexRun's child leaves its last message. */
+export const lastMessagePath = (dir: string, id: string) => join(dir, `${id}.last.md`);
 
 /** The longest outside name a side session's label gives. */
 export const OUTSIDE_NAME_MAX = 60;
@@ -189,9 +189,8 @@ export const OUTSIDE_NAME_MAX = 60;
  * The name a side session goes by to the outside (its Remote Control name, which
  * session.sh qualifies with the project): LABEL on one line, trimmed to
  * OUTSIDE_NAME_MAX, else SESSION (RISA-2206). Pure.
- * @param {string | undefined} label @param {string} session
  */
-export function outsideName(label, session) {
+export function outsideName(label: string | undefined, session: string) {
   const one = String(label ?? "")
     .replace(/\p{Cc}+/gu, " ")
     .replace(/\s+/g, " ")
@@ -199,8 +198,8 @@ export function outsideName(label, session) {
   return one ? one.slice(0, OUTSIDE_NAME_MAX).trimEnd() : session;
 }
 
-/** S quoted for sh. @param {string} s */
-const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+/** S quoted for sh. */
+const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
  * The command line a side session's tab runs: from the job's cwd, session.sh with the
@@ -213,7 +212,6 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
  * the CLI and model (agentFor): on Claude its model, when it names one, else MODEL; on
  * another CLI the line is session.sh's plain mode on `codex-run`, which reads the rest
  * from the record. Pure.
- * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string, role?: string, machine?: import("../config/machine.ts").Machine | null }} o
  */
 export function tabLine({
   loops,
@@ -228,9 +226,21 @@ export function tabLine({
   machineConfig,
   role,
   machine,
+}: {
+  loops: string;
+  cwd: string;
+  id: string;
+  session: string;
+  label?: string;
+  model: string;
+  jobs: string;
+  sessions: string;
+  configDir: string;
+  machineConfig?: string;
+  role?: string;
+  machine?: import("../config/machine.ts").Machine | null;
 }) {
-  /** @type {Record<string, string>} */
-  const vars = {
+  const vars: Record<string, string> = {
     RISA_JOB_ID: id,
     RISA_JOBS_DIR: jobs,
     RISA_SESSIONS_DIR: sessions,
@@ -252,7 +262,7 @@ export function tabLine({
     return [
       ...start,
       "--plain -- node",
-      sq(join(loops, "dispatch", "job-agent.mjs")),
+      sq(join(loops, "dispatch", "job-agent.ts")),
       "codex-run",
       sq(id),
     ].join(" ");
@@ -272,11 +282,30 @@ export function tabLine({
   ].join(" ");
 }
 
-/**
- * A new agent record, before its runner starts.
- * @param {{ id: string, label: string, prompt: string, model: string, role?: string, configDir: string | null, cwd: string, owner: string, now: Date, then?: string }} o
- */
-export const newAgentRecord = ({ id, label, prompt, model, role, configDir, cwd, owner, now, then }) => ({
+/** A new agent record, before its runner starts. */
+export const newAgentRecord = ({
+  id,
+  label,
+  prompt,
+  model,
+  role,
+  configDir,
+  cwd,
+  owner,
+  now,
+  then,
+}: {
+  id: string;
+  label: string;
+  prompt: string;
+  model: string;
+  role?: string;
+  configDir: string | null;
+  cwd: string;
+  owner: string;
+  now: Date;
+  then?: string;
+}) => ({
   id,
   kind: "agent",
   label,
@@ -297,8 +326,8 @@ export const newAgentRecord = ({ id, label, prompt, model, role, configDir, cwd,
 
 // ---- helpers -------------------------------------------------------------------
 
-/** The session records' folder for a job in CWD. @param {Record<string, string | undefined>} env @param {string} cwd */
-export function sessionsDirOf(env, cwd) {
+/** The session records' folder for a job in CWD. */
+export function sessionsDirOf(env: Record<string, string | undefined>, cwd: string) {
   if (env.RISA_SESSIONS_DIR) return env.RISA_SESSIONS_DIR;
   const main = mainCheckout(cwd);
   return join(main ?? cwd, ".loops", ".sessions");
@@ -310,20 +339,17 @@ export function sessionsDirOf(env, cwd) {
  * session.sh's launcher, gone once the session is up; or its start claim held by a live
  * wrapper, RISA-2178), else the command's process group
  * (`groupLive` on its `pid`).
- * @param {Record<string, string | undefined>} env @param {string} cwd
- * @returns {(r: any) => boolean}
  */
-export function workAlive(env, cwd) {
-  /** @type {string | undefined} */
-  let dir;
+export function workAlive(env: Record<string, string | undefined>, cwd: string): (r: any) => boolean {
+  let dir: string | undefined;
   return (r) => {
     if (r?.kind !== "agent") return groupLive(r?.pid);
     if (!r.session) return false;
-    dir ??= sessionsDirOf(env, cwd);
+    const at = (dir ??= sessionsDirOf(env, cwd));
     const { pendingPid, readRecord: readSession, recordLive } = sessionsMod();
     try {
-      const s = /** @type {any} */ (readSession(dir, r.session));
-      return Boolean((s && recordLive(s)) || pendingPid(dir, r.session));
+      const s = readSession(at, r.session) as any;
+      return Boolean((s && recordLive(s)) || pendingPid(at, r.session));
     } catch {
       return false;
     }
@@ -333,9 +359,8 @@ export function workAlive(env, cwd) {
 /**
  * `end-session.sh <session>` for an agent record (a headless one's through headless.ts
  * stop); returns its last line.
- * @param {any} record @param {Record<string, string | undefined>} env
  */
-export function stopSession(record, env) {
+export function stopSession(record: JobRecord, env: Record<string, string | undefined>) {
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
   const r = spawnSync("bash", [join(HERE, "..", "sessions", "end-session.sh"), record.session], {
     cwd,
@@ -345,18 +370,18 @@ export function stopSession(record, env) {
   return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").pop() ?? "";
 }
 
-const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Polls OK every 100 ms for up to MS; whether it came true. @param {() => boolean} ok @param {number} ms */
-function waitFor(ok, ms) {
+/** Polls OK every 100 ms for up to MS; whether it came true. */
+function waitFor(ok: () => boolean, ms: number) {
   for (const until = Date.now() + ms; ; sleep(100)) {
     if (ok()) return true;
     if (Date.now() >= until) return false;
   }
 }
 
-/** Signals PID with SIG, ignoring a gone process. @param {number} pid @param {NodeJS.Signals} sig */
-const signal = (pid, sig) => {
+/** Signals PID with SIG, ignoring a gone process. */
+const signal = (pid: number, sig: NodeJS.Signals) => {
   try {
     process.kill(pid, sig);
   } catch {
@@ -367,9 +392,8 @@ const signal = (pid, sig) => {
 /**
  * Whether ps ARGS run NAME's launcher (`bash <sessions>/<name>.<n>.launch`, its pid the
  * `.ran` file's) or, past its exec, `env … session.sh <name>`. Pure.
- * @param {string} args @param {string} name
  */
-export function runsLauncher(args, name) {
+export function runsLauncher(args: string, name: string) {
   const words = (args ?? "").trim().split(/\s+/);
   const base = (words[1] ?? "").split("/").pop() ?? "";
   if (base.startsWith(`${name}.`) && base.endsWith(".launch")) return true;
@@ -379,17 +403,17 @@ export function runsLauncher(args, name) {
   );
 }
 
-/** The pid in NAME's newest `.ran` file in DIR (the launcher's stamp), or null. @param {string} dir @param {string} name */
-function newestRanPid(dir, name) {
+/** The pid in NAME's newest `.ran` file in DIR (the launcher's stamp), or null. */
+function newestRanPid(dir: string, name: string) {
   let files;
   try {
-    files = readdirSync(dir).filter((f) => f.startsWith(`${name}.`) && f.endsWith(".ran"));
+    files = readdirSync(dir).filter((f: string) => f.startsWith(`${name}.`) && f.endsWith(".ran"));
   } catch {
     return null;
   }
   const newest = files
-    .map((f) => ({ f, at: statSync(join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
-    .sort((a, b) => b.at - a.at)[0];
+    .map((f: string) => ({ f, at: statSync(join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+    .sort((a: { at: number }, b: { at: number }) => b.at - a.at)[0];
   if (!newest) return null;
   try {
     const pid = Number(readFileSync(join(dir, newest.f), "utf8").split("\n")[0].trim());
@@ -409,11 +433,13 @@ function newestRanPid(dir, name) {
  * (`.ran`), only while it runs the launcher or `session.sh <name>`. A wrapper or launcher
  * so found gets TERM with every process under it, KILL after TERM_TO_KILL_MS, and then a
  * live record that showed meanwhile (within LATE_RECORD_MS) is ended too.
- * @param {any} record the agent job's @param {Record<string, string | undefined>} env
- * @param {string} [endWait]
- * @returns {string[]}
+ * @param record the agent job's
  */
-export function stopSide(record, env, endWait = STOP_END_WAIT) {
+export function stopSide(
+  record: JobRecord,
+  env: Record<string, string | undefined>,
+  endWait: string = STOP_END_WAIT,
+): string[] {
   const name = record?.session;
   if (!name) return [];
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
@@ -421,21 +447,21 @@ export function stopSide(record, env, endWait = STOP_END_WAIT) {
   const S = sessionsMod();
   const liveRecord = () => {
     try {
-      const s = /** @type {any} */ (S.readRecord(dir, name));
+      const s = S.readRecord(dir, name) as any;
       return Boolean(s && S.recordLive(s));
     } catch {
       return false;
     }
   };
   const end = () => stopSession(record, { ...env, RISA_END_WAIT: endWait }) || `ended ${name}`;
-  const written = /** @type {any} */ (S.readRecord(dir, name));
+  const written = S.readRecord(dir, name) as any;
   if (written && S.recordLive(written)) return [end()];
   // A record written but no longer live: its claude has exited and its wrapper is recording
   // the end (session.sh); a stop of that wrapper would cut the write, and the record would
   // never read ended (RISA-2256: `risa job stop`'s second stopSide, after the runner's).
   if (written) return [];
-  /** TERM PID and all under it, KILL what is left, then end a record that showed. @param {number} pid @param {string} what */
-  const stopTree = (pid, what) => {
+  /** TERM PID and all under it, KILL what is left, then end a record that showed. */
+  const stopTree = (pid: number, what: string) => {
     const table = S.processTable();
     const tree = [pid];
     for (let i = 0; i < tree.length; i++)
@@ -471,12 +497,12 @@ export function stopSide(record, env, endWait = STOP_END_WAIT) {
  * TERMed first while it lives and runs open-session.sh (its trap revokes an unrun
  * launcher), given OPENER_EXIT_MS, then the side session through `stopSide`. Returns the
  * lines of what it stopped and whether the opener group is gone.
- * @param {any} job @param {Record<string, string | undefined>} env
- * @returns {{ stopped: string[], openerGone: boolean }}
  */
-export function stopLostAgent(job, env) {
-  /** @type {string[]} */
-  const stopped = [];
+export function stopLostAgent(
+  job: JobRecord,
+  env: Record<string, string | undefined>,
+): { stopped: string[]; openerGone: boolean } {
+  const stopped: string[] = [];
   const pid = Number(job?.pid) || 0;
   if (pid > 1 && groupLive(pid)) {
     const args = sessionsMod().processTable().get(pid)?.args ?? "";
@@ -497,10 +523,14 @@ export function stopLostAgent(job, env) {
  * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The model: an
  * explicit `--model`, else `--planner`'s (PLANNER_MODELS), else DEFAULT_MODEL. The role:
  * an explicit `--role`, else `planner` with `--planner`, else undefined.
- * @param {string[]} args
- * @returns {{ label: string, model: string, role?: string, then: string, prompt: string }}
  */
-export function parseAgentArgs(args) {
+export function parseAgentArgs(args: string[]): {
+  label: string;
+  model: string;
+  role?: string;
+  then: string;
+  prompt: string;
+} {
   let label = "";
   let model = "";
   let planner = "";
@@ -516,7 +546,7 @@ export function parseAgentArgs(args) {
         throw new JobRefusal(`--planner takes card or prd, not ${planner}; ${AGENT_USAGE}`);
     } else if (args[i] === "--role" && i + 1 < args.length) {
       role = args[++i];
-      const roles = /** @type {readonly string[]} */ (machineMod().AGENT_ROLES);
+      const roles = machineMod().AGENT_ROLES as readonly string[];
       if (!roles.includes(role))
         throw new JobRefusal(`--role takes one of ${roles.join(", ")}, not ${role}; ${AGENT_USAGE}`);
     } else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
@@ -527,7 +557,7 @@ export function parseAgentArgs(args) {
     .join(" ")
     .trim();
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
-  const kind = /** @type {keyof typeof PLANNER_MODELS} */ (planner);
+  const kind = planner as keyof typeof PLANNER_MODELS;
   return {
     label,
     model: model || (planner ? PLANNER_MODELS[kind] : DEFAULT_MODEL),
@@ -537,11 +567,8 @@ export function parseAgentArgs(args) {
   };
 }
 
-/**
- * `agent`: the record, the detached runner; returns the id.
- * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
- */
-export function startAgent(args, env, cwd) {
+/** `agent`: the record, the detached runner; returns the id. */
+export function startAgent(args: string[], env: Record<string, string | undefined>, cwd: string) {
   const { label, model, role, then, prompt } = parseAgentArgs(args);
   // A machine config that doesn't load refuses; its `headless` has no say here (RISA-1926).
   let machine;
@@ -583,11 +610,8 @@ export function startAgent(args, env, cwd) {
   return id;
 }
 
-/**
- * The runner for an agent record: the launch, then the poll for its result or end.
- * @param {any} record @param {Record<string, string | undefined>} env
- */
-export function superviseAgent(record, env) {
+/** The runner for an agent record: the launch, then the poll for its result or end. */
+export function superviseAgent(record: JobRecord, env: Record<string, string | undefined>) {
   const id = record.id;
   const dir = jobsDir(env, process.cwd());
   const log = openSync(logPath(dir, id), "a");
@@ -595,27 +619,27 @@ export function superviseAgent(record, env) {
     closeSync(log);
     process.exit(0);
   };
-  const say = (/** @type {string} */ line) => writeFileSync(log, `${line}\n`, { flag: "a" });
+  const say = (line: string) => writeFileSync(log, `${line}\n`, { flag: "a" });
   writeRecord(dir, { ...record, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) });
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
   const sessions = sessionsDirOf(env, cwd);
   const poll = Math.max(1, Number(env.RISA_JOB_POLL_MS) || 1000);
   let ended = false;
   let stopping = false;
-  /** @type {number | null | undefined} */ let thenPid = null;
-  /** @type {NodeJS.Timeout | undefined} */ let timer;
-  const end = (/** @type {object} */ result) => {
+  let thenPid: number | null | undefined = null;
+  let timer: NodeJS.Timeout | undefined;
+  const end = (result: object) => {
     if (ended) return;
     ended = true;
     if (timer) clearInterval(timer);
     thenPid = finishJob(id, env, dir, log, result, close);
   };
-  /** The side session stopped, whatever its stage, each thing stopped logged. @param {string} [endWait] */
-  const stopAgent = (endWait) => {
+  /** The side session stopped, whatever its stage, each thing stopped logged. */
+  const stopAgent = (endWait?: string) => {
     for (const line of stopSide(record, env, endWait)) say(`--- ${line}`);
   };
-  /** A failed end: its line, the side session stopped, state failed. @param {string} line */
-  const fail = (line) => {
+  /** A failed end: its line, the side session stopped, state failed. */
+  const fail = (line: string) => {
     if (ended) return;
     if (timer) clearInterval(timer);
     say(line);
@@ -659,8 +683,7 @@ export function superviseAgent(record, env) {
   });
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
-  /** @type {import("../config/machine.ts").Machine | null} */
-  let machine = null;
+  let machine: import("../config/machine.ts").Machine | null = null;
   if (record.role)
     try {
       machine = machineMod().loadMachineConfig({ env });
@@ -702,7 +725,7 @@ export function superviseAgent(record, env) {
     },
   );
   writeRecord(dir, { ...readRecord(dir, id), pid: launcher.pid ?? null });
-  launcher.on("error", (e) => {
+  launcher.on("error", (e: Error) => {
     launching = false;
     if (!stopping) fail(`job: ${record.session} didn't start: ${e.message}`);
   });
@@ -723,7 +746,7 @@ export function superviseAgent(record, env) {
     end({ state: failed ? "failed" : "done", exit: failed ? 1 : 0, signal: null });
     return true;
   };
-  launcher.on("exit", (code) => {
+  launcher.on("exit", (code: number | null) => {
     launching = false;
     if (ended || stopping) return;
     // A codex-run that failed at once (no such CLI, a refused flag) ends before the opener
@@ -740,7 +763,7 @@ export function superviseAgent(record, env) {
     const check = () => {
       if (ended || stopping || result()) return;
       const { pendingPid, readRecord: readSession, recordLive } = sessionsMod();
-      const s = /** @type {any} */ (readSession(sessions, record.session));
+      const s = readSession(sessions, record.session) as any;
       if (s && recordLive(s)) return;
       // Still starting: a live wrapper holds the claim (each of its steps is bounded), or
       // the start grace hasn't run out with no record yet.
@@ -754,8 +777,8 @@ export function superviseAgent(record, env) {
   });
 }
 
-/** Writes TEXT as job ID's result file in DIR, atomically; returns the file. @param {string} dir @param {string} id @param {string} text */
-function writeResult(dir, id, text, now = Date.now()) {
+/** Writes TEXT as job ID's result file in DIR, atomically; returns the file. */
+function writeResult(dir: string, id: string, text: string, now = Date.now()) {
   const file = resultPath(dir, id);
   const tmp = join(dir, `.${id}.result.json.${process.pid}.tmp`);
   writeFileSync(tmp, `${JSON.stringify({ at: new Date(now).toISOString(), text }, null, 2)}\n`);
@@ -769,9 +792,8 @@ function writeResult(dir, id, text, now = Date.now()) {
  * run itself failed), no message, or one that doesn't open with the result line; then SAID, the
  * run's last stderr lines. Writes the result file, drops the message's, and returns the
  * result's text.
- * @param {string} id @param {string} jobs @param {string} [why] @param {string} [said]
  */
-export function codexResult(id, jobs, why, said) {
+export function codexResult(id: string, jobs: string, why?: string, said?: string) {
   const file = lastMessagePath(jobs, id);
   const message = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!why && !message.trim()) why = "the run left no last message";
@@ -796,14 +818,13 @@ const BACKLOG_QUEUE = ".backlog-queue";
  * the topic's lock there) and `.loops/.backlog-queue` (a `risa backlog add` or `report`
  * queues there while the hub is down). None, with a line in the job's log, when no main
  * checkout is found. What each could get run outside the sandbox: a planner, a hook or
- * config it writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs
+ * config it writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.ts
  * finishJob runs it with bash); a review, nothing: `.lander` holds locks, markers and job
  * ids only, and the queue entry files, locks, ids and marks, its drain running each entry
  * through the backlog commands, never as shell. Both also write the outbox under Risa's
  * home (agent-cli.ts outboxFolder), never the installed releases beside it.
- * @param {any} job @param {string} jobs
  */
-const writableFor = (job, jobs) => {
+const writableFor = (job: JobRecord, jobs: string) => {
   const main = mainCheckout(job.cwd);
   if (!main) {
     appendFileSync(
@@ -824,20 +845,20 @@ const writableFor = (job, jobs) => {
  * failed one with the end of the child's stderr, which also goes on to this step's. A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
  * outlives its child and writes the result. Returns the exit code: 1 for a failed result.
- * @param {string} id @param {Record<string, string | undefined>} [env]
- * @returns {Promise<number>}
  */
-export async function codexRun(id, env = process.env) {
+export async function codexRun(
+  id: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<number> {
   const jobs = jobsDir(env, process.cwd());
   const job = readRecord(jobs, id);
   if (job?.kind !== "agent") throw new Error(`no agent job ${id} in ${jobs}`);
   let stopped = "";
   let said = "";
-  /** @type {number | undefined} */ let group;
+  let group: number | undefined;
   // A closed tab takes stderr with it: the result is still written.
   process.stderr.on("error", () => {});
-  /** @param {NodeJS.Signals} sig */
-  const stop = (sig) => {
+  const stop = (sig: NodeJS.Signals) => {
     if (stopped) return;
     stopped = sig;
     if (!group) return;
@@ -845,11 +866,12 @@ export async function codexRun(id, env = process.env) {
     signal(-pgid, "SIGTERM");
     setTimeout(() => signal(-pgid, "SIGKILL"), CHILD_KILL_MS);
   };
-  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP", "SIGINT"])) process.on(sig, () => stop(sig));
+  for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"] as const) process.on(sig, () => stop(sig));
   const run = async () => {
     // Imported, not required: it imports this module, which is still loading as the script.
-    /** @type {{ agentPrompt: (prompt: string, id: string) => string }} */
-    const { agentPrompt } = await import(tsUrl("./job-agent-prompt.ts"));
+    const { agentPrompt }: { agentPrompt: (prompt: string, id: string) => string } = await import(
+      tsUrl("./job-agent-prompt.ts")
+    );
     const machine = machineMod().loadMachineConfig({ env });
     const lastMessage = lastMessagePath(jobs, id);
     rmSync(lastMessage, { force: true });
@@ -876,13 +898,13 @@ export async function codexRun(id, env = process.env) {
       stdio: ["ignore", "inherit", "pipe"],
     });
     group = child.pid;
-    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       process.stderr.write(chunk);
       said = (said + chunk).slice(-STDERR_CHARS);
     });
-    return new Promise((done) => {
-      child.on("error", (e) => done(`${cmd} didn't start: ${e.message}`));
-      child.on("exit", (code, sig) => {
+    return new Promise<string>((done) => {
+      child.on("error", (e: Error) => done(`${cmd} didn't start: ${e.message}`));
+      child.on("exit", (code: number | null, sig: NodeJS.Signals | null) => {
         const end = () => done(code === 0 ? "" : `${cmd} ended with ${sig ?? `exit ${code}`}`);
         // Its stderr may still hold lines; a stop has no time to wait for them.
         child.on("close", end);
@@ -909,10 +931,13 @@ export async function codexRun(id, env = process.env) {
 /**
  * The Stop hook: writes the result file for this turn's message when it is the job's
  * session's and opens with the result line. Returns the file written, or null.
- * @param {string | Record<string, unknown>} input the hook's input (JSON text or parsed)
- * @param {Record<string, string | undefined>} env
+ * @param input the hook's input (JSON text or parsed)
  */
-export function stopHook(input, env = process.env, now = Date.now()) {
+export function stopHook(
+  input: string | Record<string, unknown>,
+  env: Record<string, string | undefined> = process.env,
+  now = Date.now(),
+) {
   const id = env.RISA_JOB_ID;
   const name = env.RISA_SESSION_NAME;
   if (!id || !name || name !== sessionOf(id)) return null;
@@ -922,7 +947,7 @@ export function stopHook(input, env = process.env, now = Date.now()) {
   const job = readRecord(dir, id);
   if (!job || job.kind !== "agent" || job.session !== name) return null;
   if (env.RISA_SESSIONS_DIR) {
-    const s = /** @type {any} */ (sessionsMod().readRecord(env.RISA_SESSIONS_DIR, name));
+    const s = sessionsMod().readRecord(env.RISA_SESSIONS_DIR, name) as any;
     if (!s || s.kind !== "side") return null;
     const sid = parsed.session_id;
     if (typeof sid === "string" && sid && s.sessionId && sid !== s.sessionId) return null;
@@ -961,7 +986,7 @@ if (isMain()) {
       },
     );
   } else {
-    console.error("usage: job-agent.mjs stop-hook | codex-run <id>");
+    console.error("usage: job-agent.ts stop-hook | codex-run <id>");
     process.exit(1);
   }
 }

@@ -39,7 +39,7 @@
 //       under node_modules session.sh's NODE_OPTIONS preloads ts-hook.mjs for it, RISA-2654).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
-//       <loops>/dispatch/job-agent.mjs stop-hook`, the job's result writer).
+//       <loops>/dispatch/job-agent.ts stop-hook`, the job's result writer).
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
 //       (`--bg`'s printed id, RISA-3012), else the one with that sessionId, else
@@ -212,7 +212,7 @@ const ownStopHook = (kind: string) =>
   kind === "slice"
     ? stopHook("slice-handoff.ts")
     : kind === "side"
-      ? stopHook("../dispatch/job-agent.mjs", ["stop-hook"])
+      ? stopHook("../dispatch/job-agent.ts", ["stop-hook"])
       : null;
 
 /**

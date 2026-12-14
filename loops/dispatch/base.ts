@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
+import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
@@ -38,7 +38,7 @@ export const SETUP_TIMEOUT_MS = 30 * 60_000;
 export const REOPEN_RESET_MS = 30 * 60_000;
 /** The one-shot helper that pushes the dispatcher's own asks. */
 export const HELPER_SESSION = "dispatch-push";
-/** The marker of the home's reports (home.mjs). */
+/** The marker of the home's reports (home.ts). */
 export const HOME_SESSION = "dispatch-home";
 /** The marker of the report a lifted `--pause --until` files. */
 export const HOLD_SESSION = "dispatch-hold";

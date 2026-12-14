@@ -17,7 +17,7 @@
 //       running claim of the topic held by another machine: not ok, the line naming the
 //       holder, the fence, since when and the two ways out; anything else (no row, a
 //       landed one, this machine's running one): ok.
-//     The keys are the dispatcher's: project and store from fleet-digest.mjs targetOf, the
+//     The keys are the dispatcher's: project and store from fleet-digest.ts targetOf, the
 //     machine from live-backend.ts thisMachine, the topic from the branch's prd/ name.
 //     HUB defaults to defaultHub(env), CONFIG to the config this process loads
 //     (RISA_CONFIG, as land.sh's lib.sh sets it), STORE to targetOf's.
@@ -27,7 +27,7 @@
 //       config that doesn't load. --main is taken as landing/cross-gate.ts takes it, and unused.
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
-import { targetOf } from "../fleet/fleet-digest.mjs";
+import { targetOf } from "../fleet/fleet-digest.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";

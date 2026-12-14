@@ -1,4 +1,4 @@
-// The queue (fleet-queue.mjs, fleet-placement-2): fleetQueue's order and what it leaves
+// The queue (fleet-queue.ts, fleet-placement-2): fleetQueue's order and what it leaves
 // out, runnableHere's refusals, firstRunnable and dispatcherHere as unit cases; and
 // `risa fleet queue` run as the fleet CLI against fixtures in a temp bare repo standing in
 // for the inbox store. Temp machine configs, HOMEs, checkouts and clone folders; never
@@ -9,9 +9,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
-import { machineFileFor, machineText } from "./fleet-machine.mjs";
-import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.mjs";
+import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
+import { machineFileFor, machineText } from "./fleet-machine.ts";
+import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -159,7 +159,7 @@ describe("fleetQueue", () => {
 });
 
 const entry = { project: "bakery", topic: "oven-timer", at: AT, needs: ["gpu"], share: 1, running: 0 };
-/** @type {import("./fleet-queue.mjs").Here} */
+/** @type {import("./fleet-queue.ts").Here} */
 const ready = {
   machine: "mac-a",
   records: /** @type {any} */ ({
@@ -180,9 +180,9 @@ describe("runnableHere", () => {
   });
 
   it("gives each refusal its reason", () => {
-    const why = (/** @type {Partial<import("./fleet-queue.mjs").Here>} */ change) =>
+    const why = (/** @type {Partial<import("./fleet-queue.ts").Here>} */ change) =>
       runnableHere(entry, { ...ready, ...change });
-    const cases = /** @type {[Partial<import("./fleet-queue.mjs").Here>, string][]} */ ([
+    const cases = /** @type {[Partial<import("./fleet-queue.ts").Here>, string][]} */ ([
       [{ home: "mac-a" }, "this machine is bakery's home: its own dispatcher starts it"],
       [{ records: {} }, "this machine has no record in the store"],
       [
@@ -285,7 +285,7 @@ describe("dispatcherHere", () => {
 
 // ---- the CLI ------------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const IDENTITY = {
   // The store's commits need a git identity: a temp HOME hides the user's.
   GIT_AUTHOR_NAME: "Fleet Test",

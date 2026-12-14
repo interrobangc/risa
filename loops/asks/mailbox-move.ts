@@ -17,7 +17,7 @@ import { readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
-import { machineName } from "../fleet/home.mjs";
+import { machineName } from "../fleet/home.ts";
 import { compareVersions, versionParts } from "../landing/link-check.ts";
 import { HUB_VAR, MachineConfigError } from "../config/machine.ts";
 import {

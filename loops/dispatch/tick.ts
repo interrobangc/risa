@@ -26,12 +26,12 @@ import {
   pick,
   planRestartsKept,
   standingRun,
-} from "./dispatch-pick.mjs";
-import { drainSettings, stalledSessions } from "./drain-core.mjs";
+} from "./dispatch-pick.ts";
+import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
-import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
-import { goText, spendGo, writeGo } from "./wave-min.mjs";
+import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
+import { goText, spendGo, writeGo } from "./wave-min.ts";
 import {
   keepAliveDecision,
   keepOpenStale,
@@ -40,7 +40,7 @@ import {
   keptKinds,
   hubConfigured,
   workOffWhy,
-} from "./keep-alive.mjs";
+} from "./keep-alive.ts";
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
@@ -137,8 +137,8 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
-import type { Ranks } from "../fleet/fleet-records.mjs";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
+import type { Ranks } from "../fleet/fleet-records.ts";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
@@ -451,7 +451,7 @@ function tickOnce(
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
   // The account state as this tick read it: a keep-alive open checks it again (RISA-2574).
   const keepFacts = { accountAt: accountStateAt(env) };
-  // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
+  // The home (home.ts, a project with `inbox` only): another machine's stops this one.
   const { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead } = homeStepOf(p, g, {
     home,
     now,
@@ -472,7 +472,7 @@ function tickOnce(
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.ts), after the home step and paused or not.
   watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
-  // The answers given on other machines (fleet-asks.mjs), only while this machine holds
+  // The answers given on other machines (fleet-asks.ts), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.
   if (fleet?.answersStep && home && holds === true)
     try {
@@ -491,7 +491,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
-  // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
+  // The ranks (fleet-overlay.ts), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick), with
   // the pick's caps (RISA-2040).
   let pickFacts = facts;
@@ -510,7 +510,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
-    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // The account budget (fleet-budget.ts, RISA-1170), on the overlay's facts: a lower lane
     // cap from the budget and the account's other projects' digests and shares (the store's
     // last fetched copy). An unreadable budgets file is one line and nothing applied.
     if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
@@ -533,7 +533,7 @@ function tickOnce(
         homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
       }
   }
-  // The claims (fleet-claims.mjs, RISA-1194): the store's last fetched copy (claimsOf).
+  // The claims (fleet-claims.ts, RISA-1194): the store's last fetched copy (claimsOf).
   const { placing, claimsTarget, claimsRead, lanes } = claimsOf({
     fleet,
     home,
@@ -624,7 +624,7 @@ function tickOnce(
         ...choice.reasons,
       ],
     };
-  // The home's start (fleet-claims.mjs homeStep): it claims first, a refused claim skips it
+  // The home's start (fleet-claims.ts homeStep): it claims first, a refused claim skips it
   // naming the holder; one this machine can't run (the gate, the machine's lane cap) is the
   // digest's offer while its plan is on origin's trunk.
   /** The start's account (startAccountOf), picked once for the claim and the record. */
@@ -704,7 +704,7 @@ function tickOnce(
         });
     }
   }
-  // The placement (fleet-queue.mjs placeTick): away from the home, no brake on and no claimed
+  // The placement (fleet-queue.ts placeTick): away from the home, no brake on and no claimed
   // lane cared for, the queue's first offer this machine can run, when it is this project's.
   /** The topic placed here this tick: its claim this machine's, its start this tick's. */
   let placed = null as string | null;
@@ -793,7 +793,7 @@ function tickOnce(
     );
   lines.push(...head, ...resumeLines, ...homeLines);
 
-  // The digest (fleet-digest.mjs): after the pick, only while this machine holds the home.
+  // The digest (fleet-digest.ts): after the pick, only while this machine holds the home.
   if (fleet && home && holds === true)
     try {
       lines.push(
@@ -813,7 +813,7 @@ function tickOnce(
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
-  // The machine record (fleet-machine.mjs): the inbox keeper's dispatcher only, home held or not.
+  // The machine record (fleet-machine.ts): the inbox keeper's dispatcher only, home held or not.
   if (fleet?.machineStep && home && keepsInbox)
     try {
       lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));

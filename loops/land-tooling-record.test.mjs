@@ -37,7 +37,7 @@ echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
 [[ -z $TOOLING_FAIL ]]
 `;
 
-const JOB = fileURLToPath(new URL("./dispatch/job.mjs", import.meta.url));
+const JOB = fileURLToPath(new URL("./dispatch/job.ts", import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
 const out = (r) => r.stdout + r.stderr;
 /** Sets the toolingTests command in CONFIG. */

@@ -11,7 +11,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { HOMES_FILE } from "../fleet/home.mjs";
+import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message.ts";
 import { pickup } from "./message-pickup.ts";

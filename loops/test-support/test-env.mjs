@@ -11,7 +11,7 @@ import { GIT_IDENTITY } from "./git-init.mjs";
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own
  * (host.ts claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
- * (dispatch/drain-core.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
+ * (dispatch/drain-core.ts planOf: today's 95% line) and no trusted folders, whatever the developer's
  * subscription. A test that reads a temp folder's .claude.json unsets it or sets its own.
  */
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
@@ -43,7 +43,7 @@ export const SESSION_VARS = [
   "RISA_CONTEXT_HOOK",
   "RISA_RUN_LOG",
   "RISA_CHECK_LOG",
-  // A check's or a tooling job's capped mark (prd.sh, dispatch/job.mjs): a test's over-cap
+  // A check's or a tooling job's capped mark (prd.sh, dispatch/job.ts): a test's over-cap
   // check-hook.sh run would touch the caller's, and its pass would read as capped.
   "RISA_CHECK_CAPPED",
   "RISA_MAIN",
@@ -72,7 +72,7 @@ export const GIT_REPO_VARS = [
 ];
 
 /**
- * A job's variables (dispatch/job.mjs, set by the job runner for a check run as a job): a
+ * A job's variables (dispatch/job.ts, set by the job runner for a check run as a job): a
  * test's CLI child would read the caller's job store (RISA-3572).
  */
 export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];

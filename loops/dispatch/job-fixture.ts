@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { afterEach, beforeEach, expect } from "vitest";
-import { readRecords } from "./job.mjs";
+import { readRecords } from "./job.ts";
 
-export const CLI = new URL("./job.mjs", import.meta.url).pathname;
+export const CLI = new URL("./job.ts", import.meta.url).pathname;
 export const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
 export let dir: string;

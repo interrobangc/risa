@@ -12,7 +12,7 @@
 //
 // writeBrief: reads the stored brief and the two records from the store's last fetched
 // copy, decides, refuses while this account's drain state is limited (the tick's reading:
-// dispatch/drain-core.mjs drainDecision on the account a new backlog session here opens on; probeAllowed),
+// dispatch/drain-core.ts drainDecision on the account a new backlog session here opens on; probeAllowed),
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
@@ -32,10 +32,12 @@ import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
+import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { askTextOf } from "./fleet-digest.mjs";
-import { machineName } from "./home.mjs";
+import { askTextOf } from "./fleet-digest.ts";
+import type { Digest } from "./fleet-digest.ts";
+import type { Fleet } from "./peers.ts";
+import { machineName } from "./home.ts";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
 
@@ -61,9 +63,8 @@ export const CLAUDE_ARGS = [
  * The print run's args for a claude with ENV on MODEL: CLAUDE_ARGS (MODEL after
  * `--model`), then the settings that drop the tender's share of Claude Code's unused
  * load (host.ts dropsFor, RISA-1323).
- * @param {Record<string, string | undefined>} env
  */
-export function writerArgs(env, model = MODEL) {
+export function writerArgs(env: Record<string, string | undefined>, model = MODEL) {
   const args = CLAUDE_ARGS.map((a, i) => (CLAUDE_ARGS[i - 1] === "--model" ? model : a));
   const drops = dropsFor("tender", { env });
   return drops ? [...args, "--settings", JSON.stringify(drops)] : args;
@@ -78,25 +79,19 @@ export const PROMPT_MAX_BYTES = 100 * 1024;
 const STALE_MS = 45 * 60_000;
 
 export class BriefError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "BriefError";
   }
 }
 
-/**
- * @typedef {{ v: 1, at: string, machine: string, model: string, basis: string, text: string }} Brief
- * @typedef {import("./fleet-digest.mjs").Digest} Digest
- */
+export type Brief = { v: 1; at: string; machine: string; model: string; basis: string; text: string };
 
 /**
  * The stored brief from its file's text; null for an absent file. Throws a BriefError for
  * a file that isn't one JSON object, or carries another `v`.
- * @param {string | null} text
- * @returns {Brief | null}
  */
-export function parseBrief(text) {
+export function parseBrief(text: string | null): Brief | null {
   if (text === null || text === undefined) return null;
   let raw;
   try {
@@ -115,11 +110,11 @@ export function parseBrief(text) {
   return raw;
 }
 
-/** The stored brief's file text. Pure. @param {Brief} brief */
-export const renderBrief = (brief) => `${JSON.stringify(brief, null, 2)}\n`;
+/** The stored brief's file text. Pure. */
+export const renderBrief = (brief: Brief) => `${JSON.stringify(brief, null, 2)}\n`;
 
 /** A digest's material parts: everything the brief weighs but `at`, `usage` and who wrote it. */
-const material = (/** @type {Digest} */ d) => ({
+const material = (d: Digest) => ({
   project: d.project,
   release: d.release ?? null,
   paused: d.dispatcher?.paused ?? null,
@@ -142,11 +137,12 @@ const material = (/** @type {Digest} */ d) => ({
 
 /**
  * The brief's basis: one hash over the digests' material parts (in project order) and the
- * two records' raw text. Pure.
- * @param {Record<string, Digest>} digests by project
- * @param {{ ranksText?: string | null, ledgerText?: string | null }} [records]
+ * two records' raw text. Pure. DIGESTS: by project.
  */
-export function basisOf(digests, { ranksText = null, ledgerText = null } = {}) {
+export function basisOf(
+  digests: Record<string, Digest>,
+  { ranksText = null, ledgerText = null }: { ranksText?: string | null; ledgerText?: string | null } = {},
+) {
   const projects = Object.keys(digests)
     .sort()
     .map((name) => [name, material(digests[name])]);
@@ -155,43 +151,38 @@ export function basisOf(digests, { ranksText = null, ledgerText = null } = {}) {
     .digest("hex");
 }
 
-/**
- * Whether a brief is due, and why. Pure.
- * @param {Brief | null} stored @param {string} basis @param {{ force?: boolean }} [opts]
- * @returns {"none" | "changed" | "forced" | null}
- */
-export function briefDue(stored, basis, { force = false } = {}) {
+/** Whether a brief is due, and why. Pure. */
+export function briefDue(
+  stored: Brief | null,
+  basis: string,
+  { force = false }: { force?: boolean } = {},
+): "none" | "changed" | "forced" | null {
   if (!stored) return "none";
   if (force) return "forced";
   if (stored.basis !== basis) return "changed";
   return null;
 }
 
-const bytes = (/** @type {string} */ s) => Buffer.byteLength(s);
+const bytes = (s: string) => Buffer.byteLength(s);
 
 /**
  * A part of the fleet brief's prompt (loops/prompts/code-read/fleet.md), read when called: VALUES
  * filled in, the sections named in ON printed.
- * @param {string} name @param {Record<string, string | number>} [values] @param {string[]} [on]
  */
-const part = (name, values = {}, on = []) =>
+const part = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>
   fragmentText(name, codeRead("fleet"), {
     values: new Map(Object.entries(values).map(([k, v]) => [k, String(v)])),
     on: new Set(on),
   });
 
-/** Rows of a list, one `row` part each. @param {string[]} rows */
-const rowsOf = (rows) => rows.map((row) => part("row", { row })).join("\n");
+/** Rows of a list, one `row` part each. */
+const rowsOf = (rows: string[]) => rows.map((row) => part("row", { row })).join("\n");
 
 /** What the writer is asked for, in order: the sections and the rules. */
-const instructions = (/** @type {string} */ cmd) => part("instructions", { cmd });
+const instructions = (cmd: string) => part("instructions", { cmd });
 
 /** Each digest for the prompt, its item list cut to LIMIT (null: none) and its charter to CHARTER. */
-const digestFor = (
-  /** @type {Digest} */ d,
-  /** @type {number} */ now,
-  /** @type {{ items: number | null, charter: number | null }} */ lim,
-) => {
+const digestFor = (d: Digest, now: number, lim: { items: number | null; charter: number | null }) => {
   const at = Date.parse(d.at ?? "");
   const age = Number.isFinite(at) ? now - at : null;
   const list = d.items?.list ?? [];
@@ -216,15 +207,13 @@ const digestFor = (
   };
 };
 
-const cutText = (/** @type {string | null} */ t, /** @type {number | null} */ n) =>
+const cutText = (t: string | null, n: number | null) =>
   t === null || n === null || t.length <= n ? t : part("cut-text", { text: t.slice(0, n) });
 
 /**
  * The writer's prompt. Pure. Each project's item list is cut to its first 40 titles; past
  * the size cap the item lists go first, then the charters, the previous brief and the
  * records are shortened, and last the whole is cut; a closing note names what was cut.
- * @param {{ digests: Record<string, Digest>, ranksText?: string | null, ledgerText?: string | null,
- *   previous?: string | null, now: number, outside?: string[], problems?: string[] }} input
  */
 export function briefPrompt({
   digests,
@@ -234,6 +223,14 @@ export function briefPrompt({
   now,
   outside = [],
   problems = [],
+}: {
+  digests: Record<string, Digest>;
+  ranksText?: string | null;
+  ledgerText?: string | null;
+  previous?: string | null;
+  now: number;
+  outside?: string[];
+  problems?: string[];
 }) {
   const names = Object.keys(digests).sort();
   const cmd = toolCmd.prd;
@@ -244,13 +241,13 @@ export function briefPrompt({
     { items: null, charter: 1000, text: null, note: "cut-charters" },
     { items: null, charter: 1000, text: 8000, note: "cut-texts" },
   ];
-  /** A level's note: its part, with the characters it keeps. @param {typeof levels[number]} lim */
-  const noteOf = (lim) =>
+  /** A level's note: its part, with the characters it keeps. */
+  const noteOf = (lim: (typeof levels)[number]) =>
     lim.note &&
     part(lim.note, {
       chars: (lim.note === "cut-texts" ? lim.text : lim.charter)?.toLocaleString("en-US") ?? "",
     });
-  const build = (/** @type {typeof levels[number]} */ lim, /** @type {string[]} */ cut) => {
+  const build = (lim: (typeof levels)[number], cut: string[]) => {
     const parts = [instructions(cmd), "", part("data", { now: new Date(now).toISOString() }), ""];
     for (const n of names) {
       const d = digestFor(digests[n], now, lim);
@@ -265,8 +262,8 @@ export function briefPrompt({
       ]),
       "",
     );
-    /** A record's part: given when TEXT is, its JSON trimmed. @param {string} name @param {string | null} text */
-    const record = (name, text) =>
+    /** A record's part: given when TEXT is, its JSON trimmed. */
+    const record = (name: string, text: string | null) =>
       part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
     parts.push(record("ranks", cutText(ranksText, lim.text)), "");
     parts.push(record("ledger", cutText(ledgerText, lim.text)), "");
@@ -282,8 +279,7 @@ export function briefPrompt({
     if (notes.length) parts.push(part("cut", { rows: rowsOf(notes) }), "");
     return parts.join("\n");
   };
-  /** @type {string[]} */
-  const cut = [];
+  const cut: string[] = [];
   let text = "";
   for (const lim of levels) {
     const note = noteOf(lim);
@@ -298,18 +294,15 @@ export function briefPrompt({
 }
 
 /** The usage readings folder, as the tick reads it (dispatch.mjs pathsOf). */
-const usageDirFor = (/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) =>
+const usageDirFor = (main: string, env: Record<string, string | undefined>) =>
   env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions")), ".usage");
 
 /** The env a claude started for a new backlog session in MAIN gets. */
-const writerEnv = (/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) =>
+const writerEnv = (main: string, env: Record<string, string | undefined>) =>
   claudeEnv(env, claudeChoiceFor({ main, role: "backlog", env }));
 
-/**
- * The drain state of the account a new backlog session in MAIN opens on, as the tick reads it.
- * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
- */
-export function writerDrain(main, env, now) {
+/** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
+export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {
   const account = claudeAccount(writerEnv(main, env));
   return drainDecision(readUsage(usageDirFor(main, env), { now, env, account }), {
     ...drainSettings(env, planOf(account, env)),
@@ -321,10 +314,15 @@ export function writerDrain(main, env, now) {
 /**
  * One print run of the Claude CLI on PROMPT, on MODEL (the brief's by default); its reply.
  * Throws an Error naming the failure.
- * @param {string} prompt
- * @param {{ env?: Record<string, string | undefined>, main: string, model?: string }} opts
  */
-export function runClaude(prompt, { env = process.env, main, model = MODEL }) {
+export function runClaude(
+  prompt: string,
+  {
+    env = process.env,
+    main,
+    model = MODEL,
+  }: { env?: Record<string, string | undefined>; main: string; model?: string },
+) {
   const run = writerEnv(main, env);
   const r = spawnSync(claudeBin(env), writerArgs(run, model), {
     input: prompt,
@@ -337,7 +335,7 @@ export function runClaude(prompt, { env = process.env, main, model = MODEL }) {
     stdio: ["pipe", "pipe", "pipe"],
   });
   if (r.error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (r.error).code;
+    const code = (r.error as NodeJS.ErrnoException).code;
     throw new Error(code === "ETIMEDOUT" ? `timed out after ${span(RUN_TIMEOUT_MS)}` : r.error.message);
   }
   if (r.signal) throw new Error(`${claudeBin(env)} was killed (${r.signal})`);
@@ -351,19 +349,29 @@ export function runClaude(prompt, { env = process.env, main, model = MODEL }) {
 /**
  * The brief: written now when one is due, else the stored one. Returns its text (null: none),
  * whether it wrote, the leading line, and ok (false: a failure; the text is the stored one).
- * @param {{ fleet: import("./peers.mjs").Fleet, main: string, env?: Record<string, string | undefined>,
- *   now?: number, force?: boolean, run: (prompt: string) => string,
- *   drain?: { state: string, why: string } }} opts drain: the account's drain state (by
- *   default writerDrain's)
- * @returns {{ text: string | null, wrote: boolean, ok: boolean, line: string }}
+ * drain: the account's drain state (by default writerDrain's).
  */
-export function writeBrief({ fleet, main, env = process.env, now = Date.now(), force = false, run, drain }) {
+export function writeBrief({
+  fleet,
+  main,
+  env = process.env,
+  now = Date.now(),
+  force = false,
+  run,
+  drain,
+}: {
+  fleet: Fleet;
+  main: string;
+  env?: Record<string, string | undefined>;
+  now?: number;
+  force?: boolean;
+  run: (prompt: string) => string;
+  drain?: { state: string; why: string };
+}): { text: string | null; wrote: boolean; ok: boolean; line: string } {
   if (!fleet.store) throw new BriefError("no inbox store");
   const store = storeFor(fleet.store, { env });
-  /** @type {string[]} */
-  const notes = [];
-  /** @type {Brief | null} */
-  let stored = null;
+  const notes: string[] = [];
+  let stored: Brief | null = null;
   try {
     stored = parseBrief(store.read(BRIEF_FILE, { fetch: false }));
   } catch (e) {
@@ -374,7 +382,7 @@ export function writeBrief({ fleet, main, env = process.env, now = Date.now(), f
   const ledgerText = store.read(LEDGER_FILE, { fetch: false });
   const basis = basisOf(fleet.projects, { ranksText, ledgerText });
   const due = briefDue(stored, basis, { force });
-  const when = (/** @type {Brief} */ b) => {
+  const when = (b: Brief) => {
     const t = Date.parse(b.at);
     return `${Number.isFinite(t) ? `${span(Math.max(0, now - t))} ago` : "at an unknown time"} on ${b.machine || "an unknown machine"}`;
   };
@@ -385,14 +393,14 @@ export function writeBrief({ fleet, main, env = process.env, now = Date.now(), f
       ok: true,
       line: `brief written ${when(stored)} (${stored.at}); nothing has changed since`,
     };
-  const fail = (/** @type {string} */ why) => ({
+  const fail = (why: string) => ({
     text: stored?.text ?? null,
     wrote: false,
     ok: false,
     line: `brief not written: ${why}; ${stored ? `the brief below is out of date (written ${when(stored)})` : "no brief is stored yet"}`,
   });
   const d = drain ?? writerDrain(main, env, now);
-  if (!probeAllowed(/** @type {any} */ (d)))
+  if (!probeAllowed(d as any))
     return fail(`usage is limited (${d.why}), and nothing runs a claude while it is`);
   const prompt = briefPrompt({
     digests: fleet.projects,
@@ -430,7 +438,7 @@ export function writeBrief({ fleet, main, env = process.env, now = Date.now(), f
       line: `brief written now but not stored (${e instanceof Error ? e.message : e}); the next run writes it again`,
     };
   }
-  const why = { none: "no brief yet", changed: "the fleet changed since the last", forced: "--force" }[due];
+  const why = { none: "no brief yet", changed: "the fleet changed since the last", forced: "--force" }[due!];
   return {
     text,
     wrote: true,

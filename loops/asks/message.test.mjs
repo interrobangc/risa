@@ -10,8 +10,8 @@ import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { CLAIMS_FILE } from "../fleet/fleet-claims.mjs";
-import { HOMES_FILE } from "../fleet/home.mjs";
+import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
+import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { consoleTarget, namelessTest, routeFor } from "./message.ts";
 import {

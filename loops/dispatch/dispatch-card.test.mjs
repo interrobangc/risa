@@ -12,7 +12,7 @@ import {
   listAsks,
 } from "../asks/asks.ts";
 import { storeFor } from "../asks/asks-store.ts";
-import { openQuestions, pick } from "./dispatch-pick.mjs";
+import { openQuestions, pick } from "./dispatch-pick.ts";
 import { topicHeld } from "./dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

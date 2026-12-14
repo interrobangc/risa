@@ -1,4 +1,4 @@
-// The load gate: the pure decision (load-gate.mjs), its CLI, and the scripts
+// The load gate: the pure decision (load-gate.ts), its CLI, and the scripts
 // that wait on it or warn (commands/new.sh slice, pnpm prd start, pnpm prd status)
 // against a throwaway repo with the stub stack hook and fake pnpm, lsof and nvm, and a stubbed
 // load (a file the tests write), so the real machine's load never matters.
@@ -35,7 +35,7 @@ import {
   stateOf,
   workerBudget,
   workersInUse,
-} from "./load-gate.mjs";
+} from "./load-gate.ts";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { TEST_TIMES } from "../landing/codex-review.ts";
@@ -216,7 +216,7 @@ describe("readLoadGate and the words", () => {
       RISA_LOAD_BUSY: "4",
       RISA_LOAD_GATE: "",
     };
-    const cli = (...a) => spawnSync("node", [join(HERE, "load-gate.mjs"), ...a], { env, encoding: "utf8" });
+    const cli = (...a) => spawnSync("node", [join(HERE, "load-gate.ts"), ...a], { env, encoding: "utf8" });
     expect(cli().stdout).toMatch(/^busy 9 4 \d+\n$/);
     expect(JSON.parse(cli("--json").stdout)).toMatchObject({ state: "busy", load: 9, threshold: 4 });
     expect(cli("--say").stdout).toMatch(/BUSY/);
@@ -759,7 +759,7 @@ describe("claimWorkers", () => {
     const dir = join(tempDir("risa-workers-"), "workers");
     const at = Date.now() + 1500;
     const child =
-      `import { claimWorkers } from ${JSON.stringify(join(HERE, "load-gate.mjs"))};` +
+      `import { claimWorkers } from ${JSON.stringify(join(HERE, "load-gate.ts"))};` +
       `while (Date.now() < ${at});` +
       `const r = claimWorkers({ own: null, cores: 16, dir: ${JSON.stringify(dir)} });` +
       `console.log(JSON.stringify(r));` +

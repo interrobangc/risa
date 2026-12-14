@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { drainSettings, planOf } from "./drain-core.mjs";
+import { drainSettings, planOf } from "./drain-core.ts";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
 import { CONFIG_DIR_VAR, accountKey } from "../config/host.ts";
 import { runningRelease } from "../landing/pin.ts";
@@ -20,8 +20,8 @@ import type { pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
 import type { AccountsNow } from "./drain.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
+import type { Claims, Offer } from "../fleet/fleet-claims.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import type * as AccountModule from "../config/account.ts";
 
@@ -299,7 +299,7 @@ export function laneAccountsTick(
 }
 
 /**
- * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
+ * The tick's machine step (fleet-machine.ts): the inbox keeper's store, and a build that
  * gathers the load gate, the lane cap and running lanes, each account's merged reading over
  * every configured repo's usage folder, the tags and each repo's readiness (last fetched
  * copy), only when the step calls it. Writes the step's state (not on a dry run).
@@ -423,7 +423,7 @@ export function branchMerged(
 }
 
 /**
- * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
+ * The tick's placement (fleet-queue.ts placeTick) on a machine away from the project's home:
  * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
  * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
  * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
@@ -536,7 +536,7 @@ export function placeStep(
 }
 
 /**
- * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
+ * The tick's lane step (fleet-claims.ts laneStep): this machine's claims on the project's
  * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
  * landed claim goes once its row reads done. With `claims` on the hub (the re-claim,
  * fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's

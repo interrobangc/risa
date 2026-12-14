@@ -1,6 +1,6 @@
 // The wave minimum (RISA-1658): a non-urgent fixes topic starts, and cuts its next wave at a
 // hand-over, only with this many items waiting; else it waits, or closes and frees its lane.
-// The dispatcher's pick (dispatch-pick.mjs rule 5) and the hand-over (sessions/rotate.ts standingClose)
+// The dispatcher's pick (dispatch-pick.ts rule 5) and the hand-over (sessions/rotate.ts standingClose)
 // read it as caps.fixesMin.
 //
 //   - waveMinOf(file, env): the minimum and what set it: the stored `dispatch --wave-min`
@@ -18,10 +18,10 @@ export const DEFAULT_WAVE_MIN = 3;
 /** The highest --wave-min. */
 export const MAX_WAVE_MIN = 99;
 /** Who may give a go. */
-export const GO_BY = ["user", "coordinator"];
+export const GO_BY: string[] = ["user", "coordinator"];
 
-/** The stored --wave-min, or null when none or not 1-MAX_WAVE_MIN. @param {string} file */
-export function storedWaveMin(file) {
+/** The stored --wave-min, or null when none or not 1-MAX_WAVE_MIN. */
+export function storedWaveMin(file: string): number | null {
   let text;
   try {
     text = readFileSync(file, "utf8").trim();
@@ -31,12 +31,11 @@ export function storedWaveMin(file) {
   return /^[1-9][0-9]?$/.test(text) ? Number(text) : null;
 }
 
-/**
- * The wave minimum and what set it.
- * @param {string} file the stored --wave-min @param {Record<string, string | undefined>} [env]
- * @returns {{ min: number, from: string }}
- */
-export function waveMinOf(file, env = process.env) {
+/** The wave minimum and what set it; FILE is the stored --wave-min. */
+export function waveMinOf(
+  file: string,
+  env: Record<string, string | undefined> = process.env,
+): { min: number; from: string } {
   const stored = storedWaveMin(file);
   if (stored !== null) return { min: stored, from: "dispatch --wave-min" };
   const v = env.RISA_FIXES_MIN;
@@ -44,8 +43,8 @@ export function waveMinOf(file, env = process.env) {
   return { min: DEFAULT_WAVE_MIN, from: "default" };
 }
 
-/** Store N as the wave minimum, or "default" to drop the stored one. @param {string} file @param {string} n */
-export function storeWaveMin(file, n) {
+/** Store N as the wave minimum, or "default" to drop the stored one. */
+export function storeWaveMin(file: string, n: string): void {
   if (n === "default") {
     try {
       unlinkSync(file);
@@ -59,14 +58,12 @@ export function storeWaveMin(file, n) {
   renameSync(tmp, file);
 }
 
-/** @typedef {{ by: string, why: string, at: string }} WaveGo */
+export type WaveGo = { by: string; why: string; at: string };
 
-/** Each topic's go, by topic: unreadable ones left out. @param {string} dir @returns {Record<string, WaveGo>} */
-export function readGoes(dir) {
-  /** @type {Record<string, WaveGo>} */
-  const goes = {};
-  /** @type {string[]} */
-  let names;
+/** Each topic's go, by topic: unreadable ones left out. */
+export function readGoes(dir: string): Record<string, WaveGo> {
+  const goes: Record<string, WaveGo> = {};
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
@@ -85,8 +82,8 @@ export function readGoes(dir) {
   return goes;
 }
 
-/** Record TOPIC's go. @param {string} dir @param {string} topic @param {WaveGo} go */
-export function writeGo(dir, topic, go) {
+/** Record TOPIC's go. */
+export function writeGo(dir: string, topic: string, go: WaveGo): void {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${topic}.json`);
   const tmp = `${file}.${process.pid}`;
@@ -94,8 +91,8 @@ export function writeGo(dir, topic, go) {
   renameSync(tmp, file);
 }
 
-/** Spend TOPIC's go: true when there was one. @param {string} dir @param {string} topic */
-export function spendGo(dir, topic) {
+/** Spend TOPIC's go: true when there was one. */
+export function spendGo(dir: string, topic: string): boolean {
   try {
     unlinkSync(join(dir, `${topic}.json`));
     return true;
@@ -104,5 +101,5 @@ export function spendGo(dir, topic) {
   }
 }
 
-/** How a log line names a go. @param {WaveGo} go */
-export const goText = (go) => `the ${go.by}'s go (${go.why})`;
+/** How a log line names a go. */
+export const goText = (go: WaveGo): string => `the ${go.by}'s go (${go.why})`;

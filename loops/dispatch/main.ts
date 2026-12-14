@@ -1,7 +1,7 @@
 // loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 33.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
-// (dispatch-pick.mjs) for one action and does it, then logs the action and
+// (dispatch-pick.ts) for one action and does it, then logs the action and
 // why it passed every other topic over.
 //
 //   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
@@ -24,8 +24,8 @@
 //                                           before stopping anything
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
-//                                           reopens and resumes (read every tick; drain-core.mjs drainHolds)
-//   dispatch --wave-min <n>|default  the wave minimum (wave-min.mjs, RISA-1658), read every tick: a
+//                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
+//   dispatch --wave-min <n>|default  the wave minimum (wave-min.ts, RISA-1658), read every tick: a
 //                                           non-urgent fixes topic starts, or cuts its next wave, only
 //                                           with N waiting
 //   dispatch --wave-go <topic> --by user|coordinator --why <text>   one wave of TOPIC below the
@@ -47,10 +47,10 @@
 //     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
-//   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
+//   - keep-alive (keep-alive.ts), beside the pick and outside the PRD slots:
 //     a fresh managed backlog session, and the inbox session (once its folder
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
-//     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
+//     closed: keep-alive.ts keptKinds), through the opener when none is live, or its
 //     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
 //   - session requests (sessions/session-requests.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
@@ -94,7 +94,7 @@
 // paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
 // tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
-// Each tick first takes the drain decision (drain-core.mjs) from the usage readings
+// Each tick first takes the drain decision (drain-core.ts) from the usage readings
 // (usage.ts, .loops/.usage/), at the lines read from the machine config each tick (its
 // `usage`, so an edit counts at the next tick; RISA-1402): draining (98% of the 5-hour
 // window or 99% of the weekly by default; RISA_USAGE_DRAIN overrides both) holds starts,
@@ -112,12 +112,12 @@
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (account.ts,
 // the one new sessions open on), never the dispatcher's own environment's. After an account
-// swap (its state file, drain-core.mjs swapActions), a managed orchestrator or planner still on
+// swap (its state file, drain-core.ts swapActions), a managed orchestrator or planner still on
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
 //
-// Then, after the drain's actions, the job tick (job-tick.mjs, RISA-1202): `node job.mjs tick
+// Then, after the drain's actions, the job tick (job-tick.ts, RISA-1202): `node job.ts tick
 // --drain <the drain's state>` in the main checkout (--dry-run on a dry tick), paused or not:
 // a waiting job whose runner is gone and a lost `--rearm` one are re-armed (an agent job not
 // while draining or limited), another lost one reported once. Each line it prints is logged
@@ -127,7 +127,7 @@
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked
-// `open` (its wave done) is reopened once, uncounted (dispatch-pick.mjs rule 2), its record set
+// `open` (its wave done) is reopened once, uncounted (dispatch-pick.ts rule 2), its record set
 // `lander=opened` as it is taken.
 //
 // Then, before the pick, the resume after a limit (resume-decision.ts): each managed orchestrator
@@ -216,19 +216,19 @@
 // keepAlive: each kept kind's quick deaths, last open, open ask and stop; inboxReported:
 // the untrusted inbox's report filed; stopped: the last end's pid, time and why;
 // home: for a project with `inbox`, this run's claims, the homes file's last fetch
-// and the reports filed, home.mjs),
+// and the reports filed, home.ts),
 // .dispatch.log (each acting tick, and each idle one whose lines changed, and one
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
 //
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
-// the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
+// the pick's caps; RISA_LOAD_* (load-gate.ts); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.ts: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //
-// Home machines (home.mjs, loaded only for a project with `inbox`; the config file is
+// Home machines (home.ts, loaded only for a project with `inbox`; the config file is
 // stat'd between ticks and read again when it changed, so a move to an inbox store
 // gates from the next tick, RISA-1083): each
 // tick asks it whose home the project is. Another machine's (or unknown yet) makes the
@@ -236,23 +236,23 @@
 // with a line each tick and one report; the inbox kind stays closed unless this repo
 // keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
 //
-// The digest (fleet-digest.mjs, loaded with home.mjs): while this machine holds the
+// The digest (fleet-digest.ts, loaded with home.ts): while this machine holds the
 // project's home, each tick after the pick writes the project's digest to the inbox store
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
 //
-// The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
+// The answers (fleet-asks.ts, loaded with it): while this machine holds the home, each
 // tick before the pick applies the answers given on other machines (`fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
 //
-// The ranks (fleet-overlay.mjs, loaded with it): while this machine holds the home, the
+// The ranks (fleet-overlay.ts, loaded with it): while this machine holds the home, the
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 //
-// The machine record (fleet-machine.mjs, loaded with it): the inbox keeper's dispatcher
-// (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
+// The machine record (fleet-machine.ts, loaded with it): the inbox keeper's dispatcher
+// (home.ts inboxKeeper) writes this machine's record to its inbox store when one is due,
 // each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 //
 // The lane's account (account.ts laneAccountStep, RISA-1194): each tick, this repo's live
@@ -262,7 +262,7 @@
 // new one. A record's own account keeps it out of the machine's swap (autoSwapOf, swapOf).
 // RISA_FLEET_PLACEMENT=off or RISA_CLAUDE_CONFIG_DIR: none.
 //
-// The claims and the offer (fleet-claims.mjs, RISA-1194): at home, the store's claims (last
+// The claims and the offer (fleet-claims.ts, RISA-1194): at home, the store's claims (last
 // fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
 // running claim is a running row, its landed claim a done one); the pick's start claims
 // first (homeStep: a refused claim skips it, naming the holder), and one the machine can't
@@ -271,11 +271,11 @@
 // not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
 // Away from the home (the homes file names another machine), this machine's running claims
 // are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
-// alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
+// alone (fleet-queue.ts awayFacts) takes its reopen, or its ask after the last reopen, past
 // the home gate, as does the resume of a lane's session; anything else stays held (the
 // tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
 //
-// The placement (fleet-queue.mjs placeTick, fleet-placement-2): away from the home, not
+// The placement (fleet-queue.ts placeTick, fleet-placement-2): away from the home, not
 // paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
 // resume, the first offer in the store's queue this machine can run (runnableHere), when it
 // is this project's, is claimed (claimIn, on the start's account), the main checkout checked
@@ -297,10 +297,10 @@ import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MACHINE_DIR } from "../config/machine.ts";
-import { allowableTopic, readAllowance } from "./drain-core.mjs";
-import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
-import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
-import { clearKeepStops } from "./keep-alive.mjs";
+import { allowableTopic, readAllowance } from "./drain-core.ts";
+import { URGENT_TOPIC } from "./urgent-hotfix.ts";
+import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.ts";
+import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.ts";
@@ -569,7 +569,7 @@ async function main() {
     return;
   }
   // A wave go gathers no facts, so it names no running topic holding hot files: the dry run
-  // before it does (dispatch-pick.mjs hotKeepers, RISA-2150), and the go's start logs them.
+  // before it does (dispatch-pick.ts hotKeepers, RISA-2150), and the go's start logs them.
   if (o.waveGo !== null) {
     const now = nowOf();
     const topic = o.waveGo;

@@ -1,4 +1,4 @@
-// The fleet brief (fleet-brief.mjs, RISA-794): the basis, the due rule and the prompt as
+// The fleet brief (fleet-brief.ts, RISA-794): the basis, the due rule and the prompt as
 // unit cases, and `risa fleet brief` run as its CLI against a temp bare repo standing in
 // for the inbox store, with a stub Claude CLI (RISA_CLAUDE_BIN) that records its arguments
 // and input. A temp machine config, usage folder and clone folders per machine; never
@@ -20,8 +20,8 @@ import {
   briefPrompt,
   parseBrief,
   renderBrief,
-} from "./fleet-brief.mjs";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+} from "./fleet-brief.ts";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import { markStalled } from "../cost/usage.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -197,7 +197,7 @@ describe("briefPrompt", () => {
 
 // ---- the command -------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-brief-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

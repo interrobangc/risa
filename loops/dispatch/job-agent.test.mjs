@@ -34,8 +34,8 @@ import {
   tabLine,
   outsideName,
   OUTSIDE_NAME_MAX,
-} from "./job-agent.mjs";
-import { readRecords } from "./job.mjs";
+} from "./job-agent.ts";
+import { readRecords } from "./job.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -46,7 +46,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
-    "loops/dispatch/job.mjs",
+    "loops/dispatch/job.ts",
     "loops/dispatch/job-agent-prompt.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
@@ -199,10 +199,10 @@ describe("the job modules alone", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
-        "dispatch/job.mjs",
-        "dispatch/job-tick.mjs",
-        "dispatch/job-agent.mjs",
-        "dispatch/job-watch-rules.mjs",
+        "dispatch/job.ts",
+        "dispatch/job-tick.ts",
+        "dispatch/job-agent.ts",
+        "dispatch/job-watch-rules.ts",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
@@ -212,7 +212,7 @@ describe("the job modules alone", () => {
       mkdirSync(jobs);
       writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
       for (const args of [["list", "--all"], ["tick"]]) {
-        const r = runGroup("node", [join(dir, "dispatch/job.mjs"), ...args], {
+        const r = runGroup("node", [join(dir, "dispatch/job.ts"), ...args], {
           cwd: dir,
           encoding: "utf8",
           env: { ...process.env, RISA_JOBS_DIR: jobs },
@@ -389,7 +389,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       ...extra,
     };
     const cli = (/** @type {string[]} */ args) => {
-      const r = runGroup("node", [join(at, "loops/dispatch/job.mjs"), ...args], {
+      const r = runGroup("node", [join(at, "loops/dispatch/job.ts"), ...args], {
         cwd: project,
         encoding: "utf8",
         env,
@@ -505,7 +505,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(arg("--model")).toBe("opus");
     expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
-    expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
+    expect(arg("--settings")).toContain('job-agent.ts\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
     const settings = JSON.parse(arg("--settings"));
     expect(settings.statusLine.command).toContain("cost/usage.mjs");

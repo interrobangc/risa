@@ -1,15 +1,15 @@
 // Jobs' triggers (RISA-1202): a job that waits for a time, and the tick that starts
-// again what a reboot (or a crash) left without a runner. `job.mjs` owns the records;
+// again what a reboot (or a crash) left without a runner. `job.ts` owns the records;
 // this module reads and writes them through its reader and writer.
 //
-//   job.mjs tick [--drain <state>] [--dry-run]
+//   job.ts tick [--drain <state>] [--dry-run]
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
 //       running); never a waiting `agent` job while DRAIN is `draining` or `limited`. Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
 //       `reported`. A lost `agent` job (it takes no --rearm) is `stop-lost` instead
-//       (RISA-2178): job-agent.mjs `stopLostAgent` stops its still-waiting opener, then its
+//       (RISA-2178): job-agent.ts `stopLostAgent` stops its still-waiting opener, then its
 //       side session (a live record, a claim's wrapper or a run launcher); once the
 //       opener group is gone it is reported as `report` does (`stopped <id>: … (<what>)`,
 //       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
@@ -78,9 +78,9 @@ import {
   STATES,
   spawnRunner,
   writeRecord,
-} from "./job.mjs";
-import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.mjs";
-import { resultOf, untold } from "./job-watch-rules.mjs";
+} from "./job.ts";
+import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
+import { resultOf, untold } from "./job-watch-rules.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -102,16 +102,15 @@ export const TELL_TRIES = 3;
 
 /**
  * Whether a waiting record's time has come.
- * @param {{ state: string, at?: string }} record @param {number} now
  */
-export const due = (record, now) => record.state === "waiting" && Date.parse(record.at ?? "") <= now;
+export const due = (record: { state: string; at?: string }, now: number) =>
+  record.state === "waiting" && Date.parse(record.at ?? "") <= now;
 
 /**
  * `--at`'s time as an ISO string: `HH:MM` today (tomorrow when already past), an ISO
  * time, or `+<n>m` from NOW; null when unreadable.
- * @param {string} text @param {Date} now
  */
-export function parseAt(text, now) {
+export function parseAt(text: string, now: Date) {
   const t = String(text ?? "").trim();
   const rel = /^\+(\d+)m$/.exec(t);
   if (rel) return new Date(now.getTime() + Number(rel[1]) * 60_000).toISOString();
@@ -132,9 +131,8 @@ export function parseAt(text, now) {
 /**
  * A failed record's signal-worthy end, or null: its command couldn't start (exit 127) or
  * died on a signal (a stopped job's state is `stopped`, never `failed`).
- * @param {any} r
  */
-const failedWhy = (r) =>
+const failedWhy = (r: any) =>
   r.state !== "failed"
     ? null
     : r.exit === 127
@@ -143,17 +141,19 @@ const failedWhy = (r) =>
         ? `failed: its command died on ${r.signal}`
         : null;
 
-/** The text a job's signal key folds: its label, else its command's first word. @param {{ label?: string, cmd?: string[] }} record */
-const labelOf = (record) =>
+/** The text a job's signal key folds: its label, else its command's first word. */
+const labelOf = (record: { label?: string; cmd?: string[] }) =>
   String(record.label ?? "").trim() || String(record.cmd?.[0] ?? "").trim() || "job";
 
 /**
  * A job's signal key: `job-<what>:` and its label folded, else its command's first word.
  * FOLD is signal.ts's foldLabel (passed in: this module can't import it).
- * @param {"lost" | "failed"} what @param {{ label?: string, cmd?: string[] }} record
- * @param {(text: string) => string} fold
  */
-export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record))}`;
+export const jobKey = (
+  what: "lost" | "failed",
+  record: { label?: string; cmd?: string[] },
+  fold: (text: string) => string,
+) => `job-${what}:${fold(labelOf(record))}`;
 
 /**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
@@ -166,14 +166,26 @@ export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record
  * is re-armed whenever its group is dead (also one already `rearmed`), else `reap`ed
  * (`hard` once `watch.reapAt` is stamped), never reported; `tell` each `untold` wait. A
  * wait stamped `watch.stopAsked` gets only `finish-stop`, once its runner is gone.
- * @param {any[]} records the records as written
- * @param {{ now: number, alive: (r: any) => boolean, groupAlive: (r: any) => boolean, drain?: string, since?: number | null, bootAt?: number | null }} o
- * @returns {TickAction[]}
  */
-export function tickActions(records, { alive, groupAlive, drain, since = null, bootAt = null }) {
-  /** @type {TickAction[]} */
-  const actions = [];
-  const held = (/** @type {any} */ r) => r.kind === "agent" && HELD.includes(drain ?? "");
+export function tickActions(
+  records: any[],
+  {
+    alive,
+    groupAlive,
+    drain,
+    since = null,
+    bootAt = null,
+  }: {
+    now: number;
+    alive: (r: any) => boolean;
+    groupAlive: (r: any) => boolean;
+    drain?: string;
+    since?: number | null;
+    bootAt?: number | null;
+  },
+): TickAction[] {
+  const actions: TickAction[] = [];
+  const held = (r: any) => r.kind === "agent" && HELD.includes(drain ?? "");
   for (const r of records) {
     if (r.state === "failed") {
       const why = failedWhy(r);
@@ -234,7 +246,13 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
   return actions;
 }
 
-/** @typedef {{ type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "tell" | "finish-stop", id: string, why: string, signal?: "lost" | "failed", hard?: boolean }} TickAction */
+type TickAction = {
+  type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "tell" | "finish-stop";
+  id: string;
+  why: string;
+  signal?: "lost" | "failed";
+  hard?: boolean;
+};
 
 /**
  * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
@@ -243,14 +261,14 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
  * one whose runner lives on running its unsettled `--then` (it writes the exit there). A
  * job's end is its `ended`; a lost one's is its record's last write (`written`, ms,
  * which the caller reads from the file), else its `ended` or `started`.
- * @param {any[]} records the records as written
- * @param {number} now @param {number} keepMs
- * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean }} o
- * @returns {{ id: string, state: string, endedMs: number, ageMs: number }[]}
  */
-export function oldJobs(records, now, keepMs, { alive, groupAlive }) {
-  /** @type {{ id: string, state: string, endedMs: number, ageMs: number }[]} */
-  const old = [];
+export function oldJobs(
+  records: any[],
+  now: number,
+  keepMs: number,
+  { alive, groupAlive }: { alive: (r: any) => boolean; groupAlive: (r: any) => boolean },
+): { id: string; state: string; endedMs: number; ageMs: number }[] {
+  const old: { id: string; state: string; endedMs: number; ageMs: number }[] = [];
   for (const r of records) {
     if (!r?.id || !STATES.includes(r.state)) continue;
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
@@ -273,18 +291,21 @@ export const JOB_KEEP_DAYS = { done: 1, failed: 3, stopped: 3, lost: 3 };
  * `job wait <id>`), each unsettled follow-up's command, and each lander file
  * `<topic>.jobs` (the ids its wave names) whose marker `<topic>.json` is there. A job in
  * ACTING (one this tick re-arms or reports) counts as live: its watch still names its jobs.
- * @param {any[]} records @param {string} landerDir @param {(r: any) => boolean} alive
- * @param {Set<string>} [acting]
  */
-export function namingText(records, landerDir, alive, acting = new Set()) {
-  const parts = [];
+export function namingText(
+  records: any[],
+  landerDir: string,
+  alive: (r: any) => boolean,
+  acting: Set<string> = new Set(),
+) {
+  const parts: string[] = [];
   for (const r of records) {
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
     if (!ENDED.includes(state) || acting.has(r.id))
       parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch }));
     else if (r.then && typeof r.then.exit !== "number" && state !== "stopped") parts.push(String(r.then.cmd));
   }
-  let files = [];
+  let files: string[] = [];
   try {
     files = readdirSync(landerDir);
   } catch {
@@ -301,8 +322,8 @@ export function namingText(records, landerDir, alive, acting = new Set()) {
   return parts.join("\n");
 }
 
-/** The lander folder (dispatch/lander-store.ts landerDir's rule, without its imports). @param {Record<string, string | undefined>} env @param {string} cwd */
-const landerDirOf = (env, cwd) => {
+/** The lander folder (dispatch/lander-store.ts landerDir's rule, without its imports). */
+const landerDirOf = (env: Record<string, string | undefined>, cwd: string) => {
   if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
   const main = mainCheckout(cwd);
   return main ? join(main, ".loops", ".lander") : "";
@@ -313,21 +334,28 @@ const landerDirOf = (env, cwd) => {
  * every state), less any still named (`namingText`), oldest first, each with its files
  * (result, a last message left over, log, record: the record last, the job's handle). RECORDS default to DIR's.
  * ACTING (ids this tick acts on) are kept, with the jobs they name.
- * @param {string} dir @param {Record<string, string | undefined>} env @param {string} cwd @param {number} now
- * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean, records?: any[], acting?: Set<string> }} o
- * @returns {{ id: string, state: string, ageMs: number, paths: string[] }[]}
  */
 export function oldJobFiles(
-  dir,
-  env,
-  cwd,
-  now,
-  { alive, groupAlive, records = readRecords(dir), acting = new Set() },
-) {
+  dir: string,
+  env: Record<string, string | undefined>,
+  cwd: string,
+  now: number,
+  {
+    alive,
+    groupAlive,
+    records = readRecords(dir),
+    acting = new Set(),
+  }: {
+    alive: (r: any) => boolean;
+    groupAlive: (r: any) => boolean;
+    records?: any[];
+    acting?: Set<string>;
+  },
+): { id: string; state: string; ageMs: number; paths: string[] }[] {
   const raw = env.RISA_JOB_KEEP_DAYS;
   const set = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
-  /** @type {Record<string, number>} */
-  const keeps = set === null ? JOB_KEEP_DAYS : { done: set, failed: set, stopped: set, lost: set };
+  const keeps: Record<string, number> =
+    set === null ? JOB_KEEP_DAYS : { done: set, failed: set, stopped: set, lost: set };
   const withWritten = records.map((r) => {
     try {
       return { ...r, written: statSync(join(dir, `${r.id}.json`)).mtimeMs };
@@ -358,15 +386,14 @@ export function oldJobFiles(
 
 // ---- the CLI --------------------------------------------------------------------
 
-/** A lost job's report. @param {any} record @param {string} why */
-const lostText = (record, why) =>
+/** A lost job's report. */
+const lostText = (record: any, why: string) =>
   `Job ${record.id} (${record.label}, owner ${record.owner}) is ${why}; see \`risa job show ${record.id}\`.`;
 
 /**
  * Files TEXT as a report under the `jobs` topic; returns null, or why it couldn't.
- * @param {string} text @param {Record<string, string | undefined>} env @param {string} cwd
  */
-function report(text, env, cwd) {
+function report(text: string, env: Record<string, string | undefined>, cwd: string) {
   const main = mainCheckout(cwd);
   const asks = env.RISA_ASKS_DIR || (main ? join(main, ".loops", ".asks") : "");
   if (!asks) return "no asks folder (RISA_ASKS_DIR unset, not in a git repo)";
@@ -386,9 +413,8 @@ function report(text, env, cwd) {
 /**
  * The signal cut-off in DIR (ms): its `.signals-since`, written as NOW on the first tick
  * (not on a dry run, which reads NOW); null when DIR is missing.
- * @param {string} dir @param {number} now @param {boolean} dry
  */
-function signalsSince(dir, now, dry) {
+function signalsSince(dir: string, now: number, dry: boolean) {
   const file = join(dir, SIGNALS_SINCE);
   try {
     const at = Date.parse(readFileSync(file, "utf8").trim());
@@ -406,12 +432,12 @@ function signalsSince(dir, now, dry) {
   return now;
 }
 
-/** The last lines of job ID's log in DIR, joined, for a signal's evidence. @param {string} dir @param {string} id */
-function logTail(dir, id) {
+/** The last lines of job ID's log in DIR, joined, for a signal's evidence. */
+function logTail(dir: string, id: string) {
   try {
     const lines = readFileSync(logPath(dir, id), "utf8")
       .split("\n")
-      .map((l) => l.trim())
+      .map((l: string) => l.trim())
       .filter(Boolean)
       .slice(-EVIDENCE_LINES);
     return lines.join(" | ").slice(-400);
@@ -433,10 +459,15 @@ process.stdout.write(outcome);
 /**
  * Sends a job's signal (signal.ts, source `jobs`, in a child); returns its outcome, or
  * why it wasn't sent. Never throws.
- * @param {any} record @param {"lost" | "failed"} what @param {string} why @param {string} dir
- * @param {Record<string, string | undefined>} env @param {string} cwd
  */
-function sendSignal(record, what, why, dir, env, cwd) {
+function sendSignal(
+  record: any,
+  what: "lost" | "failed",
+  why: string,
+  dir: string,
+  env: Record<string, string | undefined>,
+  cwd: string,
+) {
   const mod = join(HERE, "..", "asks", "signal.ts");
   if (!existsSync(mod)) return "not sent (no signal.ts)";
   const tail = logTail(dir, record.id);
@@ -471,10 +502,15 @@ function sendSignal(record, what, why, dir, env, cwd) {
  * record's main checkout) within the limit; a try that leaves no `watch.toldAt` counts in
  * `watch.tellTries`, and the TELL_TRIES-th stamps `watch.tellGaveUp` once its report is
  * filed (a report that couldn't be filed is tried again next tick, the tell not).
- * @param {any} r @param {string} dir @param {Record<string, string | undefined>} env @param {string} cwd
- * @param {(s: string) => void} out @param {{ tellCmd?: (id: string) => string[], tellLimitMs?: number }} probes
  */
-function tellOnce(r, dir, env, cwd, out, probes) {
+function tellOnce(
+  r: any,
+  dir: string,
+  env: Record<string, string | undefined>,
+  cwd: string,
+  out: (s: string) => void,
+  probes: { tellCmd?: (id: string) => string[]; tellLimitMs?: number },
+) {
   let tries = r.watch.tellTries ?? 0;
   if (tries < TELL_TRIES) {
     const [cmd, ...args] = probes.tellCmd?.(r.id) ?? [
@@ -495,7 +531,7 @@ function tellOnce(r, dir, env, cwd, out, probes) {
     const after = readRecord(dir, r.id) ?? r;
     if (after.watch?.toldAt) return out(`job tick: told ${r.id}'s role (${after.watch.tell})\n`);
     const why =
-      /** @type {NodeJS.ErrnoException | undefined} */ (run.error)?.code === "ETIMEDOUT"
+      (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
         ? `it ran past ${Math.round(limit / 1000)} s`
         : (run.stderr || run.stdout || "").trim().split("\n").pop() || `exit ${run.status}`;
     tries += 1;
@@ -510,8 +546,8 @@ function tellOnce(r, dir, env, cwd, out, probes) {
   out(`job tick: gave up telling ${r.id} after ${TELL_TRIES} tries: reported\n`);
 }
 
-/** The report on a wait whose tell gave up: the wait, its result, the show line. @param {any} r @param {string} dir */
-function waitText(r, dir) {
+/** The report on a wait whose tell gave up: the wait, its result, the show line. */
+function waitText(r: any, dir: string) {
   let result = r.watch.result;
   if (result == null && r.state === "done") {
     try {
@@ -527,10 +563,9 @@ function waitText(r, dir) {
 /**
  * A stamped wait whose stop died halfway: its poll's group ended (TERM, then KILL after a
  * second), the record written `stopped`, the stamp kept.
- * @param {any} r @param {string} dir
  */
-function finishStop(r, dir) {
-  const signal = (/** @type {NodeJS.Signals} */ sig) => {
+function finishStop(r: any, dir: string) {
+  const signal = (sig: NodeJS.Signals) => {
     try {
       process.kill(-r.pid, sig);
     } catch {
@@ -558,11 +593,20 @@ function finishStop(r, dir) {
  * rereads the record and skips the job unless it is still in the state the action was
  * computed from and its runner still reads gone (a job that ended in between).
  * PROBES replace the runner and command probes and the last boot (tests).
- * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
- * TELLCMD and TELLLIMITMS replace the tell's command line and its time limit (tests).
- * @param {{ alive?: (r: any) => boolean, groupAlive?: (r: any) => boolean, bootAt?: number | null, tellCmd?: (id: string) => string[], tellLimitMs?: number }} [probes]
  */
-export function tick(args, env, cwd, out, probes = {}) {
+export function tick(
+  args: string[],
+  env: Record<string, string | undefined>,
+  cwd: string,
+  out: (s: string) => void,
+  probes: {
+    alive?: (r: any) => boolean;
+    groupAlive?: (r: any) => boolean;
+    bootAt?: number | null;
+    tellCmd?: (id: string) => string[];
+    tellLimitMs?: number;
+  } = {},
+) {
   let drain = "";
   let dry = false;
   for (let i = 0; i < args.length; i++) {
@@ -576,7 +620,7 @@ export function tick(args, env, cwd, out, probes = {}) {
   /** Whether signals are on (RISA_SIGNAL=off turns them off: no line, no load). */
   const on = env.RISA_SIGNAL !== "off";
   const records = readRecords(dir);
-  const readIn = new Map(records.map((r) => [r.id, r.state]));
+  const readIn = new Map(records.map((r: any) => [r.id, r.state]));
   const actions = tickActions(records, {
     now,
     alive,

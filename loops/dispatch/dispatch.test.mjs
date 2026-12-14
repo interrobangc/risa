@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import {
   HELPER_SESSION,
   PICKUP_EVERY_S,
@@ -46,7 +46,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { parse } from "./main.ts";
 import { prdCapOf } from "./state.ts";
-import { waveMinOf } from "./wave-min.mjs";
+import { waveMinOf } from "./wave-min.ts";
 import { workSwitch } from "../config/machine.ts";
 
 useDispatchRepo();

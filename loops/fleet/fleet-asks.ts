@@ -27,7 +27,7 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "../asks/asks.ts";
-import { machineName } from "./home.mjs";
+import { machineName } from "./home.ts";
 import { roleOfKind } from "../config/host.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
@@ -41,35 +41,42 @@ export const KEEP_MS = 7 * 24 * 3600_000;
 
 /** A refused answer, or an answers file that can't be read: one line. */
 export class FleetError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "FleetError";
   }
 }
 
-/**
- * @typedef {{ machine: string | null, project: string | null, session: string | null,
- *   role?: string | null }} By
- * @typedef {{ at: string, ok: boolean, line: string }} Applied
- * @typedef {{ n: number, id: string, askedAt: string | null, kind: "answer" | "done",
- *   reply: string | null, by: By, at: string, applied: Applied | null }} Entry
- * @typedef {{ v: 1, seq: number, answers: Entry[] }} Answers
- * @typedef {{ n: number } & Applied} Mark
- */
+export type By = {
+  machine: string | null;
+  project: string | null;
+  session: string | null;
+  role?: string | null;
+};
+export type Applied = { at: string; ok: boolean; line: string };
+export type Entry = {
+  n: number;
+  id: string;
+  askedAt: string | null;
+  kind: "answer" | "done";
+  reply: string | null;
+  by: By;
+  at: string;
+  applied: Applied | null;
+};
+export type Answers = { v: 1; seq: number; answers: Entry[] };
+export type Mark = { n: number } & Applied;
 
-/** The store file of PROJECT's answers. @param {string} project */
-export const answersFileFor = (project) => `${project}.answers.json`;
+/** The store file of PROJECT's answers. */
+export const answersFileFor = (project: string) => `${project}.answers.json`;
 
-const iso = (/** @type {number | undefined} */ now) => new Date(now ?? Date.now()).toISOString();
+const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
 /**
  * The answers file's value; an absent file (null) is the empty one. Throws a FleetError
  * naming FILE when the text isn't one JSON object or carries another `v`.
- * @param {string | null} text @param {string} [file]
- * @returns {Answers}
  */
-export function parseAnswers(text, file = "the answers file") {
+export function parseAnswers(text: string | null | undefined, file = "the answers file"): Answers {
   if (text === null || text === undefined) return { v: ANSWERS_V, seq: 0, answers: [] };
   let raw;
   try {
@@ -85,11 +92,11 @@ export function parseAnswers(text, file = "the answers file") {
   return { v: ANSWERS_V, seq: Number(raw.seq) || 0, answers: raw.answers };
 }
 
-/** The answers file's text. @param {Answers} answers */
-export const renderAnswers = (answers) => `${JSON.stringify(answers, null, 2)}\n`;
+/** The answers file's text. */
+export const renderAnswers = (answers: Answers) => `${JSON.stringify(answers, null, 2)}\n`;
 
 /** An option given by its 1-based number, as answerAsk reads it; else the text. */
-export const resolveReply = (/** @type {string[] | undefined} */ options, /** @type {string} */ reply) =>
+export const resolveReply = (options: string[] | undefined, reply: string) =>
   /^\d+$/.test(reply) && options?.[Number(reply) - 1] != null ? options[Number(reply) - 1] : reply;
 
 /**
@@ -99,11 +106,8 @@ export const resolveReply = (/** @type {string[] | undefined} */ options, /** @t
  * RISA_SESSIONS_DIR, else the checkout's); else RISA_SESSION, its role read from a
  * qualified name in either order (readDisplayName). The role is null with no session, or
  * one with no record whose name doesn't parse.
- * @param {NodeJS.ProcessEnv} env
- * @param {string | null} project
- * @returns {By}
  */
-export function byHere(env, project) {
+export function byHere(env: NodeJS.ProcessEnv, project: string | null): By {
   const named = env.RISA_SESSION_NAME?.trim() || null;
   const session = named || env.RISA_SESSION?.trim() || null;
   let kind = null;
@@ -120,9 +124,8 @@ export function byHere(env, project) {
 /**
  * Who wrote an entry: "mac-b (bakery, coordinator)", the role in place of the session
  * when there is one; a record without one (written before RISA-1840) names the session.
- * @param {By | undefined} by
  */
-export const byText = (by) => {
+export const byText = (by: By | undefined) => {
   const where = [by?.project, by?.role || by?.session].filter(Boolean).join(", ");
   return `${by?.machine || "?"}${where ? ` (${where})` : ""}`;
 };
@@ -133,16 +136,24 @@ export const byText = (by) => {
  * refusal: no digest; no such ask in it; a reply for a report; a reply for an ask the
  * digest shows answered, defaulted or settled by a triager; an entry for the ask already waiting to be applied.
  * The entry copies the ask's askedAt; applied entries older than 7 days are dropped.
- * @param {Answers} answers @param {Record<string, any> | null} digest
- * @param {{ id: string, kind: "answer" | "done", reply?: string | null, by: By, now?: number,
- *   project?: string }} entry project: the name a refusal names (else the digest's)
- * @returns {Answers}
+ * ENTRY's project: the name a refusal names (else the digest's).
  */
-export function addAnswer(answers, digest, { id, kind, reply = null, by, now, project }) {
+export function addAnswer(
+  answers: Answers,
+  digest: Record<string, any> | null,
+  {
+    id,
+    kind,
+    reply = null,
+    by,
+    now,
+    project,
+  }: { id: string; kind: "answer" | "done"; reply?: string | null; by: By; now?: number; project?: string },
+): Answers {
   const name = project ?? digest?.project ?? "the project";
   if (!digest)
     throw new FleetError(`no digest for ${name} in the inbox store: its home dispatcher writes one`);
-  const asks = /** @type {Record<string, any>[]} */ (digest.asks ?? []);
+  const asks: Record<string, any>[] = digest.asks ?? [];
   const ask = asks.find((a) => a.id === id);
   if (!ask)
     throw new FleetError(
@@ -194,19 +205,18 @@ export function addAnswer(answers, digest, { id, kind, reply = null, by, now, pr
  * Applies each entry of ANSWERS not yet applied to the asks in ASKSDIR, through answerAsk
  * and dismissAsk. Returns a mark per entry tried and a line per mark. An ask busy under
  * another's lock is left unmarked, for the next tick.
- * @param {Answers} answers @param {{ asksDir: string, now?: number }} opts
- * @returns {{ marks: Mark[], lines: string[] }}
  */
-export function applyAnswers(answers, { asksDir, now }) {
+export function applyAnswers(
+  answers: Answers,
+  { asksDir, now }: { asksDir: string; now?: number },
+): { marks: Mark[]; lines: string[] } {
   const at = iso(now);
-  /** @type {Mark[]} */
-  const marks = [];
-  /** @type {string[]} */
-  const lines = [];
+  const marks: Mark[] = [];
+  const lines: string[] = [];
   for (const e of answers.answers) {
     if (e.applied) continue;
     const from = `from ${byText(e.by)}`;
-    const mark = (/** @type {boolean} */ ok, /** @type {string} */ line) => {
+    const mark = (ok: boolean, line: string) => {
       marks.push({ n: e.n, at, ok, line });
       lines.push(
         `fleet: ${ok ? "" : "refused "}${e.kind === "done" ? "dismiss" : "answer"} of ${e.id} ${from}: ${line}`,
@@ -253,19 +263,21 @@ export function applyAnswers(answers, { asksDir, now }) {
   return { marks, lines };
 }
 
-/**
- * @typedef {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
- *   log?: (line: string) => void, dir?: string, now?: number }} HubOpts
- */
+type HubOpts = {
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+  dir?: string;
+  now?: number;
+};
 
 /**
  * Hub operation OP with ARGS, through viaHub (kind `answers`): its result, or HubDown
  * when the hub can't serve (down, or too old). Any other error (a refusal) is thrown.
- * @param {string} op @param {any} args @param {HubOpts} [opts]
  */
-export function onHubAnswers(op, args, opts = {}) {
+export function onHubAnswers(op: string, args: any, opts: HubOpts = {}): any {
   const hub = opts.hub ?? defaultHub(opts.env);
-  const r = viaHub(() => hub(op, args), {
+  const r: { down: boolean; result?: any } = viaHub(() => hub(op, args), {
     log: opts.log ?? defaultLog,
     dir: opts.dir ?? cacheDir(opts.env),
     now: opts.now ?? Date.now(),
@@ -281,18 +293,38 @@ export function onHubAnswers(op, args, opts = {}) {
  * on the tip's copy). Nothing waiting writes nothing; a dry run prints what it would
  * apply; an unreadable file or a store failure is one line. `applied`: the entries it
  * applied (the caller re-reads its asks when any).
- * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null,
- *   write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null }, project: string, asksDir: string,
- *   now?: number, dryRun?: boolean } & HubOpts} opts with `answers` on the hub: the hub
- *   call, env, logger and hub state folder (callers pass none)
- * @returns {{ lines: string[], applied: number, marks: Mark[] }}
+ * With `answers` on the hub, OPTS's hub call, env, logger and hub state folder (callers
+ * pass none).
  */
-export function answersStep({ store, project, asksDir, now, dryRun = false, hub, env, log, dir }) {
+export function answersStep({
+  store,
+  project,
+  asksDir,
+  now,
+  dryRun = false,
+  hub,
+  env,
+  log,
+  dir,
+}: {
+  store: {
+    read: (file: string, opts?: { fetch?: boolean }) => string | null;
+    write: (
+      file: string,
+      edit: (t: string | null) => string | null,
+      message: string,
+      opts?: { log?: (l: string) => void },
+    ) => string | null;
+  };
+  project: string;
+  asksDir: string;
+  now?: number;
+  dryRun?: boolean;
+} & HubOpts): { lines: string[]; applied: number; marks: Mark[] } {
   const file = answersFileFor(project);
   const onHub = liveBackend(store, "answers") === "hub";
   const hubOpts = { hub, env, log, dir, now };
-  let answers;
+  let answers: Answers;
   try {
     answers = onHub
       ? (onHubAnswers("answers.list", { project }, hubOpts)[project] ?? parseAnswers(null))
@@ -336,7 +368,9 @@ export function answersStep({ store, project, asksDir, now, dryRun = false, hub,
         const cur = parseAnswers(t, file);
         return renderAnswers({
           ...cur,
-          answers: cur.answers.map((e) => (!e.applied && byN.has(e.n) ? { ...e, applied: byN.get(e.n) } : e)),
+          answers: cur.answers.map((e) =>
+            !e.applied && byN.has(e.n) ? { ...e, applied: byN.get(e.n) as Applied } : e,
+          ),
         });
       },
       `fleet: ${project}'s answers applied (${marks.map((m) => m.n).join(", ")})`,

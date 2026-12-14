@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 import { ConfigError, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.ts";
-import { storeNameOf } from "../fleet/peers.mjs";
+import { storeNameOf } from "../fleet/peers.ts";
 import { HOT_BY, KINDS } from "./land-queue.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import {

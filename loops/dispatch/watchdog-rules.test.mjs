@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { drainDecision, probeAllowed } from "./drain-core.mjs";
+import { drainDecision, probeAllowed } from "./drain-core.ts";
 import {
   backoffMs,
   decide,

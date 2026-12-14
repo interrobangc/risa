@@ -25,7 +25,7 @@ const reading = (five, seven = null, { ago = 60_000, stalled = [] } = {}) => ({
   sevenDay: seven === null ? null : { percent: seven, resetsAt: NOW + 48 * HOUR },
   stalled,
 });
-/** A machine record (fleet-machine.mjs) written AGO ms before NOW, with ACCOUNTS' entries. */
+/** A machine record (fleet-machine.ts) written AGO ms before NOW, with ACCOUNTS' entries. */
 const record = (machine, ago, accounts) => ({
   v: 1,
   machine,

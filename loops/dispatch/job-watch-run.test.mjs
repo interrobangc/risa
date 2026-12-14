@@ -4,7 +4,7 @@
 // leftover poll, tell an untold wait, give up after three failed tells) and `job wait`
 // through a lost runner.
 //
-// The runners and polls these tests start (job.mjs's spawnRunner and runCommand, and
+// The runners and polls these tests start (job.ts's spawnRunner and runCommand, and
 // the tick's re-arms) are detached groups outside runGroup's watchdog, so a killed
 // worker's afterEach never ends them (RISA-1870). Each node process they start loads
 // BOUND (NODE_OPTIONS): it SIGKILLs itself within ~200 ms of this worker being gone, so
@@ -13,14 +13,14 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./job.mjs";
-import { tick, tickActions } from "./job-tick.mjs";
+import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./job.ts";
+import { tick, tickActions } from "./job-tick.ts";
 import { declare, parseCondition, poll } from "./job-watch.ts";
-import { workAlive } from "./job-agent.mjs";
+import { workAlive } from "./job-agent.ts";
 import { listMessages, sessionMailbox } from "../asks/messages.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./job.mjs", import.meta.url).pathname;
+const CLI = new URL("./job.ts", import.meta.url).pathname;
 const BOUND = `const o=${process.pid};setInterval(()=>{try{process.kill(o,0)}catch(e){if(e.code==="ESRCH")process.kill(process.pid,"SIGKILL")}},200).unref();`;
 const BOUND_IMPORT = `--import=data:text/javascript,${encodeURIComponent(BOUND)}`;
 

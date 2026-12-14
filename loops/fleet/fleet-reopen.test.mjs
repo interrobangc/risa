@@ -1,6 +1,6 @@
 // The reopen, ask and resume of a claimed lane away from home (fleet-placement-2, US 4):
 // awayFacts as unit cases, and the tick in this process through the dispatch fixture, with
-// the real home.mjs on a temp bare repo standing in for the inbox store: its homes file names
+// the real home.ts on a temp bare repo standing in for the inbox store: its homes file names
 // another machine (mac-b) as the home, its claims file this machine's (mac-a) running claim
 // on alpha. All projects, machines, topics and sessions are fictional; nothing touches a real
 // store or a real Claude.
@@ -19,7 +19,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { pick } from "../dispatch/dispatch-pick.mjs";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import {
   T0,
   asks as fixtureAsks,
@@ -34,9 +34,9 @@ import {
   useDispatchRepo,
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
-import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { AWAY_MARK, awayFacts } from "./fleet-queue.mjs";
-import { HOMES_FILE, homeTick } from "./home.mjs";
+import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.ts";
+import { AWAY_MARK, awayFacts } from "./fleet-queue.ts";
+import { HOMES_FILE, homeTick } from "./home.ts";
 
 describe("awayFacts", () => {
   const facts = () => ({

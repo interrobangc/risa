@@ -170,7 +170,7 @@ describe("the tooling doors from a project's node_modules", () => {
 
   it("loads ci/ci-runs.mjs and requires the tooling-record door it reaches", () => {
     const copy = nodeModulesCopy(["ci/ci-runs.mjs", "loops/tooling-record.mjs", "loops/tooling-record.ts"]);
-    // require(), as dispatch/job.mjs loads the door
+    // require(), as dispatch/job.ts loads the door
     const code = `await import("risa/ci/ci-runs.mjs");
 const { createRequire } = await import("node:module");
 console.log(typeof createRequire(process.cwd() + "/x.js")("./node_modules/risa/loops/tooling-record.mjs").toolingRunStart);`;

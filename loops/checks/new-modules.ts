@@ -26,7 +26,7 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
     "loops/docs-budget.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
     "loops/tooling-record.mjs": {
       kind: "node_modules",
-      why: "ci/ci-runs.mjs, a package export CT imports, reaches it through loops/dispatch/job.mjs",
+      why: "ci/ci-runs.mjs, a package export CT imports, reaches it through loops/dispatch/job.ts",
     },
     "ci/ci-runs.mjs": {
       kind: "node_modules",

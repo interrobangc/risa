@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BacklogError } from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
-import { hotCollision } from "../loops/dispatch/dispatch-pick.mjs";
+import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
 import { MAP_PATH, NEVER_HOT } from "../loops/config/config.ts";
 

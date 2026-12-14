@@ -10,7 +10,7 @@ import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
 import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
-import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.ts";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
@@ -19,7 +19,7 @@ import type { DispatchState } from "./state.ts";
 import { headlessNames, nowOf, run } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
-import { jobsDir, readRecords as readJobRecords } from "./job.mjs";
+import { jobsDir, readRecords as readJobRecords } from "./job.ts";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
 import { resumeActs, resumePrep } from "./resume.ts";
 import {
@@ -35,8 +35,8 @@ import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims } from "../fleet/fleet-claims.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
+import type { Claims } from "../fleet/fleet-claims.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
@@ -271,7 +271,7 @@ export function queueStep(
 // ---- the steps a full tick and the outage tick share ----------------------------------
 
 /**
- * The usage limits: the drain decision (drain-core.mjs; near a limit nothing new opens, past it
+ * The usage limits: the drain decision (drain-core.ts; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap.
  */
 export function limitsOf(
@@ -292,7 +292,7 @@ export function limitsOf(
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // The account swap (drain-core.mjs swapActions): a managed session still on the old account holds
+  // The account swap (drain-core.ts swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
@@ -311,7 +311,7 @@ export function limitsOf(
 }
 
 /**
- * The home step (home.mjs, a project with `inbox` only): another machine's stops this one.
+ * The home step (home.ts, a project with `inbox` only): another machine's stops this one.
  * Its lines are the caller's to print.
  */
 export function homeStepOf(
@@ -490,7 +490,7 @@ export function watcherStep(
 }
 
 /**
- * The claims read (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
+ * The claims read (fleet-claims.ts, RISA-1194): the store's last fetched copy, read wherever
  * the project has a store (the lane step's too); and away from the home, placement on, the
  * topics this machine holds a running claim for here (`lanes`).
  */
@@ -620,7 +620,7 @@ export function resumeActStep(
 
 /**
  * The lanes' accounts (account.ts laneAccountStep: a lane whose own account runs dry moves)
- * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
+ * and the lane step (fleet-claims.ts laneStep), home or not: this machine's lanes' claims.
  * Each failure is one line.
  */
 export function laneSteps(
@@ -697,7 +697,7 @@ export function pickupStep(
 }
 
 /**
- * The drain's actions (drainStep), then the job tick (job-tick.mjs: a job's re-arm or
+ * The drain's actions (drainStep), then the job tick (job-tick.ts: a job's re-arm or
  * report); a failure is one line each. Whether the drain acted.
  */
 export function drainJobsStep(
@@ -723,7 +723,7 @@ export function drainJobsStep(
 
 /**
  * Whether the job tick has a job to look at (RISA-3725): with none in the jobs folder
- * (job.mjs readRecords) it acts on nothing and prints nothing, so no child starts, as the
+ * (job.ts readRecords) it acts on nothing and prints nothing, so no child starts, as the
  * lander's (RISA-3006). A folder that can't be read is true: the child runs and says what failed.
  */
 export function jobsToTick(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) {

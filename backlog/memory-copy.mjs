@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { inboxStore } from "../loops/config/config.ts";
-import { machineName } from "../loops/fleet/home.mjs";
+import { machineName } from "../loops/fleet/home.ts";
 import { claudeProjects, projectFolder } from "../loops/config/host.ts";
 import { BacklogError } from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";

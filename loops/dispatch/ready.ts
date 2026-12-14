@@ -6,16 +6,16 @@
 // ahead of nor behind origin's after a fetch (`fetch: false` reads the last fetched
 // copy; a failed fetch reads it too). The first three stop the reading: past them
 // nothing else can be read. The probes (git, the disk) are injected; the defaults are
-// real. The project is named as the fleet names it (peers.mjs storeNameOf), else the
+// real. The project is named as the fleet names it (peers.ts storeNameOf), else the
 // checkout's folder.
 //
 // Not `landing/ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
-// this one is `risa fleet ready` (fleet.mjs's `ready` verb, through readyCli).
+// this one is `risa fleet ready` (fleet.ts's `ready` verb, through readyCli).
 //
 //   risa fleet ready [<project>] [--json] [--no-fetch]   each repo the machine config
 //       lists (or the one named): `✓ <project>  <main>`, or `✗ …` and a `- <why>` line
 //       per reason; --json one object per repo per line; exit 1 when any is unready,
-//       2 on a usage error, an unknown project or no machine config. `node ready.mjs …`
+//       2 on a usage error, an unknown project or no machine config. `node ready.ts …`
 //       runs the same.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -24,30 +24,28 @@ import { basename, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../config/machine.ts";
-import { storeNameOf } from "../fleet/peers.mjs";
+import type { Machine } from "../config/machine.ts";
+import { storeNameOf } from "../fleet/peers.ts";
 
-/**
- * @typedef {{ project: string, main: string, ready: boolean, why: string[] }} Readiness
- * @typedef {{
- *   exists: (path: string) => boolean,
- *   isRepo: (main: string) => boolean,
- *   fetch: (main: string, trunk: string) => void,
- *   dirty: (main: string) => number,
- *   branch: (main: string) => string | null,
- *   counts: (main: string, trunk: string) => { ahead: number, behind: number } | null,
- * }} Probes
- */
+export type Readiness = { project: string; main: string; ready: boolean; why: string[] };
+export type Probes = {
+  exists: (path: string) => boolean;
+  isRepo: (main: string) => boolean;
+  fetch: (main: string, trunk: string) => void;
+  dirty: (main: string) => number;
+  branch: (main: string) => string | null;
+  counts: (main: string, trunk: string) => { ahead: number; behind: number } | null;
+};
 
-/** git in DIR, its trimmed output; throws on a failure. @param {string} dir @param {string[]} args */
-const git = (dir, args, timeout = 15000) =>
+/** git in DIR, its trimmed output; throws on a failure. */
+const git = (dir: string, args: string[], timeout = 15000) =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout,
   }).trim();
 
-/** @type {Probes} */
-export const realProbes = {
+export const realProbes: Probes = {
   exists: (path) => existsSync(path),
   isRepo: (main) => {
     try {
@@ -91,24 +89,33 @@ export const realProbes = {
   },
 };
 
-/** The releases folder: RISA_RELEASES_DIR, else HOME's .risa/releases. @param {Record<string, string | undefined>} env */
-const releasesDir = (env) => env.RISA_RELEASES_DIR ?? join(env.HOME || homedir(), ".risa", "releases");
+/** The releases folder: RISA_RELEASES_DIR, else HOME's .risa/releases. */
+const releasesDir = (env: Record<string, string | undefined>) =>
+  env.RISA_RELEASES_DIR ?? join(env.HOME || homedir(), ".risa", "releases");
 
-/** A version without its `v` prefix. @param {unknown} v */
-const bare = (v) => String(v).trim().replace(/^v/, "");
+/** A version without its `v` prefix. */
+const bare = (v: unknown) => String(v).trim().replace(/^v/, "");
 
 /**
- * The readiness of the project whose main checkout is MAIN.
- * @param {{ main: string, env?: Record<string, string | undefined>, probes?: Partial<Probes>,
- *   fetch?: boolean, machine?: import("../config/machine.ts").Machine | null }} facts MACHINE: the
- *   machine config for the work switch (default: loadMachineConfig's)
- * @returns {Readiness}
+ * The readiness of the project whose main checkout is MAIN. MACHINE: the machine config for the
+ * work switch (default: loadMachineConfig's).
  */
-export function readinessOf({ main, env = process.env, probes = {}, fetch = true, machine }) {
+export function readinessOf({
+  main,
+  env = process.env,
+  probes = {},
+  fetch = true,
+  machine,
+}: {
+  main: string;
+  env?: Record<string, string | undefined>;
+  probes?: Partial<Probes>;
+  fetch?: boolean;
+  machine?: Machine | null;
+}): Readiness {
   const p = { ...realProbes, ...probes };
-  /** @type {string[]} */
-  const why = [];
-  const out = (/** @type {string} */ project) => ({ project, main, ready: why.length === 0, why });
+  const why: string[] = [];
+  const out = (project: string) => ({ project, main, ready: why.length === 0, why });
   const folder = basename(main);
   if (!p.exists(main)) {
     why.push(`no checkout at ${main}`);
@@ -151,29 +158,36 @@ export function readinessOf({ main, env = process.env, probes = {}, fetch = true
 /**
  * The readiness of each repo the machine config lists, in its order; none without one.
  * Throws the machine config's MachineConfigError.
- * @param {{ env?: Record<string, string | undefined>, probes?: Partial<Probes>, fetch?: boolean,
- *   machine?: import("../config/machine.ts").Machine | null }} [opts]
- * @returns {Readiness[]}
  */
-export function readyAll({ env = process.env, probes, fetch = true, machine } = {}) {
+export function readyAll({
+  env = process.env,
+  probes,
+  fetch = true,
+  machine,
+}: {
+  env?: Record<string, string | undefined>;
+  probes?: Partial<Probes>;
+  fetch?: boolean;
+  machine?: Machine | null;
+} = {}): Readiness[] {
   const m = machine === undefined ? loadMachineConfig({ env }) : machine;
   if (!m) return [];
   return m.repos.map((r) => readinessOf({ main: r.path, env, probes, fetch, machine: m }));
 }
 
-/** A readiness in lines: the mark, the project and checkout, then each reason. @param {Readiness} r */
-export const readinessLines = (r) => [
+/** A readiness in lines: the mark, the project and checkout, then each reason. */
+export const readinessLines = (r: Readiness) => [
   `${r.ready ? "✓" : "✗"} ${r.project}  ${r.main}`,
   ...r.why.map((w) => `  - ${w}`),
 ];
 
 /**
  * The CLI: its output lines and exit code.
- * @param {string[]} args
- * @param {{ env?: Record<string, string | undefined>, probes?: Partial<Probes> }} [opts]
- * @returns {{ out: string[], err: string[], code: number }}
  */
-export function readyCli(args, { env = process.env, probes } = {}) {
+export function readyCli(
+  args: string[],
+  { env = process.env, probes }: { env?: Record<string, string | undefined>; probes?: Partial<Probes> } = {},
+): { out: string[]; err: string[]; code: number } {
   const usage = "usage: risa fleet ready [<project>] [--json] [--no-fetch]";
   const json = args.includes("--json");
   const fetch = !args.includes("--no-fetch");

@@ -1,15 +1,15 @@
 // The queue (fleet-placement-2): one list of the starts the projects' home dispatchers
-// offered (each digest's `offer`, fleet-digest.mjs; homeStep in fleet-claims.mjs makes
+// offered (each digest's `offer`, fleet-digest.ts; homeStep in fleet-claims.ts makes
 // it), across projects and weighted by their shares, so a free machine takes the most
 // needed start first; and whether this machine could run each one.
 //
 // fleetQueue (pure) builds it from the store's records: every fresh digest's offer (the
-// fleet view's freshness rule: a digest at most DIGEST_STALE_MS old, fleet.mjs's stale
+// fleet view's freshness rule: a digest at most DIGEST_STALE_MS old, fleet.ts's stale
 // mark), less a topic with a running claim (any machine's); each entry
 //
 //   { project, topic, at, needs, share, running }
 //
-// `share`: the project's rank row `lanes` (fleet-records.mjs), else 1; `running`: the
+// `share`: the project's rank row `lanes` (fleet-records.ts), else 1; `running`: the
 // digest's `lanes.running` topics and the project's running claims, counted once each (a
 // lane placed on another machine is a claim the home's digest doesn't list). Ordered by
 // `running / share` ascending (a share of 0 sorts last), then the offer's `at`, then the
@@ -27,7 +27,7 @@
 // queueNow reads the store's last fetched copy (no network: digestsNow, ranksNow,
 // claimsNow, machinesNow). verdictsHere gathers this machine's side of each verdict (the
 // machine config, the homes file's last fetched copy, the load gate, the lanes, each
-// project's checkout here) for `risa fleet queue` (fleet.mjs), which formatQueue renders.
+// project's checkout here) for `risa fleet queue` (fleet.ts), which formatQueue renders.
 //
 // awayFacts (pure) is the pick's facts on a machine away from the project's home, reduced
 // to the topics this machine holds a running claim for (`lanes`): their rows, their
@@ -48,30 +48,45 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { span } from "../asks/asks.ts";
 import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
-import { digestsNow } from "./fleet-budget.mjs";
-import { claimOf, claimsNow } from "./fleet-claims.mjs";
-import { machinesNow, runningLanes } from "./fleet-machine.mjs";
-import { ranksNow } from "./fleet-overlay.mjs";
-import { HOMES_FILE, homesOf } from "./home.mjs";
-import { readLoadGate } from "../dispatch/load-gate.mjs";
+import { digestsNow } from "./fleet-budget.ts";
+import { claimOf, claimsNow } from "./fleet-claims.ts";
+import type { Claims } from "./fleet-claims.ts";
+import type { Digest } from "./fleet-digest.ts";
+import type { MachineRecord } from "./fleet-machine.ts";
+import type { Ranks } from "./fleet-records.ts";
+import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import { machinesNow, runningLanes } from "./fleet-machine.ts";
+import { ranksNow } from "./fleet-overlay.ts";
+import { HOMES_FILE, homesOf } from "./home.ts";
+import { readLoadGate } from "../dispatch/load-gate.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
-import { storeNameOf } from "./peers.mjs";
+import type { Machine } from "../config/machine.ts";
+import { storeNameOf } from "./peers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** A digest older than this is stale: left out of the queue, marked in the fleet view. */
 export const DIGEST_STALE_MS = 45 * 60_000;
 
-/**
- * @typedef {{ project: string, topic: string, at: string, needs: string[], share: number,
- *   running: number }} Entry
- * @typedef {{ ok: boolean, why: string | null }} Verdict
- * @typedef {{ machine: string,
- *   records: Record<string, import("./fleet-machine.mjs").MachineRecord>,
- *   home: string | null, gate: { busy?: boolean } | null,
- *   laneRoom: { cap: number | null, running: number } | null, tags: string[],
- *   published: boolean, dispatcher: Verdict }} Here
- */
+export type Entry = {
+  project: string;
+  topic: string;
+  at: string;
+  needs: string[];
+  share: number;
+  running: number;
+};
+export type Verdict = { ok: boolean; why: string | null };
+export type Here = {
+  machine: string;
+  records: Record<string, MachineRecord>;
+  home: string | null;
+  gate: { busy?: boolean } | null;
+  laneRoom: { cap: number | null; running: number } | null;
+  tags: string[];
+  published: boolean;
+  dispatcher: Verdict;
+};
 
 /** The `after` awayFacts adds to each kept row: no row is it, so the pick never starts or plans one. */
 export const AWAY_MARK = "its home's dispatcher (started and planned at home only)";
@@ -79,21 +94,17 @@ export const AWAY_MARK = "its home's dispatcher (started and planned at home onl
 /**
  * The pick's facts reduced to the claimed LANES' rows, worktrees and sessions, nothing
  * startable or plannable. FACTS is left as it was. Pure.
- * @template {import("../dispatch/dispatch-pick.mjs").PickFacts} F
- * @param {F} facts @param {{ lanes: string[] }} opts
- * @returns {F}
  */
-export function awayFacts(facts, { lanes }) {
+export function awayFacts<F extends PickFacts>(facts: F, { lanes }: { lanes: string[] }): F {
   const claimed = new Set(lanes);
   const kinds = branchKinds();
   /** The topic a worktree's branch works on: prd/<t>, plan/<t> or a slice of <t>; else null. */
-  const topicOf = (/** @type {string} */ branch) => {
+  const topicOf = (branch: string) => {
     const kind = kinds.kindOf(branch);
     if (kind === "prd" || kind === "plan") return kinds.nameOf(branch, kind);
     return kinds.sliceOf(branch)?.topic ?? null;
   };
-  const sessionOf = (/** @type {string} */ name) =>
-    [...claimed].some((t) => name === `prd-${t}` || name === `plan-${t}`);
+  const sessionOf = (name: string) => [...claimed].some((t) => name === `prd-${t}` || name === `plan-${t}`);
   return {
     ...facts,
     rows: (facts.rows ?? [])
@@ -104,16 +115,19 @@ export function awayFacts(facts, { lanes }) {
   };
 }
 
-/**
- * The ordered offers. Pure.
- * @param {{ digests: Record<string, import("./fleet-digest.mjs").Digest>,
- *   ranks?: import("./fleet-records.mjs").Ranks | null,
- *   claims?: import("./fleet-claims.mjs").Claims | null, now: number }} input
- * @returns {Entry[]}
- */
-export function fleetQueue({ digests, ranks, claims, now }) {
-  /** @type {Entry[]} */
-  const out = [];
+/** The ordered offers. Pure. */
+export function fleetQueue({
+  digests,
+  ranks,
+  claims,
+  now,
+}: {
+  digests: Record<string, Digest>;
+  ranks?: Ranks | null;
+  claims?: Claims | null;
+  now: number;
+}): Entry[] {
+  const out: Entry[] = [];
   for (const [project, d] of Object.entries(digests)) {
     const offer = d.offer;
     if (!offer?.topic) continue;
@@ -136,20 +150,19 @@ export function fleetQueue({ digests, ranks, claims, now }) {
       running,
     });
   }
-  const ratio = (/** @type {Entry} */ e) => (e.share > 0 ? e.running / e.share : Infinity);
+  const ratio = (e: Entry) => (e.share > 0 ? e.running / e.share : Infinity);
   return out.sort(
     (a, b) =>
       ratio(a) - ratio(b) || String(a.at).localeCompare(String(b.at)) || a.project.localeCompare(b.project),
   );
 }
 
-/**
- * Whether this machine could run ENTRY: the first refusal's reason, else ok. Pure.
- * @param {Entry} entry @param {Here} here
- * @returns {Verdict}
- */
-export function runnableHere(entry, { machine, records, home, gate, laneRoom, tags, published, dispatcher }) {
-  const no = (/** @type {string} */ why) => ({ ok: false, why });
+/** Whether this machine could run ENTRY: the first refusal's reason, else ok. Pure. */
+export function runnableHere(
+  entry: Entry,
+  { machine, records, home, gate, laneRoom, tags, published, dispatcher }: Here,
+): Verdict {
+  const no = (why: string) => ({ ok: false, why });
   if (home === machine) return no(`this machine is ${entry.project}'s home: its own dispatcher starts it`);
   const own = records[machine];
   if (!own) return no(`this machine has no record in the store`);
@@ -170,12 +183,12 @@ export function runnableHere(entry, { machine, records, home, gate, laneRoom, ta
 /**
  * The first entry of QUEUE runnableHere passes, with every entry's verdict before it.
  * HEREOF: an entry's facts. Pure.
- * @param {Entry[]} queue @param {(e: Entry) => Here} hereOf
- * @returns {{ entry: Entry | null, verdicts: { entry: Entry, verdict: Verdict }[] }}
  */
-export function firstRunnable(queue, hereOf) {
-  /** @type {{ entry: Entry, verdict: Verdict }[]} */
-  const verdicts = [];
+export function firstRunnable(
+  queue: Entry[],
+  hereOf: (e: Entry) => Here,
+): { entry: Entry | null; verdicts: { entry: Entry; verdict: Verdict }[] } {
+  const verdicts: { entry: Entry; verdict: Verdict }[] = [];
   for (const entry of queue) {
     const verdict = runnableHere(entry, hereOf(entry));
     verdicts.push({ entry, verdict });
@@ -186,11 +199,11 @@ export function firstRunnable(queue, hereOf) {
 
 /**
  * One step's outcome, as the effects give it: ok, or why not.
- * @typedef {{ ok: boolean, why?: string | null }} Step
  */
+type Step = { ok: boolean; why?: string | null };
 
-/** STEP run, a throw its failure. @param {() => Step} step @returns {Step} */
-const tryStep = (step) => {
+/** STEP run, a throw its failure. */
+const tryStep = (step: () => Step): Step => {
   try {
     return step();
   } catch (e) {
@@ -202,18 +215,34 @@ const tryStep = (step) => {
  * One away tick's placement: the first entry of QUEUE HERE passes, claimed, checked and
  * started when it is PROJECT's; a failure after the claim drops it. A refused claim with
  * no holder is one never written (the hub down). Pure but for the effects.
- * @param {{ project: string, queue: Entry[], here: (e: Entry) => Here,
- *   claim: (e: Entry, o: { at: string }) => { ok: boolean, holder: string | null },
- *   onTrunk: (e: Entry) => Step, fastForward: (e: Entry) => Step, ready: (e: Entry) => Step,
- *   start: (e: Entry) => Step, drop: (e: Entry) => void, now: number }} opts
- * @returns {{ placed: string | null, entry: Entry | null, lines: string[] }}
  */
-export function placeTick({ project, queue, here, claim, onTrunk, fastForward, ready, start, drop, now }) {
+export function placeTick({
+  project,
+  queue,
+  here,
+  claim,
+  onTrunk,
+  fastForward,
+  ready,
+  start,
+  drop,
+  now,
+}: {
+  project: string;
+  queue: Entry[];
+  here: (e: Entry) => Here;
+  claim: (e: Entry, o: { at: string }) => { ok: boolean; holder: string | null };
+  onTrunk: (e: Entry) => Step;
+  fastForward: (e: Entry) => Step;
+  ready: (e: Entry) => Step;
+  start: (e: Entry) => Step;
+  drop: (e: Entry) => void;
+  now: number;
+}): { placed: string | null; entry: Entry | null; lines: string[] } {
   const { entry } = firstRunnable(queue, here);
   if (!entry || entry.project !== project) return { placed: null, entry: null, lines: [] };
   const name = `${entry.project}/${entry.topic}`;
-  /** @type {{ ok: boolean, holder: string | null }} */
-  let got;
+  let got: { ok: boolean; holder: string | null };
   try {
     got = claim(entry, { at: new Date(now).toISOString() });
   } catch (e) {
@@ -233,8 +262,7 @@ export function placeTick({ project, queue, here, claim, onTrunk, fastForward, r
           : `fleet: ${name}: the claim couldn't be written (hub down?); not placed`,
       ],
     };
-  /** @type {[string, (e: Entry) => Step][]} */
-  const steps = [
+  const steps: [string, (e: Entry) => Step][] = [
     ["the trunk check", onTrunk],
     ["the fast-forward", fastForward],
     ["the readiness", ready],
@@ -259,24 +287,22 @@ export function placeTick({ project, queue, here, claim, onTrunk, fastForward, r
 }
 
 /** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
-const signalable = (/** @type {number} */ pid) => {
+const signalable = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
 /**
  * Whether PID is alive: signalable, not a zombie or exiting (`ps` stat `Z…` or holding
  * `E`; an empty or failed `ps` says not dying), and still signalable after the `ps` (a
- * zombie reaped in between reads as gone, RISA-3715). A plain-JS copy of
- * dispatch-tick.ts's `pidAlive`, kept in step with it by sessions/tend-pid.test.mjs
- * (RISA-2518): backlog.mjs reaches this module through fleet.mjs, and Node won't strip a
- * .ts file's types under node_modules.
+ * zombie reaped in between reads as gone, RISA-3715). A copy of dispatch-tick.ts's
+ * `pidAlive`, kept in step with it by sessions/tend-pid.test.mjs (RISA-2518).
  */
-const pidAlive = (/** @type {number} */ pid) => {
+const pidAlive = (pid: number) => {
   if (!signalable(pid)) return false;
   const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
   const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
@@ -288,13 +314,13 @@ const pidAlive = (/** @type {number} */ pid) => {
  * Whether the dispatcher of the repo whose main checkout is MAIN can act: a live pid in
  * its `.loops/.dispatch.lock`, and its `.loops/.dispatch.json` neither paused nor draining
  * or limited (the drain's state).
- * @param {string} main @param {{ alive?: (pid: number) => boolean }} [probes]
- * @returns {Verdict}
  */
-export function dispatcherHere(main, { alive = pidAlive } = {}) {
+export function dispatcherHere(
+  main: string,
+  { alive = pidAlive }: { alive?: (pid: number) => boolean } = {},
+): Verdict {
   const loops = join(main, ".loops");
-  /** @type {number | null} */
-  let pid = null;
+  let pid: number | null = null;
   try {
     const n = Number(readFileSync(join(loops, ".dispatch.lock"), "utf8").trim());
     if (Number.isInteger(n) && n > 0) pid = n;
@@ -303,8 +329,7 @@ export function dispatcherHere(main, { alive = pidAlive } = {}) {
   }
   if (pid === null) return { ok: false, why: "no dispatcher runs (no .dispatch.lock)" };
   if (!alive(pid)) return { ok: false, why: `no dispatcher runs (pid ${pid} is gone)` };
-  /** @type {Record<string, any>} */
-  let state = {};
+  let state: Record<string, any> = {};
   try {
     state = JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")) ?? {};
   } catch {
@@ -319,17 +344,20 @@ export function dispatcherHere(main, { alive = pidAlive } = {}) {
 /**
  * Whether TOPIC's plan is on origin's trunk in the last fetched copy of the repo whose
  * main checkout is MAIN (as dispatch.mjs publishedPlan, with MAIN's own config). Never throws.
- * @param {string} main @param {string} topic @param {Record<string, string | undefined>} env
  */
-export function publishedIn(main, topic, env = process.env) {
+export function publishedIn(
+  main: string,
+  topic: string,
+  env: Record<string, string | undefined> = process.env,
+) {
   try {
     const config = loadConfig({ path: configIn(main) ?? join(main, "risa.json"), env }).config;
     const trunk = `origin/${branchKinds(config).trunk}`;
-    const opts = /** @type {const} */ ({
+    const opts = {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
-    });
+    } as const;
     if (config.inbox?.planning === true)
       execFileSync(
         process.execPath,
@@ -343,20 +371,28 @@ export function publishedIn(main, topic, env = process.env) {
   }
 }
 
-/**
- * @typedef {{ names: (o?: { fetch?: boolean }) => string[],
- *   read: (file: string, o?: { fetch?: boolean }) => string | null }} ReadStore
- */
+type ReadStore = {
+  names: (o?: { fetch?: boolean }) => string[];
+  read: (file: string, o?: { fetch?: boolean }) => string | null;
+};
 
 /**
  * The queue and the machine records from the store's last fetched copy (no network).
  * Throws the records' own errors (a claims or ranks file that can't be read), and the
  * HubDown of digests on a hub that can't serve them (LOG takes its one line).
- * @param {{ store: ReadStore, env?: Record<string, string | undefined>, now: number,
- *   log?: (line: string) => void }} opts
  */
-export function queueNow({ store, env = process.env, now, log }) {
-  const digests = digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env), log });
+export function queueNow({
+  store,
+  env = process.env,
+  now,
+  log,
+}: {
+  store: ReadStore;
+  env?: Record<string, string | undefined>;
+  now: number;
+  log?: (line: string) => void;
+}) {
+  const digests = digestsNow({ store, env: env as NodeJS.ProcessEnv, log });
   const ranks = ranksNow({ store, env });
   const claims = claimsNow({ store });
   const records = machinesNow({ store, now });
@@ -370,22 +406,33 @@ export function queueNow({ store, env = process.env, now, log }) {
  * trunk). A project with no checkout here: no plan, no dispatcher. SELF: the calling
  * dispatcher's own project, whose dispatcher is the caller (its brakes its own to check) and
  * whose plan PUBLISHED says.
- * @param {{ store: ReadStore, records: Here["records"], machine: string,
- *   config: import("../config/machine.ts").Machine | null, env: Record<string, string | undefined>,
- *   now: number, gate?: { busy?: boolean } | null,
- *   self?: { project: string, published: (topic: string) => boolean } }} opts
- * @returns {(e: Entry) => Here}
  */
-export function hereOf({ store, records, machine, config, env, now, gate, self }) {
-  /** @type {Record<string, { machine: string }>} */
-  let homes = {};
+export function hereOf({
+  store,
+  records,
+  machine,
+  config,
+  env,
+  now,
+  gate,
+  self,
+}: {
+  store: ReadStore;
+  records: Here["records"];
+  machine: string;
+  config: Machine | null;
+  env: Record<string, string | undefined>;
+  now: number;
+  gate?: { busy?: boolean } | null;
+  self?: { project: string; published: (topic: string) => boolean };
+}): (e: Entry) => Here {
+  let homes: Record<string, { machine: string }> = {};
   try {
     homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
   } catch {
     homes = {};
   }
-  /** @type {Record<string, string>} */
-  const mains = {};
+  const mains: Record<string, string> = {};
   for (const repo of config?.repos ?? []) {
     try {
       const name = storeNameOf(
@@ -419,12 +466,11 @@ export function hereOf({ store, records, machine, config, env, now, gate, self }
   };
 }
 
-/**
- * This machine's verdict on each entry of QUEUE (hereOf's facts).
- * @param {Entry[]} queue @param {Parameters<typeof hereOf>[0]} opts
- * @returns {{ entry: Entry, verdict: Verdict }[]}
- */
-export function verdictsHere(queue, opts) {
+/** This machine's verdict on each entry of QUEUE (hereOf's facts). */
+export function verdictsHere(
+  queue: Entry[],
+  opts: Parameters<typeof hereOf>[0],
+): { entry: Entry; verdict: Verdict }[] {
   const here = hereOf(opts);
   return queue.map((entry) => ({ entry, verdict: runnableHere(entry, here(entry)) }));
 }
@@ -432,9 +478,8 @@ export function verdictsHere(queue, opts) {
 /**
  * The queue view: one line per entry in order with its verdict here; an empty queue one
  * line. Pure.
- * @param {{ entry: Entry, verdict: Verdict }[]} rows @param {{ now: number }} opts
  */
-export function formatQueue(rows, { now }) {
+export function formatQueue(rows: { entry: Entry; verdict: Verdict }[], { now }: { now: number }) {
   if (!rows.length) return "no offers in the queue";
   return rows
     .map(({ entry: e, verdict: v }, i) => {

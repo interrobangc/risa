@@ -6,7 +6,7 @@
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
 //             either, machine.ts USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
-//             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.mjs check`);
+//             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.ts check`);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
 //             machine config's `usage.stop`; RISA_USAGE_STOP, when set, is both), a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
@@ -16,7 +16,7 @@
 //             and a side agent (kind `side`: JOB_KINDS, a job agent's session, in a tab
 //             since RISA-1926 or headless) are ended as managed ones, though their records
 //             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
-//             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
+//             sessions (the kept kinds: keep-alive.ts), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account.ts
@@ -47,9 +47,9 @@
 // landingUnder (pure): whether a session runs a landing (landing/land.sh, or a landing journal's pid,
 // among its descendants).
 //
-//   node drain-core.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
+//   node drain-core.ts [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
 //                             lines ("drain lines 5h 98%, 7d 99%; stop lines 5h 99.5%, 7d 99.5%")
-//   node drain-core.mjs check [<topic> [<allow-file>]]
+//   node drain-core.ts check [<topic> [<allow-file>]]
 //                             commands/new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
@@ -60,17 +60,12 @@ import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
+import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
-import {
-  clock,
-  mergeReadings,
-  readUsage,
-  stallHolds,
-  staleMsOf,
-  timeOf,
-  usageDirOf,
-} from "../cost/usage.mjs";
+import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "../cost/usage.ts";
+
+/** Sessions' reading files as usage.ts reads them. */
+type Readings = Parameters<typeof mergeReadings>[0];
 
 /** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
@@ -92,9 +87,9 @@ export const JOB_KINDS = ["side"];
 const ENDED_KINDS = [...HEADLESS_KINDS, ...JOB_KINDS];
 
 /** A session's kind: its record's, else its name's prefix. */
-const kindOf = (/** @type {{ name: string, kind?: string }} */ s) => s.kind ?? s.name.replace(/-.*$/, "");
+const kindOf = (s: { name: string; kind?: string }) => s.kind ?? s.name.replace(/-.*$/, "");
 
-const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d) => {
+const percentOf = (v: string | undefined, d: number) => {
   const n = Number(v);
   return v && Number.isFinite(n) && n > 0 ? n : d;
 };
@@ -104,9 +99,8 @@ const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d)
  * `oauthAccount.organizationRateLimitTier`), else its organization type. A key with no
  * entry is named from the key itself (planLabel), so a new tier reads as a plan. The lines no longer follow the plan (RISA-1402): every plan drains and
  * stops at the same lines (drainSettings).
- * @type {Record<string, string>}
  */
-export const PLAN_LABELS = {
+export const PLAN_LABELS: Record<string, string> = {
   default_claude_max_20x: "Max 20x",
   default_claude_max_5x: "Max 5x",
   default_claude_pro: "Pro",
@@ -118,9 +112,8 @@ export const PLAN_LABELS = {
  * A plan key's name: PLAN_LABELS', else the key without a leading `default_` and `claude_`,
  * `_` as spaces, first letter capitalised (`default_claude_ultra` is "Ultra"); the key when
  * nothing is left (RISA-1656).
- * @param {string} key @returns {string}
  */
-export function planLabel(key) {
+export function planLabel(key: string): string {
   if (Object.hasOwn(PLAN_LABELS, key)) return PLAN_LABELS[key];
   const words = key
     .replace(/^default_/, "")
@@ -130,14 +123,15 @@ export function planLabel(key) {
   return words ? words[0].toUpperCase() + words.slice(1) : key;
 }
 
-/** @typedef {{ key: string, label: string }} Plan an account's plan (planOf) */
+/** An account's plan (planOf). */
+export type Plan = { key: string; label: string };
 
 /**
  * The lower drain line of the two windows (drainSettings' `drain`), now, whatever PLAN: what
  * fleet/state-accounts.ts takes its headroom from (it reads the machine config, as drainSettings).
- * @param {Plan | null | undefined} [_plan] @param {Record<string, string | undefined>} [env]
  */
-export const drainLineFor = (_plan, env = process.env) => drainSettings(env).drain;
+export const drainLineFor = (_plan?: Plan | null, env: Record<string, string | undefined> = process.env) =>
+  drainSettings(env).drain;
 
 /**
  * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
@@ -145,10 +139,11 @@ export const drainLineFor = (_plan, env = process.env) => drainSettings(env).dra
  * the account, unset for the default one: a folder that is `~/.claude` is the default
  * account, so it reads `.claude.json` in ENV's HOME): the rate-limit tier, else the organization type.
  * Null when the file or both fields are missing.
- * @param {string | null | undefined} account @param {Record<string, string | undefined>} [env]
- * @returns {Plan | null}
  */
-export function planOf(account, env = process.env) {
+export function planOf(
+  account: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): Plan | null {
   const built = { ...env };
   const dir = account?.startsWith("~/") ? join(env.HOME || homedir(), account.slice(2)) : account;
   if (dir) built.CLAUDE_CONFIG_DIR = dir;
@@ -166,18 +161,17 @@ export function planOf(account, env = process.env) {
   return { key, label: planLabel(key) };
 }
 
-/** @typedef {{ fiveHour: number, weekly: number }} WindowLines a line per plan window, in percent */
-/** @typedef {{ drain: WindowLines, stop: WindowLines }} UsageLines */
+/** A line per plan window, in percent. */
+export type WindowLines = { fiveHour: number; weekly: number };
+export type UsageLines = { drain: WindowLines; stop: WindowLines };
 
 /**
  * The usage lines the machine config sets (`usage`: machine.ts usageLinesOf), read now, so
  * an edit counts at the next call; the defaults (machine.ts USAGE_LINES) with none, or with
  * one that doesn't load (`machine.ts check` names its problems). ENV names the file
  * (RISA_MACHINE_CONFIG, HOME) over the process's own.
- * @param {Record<string, string | undefined>} [env]
- * @returns {UsageLines}
  */
-export function configuredLines(env = process.env) {
+export function configuredLines(env: Record<string, string | undefined> = process.env): UsageLines {
   try {
     return usageLinesOf(loadMachineConfig({ env: { ...process.env, ...env } }));
   } catch {
@@ -186,7 +180,7 @@ export function configuredLines(env = process.env) {
 }
 
 /** "5h 98%, 7d 99%", or "98%" when both windows' lines are the same. */
-const sayLines = (/** @type {WindowLines} */ w) =>
+const sayLines = (w: WindowLines) =>
   w.fiveHour === w.weekly ? `${w.fiveHour}%` : `5h ${w.fiveHour}%, 7d ${w.weekly}%`;
 
 /**
@@ -197,10 +191,12 @@ const sayLines = (/** @type {WindowLines} */ w) =>
  * (what a caller with one number reads); `lines` each window's; `line` names a line that isn't
  * the default ("RISA_USAGE_DRAIN: drain line 80%", "machine config: drain lines 5h 97%, 7d
  * 99%"), else null. The plan no longer moves the lines (RISA-1402): PLAN is ignored.
- * @param {Record<string, string | undefined>} [env] @param {Plan | null} [_plan]
- * @param {UsageLines} [lines]
  */
-export function drainSettings(env = process.env, _plan = null, lines = configuredLines(env)) {
+export function drainSettings(
+  env: Record<string, string | undefined> = process.env,
+  _plan: Plan | null = null,
+  lines: UsageLines = configuredLines(env),
+) {
   const set = percentOf(env.RISA_USAGE_DRAIN, 0);
   const setStop = percentOf(env.RISA_USAGE_STOP, 0);
   const stop = {
@@ -212,8 +208,7 @@ export function drainSettings(env = process.env, _plan = null, lines = configure
     weekly: Math.min(set || lines.drain.weekly, stop.weekly),
   };
   const preset = usageLinesOf(null);
-  const moved = (/** @type {WindowLines} */ a, /** @type {WindowLines} */ b) =>
-    a.fiveHour !== b.fiveHour || a.weekly !== b.weekly;
+  const moved = (a: WindowLines, b: WindowLines) => a.fiveHour !== b.fiveHour || a.weekly !== b.weekly;
   const by = set
     ? "RISA_USAGE_DRAIN"
     : moved(drain, preset.drain) || moved(stop, preset.stop)
@@ -235,10 +230,10 @@ export function drainSettings(env = process.env, _plan = null, lines = configure
 const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 /** Whether TEXT is a topic an allowance may name. */
-export const allowableTopic = (/** @type {string} */ text) => TOPIC_RE.test(text);
+export const allowableTopic = (text: string) => TOPIC_RE.test(text);
 
 /** The stored allowance (`dispatch --allow`, .loops/.drain-allow): its topic, or null when none. */
-export function readAllowance(/** @type {string | null | undefined} */ file) {
+export function readAllowance(file: string | null | undefined) {
   if (!file) return null;
   let text;
   try {
@@ -249,38 +244,51 @@ export function readAllowance(/** @type {string | null | undefined} */ file) {
   return allowableTopic(text) ? text : null;
 }
 
-/**
- * @typedef {{ state: "normal" | "draining" | "limited", resetsAt: number | null, why: string,
- *   unknown: boolean, allow?: string | null }} Drain
- *   unknown: no current reading while a session has been live longer than staleMs (report it);
- *   allow: the topic let past the drain line (drainHolds), set only while draining
- */
+export type Drain = {
+  state: "normal" | "draining" | "limited";
+  resetsAt: number | null;
+  why: string;
+  /** No current reading while a session has been live longer than staleMs (report it). */
+  unknown: boolean;
+  /** The topic let past the drain line (drainHolds), set only while draining. */
+  allow?: string | null;
+};
 
 /**
  * Whether DRAIN holds TOPIC (no start, plan, reopen, resume or slice worktree): limited always;
  * draining unless TOPIC is its allowance. Pure.
- * @param {Pick<Drain, "state"> & { allow?: string | null }} drain @param {string | null | undefined} topic
  */
-export function drainHolds(drain, topic) {
+export function drainHolds(
+  drain: Pick<Drain, "state"> & { allow?: string | null },
+  topic: string | null | undefined,
+) {
   if (drain.state === "limited") return true;
   if (drain.state !== "draining") return false;
   return !topic || drain.allow !== topic;
 }
 
-/**
- * The drain state. Pure.
- * @param {ReturnType<typeof import("../cost/usage.mjs").mergeReadings>} usage
- * @param {{ drain: number, stop: number, lines?: UsageLines, off?: boolean, now: number, staleMs: number,
- *   sessions?: { live: boolean, startedMs?: number | null }[], timeZone?: string,
- *   allow?: string | null, line?: string | null, backup?: boolean }} opts
- *   drain, stop: both windows' lines; lines: each window's (drainSettings'), over them;
- *   allow: the stored allowance (readAllowance): kept only while draining;
- *   line: the drain line named (drainSettings' `line`), in the draining and normal whys;
- *   backup: another account is usable (account.ts usableTarget): the stop line drains
- * @returns {Drain}
- */
+export type DrainOpts = {
+  /** Both windows' lines, with `stop`. */
+  drain: number;
+  stop: number;
+  /** Each window's (drainSettings'), over them. */
+  lines?: UsageLines;
+  off?: boolean;
+  now: number;
+  staleMs: number;
+  sessions?: { live: boolean; startedMs?: number | null }[];
+  timeZone?: string;
+  /** The stored allowance (readAllowance): kept only while draining. */
+  allow?: string | null;
+  /** The drain line named (drainSettings' `line`), in the draining and normal whys. */
+  line?: string | null;
+  /** Another account is usable (account.ts usableTarget): the stop line drains. */
+  backup?: boolean;
+};
+
+/** The drain state. Pure. */
 export function drainDecision(
-  usage,
+  usage: ReturnType<typeof mergeReadings>,
   {
     drain,
     stop,
@@ -293,18 +301,17 @@ export function drainDecision(
     allow = null,
     line = null,
     backup = false,
-  },
-) {
-  const normal = (/** @type {string} */ why, unknown = false) => ({
-    state: /** @type {const} */ ("normal"),
+  }: DrainOpts,
+): Drain {
+  const normal = (why: string, unknown = false) => ({
+    state: "normal" as const,
     resetsAt: null,
     why,
     unknown,
   });
   if (off) return normal("the usage watch is off (RISA_USAGE_WATCH=off)");
   // No "in 2h": the dispatcher logs an idle tick only when its lines change.
-  const until = (/** @type {number | null} */ t) =>
-    t === null ? "reset unknown" : `until ${clock(t, now, timeZone)}`;
+  const until = (t: number | null) => (t === null ? "reset unknown" : `until ${clock(t, now, timeZone)}`);
   // mergeReadings keeps only the stalls that still hold.
   const stalled = usage.stalled ?? [];
   if (stalled.length) {
@@ -317,29 +324,28 @@ export function drainDecision(
       unknown: false,
     };
   }
-  /** @type {[string, { percent: number, resetsAt: number | null } | null][]} */
-  const plan = [
+  const plan: [string, { percent: number; resetsAt: number | null } | null][] = [
     ["5h", usage.fiveHour],
     ["7d", usage.sevenDay],
   ];
   /** The line of KIND for the window LABEL: its own (LINES), else the one for both. */
-  const lineOf = (/** @type {"drain" | "stop"} */ kind, /** @type {string} */ label) =>
+  const lineOf = (kind: "drain" | "stop", label: string) =>
     lines ? lines[kind][label === "5h" ? "fiveHour" : "weekly"] : kind === "drain" ? drain : stop;
-  const over = (/** @type {number | "drain" | "stop"} */ line) =>
+  const over = (line: number | "drain" | "stop") =>
     plan.flatMap(([label, w]) =>
       w && w.percent >= (typeof line === "number" ? line : lineOf(line, label)) ? [{ label, ...w }] : [],
     );
   /** "the stop line 99.5%", or "the stop lines 5h 99.5%, 7d 99%" for windows on lines of their own. */
-  const named = (/** @type {"drain" | "stop"} */ kind, /** @type {{ label: string }[]} */ ws) => {
+  const named = (kind: "drain" | "stop", ws: { label: string }[]) => {
     const at = [...new Set(ws.map((w) => lineOf(kind, w.label)))];
     return at.length === 1
       ? `the ${kind} line ${at[0]}%`
       : `the ${kind} lines ${ws.map((w) => `${w.label} ${lineOf(kind, w.label)}%`).join(", ")}`;
   };
-  const say = (/** @type {{ label: string, percent: number }[]} */ ws) =>
+  const say = (ws: { label: string; percent: number }[]) =>
     // To a tenth, down (99.5 at a 99.5% stop line, never 100 short of the limit).
     ws.map((w) => `${w.label} ${Math.floor(w.percent * 10 + 1e-9) / 10}%`).join(", ");
-  const latest = (/** @type {{ resetsAt: number | null }[]} */ ws) => {
+  const latest = (ws: { resetsAt: number | null }[]) => {
     const r = ws.map((w) => w.resetsAt).filter((t) => t !== null);
     return r.length ? Math.max(...r) : null;
   };
@@ -402,9 +408,8 @@ export function drainDecision(
 /**
  * SESSION's account: its reading's (`account`; a reading without one is Claude Code's
  * default, null, never FALLBACK), else FALLBACK (the dispatcher's own) when it has no reading. Pure.
- * @param {any[]} readings @param {string} session @param {string | null} fallback
  */
-export function sessionAccount(readings, session, fallback) {
+export function sessionAccount(readings: Readings, session: string, fallback: string | null) {
   const r = readings.find((x) => x && typeof x === "object" && String(x.session) === session);
   return r ? (r.account ?? null) : fallback;
 }
@@ -414,27 +419,29 @@ export function sessionAccount(readings, session, fallback) {
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
  * (the dispatcher's own: host.ts claudeAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
- * and drainSettings read.
- * @param {any[]} readings every session's (usage.mjs readReadings)
- * @param {string[]} names the sessions
- * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
- *   timeZone?: string, account?: string | null, line?: string | null,
- *   planOf?: (account: string | null) => Plan | null, env?: Record<string, string | undefined>,
- *   backup?: (account: string | null, session: string) => boolean }} opts
- *   backup: whether a session on an account has a usable backup (drainDecision's `backup`): the
- *   current one with a usable target, the one a swap left, for a session whose folder follows
- *   the current account (a pinned one never moves)
- * @returns {Record<string, Drain>}
+ * and drainSettings read. READINGS: every session's (usage.ts readReadings); NAMES: the sessions.
+ * BACKUP: whether a session on an account has a usable backup (drainDecision's `backup`): the
+ * current one with a usable target, the one a swap left, for a session whose folder follows
+ * the current account (a pinned one never moves).
  */
 export function sessionDrains(
-  readings,
-  names,
-  { account = null, planOf: planFor, env = {}, backup: backupFor, ...opts },
-) {
-  /** @type {Map<string, Drain>} */
-  const byAccount = new Map();
-  /** @type {Record<string, Drain>} */
-  const out = {};
+  readings: Readings,
+  names: string[],
+  {
+    account = null,
+    planOf: planFor,
+    env = {},
+    backup: backupFor,
+    ...opts
+  }: Omit<DrainOpts, "backup"> & {
+    account?: string | null;
+    planOf?: (account: string | null) => Plan | null;
+    env?: Record<string, string | undefined>;
+    backup?: (account: string | null, session: string) => boolean;
+  },
+): Record<string, Drain> {
+  const byAccount = new Map<string, Drain>();
+  const out: Record<string, Drain> = {};
   for (const name of names) {
     const a = sessionAccount(readings, name, account);
     const backup = backupFor?.(a, name) === true;
@@ -457,32 +464,31 @@ export function sessionDrains(
 
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
- * reopened by the pick (dispatch-pick.mjs `stalled`), only resumed after its reset
+ * reopened by the pick (dispatch-pick.ts `stalled`), only resumed after its reset
  * (resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
- * @param {any[]} readings @param {number} now
  */
-export function stalledSessions(readings, now) {
-  return new Set(readings.filter((r) => stallHolds(r?.stalled, now)).map((r) => String(r.session)));
+export function stalledSessions(readings: Readings, now: number) {
+  return new Set(readings.filter((r) => stallHolds(r?.stalled, now)).map((r) => String(r?.session)));
 }
 
 /** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */
-export const probeAllowed = (/** @type {Drain} */ d) => d.state !== "limited";
+export const probeAllowed = (d: Drain) => d.state !== "limited";
 
 /**
  * Whether a session runs a landing: a landing/land.sh (or the land command) process, or a landing journal's
  * live pid, among PID's descendants. Pure.
- * @param {number} pid
- * @param {Map<number, { ppid: number, args: string }>} table
- * @param {Set<number>} [journalPids]
  */
-export function landingUnder(pid, table, journalPids = new Set()) {
-  /** @type {Map<number, number[]>} */
-  const children = new Map();
+export function landingUnder(
+  pid: number,
+  table: Map<number, { ppid: number; args: string }>,
+  journalPids: Set<number> = new Set(),
+) {
+  const children = new Map<number, number[]>();
   for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
   const todo = [...(children.get(pid) ?? [])];
   while (todo.length) {
-    const p = /** @type {number} */ (todo.pop());
+    const p = todo.pop() as number;
     if (seen.has(p)) continue;
     seen.add(p);
     if (journalPids.has(p) || isLanding(table.get(p)?.args ?? "")) return true;
@@ -492,32 +498,36 @@ export function landingUnder(pid, table, journalPids = new Set()) {
 }
 
 /** A ps command line that runs a landing: landing/land.sh (as a script), or the land command. */
-export function isLanding(/** @type {string} */ args) {
+export function isLanding(args: string) {
   const [first = "", second = ""] = args.trim().split(/\s+/);
-  const base = (/** @type {string} */ w) => w.slice(w.lastIndexOf("/") + 1);
+  const base = (w: string) => w.slice(w.lastIndexOf("/") + 1);
   if (base(first) === "land.sh") return true;
   if (["bash", "sh", "zsh"].includes(base(first)) && base(second) === "land.sh") return true;
   return /(?:^|\/|\s)prd(?:\.sh)?\s+land(?:\s|$)/.test(args);
 }
 
-/**
- * @typedef {{ name: string, pid: number, live: boolean, managed: boolean, kind?: string }} LimitSession
- *   kind: the record's (backlog and inbox sessions are never ended; slice and side ones are)
- * @typedef {{ type: "end", session: string, pid: number }
- *   | { type: "kill", session: string, pid: number }
- *   | { type: "wait", session: string, why: string }
- *   | { type: "report", sessions: string[], text: string }} LimitAction
- */
+export type LimitSession = {
+  name: string;
+  pid: number;
+  live: boolean;
+  managed: boolean;
+  /** The record's (backlog and inbox sessions are never ended; slice and side ones are). */
+  kind?: string;
+};
+export type LimitAction =
+  | { type: "end"; session: string; pid: number }
+  | { type: "kill"; session: string; pid: number }
+  | { type: "wait"; session: string; why: string }
+  | { type: "report"; sessions: string[]; text: string };
+
+/** A session's stall mark, its usage reading's `stalled`. */
+type StallMark = { pid?: number | null; at?: string | number | null; error?: string };
+type Stalls = Record<string, StallMark | null | undefined>;
 
 /**
- * What a limited tick does to each live session. Pure.
- * @param {{ sessions: LimitSession[], landing: Set<string>,
- *   stalls: Record<string, { pid?: number | null, at?: string | number | null, error?: string } | null | undefined>,
- *   reported?: string[], drain: Drain, drains?: Record<string, Drain>, now: number, endWaitMs?: number }} facts
- *   stalls: each session's stall mark (its usage reading's); reported: hand-opened, backlog
- *   and inbox sessions already named in this incident's report; drains: each session's own (sessionDrains),
- *   DRAIN for one it leaves out
- * @returns {LimitAction[]}
+ * What a limited tick does to each live session. Pure. STALLS: each session's stall mark (its
+ * usage reading's); REPORTED: hand-opened, backlog and inbox sessions already named in this
+ * incident's report; DRAINS: each session's own (sessionDrains), DRAIN for one it leaves out.
  */
 export function limitActions({
   sessions,
@@ -528,13 +538,20 @@ export function limitActions({
   drains = {},
   now,
   endWaitMs = END_WAIT_MS,
-}) {
-  /** @type {LimitAction[]} */
-  const out = [];
-  const hand = [];
-  const kept = [];
-  /** @type {string[]} */
-  const whys = [];
+}: {
+  sessions: LimitSession[];
+  landing: Set<string>;
+  stalls: Stalls;
+  reported?: string[];
+  drain: Drain;
+  drains?: Record<string, Drain>;
+  now: number;
+  endWaitMs?: number;
+}): LimitAction[] {
+  const out: LimitAction[] = [];
+  const hand: string[] = [];
+  const kept: string[] = [];
+  const whys: string[] = [];
   for (const s of sessions) {
     if (!s.live || !s.pid) continue;
     const own = drains[s.name] ?? drain;
@@ -577,18 +594,22 @@ export function limitActions({
 }
 
 /** The swap's grace from ENV (RISA_SWAP_GRACE_MIN, minutes), in ms. */
-export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ env = process.env) =>
+export const swapGraceMs = (env: Record<string, string | undefined> = process.env) =>
   percentOf(env.RISA_SWAP_GRACE_MIN, SWAP_GRACE_MIN) * 60_000;
 
-/**
- * @typedef {{ account: string, from?: string | null, at?: string | number | null }} SwapState
- *   the state file's (account.ts): the account moved to, the one moved from, when
- * @typedef {{ holding: boolean, why: string, held: string[], kept: string[], old: Record<string, string | null>,
- *   actions: LimitAction[] }} SwapStep
- *   held: the managed prd/plan sessions and headless slices still on the old account; kept: the
- *   dispatcher-kept coordinator and tender on it (ended past the grace, never holding the tick); old: each
- *   session found on the old account, its reading's account (the stall mark keeps it)
- */
+/** The state file's (account.ts): the account moved to, the one moved from, when. */
+export type SwapState = { account: string; from?: string | null; at?: string | number | null };
+export type SwapStep = {
+  holding: boolean;
+  why: string;
+  /** The managed prd/plan sessions and headless slices still on the old account. */
+  held: string[];
+  /** The dispatcher-kept coordinator and tender on it (ended past the grace, never holding the tick). */
+  kept: string[];
+  /** Each session found on the old account, its reading's account (the stall mark keeps it). */
+  old: Record<string, string | null>;
+  actions: LimitAction[];
+};
 
 /**
  * What a tick does after the swap SWAP. A live session is on the old account when its
@@ -604,12 +625,6 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  * keep-alive reopens it on the current account (RISA-2574). Backlog, inbox, side and
  * hand-opened ones are one report, once per swap (REPORTED: those already named), past the
  * grace; never ended. Pure.
- * @param {{ sessions: LimitSession[], landing?: Set<string>,
- *   stalls?: Record<string, { pid?: number | null, at?: string | number | null, error?: string } | null | undefined>,
- *   readings: any[], current: string | null, expected?: Record<string, string | null>, swap: SwapState,
- *   reported?: string[], now: number,
- *   graceMs?: number, endWaitMs?: number, timeZone?: string }} facts
- * @returns {SwapStep}
  */
 export function swapActions({
   sessions,
@@ -624,17 +639,25 @@ export function swapActions({
   graceMs = SWAP_GRACE_MIN * 60_000,
   endWaitMs = END_WAIT_MS,
   timeZone,
-}) {
-  /** @type {LimitAction[]} */
-  const actions = [];
-  /** @type {LimitSession[]} */
-  const held = [];
-  /** @type {LimitSession[]} */
-  const kept = [];
-  /** @type {string[]} */
-  const told = [];
-  /** @type {Record<string, string | null>} */
-  const old = {};
+}: {
+  sessions: LimitSession[];
+  landing?: Set<string>;
+  stalls?: Stalls;
+  readings: Readings;
+  current: string | null;
+  expected?: Record<string, string | null>;
+  swap: SwapState;
+  reported?: string[];
+  now: number;
+  graceMs?: number;
+  endWaitMs?: number;
+  timeZone?: string;
+}): SwapStep {
+  const actions: LimitAction[] = [];
+  const held: LimitSession[] = [];
+  const kept: LimitSession[] = [];
+  const told: string[] = [];
+  const old: Record<string, string | null> = {};
   for (const s of sessions) {
     if (!s.live || !s.pid) continue;
     const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
@@ -699,8 +722,12 @@ export function swapActions({
 
 /** The drain state from the readings in DIR, for scripts, at the lines read now (drainSettings). */
 export function readDrain(
-  /** @type {string | null} */ dir,
-  { now = Date.now(), env = process.env, allow = /** @type {string | null} */ (null) } = {},
+  dir: string | null,
+  {
+    now = Date.now(),
+    env = process.env,
+    allow = null,
+  }: { now?: number; env?: Record<string, string | undefined>; allow?: string | null } = {},
 ) {
   const staleMs = staleMsOf(env);
   const settings = drainSettings(env);
@@ -710,7 +737,7 @@ export function readDrain(
 if (isMain(import.meta.url)) {
   const [cmd = "", topic = "", allowFile = ""] = process.argv.slice(2);
   if (cmd === "check") {
-    let d;
+    let d!: Drain;
     try {
       d = readDrain(usageDirOf(), { allow: readAllowance(allowFile) });
     } catch {
@@ -730,7 +757,7 @@ if (isMain(import.meta.url)) {
     process.stdout.write(`${JSON.stringify({ ...d, plan, lines, line: said }, null, 2)}\n`);
   else if (cmd === "") process.stdout.write(`Drain: ${d.state}: ${d.why}\nLine: ${said}\n`);
   else {
-    console.error("usage: drain-core.mjs [--json] | check [<topic> [<allow-file>]]");
+    console.error("usage: drain-core.ts [--json] | check [<topic> [<allow-file>]]");
     process.exit(2);
   }
 }
