@@ -1,6 +1,6 @@
 // Lone urgent routing (RISA-1659, plans/wave-minimum-prd.md _Lone urgent routing_): whether the
 // urgent topic's next start is a hotfix instead of a one-item wave. Pure: the dispatcher's facts
-// in. The pick (dispatch-pick.mjs rule 5) asks it; the urgent orchestrator's close mirrors its
+// in. The pick (dispatch-pick.ts rule 5) asks it; the urgent orchestrator's close mirrors its
 // one-item rule.
 //
 //   - urgentWaiting(facts): the urgent items waiting: triaged ones, and an in-progress one a
@@ -20,7 +20,7 @@
 
 import { branchKinds } from "../config/config.ts";
 
-/** The fixes topic that goes before all other work (dispatch-pick.mjs rule 5, which re-exports it). */
+/** The fixes topic that goes before all other work (dispatch-pick.ts rule 5, which re-exports it). */
 export const URGENT_TOPIC = "fixes-urgent";
 /** The hotfix name a lone urgent item gets is this and its number (urgent-<n>). */
 export const URGENT_HOTFIX = "urgent-";

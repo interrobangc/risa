@@ -37,7 +37,7 @@ import {
   neverHot,
   toolCommands,
 } from "./config.ts";
-import { hotCollision } from "../dispatch/dispatch-pick.mjs";
+import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 

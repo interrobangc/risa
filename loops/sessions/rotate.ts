@@ -22,13 +22,13 @@
 //     (`rm`) instead of opening a fresh session, or null to rotate as now
 //     (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that
 //     waited on another topic). Decided by the dispatcher's own pick
-//     (dispatch/dispatch-pick.mjs) on the facts as they'd be with the topic closed:
+//     (dispatch/dispatch-pick.ts) on the facts as they'd be with the topic closed:
 //     nothing waiting; or the pick wouldn't start it even with a lane free (an
 //     After not done, a hot file a running topic shares, `hold`); or, with the
 //     real caps, fixes-urgent waits and would take the lane it frees, or the
 //     other fixes topics already hold the fixes share (rule 5: the lane cap - 1);
 //     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
-//     minimum, dispatch/wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
+//     minimum, dispatch/wave-min.ts, RISA-1658) and no go (facts.waveGo; the CLI spends
 //     the go it rotates on: handOverGo); or, fixes-urgent, it has exactly one item
 //     waiting (dispatch/urgent-hotfix.ts urgentWaiting) and no go: the next tick routes that
 //     item to a hotfix (RISA-1659). The urgent topic waiting counts whether its pick
@@ -95,11 +95,11 @@ import { runThrough } from "./open-session.ts";
 import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 import { defaultDir, readRecord } from "./sessions.ts";
 import { sliceStates } from "../landing/landed.ts";
-import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
+import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
-import { goText, spendGo } from "../dispatch/wave-min.mjs";
-import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
-import type { WaveGo } from "../dispatch/wave-min.mjs";
+import { goText, spendGo } from "../dispatch/wave-min.ts";
+import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
+import type { WaveGo } from "../dispatch/wave-min.ts";
 import type { SessionRecord } from "./sessions.ts";
 
 // The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.ts (B-431).

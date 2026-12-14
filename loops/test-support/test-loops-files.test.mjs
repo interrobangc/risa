@@ -29,12 +29,7 @@ describe("loopsFiles", () => {
   it("holds every loops/ module dispatch.mjs reaches, and their imports", () => {
     const files = loopsFiles();
     expect(files).toEqual(
-      expect.arrayContaining([
-        "dispatch.mjs",
-        "dispatch/dispatch-pick.mjs",
-        "asks/ask.ts",
-        "sessions/bye.ts",
-      ]),
+      expect.arrayContaining(["dispatch.mjs", "dispatch/dispatch-pick.ts", "asks/ask.ts", "sessions/bye.ts"]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's loops/ imports are listed too.

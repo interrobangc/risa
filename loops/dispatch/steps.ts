@@ -8,7 +8,7 @@ import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
 import {
   STUCK_SESSION,
   backgroundSessions,
@@ -669,7 +669,7 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
  * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed (a
+ * (its line says so); dispatch-pick.ts coordinatorTells drops it once its cause passed (a
  * `pin:` key, resume.ts pinStep).
  * Returns whether it sent.
  */

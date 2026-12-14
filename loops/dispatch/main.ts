@@ -1,7 +1,7 @@
 // loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 33.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
-// (dispatch-pick.mjs) for one action and does it, then logs the action and
+// (dispatch-pick.ts) for one action and does it, then logs the action and
 // why it passed every other topic over.
 //
 //   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
@@ -25,7 +25,7 @@
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
-//   dispatch --wave-min <n>|default  the wave minimum (wave-min.mjs, RISA-1658), read every tick: a
+//   dispatch --wave-min <n>|default  the wave minimum (wave-min.ts, RISA-1658), read every tick: a
 //                                           non-urgent fixes topic starts, or cuts its next wave, only
 //                                           with N waiting
 //   dispatch --wave-go <topic> --by user|coordinator --why <text>   one wave of TOPIC below the
@@ -127,7 +127,7 @@
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked
-// `open` (its wave done) is reopened once, uncounted (dispatch-pick.mjs rule 2), its record set
+// `open` (its wave done) is reopened once, uncounted (dispatch-pick.ts rule 2), its record set
 // `lander=opened` as it is taken.
 //
 // Then, before the pick, the resume after a limit (resume-decision.ts): each managed orchestrator
@@ -223,7 +223,7 @@
 //
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
-// the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
+// the pick's caps; RISA_LOAD_* (load-gate.ts); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.ts: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
@@ -299,7 +299,7 @@ import { fileURLToPath } from "node:url";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { allowableTopic, readAllowance } from "./drain-core.ts";
 import { URGENT_TOPIC } from "./urgent-hotfix.ts";
-import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
+import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.ts";
 import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
@@ -569,7 +569,7 @@ async function main() {
     return;
   }
   // A wave go gathers no facts, so it names no running topic holding hot files: the dry run
-  // before it does (dispatch-pick.mjs hotKeepers, RISA-2150), and the go's start logs them.
+  // before it does (dispatch-pick.ts hotKeepers, RISA-2150), and the go's start logs them.
   if (o.waveGo !== null) {
     const now = nowOf();
     const topic = o.waveGo;

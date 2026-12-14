@@ -17,7 +17,7 @@ import {
   routeContextProblems,
   unknownAreas,
 } from "./context-map.ts";
-import { hotCollision } from "./dispatch/dispatch-pick.mjs";
+import { hotCollision } from "./dispatch/dispatch-pick.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 /** Git in REPO through a process group of its own; a failure throws. */

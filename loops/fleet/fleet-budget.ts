@@ -20,13 +20,13 @@
 // last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off. Once the
 // marker lists `digests`, digestsNow reads the hub's rows (hub-records.ts listRecords)
 // and lets its HubDown through: nothing stands in for a down hub.
-import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.mjs";
+import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
 import type { Ranks } from "./fleet-records.ts";
 import type { By } from "./fleet-asks.mjs";
 import type { Digest } from "./fleet-digest.mjs";
-import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
+import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { listRecords } from "../store/hub-records.ts";
 
 /** The budgets file's store name. */

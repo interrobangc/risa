@@ -13,7 +13,7 @@
 // A file's own importers there are its direct ones, the folder rule's aside (RISA-3838):
 // past the cap with them, a file keeps its direct importers when they alone stay within it,
 // and drops only the tests reaching it by its folder's module. A change to
-// loops/dispatch/dispatch-pick.mjs (25 direct importers, 25 more of loops/dispatch.mjs: 50)
+// loops/dispatch/dispatch-pick.ts (25 direct importers, 25 more of loops/dispatch.mjs: 50)
 // dropped all 50, its slice check running none of them.
 //
 // A move (RISA-2572): a slice check of a move runs the moved file's own tests and its

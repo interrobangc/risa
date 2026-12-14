@@ -10,7 +10,7 @@ import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
 import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
-import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.ts";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
@@ -35,7 +35,7 @@ import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims } from "../fleet/fleet-claims.mjs";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 

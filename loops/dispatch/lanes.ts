@@ -20,7 +20,7 @@ import type { pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
 import type { AccountsNow } from "./drain.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
 import type { MachineAccount } from "../config/machine.ts";
 import type * as AccountModule from "../config/account.ts";

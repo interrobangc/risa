@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../dispatch/steps.ts";
 import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.ts";

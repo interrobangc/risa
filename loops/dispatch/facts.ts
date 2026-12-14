@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
+import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
@@ -22,8 +22,8 @@ import {
   workItemsLeft,
 } from "../landing/landed.ts";
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
-import { readGoes, waveMinOf } from "./wave-min.mjs";
-import { readLoadGate } from "./load-gate.mjs";
+import { readGoes, waveMinOf } from "./wave-min.ts";
+import { readLoadGate } from "./load-gate.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
@@ -46,7 +46,7 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
-import type { PickSession } from "./dispatch-pick.mjs";
+import type { PickSession } from "./dispatch-pick.ts";
 import type { Drain } from "./drain-core.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
@@ -445,7 +445,7 @@ export function gather(
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
-  // The landed guard's candidates (dispatch-pick.mjs, rule 8): a planned row, or a prd/ worktree's topic.
+  // The landed guard's candidates (dispatch-pick.ts, rule 8): a planned row, or a prd/ worktree's topic.
   const candidates = new Set([
     ...rows
       .filter(
@@ -563,7 +563,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
 }
 
 /**
- * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.mjs
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */

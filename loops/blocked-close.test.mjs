@@ -4,7 +4,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { pick } from "./dispatch/dispatch-pick.mjs";
+import { pick } from "./dispatch/dispatch-pick.ts";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, parkedPhrase, workItemsLeft } from "./landing/landed.ts";

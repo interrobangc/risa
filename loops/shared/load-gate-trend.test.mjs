@@ -1,7 +1,7 @@
 // ./lib.sh's load_gate_wait trend rule (RISA_LOAD_TREND, RISA-3314): a wait ends once a
 // trend window shows the load isn't falling, or sooner once four polls in a row show it
 // rising (RISA-2714), and keeps waiting while it falls. The load
-// comes from RISA_LOAD_FILE (load-gate.mjs's stand-in), rewritten on each poll by the
+// comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each poll by the
 // wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a 600 s
 // wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
 import { join } from "node:path";

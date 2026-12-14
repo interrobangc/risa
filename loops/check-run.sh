@@ -159,10 +159,10 @@ stop_tree() {
   return 0
 }
 
-# Quick and slice checks are short: they wait only above the light limit (load-gate.mjs's
+# Quick and slice checks are short: they wait only above the light limit (load-gate.ts's
 # LIGHT_BUSY_PER_CORE times the cores; RISA-3331).
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
-# at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714), nor, with no table, one
+# at all (load-gate.ts, RISA_LOAD_CHECK_LIST; RISA-2714), nor, with no table, one
 # expected to be short (RISA_LOAD_CHECK_EXPECT under lease.sh's RISA_LOAD_CHECK_SHORT; RISA-3322).
 # The gate itself waits in COMMAND, after its static step (RISA-3445; check_gate).
 unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST

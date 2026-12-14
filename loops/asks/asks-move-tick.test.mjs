@@ -22,7 +22,7 @@ import { ON_HUB, readMarker } from "./asks-store.ts";
 import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.ts";
 import { openAsksOf } from "../sessions/bye.ts";
 import { toolCmd } from "../config/config.ts";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.mjs";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
 import {
   T0,
   asks,
