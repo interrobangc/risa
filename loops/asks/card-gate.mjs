@@ -199,14 +199,17 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
   if (prd == null) return no(`${topic} has no saved PRD to read its card from: save it, then finish again`);
   if (!sectionOf(prd))
     return no(
-      `${topic}'s PRD carries no card: file one (\`${p} ask --card --topic ${topic} --waits …\`) and attach it once answered (${attach}), or name the question the user already answered (\`${p} card ${topic} --ask <id>\`)`,
+      `${topic}'s PRD carries no card: file one (\`${p} ask --card --topic ${topic} --waits …\`) and attach it once answered (${attach}), name the question the user already answered (\`${p} card ${topic} --ask <id>\`), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
     );
   const card = readCard(prd);
   if (!card)
     return no(`${topic}'s PRD has a \`## Card\` section not in the shape ${attach} writes: run it again`);
   const again = card.state === "answered" ? `${attach} --ask ${card.id}` : attach;
   const ask = getAsk(dir, card.id);
-  if (!ask) return no(`${topic}'s card names ask ${card.id}, which doesn't exist: run ${attach} again`);
+  if (!ask)
+    return no(
+      `${topic}'s card names ask ${card.id}, which doesn't exist: run ${attach} again, or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
+    );
   if (ask.kind !== "question")
     return no(`${topic}'s card names ${card.id}, a report, not a question: ${refile}`);
   /** @type {import("./card-section.mjs").Card | null | undefined} the ask's card as FORMAT writes it */
