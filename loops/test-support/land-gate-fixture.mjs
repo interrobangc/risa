@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
+import { useCompileCache } from "./compile-cache.ts";
 import { GH_CI, landSlots, landTemplate } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runShort, spawnGroup } from "./test-temp.mjs";
@@ -81,19 +82,20 @@ export function useGateRepos() {
   });
   afterAll(() => removeTemp(prepared));
   // At most landSlots() cases at once (land-fixture.mjs says why).
+  const compileCache = useCompileCache();
   const slots = landSlots();
   beforeEach(() => slots.take());
   afterEach(() => slots.give());
   return (context) => {
     const root = copyFixture(prepared, "land-", ["repo"]);
     context.onTestFinished(() => removeTemp(root));
-    return gateCase(root, context.onTestFinished);
+    return gateCase(root, context.onTestFinished, compileCache(root));
   };
 }
 
 // One case's repo and its helpers. `g.tip` is the branch's tip the verdicts and the stub
 // PR head read; a case that moves the branch sets it.
-function gateCase(root, onFinished) {
+function gateCase(root, onFinished, cache) {
   const repo = join(root, "repo");
   const config = join(root, "config", "risa.json");
   const git = (...a) => gitIn(repo, ...a);
@@ -101,7 +103,8 @@ function gateCase(root, onFinished) {
   const fileLog = join(root, "ci-file.log");
   // What land-fixture.mjs's useLandRepo puts in process.env per test, here each script's own:
   // the run log and the landing journal outside the repo (its .loops/ isn't ignored), the
-  // case's config, and no services (no landing reads the machine's ~/.risa/services.json).
+  // case's config, the file's compile cache (CACHE), and no services (no landing reads the
+  // machine's ~/.risa/services.json).
   const env = (extra = {}) => ({
     ...process.env,
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
@@ -109,6 +112,7 @@ function gateCase(root, onFinished) {
     RISA_LANDING_DIR: join(root, "landing"),
     RISA_CONFIG: config,
     RISA_SERVICES_CONFIG: "",
+    ...cache,
     GH_CI: join(root, "gh-ci.mjs"),
     GH_CI_FIXTURE: join(root, "fixture.json"),
     ...extra,
