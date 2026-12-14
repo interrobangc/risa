@@ -26,7 +26,7 @@ import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -797,7 +797,7 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
   let env;
   afterAll(() => removeTemp(root));
   const hours = (/** @type {string[]} */ ...range) => {
-    const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", "--items", "--json", ...range], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "report", "--items", "--json", ...range], {
       encoding: "utf8",
       env,
       cwd: main,
