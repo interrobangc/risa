@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { answerAsk, archiveAsks, createAsk, getAsk, settleDue } from "./asks.mjs";
-import { findCard } from "./card-gate.mjs";
+import { answerAsk, archiveAsks, createAsk, getAsk, listAsks, settleDue } from "./asks.mjs";
+import { findCard, verifyCard } from "./card-gate.mjs";
 import { cardCommand, cardSection, readCard, sectionOf, withCard } from "./card.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -277,6 +277,60 @@ describe("risa card", () => {
     const r = run(["demo", "--show"]);
     expect(r.code).toBe(0);
     expect(`${r.out}\n`).toBe(cardSection(getAsk(dir, c.id)));
+  });
+});
+
+describe("risa card --answered (RISA-2183)", () => {
+  const cardFile = (text = TEXT) => {
+    const f = join(root, "card.md");
+    writeFileSync(f, text);
+    return f;
+  };
+  const asks = () => listAsks(dir, { all: true });
+
+  it("files the tab's card answered with the user's words and attaches it, which the gate accepts", () => {
+    writeFileSync(prdFile(), PRD);
+    const r = run(["demo", "--answered", "Build it as carded", "--text-file", cardFile(`${TEXT}\n`)]);
+    expect(r.code).toBe(0);
+    expect(asks()).toHaveLength(1);
+    const [ask] = asks();
+    expect(ask).toMatchObject({ card: true, topic: "demo", text: TEXT, answer: "Build it as carded" });
+    expect(ask.settled).toBeUndefined();
+    const prd = readFileSync(prdFile(), "utf8");
+    expect(readCard(prd)).toMatchObject({ id: ask.id, state: "answered", text: TEXT });
+    expect(verifyCard(prd, { dir, topic: "demo" }).ok).toBe(true);
+  });
+
+  it.each([
+    ["no-go words", ["--answered", "Stop here", "--text-file", "FILE"], 1],
+    ["empty words", ["--answered", "  ", "--text-file", "FILE"], 1],
+    ["an empty file", ["--answered", "Go", "--text-file", "EMPTY"], 1],
+    ["a missing file", ["--answered", "Go", "--text-file", "nope.md"], 1],
+    ["no --text-file", ["--answered", "Go"], 2],
+    ["--ask", ["--answered", "Go", "--text-file", "FILE", "--ask", "a1"], 2],
+    ["--show", ["--answered", "Go", "--text-file", "FILE", "--show"], 2],
+  ])("refuses %s, filing no ask and writing no section", (_, args, code) => {
+    writeFileSync(prdFile(), PRD);
+    const file = cardFile();
+    const empty = join(root, "empty.md");
+    writeFileSync(empty, "\n");
+    const argv = args.map((a) => (a === "FILE" ? file : a === "EMPTY" ? empty : a));
+    expect(run(["demo", ...argv]).code).toBe(code);
+    expect(asks()).toEqual([]);
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
+  it("files the card's later parts once, as --ask does", () => {
+    writeFileSync(prdFile(), PRD);
+    const text = `${TEXT}\n\nLater, if you want it (demo-later, held for your pick): a lamp timer; dimming.`;
+    const calls = [];
+    const backlog = (args) => {
+      calls.push(args);
+      return { status: 0, stdout: args[0] === "list" ? "[]" : "filed B-5", stderr: "" };
+    };
+    const r = run(["demo", "--answered", "Build it as carded", "--text-file", cardFile(text)], { backlog });
+    expect(r.code).toBe(0);
+    expect(calls.filter((a) => a[0] === "add").map((a) => a[2])).toEqual(["a lamp timer", "dimming"]);
   });
 });
 

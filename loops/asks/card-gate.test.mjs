@@ -73,6 +73,20 @@ describe("verifyCard on a PRD Prettier formatted", () => {
   });
 });
 
+describe("verifyCard's refusals name the --answered route (RISA-2183)", () => {
+  it("on a PRD with no card, and on a hand-written section naming no ask, which stays refused", () => {
+    const none = verifyCard(PRD, { dir, topic: "demo" });
+    expect(none.ok).toBe(false);
+    expect(/** @type {any} */ (none).reason).toContain("--answered");
+    const hand = verifyCard(PRD + cardSection({ id: "a99", text: TEXT, answer: "Go" }), {
+      dir,
+      topic: "demo",
+    });
+    expect(hand.ok).toBe(false);
+    expect(/** @type {any} */ (hand).reason).toContain("--answered");
+  });
+});
+
 describe("verifyCard's formatter (RISA-3168) and land's format path (RISA-3167)", () => {
   it("names Prettier when the quote differs and it couldn't run; else the old reason; passes on a match", () => {
     const prd = saved();

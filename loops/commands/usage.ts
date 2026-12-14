@@ -361,6 +361,8 @@ export function usage(n: Names): string {
                               or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
                               as a ## Card section; --ask: a question the user answered with a go, archived or not;
                               --show: print the section (exit 1 with none); a refusal names what to run next
+    card <topic> --answered "<words>" --text-file <file>   a card the user answered in a tab: file FILE's
+                              text as the topic's card answered WORDS (a go), then attach it as above
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
