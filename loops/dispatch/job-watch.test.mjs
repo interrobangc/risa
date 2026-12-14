@@ -16,7 +16,11 @@ import {
   told,
   untold,
   waitMessage,
+  withDeadline,
+  ciLookups,
 } from "./job-watch.ts";
+import { ciMet } from "./job-watch-conditions.ts";
+import * as ciRuns from "../../ci/ci-runs.mjs";
 import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../asks/messages.mjs";
 import { connect } from "../store/hub-db.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -140,6 +144,63 @@ describe("poll", () => {
     expect(ended).toBe(true);
     expect(calls).toBe(2);
     expect(out).toHaveBeenCalledWith("wait met: ok\n");
+  });
+});
+
+describe("withDeadline (RISA-1872)", () => {
+  const OK = { ok: true, out: "x" };
+  /** A fake Io recording each call's timeout, and a clock at T. */
+  const fake = () => {
+    const calls = [];
+    const io = {
+      gh: (args, t) => (calls.push(["gh", t]), OK),
+      git: (args, input, t) => (calls.push(["git", t]), OK),
+    };
+    return { io, calls };
+  };
+
+  it("hands a call before the deadline the time left, or the caller's smaller timeout", () => {
+    const { io, calls } = fake();
+    const d = withDeadline(io, { deadline: 1000, now: () => 400 });
+    expect(d.gh(["run", "list"])).toBe(OK);
+    d.gh(["run", "download"], 100);
+    d.git(["ls-remote"]);
+    d.git(["ls-remote"], undefined, 5000);
+    expect(calls).toEqual([
+      ["gh", 600],
+      ["gh", 100],
+      ["git", 600],
+      ["git", 600],
+    ]);
+  });
+
+  it("answers not ok, never calling through, at or after the deadline or once aborted", () => {
+    const { io, calls } = fake();
+    expect(withDeadline(io, { deadline: 1000, now: () => 1000 }).gh([]).ok).toBe(false);
+    expect(withDeadline(io, { deadline: 1000, now: () => 2000 }).git([]).ok).toBe(false);
+    const ac = new AbortController();
+    ac.abort();
+    const aborted = withDeadline(io, { deadline: 1000, now: () => 0, signal: ac.signal });
+    expect(aborted.gh([]).ok).toBe(false);
+    expect(aborted.git([]).ok).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("ends ciMet's lookups as not met once a gh call runs past the deadline", () => {
+    let t = 0;
+    let ghCalls = 0;
+    const io = {
+      gh: () => {
+        ghCalls++;
+        t = 2000; // the call hung until its timeout, past the deadline
+        return { ok: false, out: "", err: "timed out" };
+      },
+      git: () => ({ ok: false, out: "" }),
+      log: () => {},
+    };
+    const d = withDeadline(io, { deadline: 1000, now: () => t });
+    expect(ciMet("a".repeat(40), ciLookups(d, ciRuns))).toBeNull();
+    expect(ghCalls).toBe(1);
   });
 });
 

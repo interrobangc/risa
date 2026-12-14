@@ -9,13 +9,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import { bumpChangelog, bumpPackage } from "../../release/ship.ts";
 import {
   LAST_HEADINGS,
+  badCitations,
   headingDiff,
   pendingLines,
   unloggedHeadingChanges,
   unpinnedDocs,
   unreleasedLines,
 } from "./docs-headings.ts";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, tempDir, removeTemp, testTempDir } from "../test-support/test-temp.mjs";
 
 const tmp = realpathSync(tempDir("docs-headings-"));
 afterAll(() => removeTemp(tmp));
@@ -221,5 +223,46 @@ describe("unpinnedDocs (RISA-1368)", () => {
     expect(unpinnedDocs(docsDir({ "loop.md": moved }))).toEqual([
       expect.stringMatching(/^loops\/docs\/loop\.md must end with "## Loop rules" \(now "## Hand-off"\)/),
     ]);
+  });
+});
+
+describe("badCitations: planner.md cites only its own headings (RISA-1921)", () => {
+  const HEADS = "# Planner\n\n## What to ask\n\nw\n\n## The card\n\nc\n\n";
+  /** A docs folder whose planner.md is HEADS then BODY. @param {string} body */
+  const planner = (body) => {
+    const dir = testTempDir("docs-citations-");
+    writeFileSync(join(dir, "planner.md"), `${HEADS}${body}\n`);
+    return dir;
+  };
+
+  it("passes headings and NOT_HANDBOOK names; names planner.md and an italic non-heading", () => {
+    expect(badCitations(planner("See _What to ask_, _The card_ and the plan's _Status_."))).toEqual([]);
+    const out = badCitations(planner("Write it in the report's _Notes_."));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain("planner.md");
+    expect(out[0]).toContain("Notes");
+  });
+
+  it("ignores a citation in a code span or fence, and a bold name", () => {
+    expect(
+      badCitations(planner("A span `_Notes_` here.\n\n```\n_Notes_\n```\n\nThe **Notes** item.")),
+    ).toEqual([]);
+  });
+
+  it("finds none in the repo's own loops/docs", () => {
+    expect(badCitations(new URL("../docs", import.meta.url).pathname)).toEqual([]);
+  });
+
+  it("the script exits 1 printing the line", () => {
+    const root = testTempDir("docs-citations-root-");
+    copyLoops(root, { roots: ["loops/checks/docs-headings.ts"] });
+    mkdirSync(join(root, "loops/docs"), { recursive: true });
+    writeFileSync(join(root, "loops/docs/planner.md"), `${HEADS}See _Notes_.\n\n## The plan's shape\n\ns\n`);
+    const r = runGroup(process.execPath, [join(root, "loops/checks/docs-headings.ts")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(1);
+    expect(String(r.stdout)).toMatch(/loops\/docs\/planner\.md cites _Notes_/);
   });
 });

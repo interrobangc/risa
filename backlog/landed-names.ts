@@ -11,12 +11,19 @@ export interface LandedName {
 /** At most this many commits per id, newest first. */
 const MOST = 3;
 
+/**
+ * A backlog bookkeeping commit's subject: the backlog tool's own claim, set, note and add
+ * commits (`PREFIX` in `amend.mjs`). They landed no work, so they never count (RISA-3841).
+ */
+const BOOKKEEPING = /^chore\(backlog\)!?:/;
+
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The commits on REPO's `main` whose subjects name each of IDS as a whole token (`RISA-17`
- * never matches `RISA-173`), newest first, at most three each; ids with none are absent. No
- * `main` ref or a git failure gives an empty map: a claim never fails on it.
+ * never matches `RISA-173`), newest first, at most three each; ids with none are absent.
+ * Backlog bookkeeping commits never count. No `main` ref or a git failure gives an empty
+ * map: a claim never fails on it.
  */
 export function landedNames(repo: string, ids: string[]): Map<string, LandedName[]> {
   const found = new Map<string, LandedName[]>();
@@ -32,6 +39,7 @@ export function landedNames(repo: string, ids: string[]): Map<string, LandedName
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
     const hit = { sha: line.slice(0, tab), subject: line.slice(tab + 1) };
+    if (BOOKKEEPING.test(hit.subject)) continue;
     for (const { id, re } of tokens) {
       if (!re.test(hit.subject)) continue;
       const list = found.get(id) ?? [];

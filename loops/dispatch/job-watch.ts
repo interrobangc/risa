@@ -97,6 +97,8 @@ export type Reader = (
     cwd: string;
     since: string | null;
     seen: Record<string, any>;
+    /** When this check's limit runs out (epoch ms): a reader's synchronous lookups stop there (RISA-1872). */
+    deadline: number;
   },
 ) => Promise<string | null> | string | null;
 
@@ -148,8 +150,52 @@ const commitReader: Reader = (cond, { signal, cwd, since }) =>
     since,
   });
 
-/** `ci`: ciMet over ci-runs.mjs's lookups on the real Io (quiet), a short SHA expanded in CWD. */
-const ciReader: Reader = async (cond, { signal, cwd }) => {
+type IoResult = { ok: boolean; out: string; err?: string };
+type CiIo = {
+  gh: (args: string[], timeoutMs?: number) => IoResult;
+  git: (args: string[], input?: string, timeoutMs?: number) => IoResult;
+  [k: string]: any;
+};
+
+/** What an out-of-time lookup returns: not ok, so a lookup reads it as "can't read". */
+const OUT_OF_TIME = { ok: false, out: "", err: "the check's limit ran out" };
+
+/**
+ * IO with its `gh` and `git` bounded by DEADLINE (RISA-1872): both are synchronous
+ * (spawnSync), so the check's timer can't fire while one hangs. Each call gets at most
+ * the time left (or the caller's smaller timeout); once none is left, or SIGNAL has
+ * aborted, it returns not ok without spawning.
+ */
+export function withDeadline<T extends CiIo>(
+  io: T,
+  { deadline, now, signal }: { deadline: number; now: () => number; signal?: AbortSignal },
+): T {
+  const left = () => (signal?.aborted ? 0 : deadline - now());
+  return {
+    ...io,
+    gh: (args: string[], t?: number) => {
+      const l = left();
+      return l <= 0 ? { ...OUT_OF_TIME } : io.gh(args, Math.min(t ?? Infinity, l));
+    },
+    git: (args: string[], input?: string, t?: number) => {
+      const l = left();
+      return l <= 0 ? { ...OUT_OF_TIME } : io.git(args, input, Math.min(t ?? Infinity, l));
+    },
+  };
+}
+
+/** ciMet's lookups: ci-runs.mjs's (RUNS) over IO. */
+export const ciLookups = (io: CiIo, runs: typeof import("../../ci/ci-runs.mjs")) => ({
+  findVerdict: (r: { sha: string }) => runs.findVerdict(r, io as any),
+  findTrunkVerdict: (r: { sha: string }) => runs.findTrunkVerdict(r, io as any),
+  commitRuns: (s: string) => runs.commitRuns(io as any, s),
+});
+
+/**
+ * `ci`: ciMet over ci-runs.mjs's lookups on the real Io (quiet) bounded by the check's
+ * deadline (withDeadline), a short SHA expanded in CWD.
+ */
+const ciReader: Reader = async (cond, { signal, cwd, now, deadline }) => {
   let sha = cond.value;
   if (sha.length < 40) {
     const r = await runner("git", ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd, signal });
@@ -160,12 +206,8 @@ const ciReader: Reader = async (cond, { signal, cwd }) => {
     import("../../ci/ci-io.mjs"),
     import("../../ci/ci-runs.mjs"),
   ]);
-  const io = { ...realIo(), log: () => {} };
-  return ciMet(sha, {
-    findVerdict: (r) => runs.findVerdict(r, io),
-    findTrunkVerdict: (r) => runs.findTrunkVerdict(r, io),
-    commitRuns: (s) => runs.commitRuns(io, s),
-  });
+  const io = withDeadline({ ...realIo(), log: () => {} }, { deadline, now, signal });
+  return ciMet(sha, ciLookups(io, runs));
 };
 
 /** `review`: reviewMet with the review script run in CWD; SEEN is the poll's. */
@@ -206,6 +248,7 @@ async function check(
 ) {
   const ac = new AbortController();
   onAbort?.(() => ac.abort());
+  const deadline = now() + limitMs;
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
@@ -214,7 +257,9 @@ async function check(
     }, limitMs);
   });
   try {
-    const run = (async () => reader(cond, { signal: ac.signal, now, cwd, since, seen }))().catch(() => null);
+    const run = (async () => reader(cond, { signal: ac.signal, now, cwd, since, seen, deadline }))().catch(
+      () => null,
+    );
     return await Promise.race([run, limit]);
   } finally {
     clearTimeout(timer);

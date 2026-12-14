@@ -414,7 +414,8 @@ const localDate = (d = new Date()) =>
  * review's go, "<hash> <skeptic id> <date>", — clears it) to a copy of `row`.
  * `flags+=a,b` adds flags and `flags-=a,b` removes them (a retired one too), keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
- * the row held once the pairs are applied. A hold that stays keeps its reason;
+ * the row held once the pairs are applied, or held before them: on a lift it is
+ * the lift's word, kept by the caller, not the row. A hold that stays keeps its reason;
  * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
  * @param {Row} row @param {string[]} pairs @param {{ today?: string }} [opts] @returns {Row}
  */
@@ -467,7 +468,9 @@ export function setRow(row, pairs, opts = {}) {
         : `${LANDER_STANDING}: ${r.topic} isn't standing`,
     );
   if (!r.flags.includes("hold")) {
-    if (why) throw new BacklogError(`why= is a hold's reason: ${r.topic} isn't held (add flags+=hold)`);
+    // On a lift, why= is the lift's word: the caller's commit carries it, the row doesn't (RISA-1876).
+    if (why && !row.flags.includes("hold"))
+      throw new BacklogError(`why= is a hold's reason: ${r.topic} isn't held (add flags+=hold)`);
     delete r.held;
   } else if (why === "") delete r.held;
   else if (why !== undefined) r.held = { date: opts.today ?? localDate(), why };
@@ -565,6 +568,22 @@ export const CHECKPOINT_MARKER = "waits for the user's pick at its checkpoint";
 /** Whether ROW is a held follow-on: held, its reason carrying CHECKPOINT_MARKER. @param {Row} row */
 export const isFollowOn = (row) =>
   row.flags.includes("hold") && (row.held?.why ?? "").includes(CHECKPOINT_MARKER);
+
+/**
+ * The word a lift carries: `why=`'s text when `pairs` take a held row off hold
+ * (and not to done), else "" (RISA-1876).
+ * @param {Row} before @param {Row} after @param {string[]} pairs @returns {string}
+ */
+export function liftWord(before, after, pairs) {
+  if (!before.flags.includes("hold") || after.flags.includes("hold") || after.flags.includes("done"))
+    return "";
+  const why =
+    pairs
+      .findLast((p) => p.startsWith("why="))
+      ?.slice(4)
+      .trim() ?? "";
+  return why === NONE ? "" : why;
+}
 
 /**
  * Why lifting BEFORE's hold (AFTER, the row once set) is refused, or null (RISA-2333): a held
