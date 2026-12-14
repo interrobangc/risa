@@ -1090,7 +1090,9 @@ describe("a long wait re-estimates itself (RISA-3508)", SLOW, () => {
   };
 
   it("estimates again once the holders pass their usual time, and only once while they're inside it", async () => {
-    const over = await waitBehind("reestimate-over", "1");
+    // 5 s usual: the first estimate is the few seconds left, and once past it the holders count
+    // at least a minute more each (RISA-1824), so the re-estimate comes after seconds, not a minute.
+    const over = await waitBehind("reestimate-over", "5");
     await until(
       () => count(over.waiter.err, "Expected wait") >= 2 && over.waiter.err.includes("Still waiting after"),
     );
