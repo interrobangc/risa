@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import {
@@ -16,9 +16,11 @@ import {
   ratchet,
   ratchetCeiling,
   readReports,
+  readTierMap,
   tierBreaches,
   tierMap,
   tierTotals,
+  vitestIn,
 } from "./test-times.mjs";
 
 const CHECKOUT = "/home/runner/work/sample/sample";
@@ -317,11 +319,21 @@ describe("tiers", () => {
       { file: "/home/sample/repo/src/a.test.mjs", projectName: "core:unit" },
       { file: "/home/sample/repo/web/c.test.mjs", projectName: "web:unit" },
     ]);
-    expect(tierMap(list, "/home/sample/repo")).toEqual({
-      "src/a.test.mjs": "core:unit",
-      "web/c.test.mjs": "web:unit",
-    });
+    const want = { "src/a.test.mjs": "core:unit", "web/c.test.mjs": "web:unit" };
+    expect(tierMap(list, "/home/sample/repo")).toEqual(want);
     expect(() => tierMap(JSON.stringify([{ file: "/x.test.mjs" }]), "/")).toThrow(/projectName/);
+  });
+
+  it("a failed vitest list names its cause: readTierMap carries the runner's why, vitestIn a failing pnpm's exit and stderr (RISA-2399)", () => {
+    const fail = (/** @type {string} */ why) => ({ root: "/", vitest: () => ({ ok: false, out: "", why }) });
+    expect(() => readTierMap(fail("timed out after 300 s"))).toThrow(/failed: timed out after 300 s/);
+    expect(() => readTierMap(fail(undefined))).toThrow(/vitest list --filesOnly --json failed$/);
+    const dir = testTempDir("test-times-pnpm-");
+    writeFileSync(join(dir, "pnpm"), "#!/bin/sh\necho no-config-here >&2\nexit 3\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
+    const r = vitestIn(dir)(["list"]);
+    vi.unstubAllEnvs();
+    expect(r).toMatchObject({ ok: false, why: expect.stringMatching(/exit 3.*no-config-here/s) });
   });
 
   it("ratchets a ceiling down to the total plus the margin, never up, and seeds an empty tier", () => {

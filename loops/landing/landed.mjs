@@ -89,6 +89,9 @@
 //                                      work left with no slice left, blocked,
 //                                      triaged and in-progress ones left out
 //                                      (exit 1), or nothing (exit 0)
+//   node landed.mjs parked            stdin: the items' JSON; prints the
+//                                      not-finished ids by status, `<ids>
+//                                      blocked; <ids> triaged` (RISA-3930)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -462,6 +465,20 @@ export function triagedOf(items) {
 }
 
 /**
+ * The blocked and triaged ids, as rm's close line names them (RISA-3930): `<ids> blocked; <ids>
+ * triaged`, either part left out when empty. @param {{ id: string, status: string }[]} items
+ */
+export function parkedPhrase(items) {
+  return [
+    [blockedOf(items), "blocked"],
+    [triagedOf(items), "triaged"],
+  ]
+    .filter(([ids]) => ids.length)
+    .map(([ids, word]) => `${/** @type {string[]} */ (ids).join(", ")} ${word}`)
+    .join("; ");
+}
+
+/**
  * The item ids truly left of a topic's work (RISA-1308): LEFT (itemsLeft), less INPROGRESS when the
  * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293),
  * and less BLOCKED then too: a topic left with only blocked items is closed, not done (RISA-1268);
@@ -554,9 +571,11 @@ if (isMain(import.meta.url)) {
       console.log(left.join(", "));
       process.exit(1);
     }
+  } else if (cmd === "parked") {
+    console.log(parkedPhrase(JSON.parse(readFileSync(0, "utf8"))));
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left | parked",
     );
     process.exit(2);
   }
