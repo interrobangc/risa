@@ -1,4 +1,4 @@
-// prompts/topic.sh's store topic (inbox.planning): the planner of a new store topic with
+// ./topic.sh's store topic (inbox.planning): the planner of a new store topic with
 // nothing written yet (`plans pull --new`, `plans status` reading "new store topic, no
 // files yet") gets the store planner's section, as a saved one does; a repo topic's
 // planner does not (RISA-3821). A throwaway repo on the sample config, prompt.sh run in
