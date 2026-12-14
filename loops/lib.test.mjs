@@ -59,7 +59,7 @@ describe("sourcing lib.sh", () => {
     expect(source(main).node).toEqual([]);
   });
 
-  it("on a Node too old for TypeScript, reads the config with nvm's Node 24 and leaves the PATH's", () => {
+  it("on a Node too old for TypeScript, reads both configs with nvm's Node 24 and leaves the PATH's", () => {
     // Runs .mjs, as a real Node 20 does, and fails a .ts.
     const old = join(tmp, "old-node");
     const nvm = join(tmp, "nvm");
@@ -74,9 +74,9 @@ describe("sourcing lib.sh", () => {
     symlinkSync(join(bin, "node"), join(nvmBin, "node"));
     const path = { PATH: `${old}:${env.PATH}`, TMPDIR: cache };
     // source() asserts exit 0 and an empty stderr: the old Node's own error is not shown.
-    const read = source(main, "config_get name; node -v", { ...path, NVM_DIR: nvm });
-    expect(read.out).toBe("sample\nv20.14.0\n");
-    expect(read.node.map((c) => c.split(" ")[1])).toEqual(["dump"]);
+    const read = source(main, "config_get name; echo $RISA_CONFIG_FOUND; node -v", { ...path, NVM_DIR: nvm });
+    expect(read.out).toBe(`sample\n${join(main, "risa.json")}\nv20.14.0\n`);
+    expect(read.node.map((c) => c.split(" ")[1])).toEqual(["repo", "dump"]);
   });
 
   it("gives a script the same values as Node's own read", () => {
@@ -125,12 +125,12 @@ describe("sourcing lib.sh", () => {
     expect(at().out).toBe(`${main} ${join(main, "risa.json")}\n`);
   });
 
-  it("finds a worktree's own config from the cache, as machine.mjs does", () => {
+  it("finds a worktree's own config from the cache, as machine.ts does", () => {
     const wt = join(tmp, "wt");
     git(main, "worktree", "add", "-q", "-b", "wt", wt);
     source(main);
     const read = source(wt, 'echo "$main $RISA_CONFIG"');
     expect(read.out).toBe(`${main} ${join(wt, "risa.json")}\n`);
-    expect(read.node.filter((c) => c.includes("machine.mjs"))).toEqual([]);
+    expect(read.node.filter((c) => c.includes("machine.ts"))).toEqual([]);
   });
 });

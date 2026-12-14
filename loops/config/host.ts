@@ -104,7 +104,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:pa
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { nvmNode } from "./host.mjs";
-import type { MachineAccount } from "./machine.mjs";
+import type { MachineAccount } from "./machine.ts";
 
 /** An environment, whole or a test's few variables. */
 type Env = Record<string, string | undefined>;
@@ -637,7 +637,7 @@ export function serviceHost(env = process.env, platform: string = process.platfo
 // ---- Claude Code's files ---------------------------------------------------------
 //
 // Which config folder a claude gets, first found wins: RISA_CLAUDE_CONFIG_DIR, the
-// machine config's entry for the repo (machine.mjs: one folder, or one per role with
+// machine config's entry for the repo (machine.ts: one folder, or one per role with
 // an optional `default`; a pin), the current account's folder (the machine config's
 // `accounts`, account.mjs), risa.json's `claude.configDir`, else Claude Code's own
 // default (~/.claude). Any source whose folder is the default one gives dir null. A source that names folders only for other roles gives this
@@ -717,7 +717,7 @@ export function claudeConfigDir({
 
 const require = createRequire(import.meta.url);
 /** A sibling module, synchronously; null when this copy of the host layer has none beside it. */
-function sibling(name: "./machine.mjs"): typeof import("./machine.mjs") | null;
+function sibling(name: "./machine.ts"): typeof import("./machine.ts") | null;
 function sibling(name: "./account.mjs"): typeof import("./account.mjs") | null;
 function sibling(name: "./config.ts"): typeof import("./config.ts") | null;
 function sibling(name: string): unknown {
@@ -764,7 +764,7 @@ export function claudeChoiceFor({
   env = process.env,
 }: { main?: string | null; role?: string; session?: string | null; env?: Env } = {}): ClaudeChoice | null {
   if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
-  const machineMod = sibling("./machine.mjs");
+  const machineMod = sibling("./machine.ts");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
   const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;

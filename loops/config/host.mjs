@@ -32,11 +32,11 @@ export function nvmNode(want, env = process.env) {
   } catch {
     return null;
   }
-  const newest = names
+  const found = names
     .filter((n) => n === v || n.startsWith(`${v}.`))
     .filter((n) => existsSync(join(versions, n, "bin")))
-    .sort(byVersion)
-    .at(-1);
+    .sort(byVersion);
+  const newest = found[found.length - 1];
   return newest ? join(versions, newest, "bin") : null;
 }
 

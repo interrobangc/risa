@@ -36,7 +36,7 @@ beforeAll(() => {
       "loops/config/config.ts",
       "loops/shared/is-main.mjs",
       "loops/landing/cross.ts",
-      "loops/config/machine.mjs",
+      "loops/config/machine.ts",
       "loops/prompts/flavor-line.ts",
     ],
     extra: ["prompt.sh", "shared/lib.sh"],

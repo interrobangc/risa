@@ -80,7 +80,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   copyLoops(repo, {
     roots: [
       "loops/commands/arms.ts",
-      "loops/config/machine.mjs",
+      "loops/config/machine.ts",
       "loops/config/config.ts",
       "loops/config/host.ts",
     ],

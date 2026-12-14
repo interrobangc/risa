@@ -15,7 +15,7 @@
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
 //
-// Nothing while the repo's work switch is off (machine.mjs workSwitch), and nothing is
+// Nothing while the repo's work switch is off (machine.ts workSwitch), and nothing is
 // ended where no terminal backend can reopen it (host.ts canOpenTabs): open-session.sh
 // would only print its command, so the session is left running and its line says why.
 //
@@ -49,7 +49,7 @@ import {
   releasesDir,
   versionParts,
 } from "../landing/link-check.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 import { processTable, readRecord, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */
@@ -132,7 +132,7 @@ export function cycledEntry(keep, kind, now) {
 }
 
 /**
- * MAIN's work switch (machine.mjs workSwitch), with MAIN's own config; off when that
+ * MAIN's work switch (machine.ts workSwitch), with MAIN's own config; off when that
  * config doesn't load.
  * @param {string} main @param {Record<string, string | undefined>} env
  * @returns {{ on: boolean, why: string }}

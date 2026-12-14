@@ -21,7 +21,7 @@ import {
   shortRank,
 } from "./flavor.ts";
 import { flavorLine, packLine } from "./flavor-line.ts";
-import { machineProblems } from "../config/machine.mjs";
+import { machineProblems } from "../config/machine.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

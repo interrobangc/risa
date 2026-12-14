@@ -33,7 +33,7 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { loadMachineConfig } from "../config/machine.mjs";
+import { loadMachineConfig } from "../config/machine.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

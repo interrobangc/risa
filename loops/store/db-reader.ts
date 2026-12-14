@@ -31,7 +31,7 @@ import {
   hubUrlOf,
   loadMachineConfig,
   machineConfigPath,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import type { Run, RunResult } from "./db-setup.ts";
 

@@ -82,7 +82,7 @@ function install(/** @type {string} */ top) {
       "loops/commands/launch.ts",
       "loops/commands/route.ts",
       "loops/config/host.ts",
-      "loops/config/machine.mjs",
+      "loops/config/machine.ts",
       "loops/config/config.ts",
     ],
     extra: ["shared/lib.sh"],

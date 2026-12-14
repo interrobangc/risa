@@ -1,6 +1,6 @@
 // The agent adapter: the only code that names `codex` or builds a one-shot `claude -p`
 // line. Which CLI and model a role runs on is the machine config's `agents` key
-// (config/machine.mjs); a role it doesn't name runs on Claude as it did before.
+// (config/machine.ts); a role it doesn't name runs on Claude as it did before.
 //
 // CLI: node agent-cli.ts cli <role>   prints the role's CLI (`claude` or `codex`), for
 //                                     the prompt scripts; exit 2 on a bad role or file
@@ -18,7 +18,7 @@ import {
   type AgentCli,
   type AgentRole,
   type Machine,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 
 export { AGENT_ROLES };
 

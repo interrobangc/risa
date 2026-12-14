@@ -43,6 +43,10 @@ fi
 # printing nothing. A start that works costs no other: call it in a $(…), whose shell the
 # `exec` keeps to the one Node.
 ts_node_old=86
+# old_node_line → the line a script stops with on that code.
+old_node_line() {
+  echo "lib.sh: Risa needs Node 24 or newer, found $(node -v 2>/dev/null), and nvm has no Node 24" >&2
+}
 ts_node() {
   local err rc=0 have dir
   { err=$(exec node "$@" 2>&1 >&3 3>&-) || rc=$?; } 3>&1
@@ -142,7 +146,7 @@ if [[ ! -d $PWD ]]; then
   unset _at
 fi
 
-# machine_file → the machine config (machine.mjs, its loader, says what it holds):
+# machine_file → the machine config (machine.ts, its loader, says what it holds):
 # RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
 # see whether it is there, so a machine without one never starts Node for it.
 machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
@@ -222,10 +226,10 @@ installed() {
   [[ ${tool%/*} == "$releases" ]]
 }
 
-# machine_repo CWD → machine.mjs repo --cwd CWD's lines and exit code (0: listed,
+# machine_repo CWD → machine.ts repo --cwd CWD's lines and exit code (0: listed,
 # the main checkout and the config; 1: not listed; 2: a machine config that doesn't
-# load). Whether a main checkout is listed comes from the cache while the machine
-# config is unchanged; the config beside it (machine.mjs configFor) is found here.
+# load; ts_node_old: no Node to read it). Whether a main checkout is listed comes from the cache while the machine
+# config is unchanged; the config beside it (machine.ts configFor) is found here.
 # machine_repo_to CWD → the same, its lines in machine_repo_out (no subshell:
 # find_repo's own call, RISA-3616).
 machine_repo() {
@@ -239,7 +243,7 @@ machine_repo_to() {
   machine_repo_out=""
   git_main_to m "$cwd" || m=""
   key="machine-repo $loops_lib_dir $machine_file $m"
-  if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.mjs"; then
+  if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.ts"; then
     [[ $cache_out == listed ]] || return 1
     git_top_to top "$cwd" || top=$m
     # The checkout's own config, else the main checkout's; both forms in the one
@@ -251,7 +255,7 @@ machine_repo_to() {
   fi
   file_text "$machine_file"
   before=$file_text
-  out=$(node "$loops_lib_dir/config/machine.mjs" repo --cwd "$cwd") || rc=$?
+  out=$(ts_node "$loops_lib_dir/config/machine.ts" repo --cwd "$cwd") || rc=$?
   file_text "$machine_file"
   if [[ $file_text == "$before" ]]; then
     case $rc in
@@ -270,7 +274,7 @@ machine_repo_to() {
 # as with no machine config, unless this file is an installed release or package
 # and the current directory's checkout has a config (the one config.ts's
 # configPath reads). Listed, it finds the config too: the current
-# checkout's risa.json, else the main checkout's (machine.mjs configFor), and
+# checkout's risa.json, else the main checkout's (machine.ts configFor), and
 # exports RISA_CONFIG and its mark RISA_CONFIG_FOUND as that path when RISA_CONFIG
 # is unset or equals the mark (a found one, inherited from the shell that started
 # this); any other RISA_CONFIG is a pin and stays. The one place a command finds
@@ -294,6 +298,14 @@ find_repo() {
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
+      "$ts_node_old")
+        # No Node reads the machine config. session.sh (old_node=ask, config_load below)
+        # goes on to its own stop, its log in the current checkout's .loops when that
+        # checkout has a project config, as a listed one's is; any other script stops here.
+        if [[ ${old_node:-} != ask ]]; then old_node_line; exit 2; fi
+        old_node=stop
+        if git_main_to from "$cwd" && config_in "$from" && [[ -z $config_in_file ]]; then from=""; fi
+        ;;
       *) exit 2 ;;
     esac
   fi
@@ -356,6 +368,7 @@ find_repo() {
   [[ -n $main ]]
 }
 find_repo || true
+[[ ${old_node:-} != stop ]] || return 0
 
 # The helpers lease.sh and lease-run.sh use, above the line it stops at: lease.sh sets
 # lib_base_only and sources this file only to here, so a lease take skips the
@@ -416,21 +429,21 @@ pid_tree() {
 [[ -z ${lib_base_only:-} ]] || return 0
 
 # work_switch WHO → returns when the machine config lets work start in $main (the
-# work switch, machine.mjs); off, it prints one line naming the switch and
+# work switch, machine.ts); off, it prints one line naming the switch and
 # RISA_WORK_SELF and exits 3. Only commands that start work ask it (start, queue,
 # plan, slice); reads never do. No machine config, or RISA_WORK_SELF=1: on.
 work_switch() {
   [[ ${RISA_WORK_SELF:-} != 1 && -n $machine_file && -f $machine_file ]] || return 0
   local rc=0
-  node "$loops_lib_dir/config/machine.mjs" work --main "$main" --who "$1" || rc=$?
+  node "$loops_lib_dir/config/machine.ts" work --main "$main" --who "$1" || rc=$?
   ((rc == 0)) || exit "$rc"
 }
 
 # permission_mode → the permission mode a session starts with (RISA-1391): the
-# machine config's sessions.permissionMode, default auto (machine.mjs
+# machine config's sessions.permissionMode, default auto (machine.ts
 # permissionModeOf, the one open-session.mjs and session.sh read), for a command
 # that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
-permission_mode() { node "$loops_lib_dir/config/machine.mjs" permission-mode; }
+permission_mode() { node "$loops_lib_dir/config/machine.ts" permission-mode; }
 leases=$loops/.slots
 
 # The project config (risa.json; config.ts is its loader, and config_where below
@@ -508,7 +521,7 @@ config_get() {
 config_load || {
   if (($? == ts_node_old)); then
     if [[ ${old_node:-} == ask ]]; then old_node=stop; return 0; fi
-    echo "lib.sh: Risa needs Node 24 or newer, found $(node -v 2>/dev/null), and nvm has no Node 24" >&2
+    old_node_line
   fi
   echo "lib.sh: the project config didn't load" >&2
   exit 1

@@ -79,7 +79,7 @@ import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
-import { loadMachineConfig } from "../config/machine.mjs";
+import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.mjs";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 

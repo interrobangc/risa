@@ -94,7 +94,7 @@ import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "../config/config.ts";
 import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "../config/host.ts";
-import { accountsOf, machineConfigPath } from "../config/machine.mjs";
+import { accountsOf, machineConfigPath } from "../config/machine.ts";
 import { servicesPath } from "../config/service-config.ts";
 
 /** The fleet folder's place under the home folder when RISA_WORKSPACE is unset. */

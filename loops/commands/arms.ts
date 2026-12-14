@@ -39,7 +39,7 @@ import { docBudgetArgs } from "../config/hooks.mjs";
 import { onPath } from "../config/host.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../asks/card-section.mjs";
 import { topicFolder } from "./topic-folder.ts";
-import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.mjs";
+import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.ts";
 import {
   child,
   configText,
@@ -331,7 +331,7 @@ function backlogEnv(h: Here, env: Env): Env | null {
   const machine = env.RISA_MACHINE_CONFIG ?? `${env.HOME ?? ""}/.risa/machine.json`;
   if ((env.RISA_CONFIG || "") !== "" && env.RISA_CONFIG !== (env.RISA_CONFIG_FOUND ?? "")) return out;
   if (!machine || !isFile(resolve(h.main, machine))) return out;
-  const listed = nodeChild("config/machine.mjs", ["repo", "--cwd", h.main], h.main, env, "ignore");
+  const listed = nodeChild("config/machine.ts", ["repo", "--cwd", h.main], h.main, env, "ignore");
   if (listed.status === 1) return out;
   if (listed.status !== 0) return null;
   const where = nodeChild(

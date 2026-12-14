@@ -8,14 +8,14 @@
 # checkout's), when the machine config lists the repo the current directory is in,
 # and RISA_CONFIG is unset or the found mark
 # (RISA_CONFIG_FOUND, lib.sh's find_repo); any other RISA_CONFIG is a pin and stays.
-# ROOT is the tool's folder (machine.mjs is under its loops/). Unlisted, or no
+# ROOT is the tool's folder (machine.ts is under its loops/). Unlisted, or no
 # machine config: RISA_CONFIG is left as it is. Returns 2 on a machine config that
-# doesn't load (machine.mjs prints why), or a main checkout with no config or both
+# doesn't load (machine.ts prints why), or a main checkout with no config or both
 # forms (config.ts where's exit 1 or 2).
 backlog_config() {
   local machine=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json} listed found rc=0
   if [[ -z ${RISA_CONFIG:-} || ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]] && [[ -n $machine && -f $machine ]]; then
-    listed=$(node "$1/loops/config/machine.mjs" repo --cwd "$PWD") || rc=$?
+    listed=$(node "$1/loops/config/machine.ts" repo --cwd "$PWD") || rc=$?
     case $rc in
       0)
         found=$(node "$1/loops/config/config.ts" where "$(sed -n 1p <<< "$listed")") || rc=$?

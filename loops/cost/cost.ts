@@ -93,7 +93,7 @@ import { claudeProjects, projectFolder } from "../config/host.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.mjs";
+import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

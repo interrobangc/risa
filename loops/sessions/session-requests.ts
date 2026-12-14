@@ -37,7 +37,7 @@
 // (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session:
 // recorded, rotating within the grace, opened by hand (a claude process under a
 // backlog Remote Control name), or just opened and not up yet. With the repo's
-// work switch off (machine.mjs, the dispatcher's facts.work) a pending request
+// work switch off (machine.ts, the dispatcher's facts.work) a pending request
 // is refused, saying so, and nothing opens. A pause doesn't hold one: a request
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).

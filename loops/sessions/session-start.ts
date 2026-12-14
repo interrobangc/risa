@@ -12,7 +12,7 @@
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
 // (sessions.mjs claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
 // exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
-// permission-mode (machine.mjs; 2: the config didn't load), claude-version (BIN --version
+// permission-mode (machine.ts; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
 // claude-session (host.ts sessionLines; 2 on a failure) and session-names
 // (session-names.mjs startNamed: the display name, then the persona). Each writes
@@ -119,7 +119,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
       step: "permission-mode",
       run: async () => {
         const { loadMachineConfig, permissionModeOf, MachineConfigError } =
-          await import("../config/machine.mjs");
+          await import("../config/machine.ts");
         try {
           return { code: 0, out: permissionModeOf(loadMachineConfig()) };
         } catch (e) {

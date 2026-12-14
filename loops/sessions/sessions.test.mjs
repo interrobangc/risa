@@ -474,7 +474,7 @@ beforeAll(() => {
       "sessions/session-names.mjs",
       "sessions/captain.mjs",
       "config/host.ts",
-      "config/machine.mjs",
+      "config/machine.ts",
       "config/config.ts",
       "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),

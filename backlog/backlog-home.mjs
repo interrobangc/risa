@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.ts";
 import { hubCall } from "../loops/store/hub.ts";
 import { hubEnv } from "../loops/store/live-backend.ts";
-import { HUB_VAR } from "../loops/config/machine.mjs";
+import { HUB_VAR } from "../loops/config/machine.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.mjs";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
 

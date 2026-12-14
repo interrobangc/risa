@@ -22,7 +22,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, sharedNames } from "./config.ts";
-import { mainOf } from "./machine.mjs";
+import { mainOf } from "./machine.ts";
 import { copyOf, landingConfig, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
 import { release } from "./service-ports.ts";
 import { remove } from "./service.ts";

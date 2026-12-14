@@ -4,7 +4,7 @@ import { join, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { hubUrlOf } from "../config/machine.mjs";
+import { hubUrlOf } from "../config/machine.ts";
 import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { outboxDir, put } from "../asks/outbox.mjs";

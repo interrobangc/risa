@@ -110,7 +110,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.ts";
-import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { readyCli } from "../dispatch/ready.mjs";
 import {
   ANSWERS_SUFFIX,

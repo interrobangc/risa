@@ -39,7 +39,7 @@ const LOOPS_COPY = {
     "loops/sessions/captain.mjs",
     "loops/prompts/flavor-line.ts",
     "loops/sessions/session-names.mjs",
-    "loops/config/machine.mjs",
+    "loops/config/machine.ts",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

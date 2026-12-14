@@ -29,7 +29,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
-import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
+import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/run-log.mjs";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";

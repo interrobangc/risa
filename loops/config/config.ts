@@ -162,7 +162,7 @@ export const SHAPE: [string, string][] = [
   // What the tool's own commands are called here.
   ["tool.prd", "command"],
   ["tool.backlog", "command"],
-  // True only in the tool's own repo: its work switch is off by default (machine.mjs).
+  // True only in the tool's own repo: its work switch is off by default (machine.ts).
   ["tool.self", "flag?"],
   // The card gate on plans (default on): false turns it off in this project.
   ["planning.card", "flag?"],

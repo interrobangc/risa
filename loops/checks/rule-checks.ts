@@ -72,6 +72,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/heartbeat-ask.test.mjs",
   "loops/json-types-fleet.test.mjs",
   "loops/land-install-log.test.mjs",
+  "loops/lib.test.mjs",
   "loops/shared/is-main-guards.test.mjs",
   "loops/land-causes.test.mjs",
   "loops/land-queue-finish.test.mjs",

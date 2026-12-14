@@ -130,7 +130,7 @@ function gitConfigIn(home, identity) {
  * link (landing/link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
- * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
+ * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
  * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:

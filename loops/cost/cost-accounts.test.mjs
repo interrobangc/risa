@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claudeProjectDirs, collect, writeLedger } from "./cost.ts";
 import { projectFolder } from "../config/host.ts";
-import { MachineConfigError } from "../config/machine.mjs";
+import { MachineConfigError } from "../config/machine.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

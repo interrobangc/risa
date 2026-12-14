@@ -17,11 +17,11 @@
 // in a backup folder is lost.
 //
 // linkPlan is pure over two folders' listings (readEntries); applyLinks makes the
-// links; linkProblems is `machine.mjs check`'s. account.mjs routes `setup <name>` here.
+// links; linkProblems is `machine.ts check`'s. account.mjs routes `setup <name>` here.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { accountsOf } from "./machine.mjs";
+import { accountsOf } from "./machine.ts";
 
 /** The entries a backup links to the main folder's. */
 export const SHARED = Object.freeze([
@@ -174,7 +174,7 @@ export const folderPath = (dir, env = process.env) =>
 /**
  * The link plan for the backup account NAME of MACHINE (its folder and the main one's,
  * read now), or a refusal: no accounts, an unknown name, or the main account.
- * @param {import("./machine.mjs").Machine | null} machine @param {string} name
+ * @param {import("./machine.ts").Machine | null} machine @param {string} name
  * @returns {{ plan: LinkRow[], main: string, backup: string } | { error: string }}
  */
 export function backupPlan(machine, name, env = process.env) {
@@ -205,9 +205,9 @@ export const rowLine = (r) =>
         : `unknown  ${r.path}: not an entry setup knows; left alone`;
 
 /**
- * `machine.mjs check`'s: for every account but the first, its missing links and skips
+ * `machine.ts check`'s: for every account but the first, its missing links and skips
  * (problems) and its unknown entries (notes), each one line naming the account.
- * @param {import("./machine.mjs").Machine | null} machine
+ * @param {import("./machine.ts").Machine | null} machine
  * @returns {{ problems: string[], notes: string[] }}
  */
 export function linkProblems(machine, env = process.env) {

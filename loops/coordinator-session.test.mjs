@@ -37,7 +37,7 @@ const SCRIPT_ROOTS = [
   "loops/sessions/captain.mjs",
   "loops/prompts/flavor-line.ts",
   "loops/sessions/session-names.mjs",
-  "loops/config/machine.mjs",
+  "loops/config/machine.ts",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash

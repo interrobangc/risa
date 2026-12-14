@@ -284,7 +284,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       roots: [
         "loops/commands/cli.ts",
         "loops/sessions/sessions.mjs",
-        "loops/config/machine.mjs",
+        "loops/config/machine.ts",
         "loops/config/config.ts",
       ],
       extra: ["shared/lib.sh", "backlog-config.sh"],

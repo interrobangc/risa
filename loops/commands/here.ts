@@ -26,7 +26,7 @@ import {
 } from "../config/config.ts";
 import { nvmNode, onPath } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.ts";
 
 /** An environment: process.env's shape. */
 export type Env = Record<string, string | undefined>;

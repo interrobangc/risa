@@ -30,7 +30,7 @@ import { HubDown, HubOld, redact } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR } from "../config/machine.mjs";
+import { HUB_VAR } from "../config/machine.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { readRecords, recordLive } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";

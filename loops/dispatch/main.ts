@@ -40,7 +40,7 @@
 //   - plan: `commands/new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design-fable` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
-//   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
+//   - a start or plan of a kind the machine config's `headless` lists (machine.ts
 //     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
 //     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
 //     session (headless.mjs). One that exits non-zero opens the tab line as above, its
@@ -296,7 +296,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MACHINE_DIR } from "../config/machine.mjs";
+import { MACHINE_DIR } from "../config/machine.ts";
 import { allowableTopic, readAllowance } from "./drain-core.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";

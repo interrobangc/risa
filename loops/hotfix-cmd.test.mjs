@@ -109,7 +109,7 @@ describe("the front door's hotfix: the name check and --item", () => {
       roots: [
         "loops/commands/cli.ts",
         "loops/sessions/sessions.mjs",
-        "loops/config/machine.mjs",
+        "loops/config/machine.ts",
         "loops/config/config.ts",
       ],
       extra: ["shared/lib.sh", "backlog-config.sh"],

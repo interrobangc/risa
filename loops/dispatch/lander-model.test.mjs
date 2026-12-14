@@ -1,12 +1,12 @@
 // The orchestrator's model (lander-model.ts) and its two keys: the project's `lander.model`
-// (config.ts) and the machine's `sessions.landerModel` (machine.mjs). Configs are temp files.
+// (config.ts) and the machine's `sessions.landerModel` (machine.ts). Configs are temp files.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { orchestratorModel } from "./lander-model.ts";
-import { MachineConfigError, landerModelOf, loadMachineConfig } from "../config/machine.mjs";
+import { MachineConfigError, landerModelOf, loadMachineConfig } from "../config/machine.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };

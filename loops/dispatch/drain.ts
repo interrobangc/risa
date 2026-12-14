@@ -17,7 +17,7 @@ import {
   swapActions,
   swapGraceMs,
 } from "./drain-core.mjs";
-import { accountsOf, loadMachineConfig } from "../config/machine.mjs";
+import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
@@ -33,7 +33,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.mjs";
-import type { MachineAccount } from "../config/machine.mjs";
+import type { MachineAccount } from "../config/machine.ts";
 import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../config/account.mjs";
 import type { AccountDrain } from "../config/account.mjs";

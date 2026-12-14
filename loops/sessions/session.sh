@@ -70,7 +70,7 @@
 # other start clears reopened.
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
-# machine config's sessions.permissionMode (machine.mjs permission-mode, default
+# machine config's sessions.permissionMode (machine.ts permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
 # given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), after the
 # prompt unless the args carry their own, once the real claude's --version passed the
@@ -402,7 +402,7 @@ ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$
 $plain || ask+=(--claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
 if ! $resume && ! $plain; then
   # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
-  # the machine config's sessions.permissionMode (machine.mjs, default auto), so a session
+  # the machine config's sessions.permissionMode (machine.ts, default auto), so a session
   # never takes whatever mode its tab inherits. Risa's skeptic agents (asks/skeptic-agents.ts,
   # RISA-2324), defined at each launch: first the real claude's version against the minimum
   # their definitions need, a claude too old (or one whose version can't be read) stopping

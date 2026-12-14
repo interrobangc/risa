@@ -47,7 +47,7 @@
 //
 // Every command but the inbox's (risa inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
-// the machine config's sessions.permissionMode, default auto (machine.mjs
+// the machine config's sessions.permissionMode, default auto (machine.ts
 // permissionModeOf, RISA-1391), so a reopened session never takes whatever mode its
 // tab inherits. session.sh adds the same to any start that names none.
 //
@@ -116,14 +116,14 @@ import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import { runThrough } from "./rotate-facts.ts";
 import type { SessionRecord } from "./sessions.mjs";
-import type { Machine } from "../config/machine.mjs";
+import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
   landerModelOf,
   loadMachineConfig,
   permissionModeOf,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 import {
   claudeChoiceFor,
   claudeEnv,

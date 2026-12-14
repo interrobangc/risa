@@ -10,7 +10,7 @@ import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs"
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {
   blockedOf,
@@ -521,7 +521,7 @@ export function gather(
       waveGo: readGoes(p.waveGo),
       urgentItems: urgentItemsOf(rows, items),
       now: nowOf(env),
-      // The work switch (machine.mjs): off, nothing starts or is planned here.
+      // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       waited: waitedOf(p.main, env),
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.

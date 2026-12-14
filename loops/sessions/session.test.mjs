@@ -454,6 +454,27 @@ describe("session.sh's start steps (RISA-1963)", () => {
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
     expect(log).toContain(`start: ${line}`);
   });
+
+  it("with no Node 24 to read the machine config either, stops with the same line, in the project's log", () => {
+    const old = join(root, "older-node");
+    const fresh = join(root, "older-tmp"); // no cached machine or project read
+    for (const d of [old, fresh]) mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(old, "node"),
+      `#!/usr/bin/env bash\ncase "$*" in -v) echo v20.14.0 ;; *.ts*) echo ERR_UNKNOWN_FILE_EXTENSION >&2; exit 1 ;; *) exec ${JSON.stringify(process.execPath)} "$@" ;; esac\n`,
+    );
+    chmodSync(join(old, "node"), 0o755);
+    const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "a prompt"], {
+      cwd: project,
+      encoding: "utf8",
+      env: { ...env, PATH: `${old}:${env.PATH}`, NVM_DIR: join(root, "no-nvm"), TMPDIR: fresh },
+    });
+    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
+    expect(r.stderr).toBe(`${line}\n`);
+    expect(r.status).toBe(1);
+    const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+    expect(log).toContain(`start: ${line}`);
+  });
 });
 
 describe("session.sh's empty prompt (RISA-3557)", () => {

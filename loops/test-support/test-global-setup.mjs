@@ -1,5 +1,5 @@
 // The Vitest global setup (vitest.config.mjs's globalSetup): it runs once, before any
-// test file, and stops the whole run with machine.mjs's one line on a git under
+// test file, and stops the whole run with machine.ts's one line on a git under
 // GIT_FLOOR, so no fixture's `git init -b` ever falls back on an older git's ways.
 // It also moves the run's temp files under one `risa-tests.noindex` folder in the OS
 // temp folder: Spotlight skips a folder named `*.noindex`, so the thousands of fixture
@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitFloorLine } from "../config/machine.mjs";
+import { gitFloorLine } from "../config/machine.ts";
 import { localTestPgUrl } from "./test-db.mjs";
 import { dropCallerRepoVars } from "./test-env.mjs";
 

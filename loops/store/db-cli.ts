@@ -51,7 +51,7 @@
 //       public key on the hub (hub-ops.ts keys.replace; replacing one takes the user's word);
 //       one line, exit 0; a hub that refuses or can't serve: its line, exit 1; usage: 2.
 //
-// The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
+// The hub's URL is machine.ts hubUrlOf's: RISA_HUB_URL, else the machine config's
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
 // answer, a refused contract or a failed file. A machine config that doesn't load: 2.
 import { homedir } from "node:os";
@@ -79,7 +79,7 @@ import {
   hubUrlOf,
   loadMachineConfig,
   machineConfigPath,
-} from "../config/machine.mjs";
+} from "../config/machine.ts";
 import { renderState, stateView } from "../fleet/state-view.ts";
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
