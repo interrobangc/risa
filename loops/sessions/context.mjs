@@ -1380,6 +1380,22 @@ function deliverMessages(
 
 // ---- end of messages ----
 
+/** The hook events that wake the state tender, so the session's new turns reach the hub at once (RISA-2935). */
+const WAKE_EVENTS = new Set(["Stop", "UserPromptSubmit", "PostToolUse"]);
+
+/** Wakes this machine's state tender (fleet/tender-wake.ts wakeTender); never throws, says nothing. */
+function wakeStateTender(/** @type {NodeJS.ProcessEnv} */ env) {
+  try {
+    // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
+    if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
+    /** @type {typeof import("../fleet/tender-wake.ts")} */
+    const { wakeTender } = require(fileURLToPath(new URL("../fleet/tender-wake.ts", import.meta.url)));
+    wakeTender(env);
+  } catch {
+    // fallback: no wake (a copy of the scripts without it); the tender scans at its own time
+  }
+}
+
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
   return hookTurn(raw, env, now).output;
@@ -1410,6 +1426,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   } catch {
     // fallback: the heartbeat never hurts the size watch, and the hook says nothing (an unwritable heartbeat folder)
   }
+  if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.mjs is: a copy of the scripts without it has none.
