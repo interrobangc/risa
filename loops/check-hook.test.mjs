@@ -356,6 +356,87 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   });
 });
 
+describe("a loaded slice check runs every test file the slice changed (RISA-3932)", () => {
+  // A sample repo whose affectedTests stub echoes the files it runs and lists $STUB_LIST: the
+  // slice changes src/hub.mjs and adds three tests outside its Check field (src/c.test.mjs),
+  // none of them in ci/test-times.json, as RISA-3932's slice split job.test.mjs. Five passing
+  // runs of ten files in 100 s at a load of 10, and a hard limit of 60 s: at a load of 20 each
+  // file costs 20 s, so the fit is 3 files; at 10, all six picked fit.
+  const NEW = ["src/a1.test.mjs", "src/a2.test.mjs", "src/a3.test.mjs"];
+  const OTHERS = ["src/hub.test.mjs", "src/user.test.mjs"];
+  const PICKED = ["src/c.test.mjs", ...NEW, ...OTHERS].join(",");
+  let fit, base;
+  beforeAll(() => {
+    fit = join(root, "fit");
+    const stub = [
+      "#!/bin/sh",
+      'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
+      'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
+      "shift 3",
+      'echo "affected: $*"',
+      "",
+    ].join("\n");
+    const plan =
+      "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
+    makeRepo(fit, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": plan,
+        "related.sh": stub,
+        "src/hub.mjs": "export const hub = 1;\n",
+        "src/hub.test.mjs": 'import { hub } from "./hub.mjs";\n',
+        "src/user.test.mjs": 'import { hub } from "./hub.mjs";\n',
+        "src/c.test.mjs": "// the Check file\n",
+        "ci/test-times.json": JSON.stringify({ files: { "src/c.test.mjs": 10 } }),
+      },
+    });
+    const git = (...a) => runShort("git", ["-C", fit, ...a], { encoding: "utf8" });
+    const cfg = JSON.parse(readFileSync(join(fit, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "true",
+      testFile: "echo test file:",
+      affectedTests: "sh related.sh vitest related --run",
+    });
+    writeFileSync(join(fit, "risa.json"), JSON.stringify(cfg));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/3");
+    writeFileSync(join(fit, "src/hub.mjs"), "export const hub = 2;\n");
+    for (const f of NEW) writeFileSync(join(fit, f), "// a new test\n");
+    git("add", "-A");
+    git("commit", "-qm", "the slice");
+  });
+  const run = (/** @type {string} */ load) => {
+    const log = join(root, "fit-log");
+    const line =
+      "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:60\n";
+    writeFileSync(log, line.repeat(5));
+    rmSync(join(state, "notes"), { force: true });
+    const r = hook(
+      ["slice", base, "0"],
+      { STUB_LIST: PICKED, RISA_CHECK_LOG: log, RISA_CHECK_LIMIT: "60", RISA_CHECK_BUDGET_LOAD: load },
+      fit,
+      fit,
+    );
+    expect(r.status, r.err).toBe(0);
+    const notes = existsSync(join(state, "notes")) ? readFileSync(join(state, "notes"), "utf8") : "";
+    return { ...r, left: PICKED.split(",").filter((f) => named(notes).includes(f)) };
+  };
+
+  it("runs the Check file and every changed test past the fit of 3, naming the dropped ones", () => {
+    const r = run("20");
+    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW]);
+    expect(r.left).toEqual(OTHERS);
+  });
+
+  it("leaves the selection as now at a low load", () => {
+    const r = run("10");
+    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW, "src/hub.mjs"]);
+    expect(r.left).toEqual([]);
+  });
+});
+
 describe("the check's tooling step reruns a failed test file", () => {
   it("a file that passes alone passes the step and is reported as a flake", () => {
     const r = hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:1" });

@@ -291,15 +291,14 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       expect(readFileSync(counts, "utf8")).toBe("4\n");
     });
 
-    it("runs the Check file whatever the load, the changed test left to CI when it can't fit", () => {
+    it("runs the Check file and the changed test whatever the load, though they can't fit (RISA-3932)", () => {
       const r = run({ ...loaded({ load: "30" }), RISA_CHECK_LIMIT: "10" });
-      expect(r.affected).toEqual(["src/c.test.mjs"]);
+      expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
       expect(r.capped).toBe(true);
     });
 
-    // 80 s: c 20, able 36 and direct 20 fit. able has the one real change and is the slowest;
-    // deep, 4 s, would fit in its place were the cheapest first.
-    it("runs a test with a real change before those changed in an import's path, naming the rest", () => {
+    // 80 s: c 20 and the five changed tests pass it; they all run, whatever the load (RISA-3932).
+    it("runs every changed test, though they pass the limit, naming the rest", () => {
       rmSync(join(root, "capped"), { force: true });
       rmSync(join(state, "notes"), { force: true });
       const list = ["c", "able", "direct", "cheap", "deep", "hub", "z"]
@@ -307,14 +306,12 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         .join();
       const r = on("part/t/13", ["slice", base, "0"], { ...loaded({ load: "20" }), STUB_LIST: list });
       expect(r.status, r.err).toBe(0);
-      expect(r.affected).toEqual(["src/c.test.mjs", "src/able.test.mjs", "src/direct.test.mjs"]);
+      expect(r.affected?.[0]).toBe("src/c.test.mjs");
+      expect(r.affected?.slice(1).sort()).toEqual(
+        ["able", "cheap", "deep", "direct", "hub"].map((n) => `src/${n}.test.mjs`),
+      );
       expect(existsSync(join(root, "capped"))).toBe(true);
-      expect(leaves(readFileSync(join(state, "notes"), "utf8"), list)).toEqual([
-        "src/cheap.test.mjs",
-        "src/deep.test.mjs",
-        "src/hub.test.mjs",
-        "src/z.test.mjs",
-      ]);
+      expect(leaves(readFileSync(join(state, "notes"), "utf8"), list)).toEqual(["src/z.test.mjs"]);
     });
 
     it.each([
