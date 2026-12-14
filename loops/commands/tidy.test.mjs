@@ -383,7 +383,9 @@ describe("review worktrees and branches", () => {
       git("commit", "-q", "--allow-empty", "-m", "prototype");
       git("checkout", "-q", "main");
       const lists = (/** @type {string[]} */ ...checkedOut) =>
-        tidy({ branches: collectBranches({ main: repo, env: {}, checkedOut: new Set(checkedOut) }) });
+        tidy({
+          branches: collectBranches({ main: repo, env: { TRUNK: "main" }, checkedOut: new Set(checkedOut) }),
+        });
       expect(lists("main", "review/demo")).toEqual({ safe: [], ask: [], kept: [] });
       const gone = lists("main");
       expect(gone.safe).toEqual([]);
