@@ -160,8 +160,11 @@ const caseSlots = (size = Math.max(2, Math.min(5, Math.floor(availableParallelis
  * @returns {(context: { onTestFinished: (fn: () => void) => void }) => ReturnType<typeof unsyncedCase>}
  */
 export function useUnsyncedCases() {
+  // Three times the base, as land-gate-fixture.mjs's concurrent landings: a case shares the
+  // cores with its file's other cases, and two such files at a load of 36 timed out three
+  // cases at twice the base (RISA-3862).
   vi.setConfig({
-    testTimeout: scaledWait(2 * BASE.testTimeout),
+    testTimeout: scaledWait(3 * BASE.testTimeout),
     hookTimeout: scaledWait(BASE.hookTimeout),
   });
   let prepared;
