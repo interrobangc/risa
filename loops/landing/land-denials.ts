@@ -12,6 +12,28 @@ import { join } from "node:path";
 
 import { branchKinds } from "../config/config.ts";
 
+/** A denied land call: its tool-use id, the time of its denial, the branch it named and the command. */
+export type LandDenial = { id: string; time: string; branch: string; command: string };
+
+/** A tool result's block in a transcript line: the fields the denial check reads. */
+type TranscriptBlock = {
+  type?: string;
+  id: string;
+  name?: string;
+  input?: { command?: unknown };
+  tool_use_id: string;
+  content?: unknown;
+  is_error?: boolean;
+};
+
+/** A transcript's JSON line: the fields the denial check reads. */
+type TranscriptRecord = {
+  timestamp?: string;
+  toolDenialKind?: unknown;
+  permissionDecision?: { decision?: string };
+  message?: { content?: unknown };
+};
+
 // The result's wording, as Claude Code words a denial.
 const DENIAL_TEXT =
   /^(?:Error: )?(?:Permission (?:for this (?:action|command)|to use \S+) (?:was|has been) denied|The user doesn't want to proceed with this tool use|Claude requested permissions to )/;
@@ -29,11 +51,9 @@ const OPENER = /^(?:(?:then|do|else|elif|if|while|until|time|!|\{)\s+)+/;
  * ( ) and newlines. Quoted text, a heredoc's body and a comment start none
  * (RISA-1605); a backslash escapes the next character.
  */
-function commands(/** @type {string} */ text) {
-  /** @type {string[]} */
-  const out = [];
-  /** @type {{ word: string, tabs: boolean }[]} */
-  const heredocs = [];
+function commands(text: string): string[] {
+  const out: string[] = [];
+  const heredocs: { word: string; tabs: boolean }[] = [];
   let cur = "";
   const flush = () => {
     const c = cur.trim().replace(OPENER, "");
@@ -42,7 +62,7 @@ function commands(/** @type {string} */ text) {
   };
   let i = 0;
   while (i < text.length) {
-    const ch = text[i];
+    const ch = text[i] as string;
     if (ch === "\\") {
       cur += text.slice(i, i + 2);
       i += 2;
@@ -56,7 +76,7 @@ function commands(/** @type {string} */ text) {
       while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
       cur += text.slice(i, j + 1);
       i = j + 1;
-    } else if (ch === "#" && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+    } else if (ch === "#" && (i === 0 || /[\s;&|()]/.test(text[i - 1] ?? ""))) {
       const nl = text.indexOf("\n", i);
       i = nl < 0 ? text.length : nl;
     } else if (ch === "<" && text.startsWith("<<", i) && text[i + 2] !== "<") {
@@ -67,7 +87,7 @@ function commands(/** @type {string} */ text) {
         i++;
         continue;
       }
-      heredocs.push({ word: m[2] ?? m[3] ?? m[4], tabs: m[1] === "-" });
+      heredocs.push({ word: m[2] ?? m[3] ?? m[4] ?? "", tabs: m[1] === "-" });
       cur += m[0];
       i += m[0].length;
     } else if (ch === "\n") {
@@ -103,10 +123,8 @@ const READ_ONLY = new Set(["--queue"]);
 
 /**
  * The branch of the first land call in COMMAND that could land something, else "".
- * @param {string} command
- * @param {(topic: string) => string} prdBranch
  */
-function landCall(command, prdBranch) {
+function landCall(command: string, prdBranch: (topic: string) => string): string {
   for (const c of commands(command)) {
     const m = LAND_CALL.exec(c);
     if (!m || words(m[1]).some((w) => READ_ONLY.has(w))) continue;
@@ -120,20 +138,19 @@ function landCall(command, prdBranch) {
 const VALUED = new Set(["-m", "--tier", "--why", "--fixes", "--skeptic"]);
 
 /** The words of a command's tail, quotes honoured (no escapes beyond that). */
-function words(/** @type {string} */ text) {
-  /** @type {string[]} */
-  const out = [];
+function words(text: string): string[] {
+  const out: string[] = [];
   const re = /'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+)/g;
-  let m;
-  while ((m = re.exec(text))) out.push(m[1] ?? m[2] ?? m[3]);
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out.push(m[1] ?? m[2] ?? m[3] ?? "");
   return out;
 }
 
 /** The branch a land command names (a bare topic is its prd/ branch), else "". */
-function landBranch(/** @type {string} */ tail, /** @type {(topic: string) => string} */ prdBranch) {
+function landBranch(tail: string, prdBranch: (topic: string) => string): string {
   const ws = words(tail);
   for (let i = 0; i < ws.length; i++) {
-    const w = ws[i];
+    const w = ws[i] as string;
     if (VALUED.has(w)) {
       i++;
       // --skeptic s1 s2: land takes every verdict id after the first too (RISA-2562).
@@ -147,14 +164,16 @@ function landBranch(/** @type {string} */ tail, /** @type {(topic: string) => st
 }
 
 /** Whether a tool result line (its JSON record and block) is a permission denial. */
-function isDenial(/** @type {any} */ record, /** @type {any} */ block) {
+function isDenial(record: TranscriptRecord, block: TranscriptBlock): boolean {
   if (record.toolDenialKind) return true;
   if (record.permissionDecision?.decision === "reject") return true;
   const content =
     typeof block.content === "string"
       ? block.content
       : Array.isArray(block.content)
-        ? block.content.map((/** @type {any} */ c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
+        ? block.content
+            .map((c: { text?: unknown } | null) => (typeof c?.text === "string" ? c.text : ""))
+            .join("\n")
         : "";
   return block.is_error === true && DENIAL_TEXT.test(content);
 }
@@ -163,19 +182,20 @@ function isDenial(/** @type {any} */ record, /** @type {any} */ block) {
  * The denied land calls in one transcript (JSON lines), in order: each with the
  * tool-use id, the time of its denial (the result's, else the call's) and the
  * branch it named.
- * @param {string} transcriptText
- * @param {{ prdBranch?: (topic: string) => string }} [options]
- * @returns {{ id: string, time: string, branch: string, command: string }[]}
  */
-export function landDenials(transcriptText, { prdBranch = (t) => branchKinds().branch("prd", t) } = {}) {
-  /** @type {Map<string, { id: string, time: string, branch: string, command: string }>} */
-  const calls = new Map();
-  const out = [];
-  const seen = new Set();
+export function landDenials(
+  transcriptText: string,
+  {
+    prdBranch = (t: string) => branchKinds().branch("prd", t),
+  }: { prdBranch?: (topic: string) => string } = {},
+): LandDenial[] {
+  const calls = new Map<string, LandDenial>();
+  const out: LandDenial[] = [];
+  const seen = new Set<string>();
   for (const line of (transcriptText ?? "").split("\n")) {
     // Only lines that could hold a land call or its result are parsed.
     if (!line.includes('"tool_use') || (!calls.size && !line.includes(" land"))) continue;
-    let record;
+    let record: TranscriptRecord;
     try {
       record = JSON.parse(line);
     } catch {
@@ -196,9 +216,7 @@ export function landDenials(transcriptText, { prdBranch = (t) => branchKinds().b
       ) {
         seen.add(block.tool_use_id);
         if (!isDenial(record, block)) continue;
-        const call = /** @type {{ id: string, time: string, branch: string, command: string }} */ (
-          calls.get(block.tool_use_id)
-        );
+        const call = calls.get(block.tool_use_id) as LandDenial;
         out.push({ ...call, time: record.timestamp || call.time });
       }
     }
@@ -207,15 +225,14 @@ export function landDenials(transcriptText, { prdBranch = (t) => branchKinds().b
 }
 
 /** A folder's transcripts, its sessions' subagents' too. */
-function transcripts(/** @type {string} */ dir) {
-  /** @type {string[]} */
-  const out = [];
-  let ents;
+function transcripts(dir: string): string[] {
+  const out: string[] = [];
+  let ents: { name: string; isDirectory(): boolean; isFile(): boolean }[];
   try {
     ents = readdirSync(dir, { withFileTypes: true });
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`land-denials: listing ${dir} failed: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`land-denials: listing ${dir} failed: ${(e as Error).message}`);
     return out;
   }
   for (const e of ents) {
@@ -232,23 +249,24 @@ function transcripts(/** @type {string} */ dir) {
  * date), a transcript last written before it is skipped, and so is an earlier denial.
  * A call a continuation copy repeats in another file counts once, by its tool-use
  * id, as cost/cost.ts counts a message (RISA-1604).
- * @param {string} projects
- * @param {string[]} folders
- * @param {{ since?: string, prdBranch?: (topic: string) => string }} [options]
  */
-export function readDenials(projects, folders, { since, prdBranch } = {}) {
+export function readDenials(
+  projects: string,
+  folders: string[],
+  { since, prdBranch }: { since?: string; prdBranch?: (topic: string) => string } = {},
+): LandDenial[] {
   const cutoff = since ? Date.parse(since) : -Infinity;
-  const out = [];
-  const seen = new Set();
+  const out: LandDenial[] = [];
+  const seen = new Set<string>();
   for (const folder of folders)
     for (const file of transcripts(join(projects, folder))) {
-      let text;
+      let text: string;
       try {
         if (statSync(file).mtimeMs < cutoff) continue;
         text = readFileSync(file, "utf8");
       } catch (e) {
-        if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-          console.error(`land-denials: reading ${file} failed: ${/** @type {Error} */ (e).message}`);
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          console.error(`land-denials: reading ${file} failed: ${(e as Error).message}`);
         continue;
       }
       if (!text.includes(" land")) continue;
@@ -264,18 +282,20 @@ export function readDenials(projects, folders, { since, prdBranch } = {}) {
 /**
  * The project's transcript folders under PROJECTS: the main checkout's and each of
  * its worktrees' under .loops/ (as projectFolder names them).
- * @param {string} projects
- * @param {string} main the main checkout
- * @param {(dir: string) => string} projectFolder
+ * MAIN is the main checkout.
  */
-export function projectFolders(projects, main, projectFolder) {
+export function projectFolders(
+  projects: string,
+  main: string,
+  projectFolder: (dir: string) => string,
+): string[] {
   const own = projectFolder(main);
   const loops = `${projectFolder(join(main, ".loops"))}-`;
   try {
-    return readdirSync(projects).filter((n) => n === own || n.startsWith(loops));
+    return readdirSync(projects).filter((n: string) => n === own || n.startsWith(loops));
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`land-denials: listing ${projects} failed: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`land-denials: listing ${projects} failed: ${(e as Error).message}`);
     return [];
   }
 }

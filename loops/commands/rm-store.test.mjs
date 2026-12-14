@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../../backlog/format.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { landedTopics } from "../landing/landed.mjs";
+import { landedTopics } from "../landing/landed.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import {
   env,

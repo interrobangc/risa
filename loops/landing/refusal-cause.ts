@@ -5,8 +5,7 @@
 // during the tooling tests above the tooling tests; Codex's verdict above a skeptic's
 // go). No match is other.
 
-/** @type {[string, RegExp[]][]} */
-const PHRASES = [
+const PHRASES: [string, RegExp[]][] = [
   ["tip-moved", [/'s tip moved (during|after) /]],
   ["stale-head", [/PR #\d+'s head is /, /couldn't push it/]],
   ["codex", [/Codex's verdict on PR #\d+ isn't clean/]],
@@ -43,7 +42,7 @@ const PHRASES = [
 ];
 
 /** The cause a refusal's why names, by land.sh's phrases; else other. */
-export function causeOfWhy(why) {
+export function causeOfWhy(why: unknown): string {
   if (typeof why !== "string" || !why) return "other";
   for (const [cause, res] of PHRASES) if (res.some((re) => re.test(why))) return cause;
   return "other";

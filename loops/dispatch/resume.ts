@@ -13,7 +13,7 @@ import {
   gatherFinish,
   landedWithCode,
 } from "../landing/finish.ts";
-import { doneFlags, landedTopics } from "../landing/landed.mjs";
+import { doneFlags, landedTopics } from "../landing/landed.ts";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.mjs";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";

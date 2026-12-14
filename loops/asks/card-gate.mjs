@@ -10,7 +10,7 @@
 //   - hotTopics(rows, own, landed), runningTopics(repo, own): the running topics' hot files, from those
 //     rows: check-plan's rule on a draft naming one, and the code review's slice rules
 //     (asks/skeptic.ts). A topic whose last wave has landed holds no files: its row reads
-//     `running` until `risa rm` drops its worktree (landing/landed.mjs landedTopics, RISA-2502).
+//     `running` until `risa rm` drops its worktree (landing/landed.ts landedTopics, RISA-2502).
 //     Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/
 //     module in its graph (RISA-2870).
 //   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
@@ -42,7 +42,7 @@ import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { landedTopics } from "../landing/landed.mjs";
+import { landedTopics } from "../landing/landed.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 

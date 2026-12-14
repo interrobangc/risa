@@ -1,7 +1,7 @@
 // What rotation and `rm` decide from a plan and the registry. Pure;
 // rotate-into.sh and commands/rm.sh hand it the facts.
 //
-//   - slicesLeft and doneFlags: landing/landed.mjs's, re-exported.
+//   - slicesLeft and doneFlags: landing/landed.ts's, re-exported.
 //   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
 //     hot files: a standing topic (a fixes topic's wave sets them) that has some.
 //   - contextHold({ planText, slices, record, hard }): the slices a mid-wave
@@ -94,7 +94,7 @@ import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.ts";
 import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";
-import { sliceStates } from "../landing/landed.mjs";
+import { sliceStates } from "../landing/landed.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
 import { goText, spendGo } from "../dispatch/wave-min.mjs";
@@ -102,8 +102,8 @@ import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
 import type { WaveGo } from "../dispatch/wave-min.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 
-// The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.mjs (B-431).
-export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.mjs";
+// The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.ts (B-431).
+export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.ts";
 
 // The brief's check lives in rotate-facts.ts, rotate-into.sh's one node start (RISA-3719).
 export { BRIEF_MAX_BYTES, briefProblem };

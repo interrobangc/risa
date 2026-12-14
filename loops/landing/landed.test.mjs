@@ -1,4 +1,4 @@
-// A prd/ branch's last landing and what it carries past it (landed.mjs), in a
+// A prd/ branch's last landing and what it carries past it (landed.ts), in a
 // throwaway repo: the landing found through a later dev sync, each tail kind,
 // the dispatcher's landed topics (B-431), and the items left.
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ import {
   tailOf,
   triagedOf,
   workItemsLeft,
-} from "./landed.mjs";
+} from "./landed.ts";
 
 let root, repo;
 const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -221,7 +221,7 @@ describe("workItemsLeft", () => {
   });
 
   const cli = (items) =>
-    runGroup(process.execPath, [join(import.meta.dirname, "landed.mjs"), "work-left"], {
+    runGroup(process.execPath, [join(import.meta.dirname, "landed.ts"), "work-left"], {
       input: JSON.stringify(items),
       encoding: "utf8",
       limit: 30,
