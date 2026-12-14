@@ -170,7 +170,8 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet ranks [--for <project>] [--json]
                                 the ranks, closed ones (topic no longer open) marked
   fleet prefer "<the user's words>" [--scope <project>]
-                                record the user's words about priority in the ledger, verbatim
+                                record the user's words about priority in the ledger, verbatim:
+                                a sentence, never one bare word (refused as a mistyped command)
   fleet prefer drop <id>        drop a ledger entry (kept, marked dropped)
   fleet prefs [--json]          the ledger's live entries
   fleet budget [--json]         the account budgets, each with its projects' shares (their lanes ranks)
@@ -875,6 +876,13 @@ function prefer({ main, args, env }) {
   const { opts, rest } = options("fleet prefer", args, { "--scope": "value" });
   if (rest.length !== 1)
     throw new UsageError('fleet prefer needs the user\'s words in one argument: "<words>"');
+  // A preference is a sentence: one bare word (list, show, a drop typo) is a mistyped
+  // command, refused before any store access (RISA-2314).
+  const word = rest[0].trim();
+  if (word && !/\s/.test(word))
+    throw new UsageError(
+      `fleet prefer takes the user's words as a sentence, not one word ("${word}"); read the ledger with fleet prefs, drop an entry with fleet prefer drop <id>`,
+    );
   const scope = opts["--scope"] && opts["--scope"] !== "all" ? opts["--scope"] : "all";
   const { store, by } = recordsStore(main, env);
   if (scope !== "all") {
