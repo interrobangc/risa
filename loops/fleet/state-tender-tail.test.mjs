@@ -65,3 +65,35 @@ it("reads an unchanged transcript once, and a grown one again", () => {
   expect(turns()).toBe("read 2");
   expect(reads).toBe(2);
 });
+
+it("drops a project's cached turns once its scan fails or its repo goes (RISA-3858)", () => {
+  const home = testTempDir("state-tender-tail-");
+  const repos = ["sample", "galley"].map((name) => {
+    const path = join(home, name);
+    mkdirSync(path);
+    const transcript = join(home, `${name}.jsonl`);
+    writeFileSync(transcript, line(`hello from ${name}`));
+    return { name, path, transcript };
+  });
+  const cache = new Map();
+  const tails = (configured, failing = "") =>
+    tenderFacts({
+      env: { HOME: home },
+      machine: { path: join(home, "machine.json"), repos: configured.map(({ path }) => ({ path })) },
+      cache,
+      sessions: () => [],
+      accounts: () => [],
+      activity: ({ project }) => {
+        if (project === failing) throw new Error("the fictional scan broke");
+        return [{ name: "backlog", transcript: repos.find((r) => r.name === project).transcript }];
+      },
+      log: () => {},
+    }).filter((f) => f.kind === "tail");
+  const cached = () => [...cache.keys()].filter((k) => k.startsWith("tail")).length;
+  expect(tails(repos)).toHaveLength(2);
+  expect(cached()).toBe(2);
+  expect(tails(repos, "galley").map((f) => f.key)).toEqual(["sample/backlog"]);
+  expect(cached()).toBe(1);
+  expect(tails([])).toEqual([]);
+  expect(cached()).toBe(0);
+});
