@@ -109,11 +109,18 @@ export function nearestOrder(
 const SPECIFIER =
   /(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bvi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock)\s*(?:<[^()]*>)?\(\s*)(["'`])[^"'`\n]+\2/g;
 
-/** Whether a file's changed lines differ only in the paths their imports and mocks name. */
+/**
+ * Whether a file's changed lines differ only in the paths their imports and mocks name. Each must
+ * name one: the sort would pair a moved statement with itself (RISA-3892).
+ */
 export function onlySpecifiers({ removed, added }: { removed: string[]; added: string[] }): boolean {
-  const masked = (lines: string[]) => lines.map((l) => l.replace(SPECIFIER, "$1")).sort();
-  const is = masked(added);
-  return removed.length === added.length && masked(removed).every((l, i) => l === is[i]);
+  const mask = (line: string) => line.replace(SPECIFIER, "$1");
+  if (removed.length !== added.length || [...removed, ...added].some((l) => mask(l) === l)) return false;
+  const is = added.map(mask).sort();
+  return removed
+    .map(mask)
+    .sort()
+    .every((l, i) => l === is[i]);
 }
 
 /**
