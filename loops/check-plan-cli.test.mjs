@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -131,7 +132,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       const timer = setTimeout(() => {
         child.kill();
         reject(new Error(`check-plan.mjs ${args.join(" ")} waited on stdin`));
-      }, 10_000);
+      }, scaledWait(10_000));
       child.on("close", (code) => {
         clearTimeout(timer);
         child.stdin.destroy();

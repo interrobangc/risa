@@ -50,7 +50,7 @@ beforeAll(() => {
       if (kind) copiesOut[`${kind} ${where}`] = part;
     }
   }
-}, 60_000);
+});
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
