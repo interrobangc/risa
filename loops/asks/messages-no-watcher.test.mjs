@@ -16,7 +16,8 @@ import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } fro
 import { listMessages, mailboxDir } from "./messages.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-/** Project sample on machine alpha, its home, its store's marker listing messages. */
+/** Project sample on machine alpha, its home, its store's marker listing messages; a peer
+ * project (fleetpeer) with its main here too. */
 function project() {
   const dir = testTempDir("messages-no-watcher-");
   const remote = join(dir, "store.git");
@@ -28,8 +29,14 @@ function project() {
     join(main, "risa.json"),
     JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample.md" } }),
   );
+  const peerMain = join(dir, "fleetpeer");
+  mkdirSync(join(peerMain, ".loops"), { recursive: true });
+  writeFileSync(
+    join(peerMain, "risa.json"),
+    JSON.stringify({ ...fixture, name: "fleetpeer", inbox: { repo: remote, file: "fleetpeer.md" } }),
+  );
   const machineFile = join(dir, "machine.json");
-  writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }] }));
+  writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }, { path: peerMain }] }));
   /** @type {Record<string, string | undefined>} */
   const env = {
     ...process.env,
@@ -51,14 +58,15 @@ function project() {
   };
   const store = storeFor(remote, { env });
   const quiet = () => {};
-  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: { machine: "alpha" } })}\n`, "homes", {
-    log: quiet,
-  });
+  /** Rewrites the homes file. @param {Record<string, { machine: string }>} homes */
+  const setHomes = (homes) =>
+    store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", { log: quiet });
+  setHomes({ sample: { machine: "alpha" } });
   // --sent reads the marker until every send goes through the hub.
   store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
   /** A live watcher: the lock names this (live) test process. */
   const watcherUp = () => writeFileSync(watchLockOf(main), `${process.pid}\n`);
-  return { dir, main, env, watcherUp, stateDir: join(dir, "state") };
+  return { dir, main, peerMain, env, watcherUp, setHomes, stateDir: join(dir, "state") };
 }
 
 const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
@@ -187,6 +195,45 @@ describe("message --sent for a project with no pickup watcher", () => {
     expect(notes()).toEqual([
       ["h1", null],
       ["h2", null],
+    ]);
+  });
+
+  it("notes a queued row only for a project whose home is this machine, or has none (RISA-2595)", () => {
+    const p = project();
+    const queued = (/** @type {string} */ id, /** @type {string} */ to) => ({
+      record: { ...row(id, id), to, from: { project: "sample", machine: "alpha", session: null } },
+      seq: 1,
+      state: "queued",
+      dropReason: null,
+    });
+    const hub = (/** @type {string} */ op) => {
+      if (op === "messages.sent") return { rows: [queued("s1", "sample"), queued("p1", "fleetpeer")] };
+      throw new Error(`fake hub: no ${op}`);
+    };
+    const notes = () =>
+      sentList({
+        main: p.main,
+        env: p.env,
+        hub,
+        log: () => {},
+        outbox: join(p.dir, "outbox"),
+        stateDir: p.stateDir,
+      }).rows.map((r) => [r.id, r.note]);
+
+    p.setHomes({ sample: { machine: "beta" }, fleetpeer: { machine: "beta" } });
+    expect(notes()).toEqual([
+      ["s1", null],
+      ["p1", null],
+    ]);
+    p.setHomes({ sample: { machine: "alpha" }, fleetpeer: { machine: "alpha" } });
+    expect(notes()).toEqual([
+      ["s1", expect.any(String)],
+      ["p1", expect.any(String)],
+    ]);
+    p.setHomes({});
+    expect(notes()).toEqual([
+      ["s1", expect.any(String)],
+      ["p1", expect.any(String)],
     ]);
   });
 });
