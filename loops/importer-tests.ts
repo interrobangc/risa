@@ -10,6 +10,11 @@
 // own importers pass the cap (test-temp.mjs, which hundreds import) loses them: the
 // rest keep theirs. Dropping them all once their sum passed it left a 35-importer
 // loops/store/hub-ops.mjs change, beside two smaller ones, with none of its tests.
+// A file's own importers there are its direct ones, the folder rule's aside (RISA-3838):
+// past the cap with them, a file keeps its direct importers when they alone stay within it,
+// and drops only the tests reaching it by its folder's module. A change to
+// loops/dispatch/dispatch-pick.mjs (25 direct importers, 25 more of loops/dispatch.mjs: 50)
+// dropped all 50, its slice check running none of them.
 //
 // A move (RISA-2572): a slice check of a move runs the moved file's own tests and its
 // importers', not every test reaching the files that only point at its new path. A move
@@ -173,11 +178,12 @@ function callArgs(text: string, start: number) {
  * file (namesPrompt), sorted; the changed tests themselves left out.
  * @param changed files changed against the base
  * @param tests every test file and its text
+ * @param folders whether the folder rule counts (false: a file's direct importers only)
  */
-export function importerTests(changed: string[], tests: Entry[]): string[] {
+export function importerTests(changed: string[], tests: Entry[], folders = true): string[] {
   const own = new Set(changed);
   const modules = new Set(changed.filter((f) => !TEST_FILE.test(f)));
-  for (const f of [...modules]) {
+  for (const f of folders ? [...modules] : []) {
     const folder = posix.dirname(f);
     if (posix.dirname(folder) === ".") continue;
     modules.add(`${folder}.mjs`).add(`${folder}.ts`);
@@ -194,7 +200,8 @@ export function importerTests(changed: string[], tests: Entry[]): string[] {
 /**
  * importerTests past the slice check's cap (RISA-2416): each changed file's importers,
  * those of a file that alone has more than CAP dropped, so one widely imported module
- * (test-temp.mjs) sheds its hundreds and a module beside it keeps its own tests.
+ * (test-temp.mjs) sheds its hundreds and a module beside it keeps its own tests; a file
+ * past CAP only with its folder's module's importers drops those alone (RISA-3838).
  * @param changed files changed against the base
  * @param tests every test file and its text
  * A file whose importers stay within CAP but pass BOUND keeps its own and the cheapest by
@@ -220,12 +227,17 @@ export function cappedImporters(
   const past = new Set<string>();
   const whole = new Set<string>();
   for (const f of changed) {
-    const hits = importerTests([f], tests).filter((t) => !own.has(t));
-    if (hits.length > cap) for (const h of hits) gone.add(h);
+    const all = importerTests([f], tests).filter((t) => !own.has(t));
+    const direct = importerTests([f], tests, false).filter((t) => !own.has(t));
+    const hits = all.length > cap ? direct : all;
+    for (const h of hits === direct ? all : []) if (!direct.includes(h)) gone.add(h);
+    if (direct.length > cap) for (const h of all) gone.add(h);
     else {
       const b = boundTests([f], hits, bound, seconds);
       for (const h of b.kept) kept.add(h);
-      const through = reachTests(f, tests, modules).filter((t) => !own.has(t) && !hits.includes(t));
+      const through = reachTests(f, tests, modules).filter(
+        (t) => !own.has(t) && !hits.includes(t) && !gone.has(t),
+      );
       const t = b.skipped.length
         ? { kept: [], skipped: through }
         : boundTests([f], through, bound - hits.length, seconds);
