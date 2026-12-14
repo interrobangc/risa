@@ -785,38 +785,54 @@ over_cap() {
 # fit_load FILE…: whether the test files over_cap `picked` would pass the check's hard limit, or
 # the time gate's cutoff for the mode when lower (RISA-3835: a change to a shared test-support
 # module ran 40 tests in 6m46s against the 6-minute cutoff), at
-# the log's seconds a test file times the load scale (check-budget.ts --fit; RISA-3535: 78 of
+# each one's own seconds in ci/test-times.json, scaled to this machine by the log's seconds a
+# test file, times the load scale (check-budget.ts --fit; RISA-3839: 37 files at 11 s a file,
+# fitted by the median 7.3 s, overran the cutoff; RISA-3535: 78 of
 # them, most a changed module's direct importers, which the cap keeps, were stopped at the limit
 # at a load of 64). Then the unit step runs, into `narrowed`, only as many as fit: FILE… (the
 # Check files) and the changed tests, all of them whatever the load, then those nearest the
-# change (checks/fill-tests.ts --nearest), the guard tests and those naming changed scripts
-# ranked as direct importers: that check's guards alone were 39, and kept whole they left the
-# changed modules' own tests no place. `unfit` names the rest, left to the wave's CI run.
+# change while their seconds fit (checks/fill-tests.ts --nearest --ranked), the guard tests and
+# those naming changed scripts ranked as direct importers: that check's guards alone were 39,
+# and kept whole they left the changed modules' own tests no place. `unfit` names the rest, left
+# to the wave's CI run.
 # False, changing nothing, when they fit, or with too few samples, an unread load or a helper
 # that failed.
 fit_load() {
-  local f load steps=static,unit out rest must=() near=()
+  local f load steps=static,unit out rest ranked must=() near=()
   # shellcheck disable=SC2046 # changed_tests: test paths, one a word
   while IFS= read -r f; do [[ -z $f ]] || must+=("$f"); done <<< "$(dedup "$@" $(changed_tests))"
   rest=$(printf '%s\n' ${picked[@]+"${picked[@]}"} | without ${must[@]+"${must[@]}"})
   [[ -n $rest ]] || return 1
   load=${RISA_CHECK_BUDGET_LOAD:-$(load_avg | tr -d ',' | awk '$2 ~ /^[0-9.]+$/ { print $2; exit }')}
   [[ $tooling == 0 ]] || steps+=,tooling
-  out=$(node "$here/check-budget.ts" --fit 1 --mode "$mode" --branch "$(git branch --show-current 2>/dev/null)" \
-    --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --load "$load" --steps "$steps") || return 1
-  read -r fit fit_rate fit_scale fit_limit fit_by <<< "$out"
-  [[ ${fit:-} =~ ^[0-9]+$ ]] && ((${#picked[@]} > fit)) || return 1
+  # Whether they all fit doesn't hang on their order: rank them only when some don't.
+  fit_count "$rest" || return 1
+  ((${#picked[@]} > fit)) || return 1
   if ((fit > ${#must[@]})); then
-    out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest \
-      --room "$((fit - ${#must[@]}))" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
+    ranked=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest --ranked \
+      --room "${#picked[@]}" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
       echo "The slice check couldn't pick the tests nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
       return 1
     }
-    read -r -a near <<< "$out"
+    fit_count "$ranked" || return 1
+    read -r -a near <<< "$ranked"
+    # Must's seconds don't hang on the order either: fit is at least its count again.
+    near=(${near[@]+"${near[@]:0:$((fit - ${#must[@]}))}"})
   fi
   while IFS= read -r f; do [[ -z $f ]] || unfit+=("$f"); done <<< "$(without ${near[@]+"${near[@]}"} <<< "$rest")"
   ((${#unfit[@]})) || return 1
   narrowed=(${must[@]+"${must[@]}"} ${near[@]+"${near[@]}"})
+}
+# fit_count REST: how many of `must` and then REST (test paths, in the order the check would add
+# them) fit, into `fit`, with the rate, the load scale, the limit and which limit it is
+# (check-budget.ts --fit). False with too few samples, an unread load or a failed helper.
+fit_count() {
+  local out
+  out=$(node "$here/check-budget.ts" --fit 1 --mode "$mode" --branch "$(git branch --show-current 2>/dev/null)" \
+    --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --load "$load" --steps "$steps" \
+    --repo "$top" --must "${must[*]-}" --rest "$(tr '\n' ' ' <<< "$1")") || return 1
+  read -r fit fit_rate fit_scale fit_limit fit_by <<< "$out"
+  [[ ${fit:-} =~ ^[0-9]+$ ]]
 }
 # tell_count: the unit step's count into check-run.sh's counts file when the load moved since
 # --files counted for it, so the budget and the log's seconds a test file go by what ran.
