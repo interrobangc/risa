@@ -1,4 +1,4 @@
-// The run log's writer (run-log.mjs) and its shell side (run_log in lib.sh):
+// The run log's writer (run-log.ts) and its shell side (run_log in lib.sh):
 // events append, --once keeps one per key, and a write that fails is silent and
 // leaves the caller's exit alone. Everything lives in a temp dir.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -6,14 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  appendEvent,
-  makeEvent,
-  noRotation,
-  parseFields,
-  rotateOutcomes,
-  topicOfBranch,
-} from "./run-log.mjs";
+import { appendEvent, makeEvent, noRotation, parseFields, rotateOutcomes, topicOfBranch } from "./run-log.ts";
 import "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -93,7 +86,7 @@ describe("run_log in lib.sh", () => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
     copyLoops(repo, {
-      roots: ["loops/config/config.ts", "loops/landing/run-log.mjs"],
+      roots: ["loops/config/config.ts", "loops/landing/run-log.ts"],
       extra: ["shared/lib.sh"],
     });
     execFileSync("git", ["init", "-q", repo]);
@@ -139,7 +132,7 @@ describe("run_log in lib.sh", () => {
     r = sh(`run_log land-end exit:=0; echo after`, bad);
     expect(r.status).toBe(0);
     // No writer at all (a script copied without it): still silent, still going.
-    rmSync(join(repo, "loops/landing/run-log.mjs"));
+    rmSync(join(repo, "loops/landing/run-log.ts"));
     r = sh(`run_log land-end exit:=0; exit 3`);
     expect(r.status).toBe(3);
     expect(r.stdout + r.stderr).toBe("");

@@ -21,11 +21,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { topicOfBranch } from "./run-log.mjs";
+import { topicOfBranch } from "./run-log.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The verdict fields the mark reads (landing/codex-review.mjs's verdict). */
+/** The verdict fields the mark reads (landing/codex-review.ts's verdict). */
 export type Verdict = {
   state?: string;
   carriedFrom?: string | null;

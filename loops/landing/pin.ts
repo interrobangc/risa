@@ -18,8 +18,8 @@
 // with the release being shipped, since a peer's older release may refuse this
 // machine's config (a key it doesn't know).
 //
-//   node landing/pin.mjs [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
-//   node landing/pin.mjs target [<command>]       for bin/risa: the pinned release's folder to
+//   node landing/pin.ts [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
+//   node landing/pin.ts target [<command>]       for bin/risa: the pinned release's folder to
 //                                         run, nothing, or the refusal on stderr (exit 2)
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -28,21 +28,23 @@ import { fileURLToPath } from "node:url";
 import { checkoutRoot, configPath, isVersion } from "../config/config.ts";
 import { configFor, mainOf } from "../config/machine.ts";
 
-/** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
-const bare = (v) => String(v).trim().replace(/^v/, "");
+/** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). */
+const bare = (v: string): string => String(v).trim().replace(/^v/, "");
 
 /**
  * The warning when PIN (the config's risaVersion) and RUNNING (the release's tag)
  * are both known and differ, else null. Pure.
- * @param {string | null | undefined} pin @param {string | null | undefined} running
  */
-export function pinWarning(pin, running) {
+export function pinWarning(
+  pin: string | null | undefined,
+  running: string | null | undefined,
+): string | null {
   if (!pin || !running || bare(pin) === bare(running)) return null;
   return `risa version: this project pins v${bare(pin)} (risaVersion) but release v${bare(running)} is running`;
 }
 
-/** A path with its symlinks resolved, when it exists. @param {string} p */
-const real = (p) => {
+/** A path with its symlinks resolved, when it exists. */
+const real = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {
@@ -55,9 +57,8 @@ const real = (p) => {
  * The release ROOT runs as: its folder's tag when ROOT is a folder of
  * HOME/.risa/releases (its package.json version when the name isn't one), else null
  * (a checkout, the main one included).
- * @param {string} root @param {string} [home]
  */
-export function runningRelease(root, home = homedir()) {
+export function runningRelease(root: string, home: string = homedir()): string | null {
   const r = real(root);
   if (dirname(r) !== real(join(home, ".risa", "releases"))) return null;
   const tag = basename(r);
@@ -65,7 +66,7 @@ export function runningRelease(root, home = homedir()) {
   try {
     return String(JSON.parse(readFileSync(join(r, "package.json"), "utf8")).version || "") || null;
   } catch (e) {
-    console.error(`pin: couldn't read the release's version: ${/** @type {Error} */ (e).message}`);
+    console.error(`pin: couldn't read the release's version: ${(e as Error).message}`);
     return null;
   }
 }
@@ -76,18 +77,16 @@ export function runningRelease(root, home = homedir()) {
  * so a key only a newer release knows never hides the pin. Throws for a file that
  * isn't there, isn't a JSON object, or whose risaVersion isn't a version (the loader's
  * check: a v prefix is none).
- * @param {string} file @returns {string | null}
  */
-export function pinIn(file) {
+export function pinIn(file: string): string | null {
   return pinInText(readFileSync(file, "utf8"), file);
 }
 
 /**
  * The pin in TEXT, a config FILE's contents (another commit's copy, say), as pinIn
  * reads it: null when it has none; throws as pinIn does.
- * @param {string} text @param {string} file @returns {string | null}
  */
-export function pinInText(text, file) {
+export function pinInText(text: string, file: string): string | null {
   const raw = JSON.parse(text);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${file}: not a config object`);
   if (raw.risaVersion === undefined || raw.risaVersion === null) return null;
@@ -98,15 +97,14 @@ export function pinInText(text, file) {
 /**
  * The warning for the tool at ROOT on the config ENV finds (configPath, read by
  * pinIn), or null; a config that doesn't parse has no pin to compare.
- * @param {string} root @param {NodeJS.ProcessEnv} [env]
  */
-export function pinWarningAt(root, env = process.env) {
-  let pin;
+export function pinWarningAt(root: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  let pin: string | null;
   try {
     pin = pinIn(configPath(env));
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
-      console.error(`pin: couldn't read the project's pin: ${/** @type {Error} */ (e).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`pin: couldn't read the project's pin: ${(e as Error).message}`);
     return null;
   }
   return pinWarning(pin, runningRelease(root, env.HOME || homedir()));
@@ -128,9 +126,8 @@ const RUN_ASKED = new Set(["types", "machine"]);
  * counts as unset), else CWD's checkout's config, else its main checkout's (RISA-1161:
  * configFor, as `machine.ts repo` reads a worktree with none of its own), else null
  * (outside a checkout).
- * @param {Record<string, string | undefined>} env @param {string} cwd
  */
-export function pinnedConfig(env, cwd) {
+export function pinnedConfig(env: Record<string, string | undefined>, cwd: string) {
   if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND)
     return configPath({ RISA_CONFIG: env.RISA_CONFIG }, cwd);
   const at = checkoutRoot(cwd);
@@ -144,8 +141,6 @@ export function pinnedConfig(env, cwd) {
  * run once installed (RISA-1538: the launcher installs it). COMMAND (the first word) `ask` or `asks`
  * is never missing: none instead; `types` and `machine` (RUN_ASKED) are always none. Reads only the config's pin (pinIn) and whether the
  * folder exists.
- * @param {{ toolRoot: string, env?: Record<string, string | undefined>, cwd?: string, home?: string, command?: string }} o
- * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string, version: string, root: string }}
  */
 export function pinTarget({
   toolRoot,
@@ -153,12 +148,21 @@ export function pinTarget({
   cwd = process.cwd(),
   home = env.HOME || homedir(),
   command,
-}) {
-  const none = /** @type {const} */ ({ kind: "none" });
+}: {
+  toolRoot: string;
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+  home?: string;
+  command?: string;
+}):
+  | { kind: "none" }
+  | { kind: "run"; root: string }
+  | { kind: "missing"; line: string; version: string; root: string } {
+  const none = { kind: "none" } as const;
   if (env.RISA_NO_PIN === "1" || (command && RUN_ASKED.has(command))) return none;
   const running = runningRelease(toolRoot, home);
   if (!running) return none;
-  let pin;
+  let pin: string | null;
   try {
     const file = pinnedConfig(env, cwd);
     pin = file ? pinIn(file) : null;

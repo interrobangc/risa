@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A landing's start in one process (RISA-3465): land.sh asked four Node processes for it,
 // one each: the skeptic records' folder (asks/card-section.mjs skepticDir), the run log's
-// land-start line (run-log.mjs), the branch's retry signal (land-retry.ts signalRetries)
+// land-start line (run-log.ts), the branch's retry signal (land-retry.ts signalRetries)
 // and whether the landing queue is live (land-queue-wait.ts queueLive).
 //
 //   node landing/land-start.ts --main <main checkout> --branch <b> --path <p> --log <run log> [--resume]
@@ -15,7 +15,7 @@ import { skepticDir } from "../asks/card-section.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { signalRetries } from "./land-retry.ts";
 import { queueLive } from "./land-queue-wait.ts";
-import { appendEvent } from "./run-log.mjs";
+import { appendEvent } from "./run-log.ts";
 
 /** The start's lines, or null when the skeptic folder can't be read. */
 export function landStart(

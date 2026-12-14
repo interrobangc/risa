@@ -36,7 +36,7 @@ import { digestsNow } from "../loops/fleet/fleet-budget.mjs";
 import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.mjs";
 import { versionBelow } from "../loops/store/hub-db.ts";
 import { listRecords } from "../loops/store/hub-records.ts";
-import { runningRelease } from "../loops/landing/pin.mjs";
+import { runningRelease } from "../loops/landing/pin.ts";
 import { MoveRefused as Refused, confirmMove, importChecked } from "./backlog-confirm.mjs";
 import { hashOf } from "./backlog-frozen.mjs";
 import { hubOf, snapshotOf, switchPath } from "./backlog-home.mjs";
@@ -115,7 +115,7 @@ function knownMachines(store, env) {
  * @param {{ env?: Record<string, string | undefined>, hub?: Hub, running?: string | null,
  *   digests?: Record<string, any>, machines?: string[], now?: number }} [opts] `hub` injects
  *   the hub (default: hubCall with this machine's hub URL); `running` this command's release
- *   (default: landing/pin.mjs runningRelease of the tool's folder); `digests` by project (default:
+ *   (default: landing/pin.ts runningRelease of the tool's folder); `digests` by project (default:
  *   fleet-budget.mjs digestsNow); `machines` the names the hub knows (default: its machine
  *   records)
  * @returns {MoveResult}

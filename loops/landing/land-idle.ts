@@ -9,7 +9,7 @@
 //     record; its landing is its last `land-end` with `landed: true` for
 //     prd/<topic>, after the record's `started`; and no `rotate` event of the
 //     topic (by topic, or by the session's name) came after that landing. A
-//     refused or failed rotate (run-log.mjs noRotation: its opener failed, or
+//     refused or failed rotate (run-log.ts noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
 //     worktree of the topic, no open question for it (dispatch/dispatch-pick.mjs
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
@@ -54,7 +54,7 @@ import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { parseRunLog } from "../cost/metrics.ts";
-import { noRotation } from "./run-log.mjs";
+import { noRotation } from "./run-log.ts";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";
 

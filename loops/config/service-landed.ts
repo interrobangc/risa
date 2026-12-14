@@ -49,7 +49,7 @@ import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./serv
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
 import { LoadError, NEED_SECS, ROOT, restart } from "./service.ts";
-import { pinIn, pinnedConfig } from "../landing/pin.mjs";
+import { pinIn, pinnedConfig } from "../landing/pin.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 const NOTICE = fileURLToPath(new URL("../asks/notice.ts", import.meta.url));

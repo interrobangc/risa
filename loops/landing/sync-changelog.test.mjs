@@ -1,4 +1,4 @@
-// sync-changelog.mjs: risa sync's merge keeps a branch's Unreleased CHANGELOG lines
+// sync-changelog.ts: risa sync's merge keeps a branch's Unreleased CHANGELOG lines
 // under Unreleased and the trunk's released sections as the trunk has them (RISA-1339).
 // A throwaway git repo in the OS temp dir; the changelog is fictional.
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import {
   applyTimesInMerge,
   rebuildChangelog,
   resolvesInMerge,
-} from "./sync-changelog.mjs";
+} from "./sync-changelog.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HEAD = "# Changelog\n\nEach release's changes.\n\n";
@@ -151,12 +151,12 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
     },
   });
 
-/** `sync-changelog.mjs resolves DIR main prd/x FILE`'s exit code. */
+/** `sync-changelog.ts resolves DIR main prd/x FILE`'s exit code. */
 function resolvesCli(/** @type {string} */ dir, /** @type {string} */ file) {
   try {
     execFileSync(
       "node",
-      [join(import.meta.dirname, "sync-changelog.mjs"), "resolves", dir, "main", "prd/x", file],
+      [join(import.meta.dirname, "sync-changelog.ts"), "resolves", dir, "main", "prd/x", file],
       {
         stdio: "ignore",
       },

@@ -108,7 +108,7 @@ describe("ts-hook", () => {
       });
       expect(r.status).toBe(0);
       const runs = readFileSync(log, "utf8").trim().split("\n");
-      const after = runs.filter((l) => !l.includes("landing/pin.mjs"));
+      const after = runs.filter((l) => !l.includes("landing/pin.ts"));
       const ran = after.map((l) => l.split("|")[0]).join("\n");
       for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/prompts/doc.ts"])
         expect(ran).toContain(f);
