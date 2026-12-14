@@ -230,7 +230,9 @@ queue_cli=$land_here/land-queue-cli.ts
 # the next land of the branch within the bound joins ahead of the entries that queued
 # after it first did (behind the head then; the next entry lands meanwhile). Sets
 # queue_kept to the refusal's clause naming it and until when; outside the queue, or
-# a keep that fails, nothing.
+# a keep that fails, nothing. The refusal also names the trunk commits that touched the
+# conflicted files, a hotfix marked (sync_clash, RISA-1975): a hotfix waiting ahead in the
+# queue is a clash no check at entry sees.
 queue_kept=""
 queue_keep() {
   [[ -n $queue_id && -z $queue_left && -z $queue_kept ]] || return 0
@@ -513,8 +515,37 @@ brake_refusal() {
   refuse_cause=brake
   drift_refusal "$dev_brake"
 }
+# sync_clash → after land's sync stops on a conflict in $dir: the trunk commits the
+# branch lacks that touch the conflicted files, as landed (first parent: a merge counts
+# against the trunk before it, which a pathspec log can drop), at most 3, each
+# "<hash> <subject>", " (hotfix)" after one whose subject names a merged $hotfix_prefix
+# branch or whose merged tip a $hotfix_prefix ref points at; not by a `fix(` subject,
+# which every fix topic's landing carries (RISA-1975). No files, or a log that fails or finds none: nothing.
+sync_clash() {
+  local files=$'\n' f line sha="" subject="" hit="" log out="" n=0
+  while IFS= read -r f; do [[ -z $f ]] || files+="$f"$'\n'; done < <(git -C "$dir" diff --name-only --diff-filter=U 2> /dev/null)
+  [[ $files != $'\n' ]] || return 0
+  log=$(git -C "$main" log --first-parent --diff-merges=first-parent --name-only --format=$'\x01%h %s' \
+    "$branch..$drift_ref" 2> /dev/null) || return 0
+  while IFS= read -r line; do
+    if [[ $line == $'\x01'* ]]; then
+      line=${line#$'\x01'} sha=${line%% *} subject=${line#* } hit=""
+    elif [[ -n $line && -n $sha && -z $hit && $files == *$'\n'"$line"$'\n'* ]]; then
+      hit=1
+      out+="${out:+, }$sha $subject"
+      if [[ $subject == *"'$hotfix_prefix"* || $subject == *"/$hotfix_prefix"* ]] ||
+        git -C "$main" for-each-ref --points-at "$sha^2" --format='%(refname:lstrip=2)' refs/heads refs/remotes 2> /dev/null |
+        grep -q -e "^$hotfix_prefix" -e "^[^/]*/$hotfix_prefix"; then
+        out+=" (hotfix)"
+      fi
+      n=$((n + 1))
+      ((n < 3)) || break
+    fi
+  done <<< "$log"
+  echo "$out"
+}
 land_sync() {
-  local why=$1 out tested="CI tests the synced tip"
+  local why=$1 out clash tested="CI tests the synced tip"
   [[ -z ${tooling_sync:-} ]] || tested="the tooling tests run on the synced tip"
   brake_refusal
   resync_why=""
@@ -531,7 +562,8 @@ land_sync() {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
     queue_keep
-    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)${queue_kept:+; $queue_kept}"
+    clash=$(sync_clash) || clash=""
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there)${clash:+; the clash: $clash}, $(land_again)${queue_kept:+; $queue_kept}"
   }
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
