@@ -4,7 +4,7 @@
 # a dev merge that leaves the PR's diff alone (the three rules there), and
 # commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
 # even while Codex reviews the new head, so a sync needs no new wait; --again
-# asks for a review of the head and waits for that one, and --wait on a stale
+# asks for a review of the head (--again --wait waits for that one), and --wait on a stale
 # verdict that doesn't carry asks once per head by itself (Codex reviews a PR's
 # first push by itself, a later push only when asked).
 #
@@ -14,9 +14,12 @@
 #                      title, thread link and id)
 #   --json             print the verdict as JSON instead
 #   --again            comment "@codex review" on the PR first (Codex reviews
-#                      a later push only when asked); with
+#                      a later push only when asked). Alone it only asks: the
+#                      last verdict is no answer to it, so it says so and exits 2
+#                      (--json: that verdict with state "waiting"). With
 #                      --wait, it first waits (up to 5 min, REVIEW_TAKE_UP
-#                      seconds) for Codex to take it up, and exits 75 if it never does
+#                      seconds) for Codex to take it up, and exits 75 if it never
+#                      does, then waits for the answer
 #   --reply <id> <text>  reply on a thread first (before any --resolve, so
 #                      --reply X "why" --resolve X answers and closes it in one
 #                      call); repeatable. A call with a --reply or --resolve
@@ -40,7 +43,8 @@
 # Each answer on a head goes to the run log once (landing/run-log.mjs), for prd metrics.
 # Out of credits files the user one report per outage, and a real review after
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
-# Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
+# Exit status: 0 clean, 1 findings, 2 waiting or stale (and --again without
+# --wait, which only asks), 4 out of credits (Codex
 # answered with its usage-limit comment), 75 when --wait times out, 3 for
 # too long to read whole (landing/codex-review.mjs's too-long: never clean) or
 # anything else (no open PR, gh failing, a bad argument). A call with a --reply
@@ -126,6 +130,17 @@ take_up=${REVIEW_TAKE_UP:-300}
 if ((again)); then
   [[ -n $wait ]] && { verdict; before=$(field summaryAt); }
   ask_again
+  if [[ -z $wait ]]; then
+    # Codex hasn't seen the ask yet: the last verdict (clean, say) is no answer to
+    # it, so it isn't reported as one nor logged (RISA-2072). --json still prints
+    # it, as waiting, for a script that reads stdout.
+    say "asked Codex to review PR #$number again; its answer is not in yet: run review --wait"
+    if ((json)); then
+      verdict
+      node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(JSON.stringify({ ...v, state: "waiting" }) + "\n")' <<< "$v"
+    fi
+    exit 2
+  fi
   say "asked Codex to review PR #$number again"
   if [[ -n $wait ]]; then
     # Until Codex takes it up, the last verdict still stands: wait for its
@@ -199,7 +214,8 @@ else
   codex_verdict --text <<< "$raw"
 fi
 # An acting call (--reply, --resolve) without --wait or --again is about its
-# acts, done by now (a failed one exited 3): 0, so && chains run through.
+# acts, done by now (a failed one exited 3): 0, so && chains run through. With
+# --again alone it exited 2 above, once it asked; with --wait, the answer's status.
 acted=$((${#reply[@]} + ${#resolve[@]}))
 if ((acted > 0 && !again)) && [[ -z $wait ]]; then exit 0; fi
 case $state in clean) exit 0 ;; findings) exit 1 ;; out-of-credits) exit 4 ;; too-long) exit 3 ;; *) exit 2 ;; esac
