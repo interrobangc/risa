@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { SAMPLE, git, runs } from "./test-support/arms-record.ts";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { root as landRoot } from "./test-support/land-fixture.mjs";
 import {
   env as landEnv,
@@ -21,6 +22,9 @@ import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 useUnsyncedRepo();
+// The takes' node starts use this file's own compile cache, never one the session hands down:
+// a session's grown to millions of entries slowed each start up to twenty times (RISA-3882).
+const compileCache = useCompileCache();
 
 // Each case's own limit, scaled for the load and a throttled CPU: nothing here waits on a clock,
 // but at background priority (a stand-in for a throttled CPU) the landing took 90 s, not 20 (RISA-3882).
@@ -75,7 +79,7 @@ describe("lease priority, as the real takes record it", () => {
       const leases = landEnv().RISA_LEASE_ROOT;
       const pause = join(landRoot, "lease-pause");
       const marks = caught(leases, pause);
-      const r = go({ RISA_LEASE_TEST_PAUSE: `write:${pause}` });
+      const r = go({ ...compileCache(landRoot), RISA_LEASE_TEST_PAUSE: `write:${pause}` });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       const seen = await marks();
       expect(seen.map((m) => [m.kind, /unsynced typecheck/.test(m.check), m.priority])).toEqual([
@@ -96,7 +100,8 @@ describe("lease priority, as the real takes record it", () => {
         copyLoops(f.repo, { roots: [], extra: ["lease.sh"], shell: false });
         writeFileSync(join(f.repo, "loops/check-run.sh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
       };
-      const envOf = (name) => () => ({
+      const envOf = (name) => (f) => ({
+        ...compileCache(f.root),
         RISA_LEASE_ROOT: at(name).leases,
         RISA_LEASE_TEST_PAUSE: `write:${at(name).pause}`,
         RISA_LEASE_POLL: "0.2",
