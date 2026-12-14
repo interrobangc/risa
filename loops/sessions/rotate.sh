@@ -147,6 +147,13 @@ detach() {
     "$1" "$2"
 }
 
+# clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
+# before an opening, so a wait on this opening (handoff-wait) never reads an earlier attempt's
+# refusal as its own (RISA-3849). Run before the opener, never after: the tab may refuse at once.
+clear_refused() {
+  rm -f "$RISA_SESSIONS_DIR/$1.refused"
+}
+
 # tab_hung LINE NAME PID → after the opener's 124 (RISA-2298): the host marked hung (its one
 # notice). A timed-out AppleEvent may still open the tab (RISA-1959), so first a wait of up to
 # RISA_ROTATE_TAB_LATE_WAIT seconds (default 10) for its rotate-into on NAME (PID the session's;
@@ -196,7 +203,7 @@ handoff() {
   ours=$(cd "$RISA_SESSIONS_DIR" 2>/dev/null && pwd -P) || ours=$RISA_SESSIONS_DIR
   [[ $theirs == "$ours" ]] ||
     refuse "rotate --self: the fresh $name's tab would look for its record in ${theirs:-$loops/.sessions}, but this session's is in $ours; nothing was ended. This session carries on (pid $pid)"
-  rm -f "$RISA_SESSIONS_DIR/$name.refused"
+  clear_refused "$name"
   # This script's pid rides along (RISA-2216): stopped or given up before rotate-into's first step,
   # and rotate-into refuses, ending nothing. A printed command (no tab) goes without it.
   local waited="$line --waiter $$"
@@ -256,6 +263,7 @@ handoff() {
 # the opener has done it, failed when it fails (RISA-1168).
 open_tab() {
   local rc=0
+  clear_refused "$2"
   node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$1" --title "$2" --background || rc=$?
   ((rc != 124)) || tab_hung "$1" "$2" "$pid"
   ((rc == 0 || rc == 124)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }

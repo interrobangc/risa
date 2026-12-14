@@ -304,3 +304,81 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
     await s.done;
   });
 });
+
+describe("rotate.sh, a stale refusal before a -1712 retry (RISA-3849)", () => {
+  /** A stand-in osascript failing -1712 after running LATE (bash) in the background, as a late tab. */
+  const opener = (/** @type {string} */ dir, late = "") => {
+    const bin = join(root, dir);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "osascript"),
+      `#!/usr/bin/env bash\ncat > /dev/null\n${late ? `(${late}) </dev/null >/dev/null 2>&1 &\n` : ""}echo 'execution error: iTerm got an error: AppleEvent timed out. (-1712)' >&2\nexit 1\n`,
+    );
+    chmodSync(join(bin, "osascript"), 0o755);
+    return {
+      ...tabEnv,
+      PATH: `${bin}:${tabEnv.PATH}`,
+      RISA_NOTICES_DIR: join(root, `${dir}-notices`),
+      RISA_CLAUDE_BIN: hstub,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_HEADLESS_WAIT: "2",
+    };
+  };
+  const refused = () => join(sessions, "prd-w.refused");
+  const stale = (/** @type {number} */ pid) =>
+    writeFileSync(refused(), `${pid}\tan earlier attempt's refusal\n`);
+
+  it("a late tab is read as opened, not as the earlier attempt's refusal; the stale file is cleared", async () => {
+    const mark = `const f = ${JSON.stringify(join(sessions, "prd-w.json"))}, fs = require("fs"); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), rotating: true }))`;
+    const { s, pid } = await liveSession({ auto: true });
+    stale(pid);
+    const r = run("commands/cli.ts", ["rotate", "w"], {
+      ...opener("stale-late-bin", `sleep 1; node -e '${mark}'`),
+      RISA_ROTATE_TAB_LATE_WAIT: waitSecs(5),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("the tab opened late");
+    expect(calls().some((a) => a[0] === "--bg")).toBe(false);
+    expect(existsSync(refused())).toBe(false);
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+
+  it("a run-through rotation with no late tab takes the headless fallback past the stale refusal", async () => {
+    const { s, pid } = await liveSession({ auto: true });
+    stale(pid);
+    const fresh = sleeper();
+    const r = run("commands/cli.ts", ["rotate", "w"], {
+      ...opener("stale-hung-bin"),
+      RISA_ROTATE_TAB_LATE_WAIT: "1",
+      STUB_PID: String(fresh),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("rotating it headless instead, with no tab");
+    await until(() => {
+      try {
+        return record("prd-w").pid === fresh;
+      } catch {
+        return false;
+      }
+    }, 20_000);
+    await s.done;
+    expect(calls().some((a) => a[0] === "--bg")).toBe(true);
+    process.kill(fresh);
+  });
+
+  it("a refusal the late tab writes after the open is still reported", async () => {
+    const { s, pid } = await liveSession({ auto: true });
+    const write = `sleep 1; printf '%s\\t%s\\n' ${pid} 'the late tab refused' > ${JSON.stringify(refused())}`;
+    const r = run("commands/cli.ts", ["rotate", "w"], {
+      ...opener("refusing-late-bin", write),
+      RISA_ROTATE_TAB_LATE_WAIT: waitSecs(5),
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("the late tab refused");
+    expect(r.stderr).toContain("its rotate-into refused");
+    expect(calls().some((a) => a[0] === "--bg")).toBe(false);
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+});
