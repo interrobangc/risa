@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.mjs";
+import { applyRanks } from "../fleet/fleet-overlay.mjs";
 import {
   T0,
   calls,
   dstate,
   env as fixtureEnv,
+  loops,
   main,
   ok,
   root,
@@ -103,6 +105,8 @@ describe("a tick's node children (RISA-3725)", () => {
 
 describe("the digest's backlog read (RISA-3734)", () => {
   /** @type {any[]} */ let digests;
+  /** The project's ranks the tick's overlay reads (null: none). */
+  /** @type {any} */ let ranks;
   /** The home held here, or AWAY; the fleet's digest step the real one, its store a recorder. */
   const homeOf = (away = false) => ({
     homeTick: () => ({
@@ -122,6 +126,8 @@ describe("the digest's backlog read (RISA-3734)", () => {
       store: { write: (_file, edit) => (digests.push(JSON.parse(edit(null))), "c0ffee") },
     }),
     charterOf: () => null,
+    ranksNow: () => ranks,
+    applyRanks,
     digestOf,
     digestStep,
     digestBuilds,
@@ -138,6 +144,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
 
   beforeEach(() => {
     digests = [];
+    ranks = null;
     const saved = { ...process.env };
     const cwd = process.cwd();
     const bin = testTempDir("dispatch-tick-node-");
@@ -183,5 +190,24 @@ describe("the digest's backlog read (RISA-3734)", () => {
     // Home again: this tick's read was the plain one, and the digest still has its items.
     expect(await reads(600)).toEqual(["prd list --json --fetch --items", "prd list --json --items --digest"]);
     expect(digests.at(-1).items.max).toBe(9);
+  });
+
+  // RISA-2040: the digest's cap is the one the pick used, a rank's lanes lowering the stored one.
+  it.each([
+    [null, 4],
+    [5, 4],
+    [3, 3],
+  ])("a project rank of %s lanes over a stored cap of 4 writes a digest capped at %s", async (lanes, cap) => {
+    writeFileSync(join(loops, ".prd-cap"), "4\n");
+    if (lanes !== null)
+      ranks = {
+        v: 1,
+        seq: 1,
+        ranks: [{ id: "r1", project: "fictional", topic: null, lanes, source: "user", why: "fewer lanes" }],
+      };
+    await reads(0);
+    expect(digests).toHaveLength(1);
+    expect(digests[0].dispatcher.cap).toBe(cap);
+    expect(digests[0].lanes.cap).toBe(cap);
   });
 });
