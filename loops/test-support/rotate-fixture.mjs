@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.mjs";
@@ -249,7 +249,7 @@ export function useRotateRepo() {
 
 // rotate --self's two files (rotate-self*.test.mjs) share what follows.
 
-/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 export const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 export const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);

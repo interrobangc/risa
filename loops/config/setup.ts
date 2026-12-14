@@ -13,7 +13,7 @@
 //       no risa.json, the .risa folder there, a config that doesn't load, a moved file
 //       dirty, untracked or git-ignored (checked before anything moves).
 //   node setup.ts config check
-//       Loads the config as `config.mjs check` does from the current directory
+//       Loads the config as `config.ts check` does from the current directory
 //       (configPath: RISA_CONFIG, else the tool's own checkout's, or the current
 //       directory's checkout's when the tool is a package or a release): prints
 //       `config ok: <file>`, else each problem and exit 2. A .nvmrc at the config's
@@ -54,7 +54,7 @@ import {
   configPath,
   configProblems,
   loadConfig,
-} from "./config.mjs";
+} from "./config.ts";
 
 /** The folder form's config, from the repo's root. */
 const FOLDER_CONFIG = `${CONFIG_DIR}/${CONFIG_FILE}`;

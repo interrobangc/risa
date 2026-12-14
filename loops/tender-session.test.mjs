@@ -25,7 +25,7 @@ import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
-/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -34,11 +34,11 @@ const HERE = new URL(".", import.meta.url).pathname;
 // What session.sh runs that no import reaches: shell scripts and JSON, then the modules
 // it names (copyLoops adds what they import).
 const ROOTS = [
-  "config/config.mjs",
+  "config/config.ts",
   "sessions/sessions.mjs",
-  "config/host.mjs",
+  "config/host.ts",
   "sessions/captain.mjs",
-  "config/machine.mjs",
+  "config/machine.ts",
   "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];

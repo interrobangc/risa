@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
 import { CONTEXT_MAP, CONTEXT_PAIRS, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import {
   FIX_FIRST,
   NO_ROUND_4,

@@ -16,14 +16,14 @@
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
-// runClaude: one print run of the Claude CLI (host.mjs claudeBin, so RISA_CLAUDE_BIN), on
+// runClaude: one print run of the Claude CLI (host.ts claudeBin, so RISA_CLAUDE_BIN), on
 // the account a new backlog session here would open on (claudeChoiceFor, claudeEnv), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
 // names them: `-p` (--print: print the reply and exit), `--model opus` (its `model`
 // option, opus by default), `--tools ""` (no
 // built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
 // `--no-session-persistence` (no session saved to disk), then `--settings` with what the
-// tender drops (host.mjs dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
+// tender drops (host.ts dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
 // project's CLAUDE.md is read.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,12 +31,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
-import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.mjs";
+import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
 
 /** The stored brief's file. */
@@ -60,7 +60,7 @@ export const CLAUDE_ARGS = [
 /**
  * The print run's args for a claude with ENV on MODEL: CLAUDE_ARGS (MODEL after
  * `--model`), then the settings that drop the tender's share of Claude Code's unused
- * load (host.mjs dropsFor, RISA-1323).
+ * load (host.ts dropsFor, RISA-1323).
  * @param {Record<string, string | undefined>} env
  */
 export function writerArgs(env, model = MODEL) {

@@ -28,7 +28,7 @@
 //
 // A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
 // folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
-// and a project's planning (config.mjs's planningStore, with `inbox.planning`) is
+// and a project's planning (config.ts's planningStore, with `inbox.planning`) is
 // `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
 // backlog-home.mjs. `files` lists the root only, so neither is read as a project's inbox.
 //
@@ -61,11 +61,11 @@ import {
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, inboxStore, loadConfig } from "../loops/config/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
 // A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
-import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.mjs";
+import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
 import { withLock } from "./lock.mjs";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */

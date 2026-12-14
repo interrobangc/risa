@@ -1,4 +1,4 @@
-// `risa tidy` and old ended jobs (RISA-1202): the pure `oldJobs`, then tidy-cli.mjs
+// `risa tidy` and old ended jobs (RISA-1202): the pure `oldJobs`, then tidy-cli.ts
 // against a throwaway repo with a temp RISA_JOBS_DIR (stub hooks, a stub lsof; no
 // session, stack or GitHub is touched).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { processOf } from "../sessions/sessions.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const DAY = 86400_000;
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 const ago = (/** @type {number} */ days, now = NOW) => new Date(now - days * DAY).toISOString();
@@ -242,7 +242,7 @@ describe("the job tick keeps an old job it acts on (RISA-2159 review)", () => {
   });
 });
 
-describe("tidy-cli.mjs and old jobs", () => {
+describe("tidy-cli.ts and old jobs", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let jobs;

@@ -6,7 +6,7 @@
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectSessionTmp } from "../commands/tidy-cli.mjs";
+import { collectSessionTmp } from "../commands/tidy-cli.ts";
 import { runningLanes } from "../fleet/fleet-machine.mjs";
 import { liveSessions } from "../asks/message-pickup.mjs";
 import { processOf, writeRecord } from "./sessions.mjs";

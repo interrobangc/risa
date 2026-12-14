@@ -1,11 +1,12 @@
 // The pure rules of a wait (RISA-1708), apart from job-watch.ts so the job modules
 // (job.mjs, job-tick.mjs) can import them and still run alone: this module imports only
-// those two (job-agent.test.mjs, dispatch-fixture.mjs). job-watch.ts re-exports it.
+// those two and shared/ts-hook-args.ts (job-agent.test.mjs). job-watch.ts re-exports it.
 // It reads `declare`'s arguments, the role table, the live, twin and untold rules and
 // the result line; see job-watch.ts for the record's fields and the message text.
 import { fileURLToPath } from "node:url";
 import { JobRefusal, jobState, runnerAlive, settledOf } from "./job.mjs";
-import { parseAt, TS_HOOK_ARGS } from "./job-tick.mjs";
+import { parseAt } from "./job-tick.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it, after ts-hook.mjs under node_modules. */
 const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));

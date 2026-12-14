@@ -100,11 +100,11 @@ function fixture({ warn = false, board = false } = {}) {
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
   if (!board) stub("loops/asks/notice.ts", NOTICE_STUB);
   stub("loops/check-times.ts", NODE_STUB("loops/check-times.ts"));
-  // A module that warns as it loads (config.mjs, which the setup imports).
+  // A module that warns as it loads (config.ts, which the setup imports).
   if (warn)
     stub(
-      "loops/config/config.mjs",
-      `${readFileSync(join(repo, "loops/config/config.mjs"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
+      "loops/config/config.ts",
+      `${readFileSync(join(repo, "loops/config/config.ts"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
     );
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "init");

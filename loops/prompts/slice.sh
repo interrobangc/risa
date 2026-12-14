@@ -64,7 +64,7 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   # worktree wouldn't find, so the note runs from the home's worktree.
   scope=$(sed -n 's/^topic=//p' <<<"$side_names")
   prd_cmd=$here/bin/risa
-  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config/config.mjs" get "$1" 2>/dev/null || true; }
+  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config/config.ts" get "$1" 2>/dev/null || true; }
   side_check=$(side_get commands.check)
   check_cmd=${side_check:-$check_cmd}
   format_cmd=$(side_get commands.format)

@@ -23,7 +23,7 @@
 // and { mirrored: false }; any other failure is thrown for the caller's line.
 import { HubDown } from "./hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.ts";
-import { HUB_VAR } from "../config/machine.mjs";
+import { HUB_VAR } from "../config/machine.ts";
 
 /** How long a list is remembered in memory. */
 export const FRESH_MS = 5_000;

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
-import { getValue } from "../config/config.mjs";
+import { getValue } from "../config/config.ts";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
 import { AGENT_MODEL } from "../commands/arms.ts";
@@ -218,7 +218,7 @@ const inbox: Command = (_word, args, h, start) => {
     }
   }
   delete env.RISA_INBOX_FROM;
-  const inboxModel = nodeChild("config/machine.mjs", ["inbox-model"], h.dir, env);
+  const inboxModel = nodeChild("config/machine.ts", ["inbox-model"], h.dir, env);
   if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
   let model = inboxModel.out;
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;

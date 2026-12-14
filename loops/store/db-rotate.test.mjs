@@ -24,7 +24,7 @@ import {
   withPassword,
 } from "./hub-rotate.ts";
 import { markerText } from "./live-backend.ts";
-import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
+import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { urlParts } from "./pg-tools.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { LOCK_DIR, takeRotateLock } from "./rotate-lock.ts";

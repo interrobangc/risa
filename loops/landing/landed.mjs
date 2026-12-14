@@ -94,7 +94,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
@@ -387,12 +388,16 @@ export function slicesAfter(repo, branch, trunk, planText) {
 export function planAt(repo, branch, topic, planning) {
   if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
   try {
-    return execFileSync(process.execPath, [BACKLOG, "plans", "show", topic, "plan", "--ref", branch], {
-      cwd: repo,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    return execFileSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, BACKLOG, "plans", "show", topic, "plan", "--ref", branch],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
   } catch (e) {
     const { status, message } = /** @type {Error & { status?: number }} */ (e);
     // `plans show` exits 1 for a missing plan.
@@ -478,13 +483,17 @@ export function workItemsLeft(left, inProgress, slicesLeft, blocked = [], triage
  */
 export function itemsOf(repo, topic, env = process.env) {
   try {
-    const out = execFileSync(process.execPath, [BACKLOG, "list", "--all", "--prd", topic, "--json"], {
-      cwd: repo,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const out = execFileSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, BACKLOG, "list", "--all", "--prd", topic, "--json"],
+      {
+        cwd: repo,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
     return JSON.parse(out);
   } catch (e) {
     console.error(`landed: couldn't list the items of ${topic}: ${/** @type {Error} */ (e).message}`);

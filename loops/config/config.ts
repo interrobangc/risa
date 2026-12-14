@@ -7,14 +7,14 @@
 // loadConfig(); bash reads it through lib.sh's config_get, which runs `dump`
 // here once per process and answers every later question from that copy.
 //
-//   node config.mjs get <key>   one value (a list: one item per line). Exit 1 when
+//   node config.ts get <key>    one value (a list: one item per line). Exit 1 when
 //                               the key is optional and not set, 2 on a key the
 //                               shape doesn't have or a config that doesn't load.
-//   node config.mjs dump        every set value, one `key=value` line each (a
+//   node config.ts dump         every set value, one `key=value` line each (a
 //                               list: key.0, key.1, …), for lib.sh
-//   node config.mjs check       loads it; prints `config ok: <file>`, else each
+//   node config.ts check        loads it; prints `config ok: <file>`, else each
 //                               problem and exit 2
-//   node config.mjs where [dir] the config file in DIR (default: the current
+//   node config.ts where [dir]  the config file in DIR (default: the current
 //                               directory), for bash; exit 1 when it has none
 //
 // A checkout's config (configIn): .risa/config.json when that folder has one, else
@@ -39,6 +39,10 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+/** A valid config: the parsed file, its values typed by SHAPE when it loads, not here. */
+type Config = Record<string, any>;
+type Env = Record<string, string | undefined>;
 
 /** The file's name, here and nowhere else. */
 export const CONFIG_NAME = "risa.json";
@@ -67,18 +71,14 @@ export const NEVER_HOT = Object.freeze([
   "loops/checks/context-pairs.json",
 ]);
 
-/**
- * NEVER_HOT and CONFIG's own additions (`hot.never`). @param {Record<string, any>} [config]
- * @returns {readonly string[]}
- */
-export const neverHot = (config) => [...NEVER_HOT, ...(config?.hot?.never ?? [])];
+/** NEVER_HOT and CONFIG's own additions (`hot.never`). */
+export const neverHot = (config?: Config): readonly string[] => [...NEVER_HOT, ...(config?.hot?.never ?? [])];
 
 /**
  * A row's hot files without NEVER (NEVER_HOT by default): a hot prefix that is a never-hot path,
  * or lies inside a never-hot folder, is dropped.
- * @param {readonly string[]} [hot] @param {readonly string[]} [never] @returns {string[]}
  */
-export const liveHot = (hot = [], never = NEVER_HOT) =>
+export const liveHot = (hot: readonly string[] = [], never: readonly string[] = NEVER_HOT): string[] =>
   hot.filter((h) => !never.some((n) => h === n || h.startsWith(n.endsWith("/") ? n : `${n}/`)));
 
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
@@ -87,14 +87,17 @@ const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 /** Risa's checks a project can switch off with `checks.off` (checks/rule-checks.ts --project). */
 export const CHECK_NAMES = Object.freeze(["line-limit", "runtime-deps", "tests-beside", "silent-catch"]);
 
-/** @param {unknown} v */
-const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
+const oneLine = (v: unknown): boolean =>
+  typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
 
-/**
- * The value types: what each accepts, as a test and the words an error uses (`named`:
- * the error names the value too).
- * @type {Record<string, { ok: (v: unknown) => boolean, want: string, named?: boolean }>}
- */
+/** A value type: what it accepts, as a test and the words an error uses (`named`: the error names the value too). */
+interface ValueType {
+  ok: (v: unknown) => boolean;
+  want: string;
+  named?: boolean;
+}
+
+/** The value types, by the name SHAPE gives them. */
 const TYPES = {
   slug: {
     ok: (v) => typeof v === "string" && /^[a-z][a-z0-9-]*$/.test(v),
@@ -141,18 +144,17 @@ const TYPES = {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
   },
-};
+} satisfies Record<string, ValueType>;
 
 /** Whether V has the config's version shape (1.2.3): ship.ts's version check. */
-export const isVersion = (/** @type {unknown} */ v) => TYPES.version.ok(v);
+export const isVersion = (v: unknown): boolean => TYPES.version.ok(v);
 
 /**
  * The whole shape: a key, then its type. `?` after the type: optional. `[]`: a list
  * of that type, not empty, no repeats. `*` in a key: any lowercase name (a role).
  * Keep it one line per key, in the order risa.json lists them.
- * @type {[string, string][]}
  */
-export const SHAPE = [
+export const SHAPE: [string, string][] = [
   // The project's name. The names shared between worktrees are built from it.
   ["name", "slug"],
   // The Risa version this repo expects (set at the move).
@@ -160,7 +162,7 @@ export const SHAPE = [
   // What the tool's own commands are called here.
   ["tool.prd", "command"],
   ["tool.backlog", "command"],
-  // True only in the tool's own repo: its work switch is off by default (machine.mjs).
+  // True only in the tool's own repo: its work switch is off by default (machine.ts).
   ["tool.self", "flag?"],
   // The card gate on plans (default on): false turns it off in this project.
   ["planning.card", "flag?"],
@@ -199,7 +201,7 @@ export const SHAPE = [
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],
-  // What a role's sessions keep of the Claude Code load a managed session drops (host.mjs dropsFor).
+  // What a role's sessions keep of the Claude Code load a managed session drops (host.ts dropsFor).
   ["roles.*.session.keep", "slug[]?"],
   // Branches.
   ["branches.trunk", "branch"],
@@ -304,7 +306,7 @@ export const SHAPE = [
   // The package.json dependency that carries Risa's commit pin (`risa pin`), if any.
   ["pin.package", "text?"],
   // The Claude Code config folder this project's sessions use (absolute, or ~/…; none: Claude
-  // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.mjs).
+  // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.ts).
   ["claude.configDir", "text?"],
   // The boundary lint: the project's own folders, which no core file may name.
   ["boundary.appPaths", "path[]?"],
@@ -331,33 +333,34 @@ export const SHAPE = [
 
 /** A problem with the config: `problems` has one line per field. */
 export class ConfigError extends Error {
-  /** @param {string[]} problems */
-  constructor(problems) {
+  problems: string[];
+  /** "ENOENT" only for a config file that isn't there (loadConfig), else undefined. */
+  code: string | undefined;
+  constructor(problems: string[]) {
     super(problems.join("\n"));
     this.name = "ConfigError";
     this.problems = problems;
-    /** "ENOENT" only for a config file that isn't there (loadConfig), else undefined. @type {string | undefined} */
     this.code = undefined;
   }
 }
 
-/** @param {unknown} v */
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** @param {string} spec a SHAPE type */
-const parseType = (spec) => {
+/** SPEC (a SHAPE type) taken apart. */
+const parseType = (spec: string): { optional: boolean; list: boolean; type: ValueType } => {
   const optional = spec.endsWith("?");
   const bare = optional ? spec.slice(0, -1) : spec;
   const list = bare.endsWith("[]");
-  return { optional, list, type: TYPES[list ? bare.slice(0, -2) : bare] };
+  return { optional, list, type: TYPES[(list ? bare.slice(0, -2) : bare) as keyof typeof TYPES] };
 };
 
 /** Whether the key's parts are the first parts of the shape's pattern (`*`: any name). */
-const partsMatch = (want, have) =>
+const partsMatch = (want: string[], have: string[]): boolean =>
   have.every((part, i) => (want[i] === "*" ? TYPES.slug.ok(part) : want[i] === part));
 
 /** The shape's line for a key (a.b.c), or undefined. */
-const shapeOf = (key) => {
+const shapeOf = (key: string): [string, string] | undefined => {
   const have = key.split(".");
   return SHAPE.find(
     ([pattern]) => pattern.split(".").length === have.length && partsMatch(pattern.split("."), have),
@@ -365,36 +368,26 @@ const shapeOf = (key) => {
 };
 
 /** Whether some shape key lies under this one (so it is a group, not a value). */
-const isGroup = (key) => {
+const isGroup = (key: string): boolean => {
   const have = key.split(".");
   return SHAPE.some(
     ([pattern]) => pattern.split(".").length > have.length && partsMatch(pattern.split("."), have),
   );
 };
 
-/**
- * Every value in the parsed file as [key, value], groups walked, lists kept whole.
- * @param {unknown} raw
- * @param {string} [prefix]
- * @returns {[string, unknown][]}
- */
-function leaves(raw, prefix = "") {
+/** Every value in the parsed file as [key, value], groups walked, lists kept whole. */
+function leaves(raw: unknown, prefix = ""): [string, unknown][] {
   if (!isObject(raw)) return [[prefix, raw]];
-  return Object.entries(/** @type {Record<string, unknown>} */ (raw)).flatMap(([k, v]) => {
+  return Object.entries(raw).flatMap(([k, v]): [string, unknown][] => {
     const key = prefix ? `${prefix}.${k}` : k;
     return isObject(v) && isGroup(key) ? leaves(v, key) : [[key, v]];
   });
 }
 
-/**
- * The problems with a parsed config, one line per field; none when it is valid.
- * @param {unknown} raw what JSON.parse gave
- * @returns {string[]}
- */
-export function configProblems(raw) {
+/** The problems with a parsed config (RAW: what JSON.parse gave), one line per field; none when it is valid. */
+export function configProblems(raw: unknown): string[] {
   if (!isObject(raw)) return ["the file must hold one JSON object"];
-  /** @type {string[]} */
-  const problems = [];
+  const problems: string[] = [];
   const found = leaves(raw);
   const has = new Map(found);
   for (const [key, value] of found) {
@@ -427,7 +420,7 @@ export function configProblems(raw) {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
-  // A role keeps only what a managed session drops (host.mjs SESSION_DROPS).
+  // A role keeps only what a managed session drops (host.ts SESSION_DROPS).
   for (const [key, value] of found)
     if (/^roles\.[^.]+\.session\.keep$/.test(key) && Array.isArray(value))
       value.forEach((v, i) => {
@@ -454,8 +447,7 @@ export function configProblems(raw) {
   // The trunk inbox is needed unless the store holds the inbox.
   if (!has.has("paths.inbox") && !has.has("inbox.repo")) problems.push("paths.inbox: missing");
   // The inbox group needs its repo; its file is a name at the store's root.
-  if (isObject(/** @type {Record<string, unknown>} */ (raw).inbox) && !has.has("inbox.repo"))
-    problems.push("inbox.repo: missing");
+  if (isObject(raw.inbox) && !has.has("inbox.repo")) problems.push("inbox.repo: missing");
   const storeFile = has.get("inbox.file");
   if (typeof storeFile === "string" && !/^[\w][\w.-]*\.md$/.test(storeFile))
     problems.push("inbox.file: must be a file name ending in .md (no folder)");
@@ -482,10 +474,8 @@ export function configProblems(raw) {
 /**
  * The root of the checkout DIR is in (the nearest folder holding `.git`, a folder
  * or a worktree's file), or null outside one. No git call: it runs on every load.
- * @param {string} dir
- * @returns {string | null}
  */
-export function checkoutRoot(dir) {
+export function checkoutRoot(dir: string): string | null {
   for (let at = resolve(dir); ; at = dirname(at)) {
     if (existsSync(join(at, ".git"))) return at;
     if (dirname(at) === at) return null;
@@ -495,10 +485,8 @@ export function checkoutRoot(dir) {
 /**
  * The config file in DIR: `<dir>/.risa/config.json` when it exists, else
  * `<dir>/risa.json` when it exists, else null. Both: a ConfigError naming both.
- * @param {string} dir
- * @returns {string | null}
  */
-export function configIn(dir) {
+export function configIn(dir: string): string | null {
   const folder = join(resolve(dir), CONFIG_DIR, CONFIG_FILE);
   const file = join(resolve(dir), CONFIG_NAME);
   const hasFolder = existsSync(folder);
@@ -507,8 +495,8 @@ export function configIn(dir) {
   return hasFolder ? folder : hasFile ? file : null;
 }
 
-/** Whether PATH is a folder. @param {string} path */
-const isDir = (path) => {
+/** Whether PATH is a folder. */
+const isDir = (path: string): boolean => {
   try {
     return statSync(path).isDirectory();
   } catch {
@@ -517,8 +505,8 @@ const isDir = (path) => {
   }
 };
 
-/** PATH with its symlinks resolved, or as given when it doesn't exist. @param {string} path */
-const real = (path) => {
+/** PATH with its symlinks resolved, or as given when it doesn't exist. */
+const real = (path: string): string => {
   try {
     return realpathSync(path);
   } catch {
@@ -530,9 +518,8 @@ const real = (path) => {
  * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
  * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
  * No landing/pin.mjs here: it imports this module.
- * @param {string} toolRoot @param {string | undefined} home
  */
-const installed = (toolRoot, home) =>
+const installed = (toolRoot: string, home: string | undefined): boolean =>
   resolve(toolRoot).split(sep).includes("node_modules") ||
   (!!home && dirname(real(toolRoot)) === real(join(home, ".risa", "releases")));
 
@@ -542,10 +529,8 @@ const installed = (toolRoot, home) =>
  * stands): a session started in one worktree carries its found config into another,
  * a slice agent's shell its orchestrator's (RISA-1356). Both forms there: null, and
  * the found one stands. lib.sh's find_repo re-finds the same way.
- * @param {string} file @param {string} cwd
- * @returns {string | null}
  */
-export function ownConfigElsewhere(file, cwd) {
+export function ownConfigElsewhere(file: string, cwd: string): string | null {
   const top = checkoutRoot(cwd);
   if (!top) return null;
   let owner = dirname(file);
@@ -564,17 +549,13 @@ export function ownConfigElsewhere(file, cwd) {
  * a found one, equal to RISA_CONFIG_FOUND, gives way to CWD's own: ownConfigElsewhere),
  * else the config of the tool's own checkout (configIn; risa.json there when it has
  * none), unless the tool is an installed package or a release (env's HOME): then
- * CWD's checkout's when it has one.
- * @param {Record<string, string | undefined>} [env]
- * @param {string} [cwd]
- * @param {string} [toolRoot] the tool's own folder (tests pass one)
- * @returns {string}
+ * CWD's checkout's when it has one. TOOLROOT: the tool's own folder (tests pass one).
  */
 export function configPath(
-  env = process.env,
-  cwd = process.cwd(),
-  toolRoot = join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
-) {
+  env: Env = process.env,
+  cwd: string = process.cwd(),
+  toolRoot: string = join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
+): string {
   if (env.RISA_CONFIG) {
     const named = resolve(env.RISA_CONFIG);
     const file = isDir(named) ? join(named, CONFIG_FILE) : named;
@@ -589,16 +570,24 @@ export function configPath(
   return configIn(toolRoot) ?? join(toolRoot, CONFIG_NAME);
 }
 
-/**
- * The config, checked. Throws a ConfigError naming every missing or wrong field.
- * @param {{ path?: string, env?: Record<string, string | undefined> }} [opts]
- * @returns {{ config: Record<string, any>, path: string, root: string }} the values,
- *   the file, and the repo root its paths start from (the folder's parent for
- *   `.risa/config.json`, else the file's folder)
- */
-export function loadConfig({ path, env = process.env } = {}) {
+interface LoadOptions {
+  path?: string;
+  env?: Env;
+}
+
+/** A loaded config. */
+interface LoadedConfig {
+  config: Config;
+  /** Its file. */
+  path: string;
+  /** The repo root its paths start from: the folder's parent for `.risa/config.json`, else the file's folder. */
+  root: string;
+}
+
+/** The config, checked. Throws a ConfigError naming every missing or wrong field. */
+export function loadConfig({ path, env = process.env }: LoadOptions = {}): LoadedConfig {
   const file = path ?? configPath(env);
-  let text;
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
@@ -606,7 +595,7 @@ export function loadConfig({ path, env = process.env } = {}) {
       `${file}: no project config (${CONFIG_NAME}) there; a repo's is ${CONFIG_DIR}/${CONFIG_FILE} or ${CONFIG_NAME}`,
     ]);
     // A file that isn't there is the one ConfigError with a code (RISA-3657).
-    if (/** @type {NodeJS.ErrnoException} */ (e)?.code === "ENOENT") missing.code = "ENOENT";
+    if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") missing.code = "ENOENT";
     throw missing;
   }
   let raw;
@@ -630,9 +619,8 @@ export function loadConfig({ path, env = process.env } = {}) {
  * config's ignored keys are told; another's are told by its own commands (RISA-3088).
  * Own means the same repo (its common git dir), so the config of another worktree of
  * the project's repo, or its main checkout's, is its own too (RISA-3102).
- * @param {string} file @param {Record<string, string | undefined>} env
  */
-function isOwnConfig(file, env) {
+function isOwnConfig(file: string, env: Env): boolean {
   try {
     const own = configPath(env);
     if (real(own) === real(file)) return true;
@@ -652,10 +640,8 @@ function isOwnConfig(file, env) {
  * The common git dir of the repo config FILE is in (a worktree's and its main
  * checkout's are one), or null outside a checkout: that case is expected. No git call:
  * the `.git` folder, or a worktree's `.git` file and its gitdir's `commondir`.
- * @param {string} file
- * @returns {string | null}
  */
-function repoOf(file) {
+function repoOf(file: string): string | null {
   const top = checkoutRoot(dirname(file));
   if (!top) return null;
   const dotGit = join(top, ".git");
@@ -668,19 +654,17 @@ function repoOf(file) {
 }
 
 /** The config files already told their ignored keys, so a process says it once each. */
-const toldIgnored = new Set();
+const toldIgnored = new Set<string>();
 
 /** The config files already traced as not known own or not, so a process says it once each (RISA-3118). */
-const toldUnsure = new Set();
+const toldUnsure = new Set<string>();
 
 /**
- * A valid config without the keys read and ignored (paths.promptGolden, RISA-2879), as a
+ * RAW (a valid config, FILE its path) without the keys read and ignored (paths.promptGolden, RISA-2879), as a
  * copy, with one stderr line per file the first time when TELL says it is the command's
  * own config: the key is still valid, so a project that sets it loads.
- * @param {Record<string, any>} raw a valid config @param {string} file its path
- * @param {() => boolean} tell
  */
-function withoutIgnored(raw, file, tell) {
+function withoutIgnored(raw: Config, file: string, tell: () => boolean): Config {
   if (raw.paths.promptGolden === undefined) return raw;
   if (!toldIgnored.has(file) && tell()) {
     toldIgnored.add(file);
@@ -695,9 +679,8 @@ function withoutIgnored(raw, file, tell) {
 /**
  * A valid config with `paths.inbox` set: as given, else (a store holds the inbox) a copy
  * with `<paths.plans>/inbox.md`, which nothing reads while `inbox` is set.
- * @param {Record<string, any>} raw a valid config
  */
-const withTrunkInbox = (raw) =>
+const withTrunkInbox = (raw: Config): Config =>
   raw.paths.inbox === undefined
     ? { ...raw, paths: { ...raw.paths, inbox: `${raw.paths.plans}/inbox.md` } }
     : raw;
@@ -706,20 +689,18 @@ const withTrunkInbox = (raw) =>
  * The test rules and gates the folder form finds by name: an unset key of these is
  * `.risa/<name>` when that file exists. A set key wins; risa.json gets none.
  */
-export const RULE_FILES = /** @type {const} */ ([
+export const RULE_FILES = [
   ["tierData", "tiers.json"],
   ["checkPlanRules", "check-plan.json"],
   ["brakeList", "brake-list.txt"],
   ["quarantine", "quarantine.txt"],
-]);
+] as const;
 
 /**
- * A folder-form config with RULE_FILES' defaults filled in, as a copy (the parse is
- * never changed).
- * @param {Record<string, any>} raw a valid config
- * @param {string} root the repo's root
+ * A folder-form config (ROOT: its repo's root) with RULE_FILES' defaults filled in, as a
+ * copy (the parse is never changed).
  */
-function withRuleFiles(raw, root) {
+function withRuleFiles(raw: Config, root: string): Config {
   const paths = { ...raw.paths };
   for (const [key, name] of RULE_FILES) {
     const rel = `${CONFIG_DIR}/${name}`;
@@ -728,25 +709,29 @@ function withRuleFiles(raw, root) {
   return { ...raw, paths };
 }
 
-/** The repo root a config file's paths start from. @param {string} file */
-const rootOf = (file) =>
+/** The repo root a config file's paths start from. */
+const rootOf = (file: string): string =>
   basename(file) === CONFIG_FILE && basename(dirname(file)) === CONFIG_DIR
     ? dirname(dirname(file))
     : dirname(file);
 
+/** process.exit, typed: types/node-shim.d.ts gives `any`, so a call of it ends no path. */
+function exit(code: number): never {
+  return process.exit(code) as never;
+}
+
 /**
  * loadConfig for a command: a config that doesn't load prints one `<who>: …` line
- * (every problem on it) and exits 2, never a Node stack at import.
- * @param {string} who the command's name, first on the line (backlog)
- * @param {{ path?: string, env?: Record<string, string | undefined> }} [opts]
+ * (every problem on it; WHO: the command's name, as backlog) and exits 2, never a Node
+ * stack at import.
  */
-export function loadConfigOrExit(who, opts) {
+export function loadConfigOrExit(who: string, opts?: LoadOptions): LoadedConfig {
   try {
     return loadConfig(opts);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     process.stderr.write(`${who}: ${e.problems.join("; ")}\n`);
-    process.exit(2);
+    exit(2);
   }
 }
 
@@ -754,32 +739,20 @@ export function loadConfigOrExit(who, opts) {
  * The command Node was started on, by its file's name without .js, .mjs, .cjs or .ts
  * (open-session for open-session.mjs), else FALLBACK: a module that loads the config
  * at import names its importer, not itself, on a broken config.
- * @param {string} fallback
  */
-export const commandName = (fallback) =>
+export const commandName = (fallback: string): string =>
   (process.argv[1] ?? "")
     .split("/")
     .pop()
     ?.replace(/\.([cm]?js|ts)$/, "") || fallback;
 
-/**
- * Every set value as `key=value` lines' pairs: a list gives key.0, key.1, ….
- * @param {Record<string, any>} config a valid config
- * @returns {[string, string][]}
- */
-export function flatten(config) {
-  return leaves(config).flatMap(([key, value]) =>
+/** Every set value as `key=value` lines' pairs: a list gives key.0, key.1, …. */
+export function flatten(config: Config): [string, string][] {
+  return leaves(config).flatMap(([key, value]): [string, string][] =>
     Array.isArray(value) ? value.map((v, i) => [`${key}.${i}`, String(v)]) : [[key, String(value)]],
   );
 }
 
-/**
- * One key's value.
- * @param {Record<string, any>} config a valid config
- * @param {string} key a.b.c
- * @returns {{ known: boolean, value?: string | string[] }} `known` false: the shape
- *   has no such key; no `value`: optional and not set
- */
 /**
  * The config keys naming CI's lists, the trunk's to own (a sync takes them: commands/arms-checkout.ts's
  * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
@@ -801,9 +774,13 @@ export const DRIFT_SKIP_KEYS = Object.freeze([
   ...CI_LIST_KEYS,
 ]);
 
-export function getValue(config, key) {
+/**
+ * One key's (a.b.c) value. `known` false: the shape has no such key; no `value`: optional
+ * and not set.
+ */
+export function getValue(config: Config, key: string): { known: boolean; value?: string | string[] } {
   if (!shapeOf(key)) return { known: false };
-  let at = config;
+  let at: unknown = config;
   for (const part of key.split(".")) at = isObject(at) ? at[part] : undefined;
   if (at === undefined) return { known: true };
   return { known: true, value: Array.isArray(at) ? at.map(String) : String(at) };
@@ -812,12 +789,8 @@ export function getValue(config, key) {
 /** The default line limit for a code file (checks.lineLimit). */
 export const LINE_LIMIT = 600;
 
-/**
- * The line limit for a code file: `checks.lineLimit`, else 600 (checks/line-limit.ts's check).
- * @param {Record<string, any>} config a valid config
- * @returns {number}
- */
-export function lineLimit(config) {
+/** The line limit for a code file: `checks.lineLimit`, else 600 (checks/line-limit.ts's check). */
+export function lineLimit(config: Config): number {
   return config.checks?.lineLimit ?? LINE_LIMIT;
 }
 
@@ -826,10 +799,9 @@ export function lineLimit(config) {
  * The one place that knows their form; the backlog tools build every id, heading,
  * tag and lookup from it. With a former prefix (backlog.formerIdPrefix), a lookup
  * reads a former id as its own (B-772 is RISA-772); nothing new is made with it.
- * Throws a ConfigError on a prefix the loader would refuse.
- * @param {Record<string, any>} [config] a valid config (default: this repo's)
+ * Throws a ConfigError on a prefix the loader would refuse. CONFIG: by default this repo's.
  */
-export function backlogIds(config = loadConfig().config) {
+export function backlogIds(config: Config = loadConfig().config) {
   const { idPrefix, formerIdPrefix } = config.backlog ?? {};
   for (const [key, value] of [
     ["idPrefix", idPrefix],
@@ -843,8 +815,8 @@ export function backlogIds(config = loadConfig().config) {
   const whole = new RegExp(`^${pattern}$`, "i");
   /** An id with the former prefix (B-772 for RISA), any case; never when there is none. */
   const former = formerIdPrefix ? new RegExp(`^${formerIdPrefix}-(\\d+)$`, "i") : null;
-  /** "12", "b-12" → "B-12"; a former id → this prefix's; anything else upper-cased. @param {string} s */
-  const normalize = (s) => {
+  /** "12", "b-12" → "B-12"; a former id → this prefix's; anything else upper-cased. */
+  const normalize = (s: string): string => {
     if (/^\d+$/.test(s)) return `${prefix}${s}`;
     const old = former?.exec(s);
     return old ? `${prefix}${old[1]}` : s.toUpperCase();
@@ -857,12 +829,11 @@ export function backlogIds(config = loadConfig().config) {
     formerPrefix: formerIdPrefix ? `${formerIdPrefix}-` : null,
     /** A pattern's source that also finds former ids, for a lookup in text (normalize what it finds). */
     lookupPattern: formerIdPrefix ? `(?:${idPrefix}|${formerIdPrefix})-\\d+` : pattern,
-    /** Whether `s` is an id, in any case ("b-12" too), or a former one. @param {string} s */
-    is: (s) => whole.test(s) || !!former?.test(s),
-    /** @param {number} n */
-    id: (n) => `${prefix}${n}`,
-    /** The id's number (a former id's too). @param {string} id */
-    num: (id) => Number(normalize(id).slice(prefix.length)),
+    /** Whether `s` is an id, in any case ("b-12" too), or a former one. */
+    is: (s: string): boolean => whole.test(s) || !!former?.test(s),
+    id: (n: number): string => `${prefix}${n}`,
+    /** The id's number (a former id's too). */
+    num: (id: string): number => Number(normalize(id).slice(prefix.length)),
     normalize,
   };
 }
@@ -870,10 +841,8 @@ export function backlogIds(config = loadConfig().config) {
 /**
  * The project's inbox store, or null when the config has no `inbox` group: the repo's
  * URL and the project's file there (`inbox.file`, else `<name>.md`).
- * @param {Record<string, any>} config a valid config
- * @returns {{ repo: string, file: string } | null}
  */
-export function inboxStore(config) {
+export function inboxStore(config: Config): { repo: string; file: string } | null {
   if (!config.inbox) return null;
   return { repo: config.inbox.repo, file: config.inbox.file ?? `${config.name}.md` };
 }
@@ -882,9 +851,8 @@ export function inboxStore(config) {
  * A config's store name: its inbox file's stem, else its name (the name `message` takes,
  * homes.json keys and the hub keys a project's rows by). Here, not in peers.mjs (which
  * re-exports it), so the asks store reads it without the inbox store's modules.
- * @param {Record<string, any>} config
  */
-export const storeNameOf = (config) => {
+export const storeNameOf = (config: Config): string => {
   const s = inboxStore(config);
   return s ? s.file.replace(/\.md$/, "") : config.name;
 };
@@ -895,10 +863,10 @@ export const storeNameOf = (config) => {
  * name: its inbox file's stem, as peers.mjs's storeNameOf has it) and the backlog's
  * and archive's files in it. A topic's plan files are `<folder>/<topic>-prd.md`,
  * `-plan.md` and `-history.md` (backlog/plan-home.mjs).
- * @param {Record<string, any>} config a valid config
- * @returns {{ repo: string, folder: string, backlog: string, archive: string } | null}
  */
-export function planningStore(config) {
+export function planningStore(
+  config: Config,
+): { repo: string; folder: string; backlog: string; archive: string } | null {
   const s = inboxStore(config);
   if (!s || config.inbox.planning !== true) return null;
   const folder = s.file.replace(/\.md$/, "");
@@ -906,18 +874,19 @@ export function planningStore(config) {
 }
 
 /** The branch kinds, in the order a branch is matched against their prefixes. */
-export const BRANCH_KINDS = /** @type {const} */ (["prd", "slice", "plan", "hotfix"]);
+export const BRANCH_KINDS = ["prd", "slice", "plan", "hotfix"] as const;
+type BranchKind = (typeof BRANCH_KINDS)[number];
 
-/** @type {Map<string, ReturnType<typeof makeBranches>>} this repo's (or RISA_CONFIG's), once per file */
-const branchCache = new Map();
+/** This repo's branch kinds (or RISA_CONFIG's), once per file. */
+const branchCache = new Map<string, ReturnType<typeof makeBranches>>();
 
 /**
  * The branches' forms, from the config's trunk and prefixes: the one place in Node
  * that knows them (lib.sh's prd_prefix and the rest in bash). `prd/x`, `slice/x/2`,
  * `plan/x` and `hotfix/x` here; another project's prefixes give its own.
- * @param {Record<string, any>} [config] a valid config (default: this repo's, read once)
+ * CONFIG: by default this repo's, read once.
  */
-export function branchKinds(config) {
+export function branchKinds(config?: Config): ReturnType<typeof makeBranches> {
   if (config) return makeBranches(config);
   const path = configPath();
   let made = branchCache.get(path);
@@ -925,20 +894,17 @@ export function branchKinds(config) {
   return made;
 }
 
-/** @param {Record<string, any>} config */
-function makeBranches(config) {
-  /** @type {Record<(typeof BRANCH_KINDS)[number], string>} */
-  const prefixes = config.branches.prefixes;
-  const trunk = /** @type {string} */ (config.branches.trunk);
-  /** The branch's kind by its prefix, else null. @param {string | null | undefined} branch */
-  const kindOf = (branch) => BRANCH_KINDS.find((k) => (branch ?? "").startsWith(prefixes[k])) ?? null;
+function makeBranches(config: Config) {
+  const prefixes: Record<BranchKind, string> = config.branches.prefixes;
+  const trunk: string = config.branches.trunk;
+  /** The branch's kind by its prefix, else null. */
+  const kindOf = (branch: string | null | undefined): BranchKind | null =>
+    BRANCH_KINDS.find((k) => (branch ?? "").startsWith(prefixes[k])) ?? null;
   /** What follows the kind's prefix, or null when the branch isn't that kind. */
-  const rest = (
-    /** @type {string | null | undefined} */ branch,
-    /** @type {(typeof BRANCH_KINDS)[number]} */ kind,
-  ) => ((branch ?? "").startsWith(prefixes[kind]) ? (branch ?? "").slice(prefixes[kind].length) : null);
-  /** A slice branch (<slice prefix><topic>/<n>) → { topic, n }, else null. @param {string | null | undefined} branch */
-  const sliceOf = (branch) => {
+  const rest = (branch: string | null | undefined, kind: BranchKind): string | null =>
+    (branch ?? "").startsWith(prefixes[kind]) ? (branch ?? "").slice(prefixes[kind].length) : null;
+  /** A slice branch (<slice prefix><topic>/<n>) → { topic, n }, else null. */
+  const sliceOf = (branch: string | null | undefined) => {
     const m = /^([^/]+)\/([^/]+)$/.exec(rest(branch, "slice") ?? "");
     return m ? { topic: m[1], n: m[2] } : null;
   };
@@ -946,28 +912,26 @@ function makeBranches(config) {
     trunk,
     prefixes,
     kindOf,
-    /** Whether the branch has the kind's prefix. @param {string | null | undefined} branch @param {(typeof BRANCH_KINDS)[number]} kind */
-    is: (branch, kind) => rest(branch, kind) !== null,
-    /**
-     * The branch of a kind: branch("prd", "x") → "prd/x"; branch("slice", "x", 2) → "slice/x/2".
-     * @param {(typeof BRANCH_KINDS)[number]} kind @param {string} topic @param {string | number} [n]
-     */
-    branch: (kind, topic, n) => `${prefixes[kind]}${topic}${n === undefined ? "" : `/${n}`}`,
+    /** Whether the branch has the kind's prefix. */
+    is: (branch: string | null | undefined, kind: BranchKind): boolean => rest(branch, kind) !== null,
+    /** The branch of a kind: branch("prd", "x") → "prd/x"; branch("slice", "x", 2) → "slice/x/2". */
+    branch: (kind: BranchKind, topic: string, n?: string | number): string =>
+      `${prefixes[kind]}${topic}${n === undefined ? "" : `/${n}`}`,
     /** The name after a kind's prefix (prd/x, plan/x, hotfix/x → x), else null. */
     nameOf: rest,
     sliceOf,
-    /** The topic of any kind's branch (its first part after the prefix), else "". @param {string | null | undefined} branch */
-    topicOf: (branch) => {
+    /** The topic of any kind's branch (its first part after the prefix), else "". */
+    topicOf: (branch: string | null | undefined): string => {
       const kind = kindOf(branch);
-      return kind ? (/** @type {string} */ (rest(branch, kind)).split("/")[0] ?? "") : "";
+      return kind ? ((rest(branch, kind) as string).split("/")[0] ?? "") : "";
     },
-    /** lib.sh's parent_of: a slice → its PRD branch, anything else → the trunk. @param {string} branch */
-    parentOf: (branch) => {
+    /** lib.sh's parent_of: a slice → its PRD branch, anything else → the trunk. */
+    parentOf: (branch: string): string => {
       const s = sliceOf(branch);
       return s ? `${prefixes.prd}${s.topic}` : trunk;
     },
     /** The trunk and the protected branches: never removed, never landed on by hand. */
-    kept: [trunk, .../** @type {string[]} */ (config.branches.protected ?? [])],
+    kept: [trunk, ...((config.branches.protected ?? []) as string[])],
   };
 }
 
@@ -975,16 +939,15 @@ function makeBranches(config) {
  * What the tool's own commands are called in this repo (`tool.prd` and `tool.backlog`
  * in the config; `risa …` after the move): every prompt, hint and help line names them
  * through this or toolCmd (lib.sh's tool_command, prd_cmd and backlog_cmd in bash).
- * @param {Record<string, any>} [config] a valid config (default: this repo's)
- * @returns {{ prd: string, backlog: string }}
+ * CONFIG: by default this repo's.
  */
-export function toolCommands(config = loadConfig().config) {
+export function toolCommands(config: Config = loadConfig().config): { prd: string; backlog: string } {
   return { prd: config.tool.prd, backlog: config.tool.backlog };
 }
 
 /** toolCommands per config file, read on first use. */
-const toolCache = new Map();
-const toolNames = () => {
+const toolCache = new Map<string, ReturnType<typeof toolCommands>>();
+const toolNames = (): ReturnType<typeof toolCommands> => {
   const path = configPath();
   let names = toolCache.get(path);
   if (!names) toolCache.set(path, (names = toolCommands(loadConfig({ path }).config)));
@@ -997,10 +960,10 @@ const toolNames = () => {
  * boundary lint's tool-command rule).
  */
 export const toolCmd = {
-  get prd() {
+  get prd(): string {
     return toolNames().prd;
   },
-  get backlog() {
+  get backlog(): string {
     return toolNames().backlog;
   },
 };
@@ -1010,10 +973,10 @@ export const toolCmd = {
  * name so they keep their values whatever the tool is called: an unsynced worktree,
  * the loaded launchd job and the commit statuses already posted still match. lib.sh,
  * commands/recover.sh and landing/unsynced.sh build the same from `config get name`.
- * @param {Record<string, any>} [config] a valid config (default: this repo's)
+ * CONFIG: by default this repo's.
  */
-export function sharedNames(config = loadConfig().config) {
-  const name = config.name;
+export function sharedNames(config: Config = loadConfig().config) {
+  const name: string = config.name;
   return {
     /** the backlog command's lock, in the main checkout's git dir */
     backlogLock: `${name}-backlog.lock`,
@@ -1026,14 +989,14 @@ export function sharedNames(config = loadConfig().config) {
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
     /** a service's launchd job or systemd unit (config/service-config.ts) */
-    serviceLabel: (/** @type {string} */ service) => `com.${name}.service-${service}`,
+    serviceLabel: (service: string): string => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,
   };
 }
 
 /** Whether this file is the script Node was started on (through any symlink). */
-const isMain = () => {
+const isMain = (): boolean => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
@@ -1044,32 +1007,32 @@ const isMain = () => {
 
 if (isMain()) {
   const [verb, key] = process.argv.slice(2);
-  const usage = () => {
-    console.error("usage: config.mjs get <key> | dump | check | where [dir]");
-    process.exit(2);
+  const usage = (): never => {
+    console.error("usage: config.ts get <key> | dump | check | where [dir]");
+    exit(2);
   };
   if (verb === "where") {
     if (process.argv.length > 4) usage();
-    let found;
+    let found: string | null;
     try {
       found = configIn(key ?? process.cwd());
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       console.error(e.message);
-      process.exit(2);
+      exit(2);
     }
-    if (!found) process.exit(1);
+    if (!found) exit(1);
     console.log(found);
-    process.exit(0);
+    exit(0);
   }
   if (!["get", "dump", "check"].includes(verb ?? "") || (verb === "get") !== (key !== undefined)) usage();
-  let loaded;
+  let loaded: LoadedConfig;
   try {
     loaded = loadConfig();
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     console.error(e.message);
-    process.exit(2);
+    exit(2);
   }
   if (verb === "dump") {
     // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
@@ -1084,11 +1047,11 @@ if (isMain()) {
     const got = getValue(loaded.config, key);
     if (!got.known) {
       console.error(`${CONFIG_NAME}: no key ${key}`);
-      process.exit(2);
+      exit(2);
     }
     if (got.value === undefined) {
       console.error(`${CONFIG_NAME}: ${key} is not set`);
-      process.exit(1);
+      exit(1);
     }
     console.log(Array.isArray(got.value) ? got.value.join("\n") : got.value);
   } else console.log(`config ok: ${loaded.path}`);

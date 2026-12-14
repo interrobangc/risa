@@ -19,8 +19,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAccountOf } from "../config/account.mjs";
-import { configPath, loadConfig } from "../config/config.mjs";
+import { currentAccountOf } from "../config/account.ts";
+import { configPath, loadConfig } from "../config/config.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, closeEntry, writeStatusRows } from "./lander-plan.ts";
 import {
@@ -33,7 +33,7 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { loadMachineConfig } from "../config/machine.mjs";
+import { loadMachineConfig } from "../config/machine.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { planAnswer } from "../../backlog/plan-copy.mjs";
 

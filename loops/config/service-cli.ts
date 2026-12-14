@@ -71,10 +71,10 @@ import {
   configPath,
   loadConfig,
   sharedNames,
-} from "./config.mjs";
-import { serviceHost } from "./host.mjs";
+} from "./config.ts";
+import { serviceHost } from "./host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { mainOf } from "./machine.mjs";
+import { mainOf } from "./machine.ts";
 import { copyOf, loadServicesFile, servicesFor } from "./service-config.ts";
 import { copies, portFor } from "./service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.ts";

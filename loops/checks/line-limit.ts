@@ -16,7 +16,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { configIn, lineLimit, loadConfigOrExit } from "../config/config.mjs";
+import { configIn, lineLimit, loadConfigOrExit } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
 

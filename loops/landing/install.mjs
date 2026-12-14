@@ -18,7 +18,7 @@
 // `risa install <same version>` fetches them, and that same command repairs a folder
 // whose peers are gone). A missing npm or a failed run is a warning naming the command
 // and the folder; the install still succeeds, unless this machine's hub is a postgres
-// URL (machine.mjs hubUrlOf), whose driver is the peer: then it refuses (exit 2) before
+// URL (machine.ts hubUrlOf), whose driver is the peer: then it refuses (exit 2) before
 // the machine check, naming the command, the folder and the rerun, and links nothing
 // (RISA-1678).
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
@@ -56,7 +56,7 @@
 //     =failed …), then release-cycle <kind> (<repo>): … for each session the dispatcher
 //     will cycle; then hook=<where> ok|failed (…)|skipped (…) for each install step
 //     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3 when the machine check finds only account
-//     link problems (machine.mjs's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
+//     link problems (machine.ts's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -223,13 +223,13 @@ function releaseVersion(dir) {
 }
 
 /**
- * Whether this machine's hub is a `postgres:` URL (machine.mjs hubUrlOf: RISA_HUB_URL,
+ * Whether this machine's hub is a `postgres:` URL (machine.ts hubUrlOf: RISA_HUB_URL,
  * else the machine config's hub.url, read with ENV). An unreadable machine config counts
  * as none: the machine check names it. Loaded here, not at the top, as link-check.mjs is.
  * @param {Record<string, string | undefined>} env
  */
 async function usesPostgresHub(env) {
-  const { hubUrlOf, loadMachineConfig } = await import("../config/machine.mjs");
+  const { hubUrlOf, loadMachineConfig } = await import("../config/machine.ts");
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
@@ -548,7 +548,7 @@ async function runProjectSteps(version, env, timeoutMs) {
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
   const configs = repoConfigs(repos, env);
-  const { loadMachineConfig } = await import("../config/machine.mjs");
+  const { loadMachineConfig } = await import("../config/machine.ts");
   let machine = null;
   try {
     machine = loadMachineConfig({ env });

@@ -8,7 +8,7 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 
-import { sharedNames } from "../config/config.mjs";
+import { sharedNames } from "../config/config.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import {
   root,

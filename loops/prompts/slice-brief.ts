@@ -36,7 +36,7 @@
 //     RISA-2644, RISA-3256, RISA-2090, RISA-3397, RISA-3447)
 import { readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import { codeRead, fragmentText } from "./prompt-text.ts";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };

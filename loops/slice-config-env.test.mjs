@@ -51,7 +51,7 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
         "node",
         "--input-type=module",
         "-e",
-        `const { loadConfig } = await import(${JSON.stringify(join(main, "loops/config/config.mjs"))}); console.log(loadConfig().path);`,
+        `const { loadConfig } = await import(${JSON.stringify(join(main, "loops/config/config.ts"))}); console.log(loadConfig().path);`,
       ],
       env,
     ).out.trim();

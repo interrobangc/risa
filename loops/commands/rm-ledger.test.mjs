@@ -22,9 +22,9 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
-import { projectFolder } from "../config/host.mjs";
+import { projectFolder } from "../config/host.ts";
 import { costRows } from "../cost/hub-cost.ts";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

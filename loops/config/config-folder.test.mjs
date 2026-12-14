@@ -1,12 +1,12 @@
 // The Node callers find a repo's config in either form (RISA-796): the machine
-// config's checkout choice (machine.mjs repo), the project-data check's default path
+// config's checkout choice (machine.ts repo), the project-data check's default path
 // and the skeptic's rules reader, on a sample repo in the .risa folder form and one in
 // the risa.json form. Every machine config here is a temp file; none is the machine's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.ts";
 import { projectProblems } from "../project-check.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { readRules } from "../asks/skeptics.mjs";
@@ -38,12 +38,12 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   const machine = join(tmp, `machine-${folder}.json`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
   const repo = (/** @type {string} */ cwd) =>
-    spawnSync(process.execPath, [join(HERE, "config/machine.mjs"), "repo", "--cwd", cwd], {
+    spawnSync(process.execPath, [join(HERE, "config/machine.ts"), "repo", "--cwd", cwd], {
       encoding: "utf8",
       env: { ...env, RISA_MACHINE_CONFIG: machine },
     });
 
-  it("machine.mjs repo prints the main checkout and the config: the worktree's own, else the main's", () => {
+  it("machine.ts repo prints the main checkout and the config: the worktree's own, else the main's", () => {
     expect(repo(main)).toMatchObject({ status: 0, stdout: `${main}\n${join(main, rel)}\n` });
     expect(repo(own)).toMatchObject({ status: 0, stdout: `${main}\n${join(own, rel)}\n` });
     expect(repo(bare)).toMatchObject({ status: 0, stdout: `${main}\n${join(main, rel)}\n` });
@@ -67,13 +67,13 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
 });
 
 describe("a checkout with both forms", () => {
-  it("machine.mjs repo stops with one line naming both; readRules throws the loader's error", () => {
+  it("machine.ts repo stops with one line naming both; readRules throws the loader's error", () => {
     const main = mkdtempSync(join(tmp, "both-"));
     makeRepo(main, { folder: true, files: sampleData() });
     copyFileSync(SAMPLE_CONFIG, join(main, CONFIG_NAME));
     const machine = join(tmp, "machine-both.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-    const r = spawnSync(process.execPath, [join(HERE, "config/machine.mjs"), "repo", "--cwd", main], {
+    const r = spawnSync(process.execPath, [join(HERE, "config/machine.ts"), "repo", "--cwd", main], {
       encoding: "utf8",
       env: { ...env, RISA_MACHINE_CONFIG: machine },
     });

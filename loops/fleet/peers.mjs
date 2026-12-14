@@ -10,7 +10,7 @@
 // fetch (the last fetched copy), so rendering a prompt never waits on the network.
 // None without a machine config. A repo whose config won't load is left out with one
 // warning line; so is every peer when the machine config itself doesn't load
-// (`machine.mjs check` names its problems); an unreadable homes file leaves every home
+// (`machine.ts check` names its problems); an unreadable homes file leaves every home
 // null, with one warning.
 //
 //   node peers.mjs --main <m>   one `<name>\t<main>\t<backlog>\t<home>\t<store>` line per
@@ -27,16 +27,9 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
-import {
-  CONFIG_NAME,
-  ConfigError,
-  configIn,
-  inboxStore,
-  loadConfig,
-  storeNameOf,
-} from "../config/config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
-import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.mjs";
+import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";
 import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.mjs";
 import { BUDGET_FILE, parseBudgets } from "./fleet-budget.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
@@ -66,7 +59,7 @@ const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
  */
 const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
 
-/** A config's store name: its inbox file's stem, else its name (config.mjs storeNameOf). */
+/** A config's store name: its inbox file's stem, else its name (config.ts storeNameOf). */
 export { storeNameOf };
 
 /**

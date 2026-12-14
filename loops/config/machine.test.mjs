@@ -1,4 +1,4 @@
-// The machine config (machine.mjs): its loader, the work switch, and the bash
+// The machine config (machine.ts): its loader, the work switch, and the bash
 // side (lib.sh's find_repo and work_switch, the front door's refusals). Every machine
 // config here is a temp file named by RISA_MACHINE_CONFIG; none is the machine's own.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -27,7 +27,7 @@ import {
   usageLinesOf,
   workOffLine,
   workSwitch,
-} from "./machine.mjs";
+} from "./machine.ts";
 import { installSteps } from "../landing/install-hooks.ts";
 import { checkGit } from "../test-support/test-global-setup.mjs";
 
@@ -231,7 +231,7 @@ describe("accountMode", () => {
 });
 
 describe("the inbox session's model (RISA-1823)", () => {
-  it("is sessions.inboxModel, a model name, else sonnet; machine.mjs inbox-model prints it", () => {
+  it("is sessions.inboxModel, a model name, else sonnet; machine.ts inbox-model prints it", () => {
     const opus = { repos: [], sessions: { inboxModel: "opus" } };
     expect(machineProblems(opus)).toEqual([]);
     expect(
@@ -247,7 +247,7 @@ describe("the inbox session's model (RISA-1823)", () => {
     expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [], sessions: {} }) }))).toBe(
       "sonnet",
     );
-    const r = runGroup(process.execPath, [join(HERE, "config/machine.mjs"), "inbox-model"], {
+    const r = runGroup(process.execPath, [join(HERE, "config/machine.ts"), "inbox-model"], {
       env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(opus) },
       encoding: "utf8",
     });
@@ -418,12 +418,12 @@ describe("the bash side", () => {
     execFileSync("git", ["init", "-q", other]);
     writeFileSync(join(other, "x"), "");
     const f = machineFile({ repos: [{ path: MAIN }, { path: other }] });
-    const listed = spawnSync("node", [join(HERE, "config/machine.mjs"), "repo", "--cwd", other], {
+    const listed = spawnSync("node", [join(HERE, "config/machine.ts"), "repo", "--cwd", other], {
       encoding: "utf8",
       env: { ...process.env, RISA_MACHINE_CONFIG: f },
     });
     expect(listed.stdout).toBe(`${other}\n${join(other, "risa.json")}\n`);
-    const unlisted = spawnSync("node", [join(HERE, "config/machine.mjs"), "repo", "--cwd", tmp], {
+    const unlisted = spawnSync("node", [join(HERE, "config/machine.ts"), "repo", "--cwd", tmp], {
       encoding: "utf8",
       env: { ...process.env, RISA_MACHINE_CONFIG: f },
     });
@@ -439,7 +439,7 @@ describe("the bash side", () => {
     const home = join(tmp, "rel-home");
     const release = join(home, ".risa/releases/v9.9.9");
     mkdirSync(join(release, "loops"), { recursive: true });
-    copyLoops(release, { roots: ["loops/config/machine.mjs"], extra: ["shared/lib.sh"] });
+    copyLoops(release, { roots: ["loops/config/machine.ts"], extra: ["shared/lib.sh"] });
     cpSync(join(HERE, "fixture-project/risa.json"), join(release, "risa.json"));
     const project = join(tmp, "rel-project");
     cpSync(join(HERE, "fixture-project"), project, { recursive: true });
@@ -563,9 +563,9 @@ describe("the bash side, in a worktree", () => {
       },
     });
 
-  it("machine.mjs repo gives the worktree's own risa.json, else the main checkout's", () => {
+  it("machine.ts repo gives the worktree's own risa.json, else the main checkout's", () => {
     const repo = (/** @type {string} */ cwd) =>
-      spawnSync("node", [join(HERE, "config/machine.mjs"), "repo", "--cwd", cwd], {
+      spawnSync("node", [join(HERE, "config/machine.ts"), "repo", "--cwd", cwd], {
         encoding: "utf8",
         env: { ...process.env, RISA_MACHINE_CONFIG: f },
       }).stdout;
@@ -631,9 +631,9 @@ describe("the git floor", () => {
     expect(gitTooOld("")).toBe(true);
   });
 
-  it("machine.mjs check refuses an old git with one line and exit 2, and takes 2.28", () => {
+  it("machine.ts check refuses an old git with one line and exit 2, and takes 2.28", () => {
     const check = (/** @type {string} */ version) =>
-      spawnSync(process.execPath, [join(HERE, "config/machine.mjs"), "check"], {
+      spawnSync(process.execPath, [join(HERE, "config/machine.ts"), "check"], {
         encoding: "utf8",
         env: { ...stubGit(version), RISA_MACHINE_CONFIG: "" },
       });
@@ -655,7 +655,7 @@ describe("the git floor", () => {
       [good, 0],
       [broken, 2],
     ])) {
-      const [door, module] = ["machine.mjs", "config/machine.mjs"].map((script) => {
+      const [door, module] = ["machine.mjs", "config/machine.ts"].map((script) => {
         const r = spawnSync(process.execPath, [join(HERE, script), "check"], {
           encoding: "utf8",
           env: { ...process.env, RISA_MACHINE_CONFIG: config },

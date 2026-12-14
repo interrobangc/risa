@@ -16,7 +16,7 @@
 // when the load gate started the check on its trend rule (else empty, RISA-3676).
 // Older lines have nine to nineteen, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
-import { branchKinds } from "./config/config.mjs";
+import { branchKinds } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 export type Run = {

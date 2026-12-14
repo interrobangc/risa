@@ -42,7 +42,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.mjs";
-import { ConfigError, toolCmd, toolCommands } from "../config/config.mjs";
+import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
 import {
   FleetError as AnswerError,
   KEEP_MS,
@@ -110,7 +110,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.ts";
-import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { readyCli } from "../dispatch/ready.mjs";
 import {
   ANSWERS_SUFFIX,

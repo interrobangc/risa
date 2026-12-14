@@ -21,12 +21,12 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, sharedNames } from "./config.mjs";
-import { mainOf } from "./machine.mjs";
+import { loadConfig, sharedNames } from "./config.ts";
+import { mainOf } from "./machine.ts";
 import { copyOf, landingConfig, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
 import { release } from "./service-ports.ts";
 import { remove } from "./service.ts";
-import type { serviceHost } from "./host.mjs";
+import type { serviceHost } from "./host.ts";
 import type { Service } from "./service-config.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -14,7 +14,7 @@
 import { closeSync, openSync, statSync, utimesSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { MACHINE_DIR } from "../config/machine.mjs";
+import { MACHINE_DIR } from "../config/machine.ts";
 
 /** The wake file's name under the machine dir. */
 export const WAKE_FILE = "state-tender.wake";

@@ -19,8 +19,8 @@ import {
   summarise,
   writeLedger,
 } from "./cost.ts";
-import { loadConfig } from "../config/config.mjs";
-import { projectFolder } from "../config/host.mjs";
+import { loadConfig } from "../config/config.ts";
+import { projectFolder } from "../config/host.ts";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";

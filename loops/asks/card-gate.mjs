@@ -40,7 +40,8 @@ import { join } from "node:path";
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
-import { liveHot, toolCmd } from "../config/config.mjs";
+import { liveHot, toolCmd } from "../config/config.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
@@ -93,7 +94,7 @@ export function findCard(dir, topic, { id } = {}) {
  * @param {string} repo @returns {{ topic: string, flags?: string[] }[]}
  */
 export function prdRows(repo) {
-  const r = spawnSync(process.execPath, [BACKLOG, "prd", "list", "--json"], {
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "prd", "list", "--json"], {
     cwd: repo,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

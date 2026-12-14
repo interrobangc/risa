@@ -138,8 +138,8 @@ fleet_line=$(node "$(dirname "$0")/fleet/fleet.mjs" prompt-lines --main "$main" 
 # The memory notice (RISA-1957): entries of the project's Claude auto memory still to
 # move, or late ones, from the store's last fetched copy; run in the main checkout by the
 # install's backlog CLI. No line or an error adds nothing. The CLI is told the project's
-# config: from another checkout it would read its own (config.mjs's configPath).
-memory_config=${RISA_CONFIG:-$(node "$loops_lib_dir/config/config.mjs" where "$main" 2>/dev/null || true)}
+# config: from another checkout it would read its own (config.ts's configPath).
+memory_config=${RISA_CONFIG:-$(node "$loops_lib_dir/config/config.ts" where "$main" 2>/dev/null || true)}
 # With no inbox.repo there is no store, so no line and no node start (RISA-3624);
 # asked only where this shell's config_get reads the file the CLI would.
 memory_line=""
