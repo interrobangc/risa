@@ -1677,6 +1677,21 @@ describe("runHook's kill guard", () => {
     expect(call("PreToolUse", "Bash", "cat plan.md")).toBe("");
   });
 
+  // RISA-3937: a Read or a cat of the machine file puts the hub's password in the transcript.
+  it("denies a PreToolUse Read and a Bash cat of the machine file", () => {
+    const read = runHook(
+      JSON.stringify({
+        hook_event_name: "PreToolUse",
+        tool_name: "Read",
+        tool_input: { file_path: "~/.risa/machine.json" },
+      }),
+      env,
+      NOW,
+    );
+    for (const out of [read, call("PreToolUse", "Bash", "cat ~/.risa/machine.json")])
+      expect(JSON.parse(out).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+  });
+
   // RISA-1619: the Agent tool runs no shell, so a `$(cat …)` prompt reaches the agent as text.
   const agent = (event, tool, prompt) =>
     runHook(JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: { prompt } }), env, NOW);
