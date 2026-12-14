@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { startsIn } from "../test-support/arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -35,6 +36,8 @@ const RELEASE = ".risa/releases/v9.9.9";
 const NVM_VERSION = "v23.1.0";
 const POOL = availableParallelism();
 const NODE = process.execPath;
+/** The run's limit and the case's: some 550 node starts, so it grows with the machine's load (RISA-3884). */
+const LIMIT_MS = scaledWait(170_000);
 
 /** A Node stub at ABS: the record's lines on stdout; the notice board's own run (`gate`) is silent. */
 const NODE_STUB = (/** @type {string} */ abs) => `const a = process.argv.slice(2);
@@ -96,11 +99,11 @@ function install(/** @type {string} */ top) {
 /**
  * A temp project: `repo` (the sample config, patched by opts.config; opts.nvmrc as its .nvmrc), its
  * worktrees `.loops/plan-x` (draft/x), `.loops/x` (topic/x, with a `sub` folder) and `.loops/x-1`
- * (part/x/1), `home` (with an installed copy under .risa/releases and a stub nvm Node),
+ * (part/x/1), `home` (a stub nvm Node, and with opts.installed an installed copy under .risa/releases),
  * `outside` (no repo), `cdpath` (CDPATH's folder) and the machine files `listed`, `off`, `on`.
- * @param {{ config?: (c: any) => any, nvmrc?: string }} [opts]
+ * @param {{ config?: (c: any) => any, nvmrc?: string, installed?: boolean }} [opts]
  */
-function fixture({ config = (c) => c, nvmrc } = {}) {
+function fixture({ config = (c) => c, nvmrc, installed = false } = {}) {
   const root = realpathSync(testTempDir("arm-starts-"));
   const repo = join(root, "repo");
   mkdirSync(repo);
@@ -125,7 +128,7 @@ function fixture({ config = (c) => c, nvmrc } = {}) {
   git(repo, "worktree", "add", "-q", ".loops/x-1", "-b", "part/x/1");
   mkdirSync(join(repo, ".loops/x/sub"));
   const home = join(root, "home");
-  install(join(home, RELEASE));
+  if (installed) install(join(home, RELEASE));
   const nvmBin = join(home, "nvm/versions/node", NVM_VERSION, "bin");
   mkdirSync(nvmBin, { recursive: true });
   writeFileSync(
@@ -305,7 +308,7 @@ for (const [note, env] of [
 }
 
 const FIXTURES = {
-  base: {},
+  base: { installed: true },
   self: { config: (/** @type {any} */ c) => ({ ...c, tool: { ...c.tool, self: true } }) },
   noplans: {
     config: (/** @type {any} */ c) => {
@@ -467,7 +470,7 @@ function want(/** @type {Case} */ c) {
 }
 
 describe("what the 12 starting commands start", () => {
-  it("each case starts what the rules say, the same through both doors", () => {
+  it("each case starts what the rules say, the same through both doors", { timeout: LIMIT_MS }, () => {
     const fixtures = Object.fromEntries(Object.entries(FIXTURES).map(([k, o]) => [k, fixture(o)]));
     const out = realpathSync(testTempDir("arm-starts-out-"));
     CASES.forEach((c, i) =>
@@ -483,7 +486,7 @@ describe("what the 12 starting commands start", () => {
         "_",
         out,
       ],
-      { encoding: "utf8", limit: 170 },
+      { encoding: "utf8", limit: LIMIT_MS / 1000 },
     );
     expect(r.status, String(r.stderr)).toBe(0);
     const read = (/** @type {string} */ file) => readFileSync(join(out, file), "utf8");
@@ -515,5 +518,5 @@ describe("what the 12 starting commands start", () => {
       expect([s.cdpath, s.first], `${at}CDPATH and PATH`).toEqual([false, w.first]);
     });
     expect(differ.join("\n")).toBe("");
-  }, 170_000);
+  });
 });
