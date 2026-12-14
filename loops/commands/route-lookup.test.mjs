@@ -1,10 +1,11 @@
 // How bin/risa and the front door find a command's route (RISA-1902), moved from the route
 // record's test when its golden went (RISA-2879): bin/risa falls back to nvm's Node 24 when the
-// first node can't run the lookup, a nested risa looks its own command up, the front door
-// refuses what it can't look up, `land --help` starts nothing and `ready` shows the notice board
-// once first. A temp git repo with the sample config, bin/risa and the loops/ files the front
-// door and the launch reach (copyLoops), every pass and front entry's file a stub that prints
-// its path, arguments and RISA_* variables. Checked by exit code, what ran and data, never wording.
+// first node can't run the lookup (and runs `risa install` on it, RISA-2147), a nested risa
+// looks its own command up, the front door refuses what it can't look up, `land --help` starts
+// nothing and `ready` shows the notice board once first. A temp git repo with the sample config,
+// bin/risa and the loops/ files the front door and the launch reach (copyLoops), every pass and
+// front entry's file a stub that prints its path, arguments and RISA_* variables. Checked by
+// exit code, what ran and data, never wording.
 import {
   chmodSync,
   copyFileSync,
@@ -220,6 +221,56 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
     expect(logs[0][0].slice(0, 3)).toEqual(["notice", "gate", "--self"]);
     expect(logs[0][1]).toEqual(["ready", ...ARGS]);
     expect(logs[1]).toEqual([["doc", ...ARGS]]);
+  });
+});
+
+describe("bin/risa install's Node (RISA-2147)", () => {
+  /**
+   * A fixture whose install.mjs prints its PATH's first entry and its arguments, appends a line
+   * to count.log and exits 7; run `bin/risa install 1.2.3` with EXTRA: its status, lines and run count.
+   */
+  const install = (/** @type {(f: { root: string }) => Record<string, string>} */ extraOf) => {
+    const f = fixture({
+      "loops/landing/install.mjs": `import { appendFileSync } from "node:fs";
+appendFileSync(process.env.COUNT_LOG, "ran\\n");
+process.stdout.write(JSON.stringify({ first: process.env.PATH.split(":")[0], args: process.argv.slice(2) }));
+process.exitCode = 7;
+`,
+    });
+    const count = join(f.root, "count.log");
+    const extra = extraOf(f);
+    const r = risa(f, ["install", "1.2.3"], { ...extra, COUNT_LOG: count });
+    const runs = readFileSync(count, "utf8").split("\n").filter(Boolean).length;
+    return { status: r.status, err: r.err, ...JSON.parse(r.out), runs, extra };
+  };
+
+  it("runs the install once on nvm's Node 24 when the PATH's node is older", () => {
+    let nvm = "";
+    const r = install((f) => {
+      nvm = nvmDir(f, true);
+      return { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvm };
+    });
+    expect(r.first).toBe(join(nvm, "versions", "node", "v24.0.0", "bin"));
+    expect(r.args).toEqual(["install", "1.2.3"]);
+    expect(r.runs).toBe(1);
+    expect(r.status).toBe(7);
+  });
+
+  it("runs the install once on the old node, PATH unchanged, when nvm has no Node 24", () => {
+    const r = install((f) => ({ PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, false) }));
+    expect(r.first).toBe(r.extra.PATH.split(":")[0]);
+    expect(r.args).toEqual(["install", "1.2.3"]);
+    expect(r.runs).toBe(1);
+    expect(r.status).toBe(7);
+  });
+
+  it("leaves the PATH as it was when its node is 24 or newer", () => {
+    const r = install((f) => ({
+      PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+      NVM_DIR: nvmDir(f, true),
+    }));
+    expect(r.first).toBe(dirname(process.execPath));
+    expect(r.runs).toBe(1);
   });
 });
 
