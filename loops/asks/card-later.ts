@@ -4,7 +4,8 @@
 //
 //   - laterOf(text): the field read from a card's text: { row, parts }, ROW the follow-on row
 //     the field names in its parentheses (`Later, if you want it (skeptic-placement-3, held
-//     for your pick): …`) or null, PARTS its parts (bullets, else split on ";" up to the first
+//     for your pick): …`, or after the colon, `…it: (row, note): …`, RISA-2619) or null, PARTS
+//     its parts (bullets, else split on a ";" outside parentheses up to the first
 //     sentence end outside parentheses, what follows being a comment, RISA-3788), each
 //     { text, ids }: IDS the items it names whole, in parentheses holding only ids
 //     (`(RISA-2324)`); an id named any other way (`the model half of RISA-2325`) makes
@@ -24,7 +25,8 @@
 //     row already has left. A part whose add or move the queue already holds is left (a rerun
 //     before the queue drains would queue it twice, and a replayed add skips the look-alike
 //     check); an add stopped only by TOPIC's own items is filed --anyway (they are its earlier
-//     parts, not look-alikes); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
+//     parts, not look-alikes), and one stopped only by ROW's own items is already there (filed
+//     by hand, retitled: RISA-2619); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
 import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
@@ -38,6 +40,8 @@ const NEXT =
 const ID = /\b(?:RISA|B)-\d+\b/g;
 const ONLY_IDS = /\(\s*((?:(?:RISA|B)-\d+)(?:\s*,\s*(?:RISA|B)-\d+)*)\s*\)/g;
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
+/** A body opening with the row's parentheses and a colon: the group, then the parts. */
+const PREFIX = /^\s*(?:\*\*|_)?\s*\(([^)]*)\)\s*(?:\*\*|_)?\s*:\s*(?:\*\*|_)?\s*(.*)$/;
 /** The backlog's word for a command it queued instead of running (backlog.mjs queueCommand). */
 const QUEUED = /^queued (f\d+):/;
 
@@ -82,26 +86,48 @@ function firstSentence(text: string) {
   return text;
 }
 
+/** TEXT split at each ";" outside parentheses (RISA-2692). */
+function splitOutside(text: string) {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (c === ";" && !depth) {
+      out.push(text.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
 /** The "Later, if you want it" field of a card's TEXT. */
 export function laterOf(text: string): Later {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => FIELD.test(l));
   if (at < 0) return { row: null, parts: [], words: [] };
   const m = FIELD.exec(lines[at]) as RegExpExecArray;
+  // The row's parentheses may come after the colon (`…it: (filters-2, held for your pick): a; b`),
+  // a prefix only when a colon follows them: `(RISA-1935); …` is a part (RISA-2619, RISA-2692).
+  const prefix = m[1] === undefined ? PREFIX.exec(m[2]) : null;
+  const group = m[1] ?? prefix?.[1] ?? "";
   // A name may come wrapped (`documents-later-2`, **mvp**, "x"): its edges' marks go (RISA-3154).
-  const candidates = (m[1] ?? "")
+  const candidates = group
     .split(/[,;\s]+/)
     .map((w) => w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
     .filter((w) => TOPIC.test(w));
   const named = candidates.find((w) => /-/.test(w)) ?? null;
   const words = candidates.filter((w) => !/-/.test(w));
-  const body = [m[2]];
+  const body = [prefix ? prefix[2] : m[2]];
   for (const l of lines.slice(at + 1)) {
     if (!l.trim() || NEXT.test(l)) break;
     body.push(l);
   }
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
-  const raws = bullets.length ? [body[0], ...bullets] : firstSentence(body.join(" ")).split(";");
+  const raws = bullets.length ? [body[0], ...bullets] : splitOutside(firstSentence(body.join(" ")));
   const parts = raws.map(partOf).filter(Boolean) as Part[];
   return { row: named, parts, words };
 }
@@ -227,6 +253,12 @@ export function fileLater({
     if (alike.length && alike.every((a) => a.id && a.topic === topic)) r = run([...add, "--anyway"]);
     const f = r.status === 0 ? queuedAs(r) : null;
     const id = /\b(?:RISA|B)-\d+\b/.exec(r.stdout)?.[0];
+    // Filed by hand (retitled) before a rerun: the row already holds it (RISA-2619).
+    const inRow = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`) : [];
+    if (inRow.length && inRow.every((a) => a.id && a.topic === row)) {
+      lines.push(`"${part.text}" already in ${row} as ${inRow.map((a) => a.id).join(", ")} (a look-alike)`);
+      continue;
+    }
     if (f) lines.push(`"${part.text}" queued (${f}) for ${row}: filed when the backlog files its queue`);
     else if (r.status === 0) lines.push(`${id ?? "an item"} filed in ${row}: ${part.text}`);
     else
