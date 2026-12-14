@@ -489,7 +489,8 @@ function tickOnce(
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
   // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
-  // the overlay's facts; the digest step still gets the table's own rows (and this pick).
+  // the overlay's facts; the digest step still gets the table's own rows (and this pick), with
+  // the pick's caps (RISA-2040).
   let pickFacts = facts;
   /** The ranks the overlay read: the budget's shares (null: none, or unreadable). */
   let ranksRead = null as Ranks | null;
@@ -803,6 +804,7 @@ function tickOnce(
           account: acct.account,
           offer: started?.offer ?? null,
           toolRoot,
+          caps: pickFacts.caps,
         }),
       );
     } catch (e) {

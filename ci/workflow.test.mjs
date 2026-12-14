@@ -165,8 +165,26 @@ const field = (/** @type {string} */ step, /** @type {string} */ key) =>
 /** A job's own `key: value` line. */
 const jobField = (/** @type {string} */ name, /** @type {string} */ key) =>
   new RegExp(`^ {4}${key}: (.+)$`, "m").exec(job(name))?.[1]?.trim();
-/** A `run:` step's command. */
-const runOf = (/** @type {string} */ step) => field(step, "run") ?? "";
+/** A `run:` step's command: its one line, or its `|` block's lines, unindented. */
+const runOf = (/** @type {string} */ step) => {
+  const one = field(step, "run") ?? "";
+  if (one !== "|") return one;
+  const lines = step.split("\n");
+  const at = lines.findIndex((l) => /^\s+(?:- )?run: \|$/.test(l));
+  const body = [];
+  for (const l of lines.slice(at + 1)) {
+    if (!/^ {10}/.test(l)) break;
+    body.push(l.slice(10));
+  }
+  return body.join("\n");
+};
+/** The shard step's vitest command, without the log's pipe. */
+const vitestOf = (/** @type {string} */ step) =>
+  (
+    runOf(step)
+      .split("\n")
+      .find((l) => l.startsWith("pnpm exec vitest run ")) ?? ""
+  ).split(" 2>&1")[0] ?? "";
 
 /** The test job's shard count, read once from its matrix (`shard: [1, …, n]`, n the count). */
 const SHARDS = (() => {
@@ -216,10 +234,10 @@ describe("the CI workflow's jobs", () => {
     expect(SHARDS).toBeGreaterThan(1);
     expect(job("test")).toMatch(/^ {6}fail-fast: false$/m);
     const step = stepOf("test", /--shard=/);
-    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/);
-    expect(Number(/\/(\d+)$/.exec(runOf(step))?.[1])).toBe(SHARDS);
+    expect(vitestOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/);
+    expect(Number(/\/(\d+)$/.exec(vitestOf(step))?.[1])).toBe(SHARDS);
     for (const project of String(scripts.test).match(/--project \S+/g) ?? [])
-      expect(runOf(step)).toContain(project);
+      expect(vitestOf(step)).toContain(project);
     expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
   });
 
@@ -245,6 +263,46 @@ describe("the CI workflow's jobs", () => {
     expect(field(step, "FIRST_REPORT")).toBe(field(first, "RISA_CI_REPORT"));
     expect(field(step, "RISA_CI_REPORT")).not.toBe(field(first, "RISA_CI_REPORT"));
     expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
+  });
+
+  // A hung test file fails the shard's step at its own cap, not the job at the job's: the
+  // rerun, the upload and the verdict still run, and the land queue's head isn't held for
+  // the job cap (RISA-2033).
+  it("caps the shard's test step below the job's cap, and a timeout still reaches the rerun", () => {
+    const all = steps("test");
+    const first = all.find((s) => /--shard=/.test(s)) ?? "";
+    const stepCap = Number(field(first, "timeout-minutes"));
+    expect(Number(jobField("test", "timeout-minutes"))).toBe(30);
+    expect(stepCap).toBeGreaterThan(0);
+    expect(stepCap).toBeLessThan(Number(jobField("test", "timeout-minutes")));
+    const rerun = all.find((s) => /pnpm exec vitest run \$files/.test(s)) ?? "";
+    expect(field(rerun, "if")).toContain(`steps.${field(first, "id")}.outcome == 'failure'`);
+  });
+
+  // The shard's output in its own artifact, so a hung or failed shard's log can be read
+  // after GitHub drops a cancelled job's own log (RISA-2033).
+  it("tees the shard's vitest output into a log the always-run upload takes", () => {
+    const all = steps("test");
+    const first = all.find((s) => /--shard=/.test(s)) ?? "";
+    const upload =
+      all.find((s) => /uses: actions\/upload-artifact@/.test(s) && /name: reports-/.test(s)) ?? "";
+    expect(field(upload, "if")).toBe("always()");
+    const dir = (field(upload, "path") ?? "").replace("${{ runner.temp }}", "$RUNNER_TEMP");
+    expect(dir).toMatch(/ci-reports\/$/);
+    const line =
+      runOf(first)
+        .split("\n")
+        .find((l) => l.startsWith("pnpm exec vitest run ")) ?? "";
+    const log = /\s2>&1 \| tee "([^"]+)"$/.exec(line)?.[1] ?? "";
+    expect(log.startsWith(dir)).toBe(true);
+    expect(log).toContain("${{ matrix.shard }}");
+    expect(log.endsWith(".json")).toBe(false);
+    expect(runOf(first)).toContain(`mkdir -p "${dirname(log)}"`);
+    // GitHub's default `bash -e` has no pipefail: without it the step's exit is tee's.
+    const run = runOf(first).split("\n");
+    const pipe = run.findIndex((l) => /\| tee /.test(l));
+    const sets = run.findIndex((l) => /^set -(o pipefail|euo pipefail)\b/.test(l.trim()));
+    expect(field(first, "shell") === "bash" || (sets >= 0 && sets < pipe)).toBe(true);
   });
 
   it("uploads both of a shard's reports as its own artifact, pass or fail", () => {

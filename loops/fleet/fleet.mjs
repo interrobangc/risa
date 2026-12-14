@@ -159,7 +159,9 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
              --source user|opus|fable [--hard <id>] [--cites <pref id>]
                                 set a rank (one row per project and topic; a set replaces it): order
-                                and hold on a topic row, lanes (0-19) and hold on a project row; refused
+                                and hold on a topic row, lanes (0-19) and hold on a project row; lanes
+                                lower the project's dispatch --cap and never raise it; raise the cap
+                                with dispatch --cap <n>; refused
                                 for a project or topic the digests don't list, and for a model's write
                                 over a user's row; --source fable takes --hard <id>, a Fable decision
                                 filed with ask --decided, its trigger and id appended to the why
@@ -814,6 +816,9 @@ function rank({ main, args, env }) {
   console.log(
     `${got.replaced ? "replaced" : "set"} ${r.id} ${placeOf(r)}: ${settingsOf(r)} (${r.source}, ${byText(by)}): ${r.why}`,
   );
+  // A rank's lanes only lower the dispatcher's cap (fleet-overlay's applyRanks), RISA-2040.
+  if (row.lanes !== null)
+    console.log("the dispatcher's cap still applies: lanes above it change nothing (dispatch --cap)");
 }
 
 /**
