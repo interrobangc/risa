@@ -13,6 +13,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { unpricedModels } from "./token-price.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/cost/token-price.ts)";
@@ -78,41 +79,57 @@ describe("risa cost report on an unpriced model", () => {
     const project = loadConfig({ path: env.RISA_CONFIG }).config.name;
     putCostRows(project, "priced", [row("p1", "claude-opus-5-5")], { env });
     putCostRows(project, "mixed", [row("m1", "claude-opus-5-5"), row("m2", "claude-zephyr-9")], { env });
-  }, 60_000);
+  });
   afterAll(() => dropHub());
   afterAll(() => removeTemp(root));
 
-  it("prints the report, then the unpriced line on stderr, and exits 1", () => {
-    for (const args of [["mixed"], ["mixed", "--ci"], ["mixed", "--by-day"], ["--day", "2026-11-20"], []]) {
-      const r = run(args);
-      expect(r.stdout).toContain("mixed");
+  it(
+    "prints the report, then the unpriced line on stderr, and exits 1",
+    () => {
+      for (const args of [["mixed"], ["mixed", "--ci"], ["mixed", "--by-day"], ["--day", "2026-11-20"], []]) {
+        const r = run(args);
+        expect(r.stdout).toContain("mixed");
+        expect(r.stderr).toBe(`cost: ${UNPRICED}\n`);
+        expect(r.status).toBe(1);
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "the same report over priced rows only exits 0, with no stderr",
+    () => {
+      for (const args of [["priced"], ["priced", "--by-day"], ["priced", "--json"]]) {
+        const r = run(args);
+        expect(r.stdout).toContain("priced");
+        expect(r).toMatchObject({ status: 0, stderr: "" });
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "--json prints its JSON whole, then fails alike",
+    () => {
+      const r = run(["mixed", "--json"]);
+      expect(JSON.parse(r.stdout).topic).toBe("mixed");
       expect(r.stderr).toBe(`cost: ${UNPRICED}\n`);
       expect(r.status).toBe(1);
-    }
-  }, 60_000);
+    },
+    scaledWait(60_000),
+  );
 
-  it("the same report over priced rows only exits 0, with no stderr", () => {
-    for (const args of [["priced"], ["priced", "--by-day"], ["priced", "--json"]]) {
-      const r = run(args);
-      expect(r.stdout).toContain("priced");
-      expect(r).toMatchObject({ status: 0, stderr: "" });
-    }
-  }, 60_000);
-
-  it("--json prints its JSON whole, then fails alike", () => {
-    const r = run(["mixed", "--json"]);
-    expect(JSON.parse(r.stdout).topic).toBe("mixed");
-    expect(r.stderr).toBe(`cost: ${UNPRICED}\n`);
-    expect(r.status).toBe(1);
-  }, 60_000);
-
-  it("--items keeps its unpriced (raw tokens) line and fails alike", () => {
-    const r = run(["--items"]);
-    expect(r.stdout).toContain("unpriced (raw tokens): claude-zephyr-9");
-    expect(r.stderr).toBe(`cost: ${UNPRICED}\n`);
-    expect(r.status).toBe(1);
-    const j = run(["--items", "--json"]);
-    expect(JSON.parse(j.stdout).unpriced).toEqual(["claude-zephyr-9"]);
-    expect(j.status).toBe(1);
-  }, 60_000);
+  it(
+    "--items keeps its unpriced (raw tokens) line and fails alike",
+    () => {
+      const r = run(["--items"]);
+      expect(r.stdout).toContain("unpriced (raw tokens): claude-zephyr-9");
+      expect(r.stderr).toBe(`cost: ${UNPRICED}\n`);
+      expect(r.status).toBe(1);
+      const j = run(["--items", "--json"]);
+      expect(JSON.parse(j.stdout).unpriced).toEqual(["claude-zephyr-9"]);
+      expect(j.status).toBe(1);
+    },
+    scaledWait(60_000),
+  );
 });

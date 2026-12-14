@@ -11,6 +11,7 @@ import { putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -119,42 +120,50 @@ describe("risa cost report --items with churn", () => {
         ev({ kind: "ci-verdict", topic: "gamma", verdict: "red", reran: true }),
       ].join("\n")}\n`,
     );
-  }, 60_000);
+  });
   afterAll(() => removeTemp(root));
   afterAll(() => dropHub());
 
-  it("prints the topic lines after the existing ones, and --json carries byTopic beside its keys", () => {
-    const r = run([]);
-    expect(r).toMatchObject({ status: 0, stderr: "" });
-    const lines = r.stdout.trim().split("\n");
-    const at = lines.indexOf("by topic");
-    expect(at).toBeGreaterThan(lines.findIndex((l) => l.startsWith("total: ")));
-    expect(lines.slice(at + 1)).toEqual([
-      expect.stringMatching(
-        /^alpha: 0\.00M weighted; checks 1 \(test 1,.*landings 1, refused 1, flake reruns 2;/,
-      ),
-      expect.stringMatching(/^gamma: 0\.00M weighted;.*CI runs 1, red 1, reruns 1$/),
-    ]);
-    const j = run(["--json"]);
-    expect(j.status).toBe(0);
-    const body = JSON.parse(j.stdout);
-    expect(Object.keys(body).sort()).toEqual([
-      "byTopic",
-      "days",
-      "notImported",
-      "review",
-      "total",
-      "unpriced",
-    ]);
-    expect(body.byTopic.alpha.landings).toEqual({ runs: 1, refused: 1, flakeReruns: 2 });
-    expect(body.byTopic.alpha.weighted).toBeGreaterThan(0);
-    expect(body.byTopic.gamma.ci).toEqual({ runs: 1, red: 1, reruns: 1 });
-  }, 60_000);
+  it(
+    "prints the topic lines after the existing ones, and --json carries byTopic beside its keys",
+    () => {
+      const r = run([]);
+      expect(r).toMatchObject({ status: 0, stderr: "" });
+      const lines = r.stdout.trim().split("\n");
+      const at = lines.indexOf("by topic");
+      expect(at).toBeGreaterThan(lines.findIndex((l) => l.startsWith("total: ")));
+      expect(lines.slice(at + 1)).toEqual([
+        expect.stringMatching(
+          /^alpha: 0\.00M weighted; checks 1 \(test 1,.*landings 1, refused 1, flake reruns 2;/,
+        ),
+        expect.stringMatching(/^gamma: 0\.00M weighted;.*CI runs 1, red 1, reruns 1$/),
+      ]);
+      const j = run(["--json"]);
+      expect(j.status).toBe(0);
+      const body = JSON.parse(j.stdout);
+      expect(Object.keys(body).sort()).toEqual([
+        "byTopic",
+        "days",
+        "notImported",
+        "review",
+        "total",
+        "unpriced",
+      ]);
+      expect(body.byTopic.alpha.landings).toEqual({ runs: 1, refused: 1, flakeReruns: 2 });
+      expect(body.byTopic.alpha.weighted).toBeGreaterThan(0);
+      expect(body.byTopic.gamma.ci).toEqual({ runs: 1, red: 1, reruns: 1 });
+    },
+    scaledWait(60_000),
+  );
 
-  it("missing log files give no error and no churn", () => {
-    const gone = { ...env, RISA_RUN_LOG: join(root, "none.jsonl"), RISA_CHECK_LOG: join(root, "none.log") };
-    const r = run(["--json"], gone);
-    expect(r).toMatchObject({ status: 0, stderr: "" });
-    expect(Object.keys(JSON.parse(r.stdout).byTopic)).toEqual(["alpha"]);
-  }, 60_000);
+  it(
+    "missing log files give no error and no churn",
+    () => {
+      const gone = { ...env, RISA_RUN_LOG: join(root, "none.jsonl"), RISA_CHECK_LOG: join(root, "none.log") };
+      const r = run(["--json"], gone);
+      expect(r).toMatchObject({ status: 0, stderr: "" });
+      expect(Object.keys(JSON.parse(r.stdout).byTopic)).toEqual(["alpha"]);
+    },
+    scaledWait(60_000),
+  );
 });

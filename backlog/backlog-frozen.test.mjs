@@ -20,6 +20,7 @@ import { ON_HUB } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { BRANCH, TRACKING, storeFor } from "./inbox-store.mjs";
+import { scaledWait } from "../loops/test-support/test-limits.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
@@ -233,99 +234,111 @@ describe("a moved project's frozen files", () => {
     expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
   });
 
-  it("an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze", () => {
-    const before = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(before.status, before.err).toBe(0);
-    const first = olderWrite("filed by an older release");
-    // A command that doesn't fetch makes no check, and no fetch.
-    const tip = git(ours().dir, "rev-parse", TRACKING);
-    const listed = backlog(["list"]);
-    expect(listed.status, listed.err).toBe(0);
-    expect(listed.err).not.toMatch(LINE);
-    expect(git(ours().dir, "rev-parse", TRACKING)).toBe(tip);
-    expect(told()).toEqual([]);
+  it(
+    "an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze",
+    () => {
+      const before = backlog(["prd", "list", "--fetch", "--json"]);
+      expect(before.status, before.err).toBe(0);
+      const first = olderWrite("filed by an older release");
+      // A command that doesn't fetch makes no check, and no fetch.
+      const tip = git(ours().dir, "rev-parse", TRACKING);
+      const listed = backlog(["list"]);
+      expect(listed.status, listed.err).toBe(0);
+      expect(listed.err).not.toMatch(LINE);
+      expect(git(ours().dir, "rev-parse", TRACKING)).toBe(tip);
+      expect(told()).toEqual([]);
 
-    const r = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.err).toMatch(LINE);
-    expect(r.out).toBe(before.out);
-    expect(drift()?.commits.map((c) => c.sha)).toEqual([first]);
-    let said = told();
-    expect(said).toHaveLength(1);
-    expect(said[0].text).toContain(first.slice(0, 7));
-    // The next fetching commands: the line again, nobody told again.
-    expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
-    expect(backlog(["ingest"]).err).toMatch(LINE);
-    const doc = backlog(["doctor"]);
-    expect(doc.status).toBe(1);
-    expect(doc.out).toMatch(new RegExp(`^${first.slice(0, 7)} .*filed by an older release`, "m"));
-    expect(told()).toHaveLength(1);
+      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.err).toMatch(LINE);
+      expect(r.out).toBe(before.out);
+      expect(drift()?.commits.map((c) => c.sha)).toEqual([first]);
+      let said = told();
+      expect(said).toHaveLength(1);
+      expect(said[0].text).toContain(first.slice(0, 7));
+      // The next fetching commands: the line again, nobody told again.
+      expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
+      expect(backlog(["ingest"]).err).toMatch(LINE);
+      const doc = backlog(["doctor"]);
+      expect(doc.status).toBe(1);
+      expect(doc.out).toMatch(new RegExp(`^${first.slice(0, 7)} .*filed by an older release`, "m"));
+      expect(told()).toHaveLength(1);
 
-    // A second write: a new hash, one more message, naming both commits.
-    const second = olderWrite("and again");
-    expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
-    said = told();
-    expect(said).toHaveLength(2);
-    expect(said[1].text).toContain(second.slice(0, 7));
-    expect(backlog(["doctor"]).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
+      // A second write: a new hash, one more message, naming both commits.
+      const second = olderWrite("and again");
+      expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
+      said = told();
+      expect(said).toHaveLength(2);
+      expect(said[1].text).toContain(second.slice(0, 7));
+      expect(backlog(["doctor"]).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
 
-    // The re-freeze records the new hashes: quiet again.
-    freeze();
-    const after = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(after.err).not.toMatch(LINE);
-    expect(drift()).toBeNull();
-    const clean = backlog(["doctor"]);
-    expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
-    expect(told()).toHaveLength(2);
-  }, 180_000);
+      // The re-freeze records the new hashes: quiet again.
+      freeze();
+      const after = backlog(["prd", "list", "--fetch", "--json"]);
+      expect(after.err).not.toMatch(LINE);
+      expect(drift()).toBeNull();
+      const clean = backlog(["doctor"]);
+      expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
+      expect(told()).toHaveLength(2);
+    },
+    scaledWait(180_000),
+  );
 });
 
 describe("a drift of many commits", () => {
-  it("is told in a message under MAX_TEXT naming the count and the doctor, which lists them all (RISA-1919)", () => {
-    freeze();
-    expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
-    const shas = olderWrites(40);
-    const r = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(r.status, r.err).toBe(0);
-    const [one, ...more] = told();
-    expect(more).toEqual([]);
-    expect(one.text.length).toBeLessThan(MAX_TEXT);
-    expect(one.text).toMatch(/40 store commits .*; see .*backlog doctor/);
-    const doc = backlog(["doctor"]);
-    for (const sha of shas) expect(doc.out).toMatch(new RegExp(`^${sha.slice(0, 7)} `, "m"));
-  }, 180_000);
+  it(
+    "is told in a message under MAX_TEXT naming the count and the doctor, which lists them all (RISA-1919)",
+    () => {
+      freeze();
+      expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
+      const shas = olderWrites(40);
+      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      expect(r.status, r.err).toBe(0);
+      const [one, ...more] = told();
+      expect(more).toEqual([]);
+      expect(one.text.length).toBeLessThan(MAX_TEXT);
+      expect(one.text).toMatch(/40 store commits .*; see .*backlog doctor/);
+      const doc = backlog(["doctor"]);
+      for (const sha of shas) expect(doc.out).toMatch(new RegExp(`^${sha.slice(0, 7)} `, "m"));
+    },
+    scaledWait(180_000),
+  );
 });
 
 describe("a project with no switch file", () => {
-  it("makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)", () => {
-    expect(ours().read("sample/backlog.md")).toBe(texts);
-    olderWrite("a git-form write");
-    const r = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.err).not.toMatch(LINE);
-    expect(drift()).toBeNull();
-    expect(told()).toEqual([]);
+  it(
+    "makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)",
+    () => {
+      expect(ours().read("sample/backlog.md")).toBe(texts);
+      olderWrite("a git-form write");
+      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.err).not.toMatch(LINE);
+      expect(drift()).toBeNull();
+      expect(told()).toEqual([]);
 
-    // The project moves elsewhere; this clone hasn't fetched the switch.
-    freeze();
-    expect(ours().read(`sample/${ON_HUB}`, { fetch: false })).toBeNull();
-    const add = backlog(["add", "feature", "Trellis for the beans", "--prd", "garden"], {
-      RISA_HUB_URL: DEAD_HUB,
-    });
-    expect({ status: add.status, out: add.out }, add.err).toEqual({
-      status: 0,
-      out: expect.stringMatching(/^queued f1: add feature Trellis for the beans --prd garden \(/),
-    });
-    // Past the quiet period after the hub was found down, the next command files it.
-    writeFileSync(side.clock, String(T0 + 60));
-    const list = backlog(["list"]);
-    expect(list.status, list.err).toBe(0);
-    expect(list.err).toMatch(/filed 1 queued \(f1 as B-2\)/);
-    const items = hubCall(
-      "backlog.read",
-      { project: "sample", archived: true },
-      { env: { ...process.env, RISA_HUB_URL: hubUrl } },
-    ).items;
-    expect(items.map((/** @type {any} */ x) => x.id)).toEqual(["B-1", "B-2"]);
-  }, 180_000);
+      // The project moves elsewhere; this clone hasn't fetched the switch.
+      freeze();
+      expect(ours().read(`sample/${ON_HUB}`, { fetch: false })).toBeNull();
+      const add = backlog(["add", "feature", "Trellis for the beans", "--prd", "garden"], {
+        RISA_HUB_URL: DEAD_HUB,
+      });
+      expect({ status: add.status, out: add.out }, add.err).toEqual({
+        status: 0,
+        out: expect.stringMatching(/^queued f1: add feature Trellis for the beans --prd garden \(/),
+      });
+      // Past the quiet period after the hub was found down, the next command files it.
+      writeFileSync(side.clock, String(T0 + 60));
+      const list = backlog(["list"]);
+      expect(list.status, list.err).toBe(0);
+      expect(list.err).toMatch(/filed 1 queued \(f1 as B-2\)/);
+      const items = hubCall(
+        "backlog.read",
+        { project: "sample", archived: true },
+        { env: { ...process.env, RISA_HUB_URL: hubUrl } },
+      ).items;
+      expect(items.map((/** @type {any} */ x) => x.id)).toEqual(["B-1", "B-2"]);
+    },
+    scaledWait(180_000),
+  );
 });
