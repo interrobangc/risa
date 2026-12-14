@@ -20,6 +20,8 @@ const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "land-retry.ts");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const BRANCH = "slice/widgets/2";
+/** S seconds for a started command, scaled for the load as the tests' own limits are (RISA-3887). */
+const secs = (/** @type {number} */ s) => Math.ceil(scaledWait(s * 1000) / 1000);
 
 /** A land-end event of BRANCH: landed, or not with STEP ("" before the journal) and EXIT. */
 const end = (step, { landed = false, exit = landed ? 0 : 1, branch = BRANCH } = {}) => ({
@@ -126,7 +128,7 @@ describe("the command line", () => {
     };
   });
   const run = (/** @type {string[]} */ args) =>
-    runGroup("node", [CLI, ...args], { cwd: lonely, encoding: "utf8", env, limit: 60 });
+    runGroup("node", [CLI, ...args], { cwd: lonely, encoding: "utf8", env, limit: secs(60) });
   const log = (/** @type {object[]} */ events) => {
     mkdirSync(join(String(env.RISA_RUN_LOG), ".."), { recursive: true });
     writeFileSync(String(env.RISA_RUN_LOG), events.map((e) => `${JSON.stringify(e)}\n`).join(""));
@@ -175,37 +177,11 @@ describe("the command line", () => {
 });
 
 /**
- * What `prd finish` runs: landing/finish.ts, landing/land-retry.ts (its rescue record) and asks/ask.ts
- * (its report), and commands/rm.sh and end-session.sh with the modules they name.
+ * What these `prd finish` cases run: landing/finish.ts, landing/land-retry.ts (its rescue record),
+ * asks/ask.ts (its report) and the backlog. commands/rm.sh is a stub (below).
  */
 const FINISH_LOOPS = {
-  roots: [
-    "landing/finish.ts",
-    "landing/land-retry.ts",
-    "asks/ask.ts",
-    "sessions/sessions.mjs",
-    "sessions/headless.mjs",
-    "asks/message-pickup.mjs",
-    "landing/landed.mjs",
-    "cost/cost.ts",
-    "sessions/rotate.ts",
-    "config/service-release.ts",
-    "landing/cross.ts",
-    "check-plan.mjs",
-    "landing/codex-review.mjs",
-    "dispatch/load-gate.mjs",
-    "landing/run-log.mjs",
-    "config/host.mjs",
-    "config/machine.mjs",
-    "config/config.mjs",
-  ].map((f) => `loops/${f}`),
-  extra: [
-    "commands/rm.sh",
-    "sessions/end-session.sh",
-    "shared/lib.sh",
-    "commands/stack-lib.sh",
-    "backlog-config.sh",
-  ],
+  roots: ["landing/finish.ts", "landing/land-retry.ts", "asks/ask.ts"].map((f) => `loops/${f}`),
 };
 
 const PLAN = `# Plan: T
@@ -232,9 +208,8 @@ The registry.
 ## Items
 `;
 
-// The finish cases run finish.ts and its rm.sh: about 15 node and 60 git starts acting, 5 s alone
-// and 8 s with two more copies of the file at a load of 18 (RISA-2253; its lsof scan went in
-// RISA-2202). Twice the base, scaled for the load, as the setup's hook limit is.
+// Each finish case starts finish.ts, the backlog and some git: 2 s alone, 20 s and more starved of
+// CPU. Twice the base, scaled for the load, as the setup's hook limit is.
 const FINISH = scaledWait(2 * BASE.testTimeout);
 
 describe("prd finish", () => {
@@ -246,7 +221,7 @@ describe("prd finish", () => {
       cwd: main,
       encoding: "utf8",
       env,
-      limit: 60,
+      limit: secs(60),
     });
   const rescues = () => readRunLog(String(env.RISA_RUN_LOG)).filter((e) => e.kind === "rescue");
 
@@ -262,6 +237,10 @@ describe("prd finish", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, FINISH_LOOPS);
+    // The rescue is recorded before rm.sh runs and only its exit is read here; finish-cli.test.mjs
+    // runs the real one. It was most of the acting case's time (RISA-3887).
+    mkdirSync(join(main, "loops/commands"), { recursive: true });
+    writeFileSync(join(main, "loops/commands/rm.sh"), "exit 0\n");
     copyBacklog(main);
     mkdirSync(join(main, "ci"), { recursive: true });
     for (const f of ["outstanding.mjs", "tier-data.mjs"])
