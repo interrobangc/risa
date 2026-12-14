@@ -86,6 +86,14 @@ beforeAll(() => {
   git(side, "add", ".");
   git(side, "commit", "-q", "-m", "chore: init");
   mkdirSync(sideLoops, { recursive: true });
+  // The home's registry: rm marks a finished topic done there, and refuses one it can't read (RISA-1976).
+  const rows = ["t1", "t2", "t3", "t4", "t5"].map((t) => `| \`${t}\` | — | — | — | cross |`).join("\n");
+  writeFileSync(
+    join(main, "plans/backlog.md"),
+    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n${rows}\n\n## Items\n`,
+  );
+  git(main, "add", "plans/backlog.md");
+  git(main, "commit", "-q", "-m", "chore: registry");
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: side }] }));
   machineEnv = { RISA_MACHINE_CONFIG: machine };
