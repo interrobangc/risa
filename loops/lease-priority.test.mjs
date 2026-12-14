@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { SAMPLE, git, runs } from "./test-support/arms-record.ts";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { root as landRoot } from "./test-support/land-fixture.mjs";
 import {
   env as landEnv,
@@ -21,51 +22,72 @@ import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 useUnsyncedRepo();
+// The takes' node starts use this file's own compile cache, never one the session hands down:
+// a session's grown to millions of entries slowed each start up to twenty times (RISA-3882).
+const compileCache = useCompileCache();
+
+// Each case's own limit, scaled for the load and a throttled CPU: nothing here waits on a clock,
+// but at background priority (a stand-in for a throttled CPU) the landing took 90 s, not 20 (RISA-3882).
+const LIMIT_MS = scaledWait(90_000);
+// The mark catcher's, in seconds: past the landing's 300 s, so it never dies under a take still
+// on its way to the pause. It ends on its events; this only bounds one whose test was killed.
+const CATCHER_LIMIT = Math.ceil(scaledWait(330_000) / 1000);
 
 // caught(leases, pause) → a helper that waits for the take's pause, copies every waiting mark
-// under LEASES then, and lets the take go on; resolves to the marks, each as its fields.
+// under LEASES then, and lets the take go on. Call what it returns once the take's command has
+// ended: it resolves to the marks, each as its fields (none when the take never paused).
 const caught = (leases, pause) => {
   const out = `${pause}.marks`;
   const script = `until [[ -e "$1" ]]; do sleep 0.05; done
 for f in "$2"/*/.waiting/*/name; do [[ -e $f ]] && { cat "$f"; echo ---; }; done > "$3"
 touch "$1.go"`;
-  const p = spawnGroup("bash", ["-c", script, "catch", pause, leases, out], { stdio: "ignore", limit: 120 });
-  return new Promise((resolve, reject) => {
-    p.on("error", reject);
-    p.on("close", (code) => {
-      if (code !== 0) return reject(new Error(`the mark catcher: exit ${code}`));
-      const text = existsSync(out) ? readFileSync(out, "utf8") : "";
-      resolve(
-        text
-          .split("---\n")
-          .filter((m) => m.trim())
-          .map((m) =>
-            Object.fromEntries(
-              m
-                .trim()
-                .split("\n")
-                .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
-            ),
-          ),
-      );
-    });
+  const p = spawnGroup("bash", ["-c", script, "catch", pause, leases, out], {
+    stdio: "ignore",
+    limit: CATCHER_LIMIT,
   });
+  const ended = new Promise((resolve) => {
+    p.on("error", (e) => resolve(e.message));
+    p.on("close", (code, signal) => resolve(code === 0 ? "" : `exit ${code ?? signal}`));
+  });
+  return async () => {
+    if (!existsSync(pause)) {
+      p.stopGroup();
+      return [];
+    }
+    const failed = await ended;
+    if (failed) throw new Error(`the mark catcher: ${failed}`);
+    return readFileSync(out, "utf8")
+      .split("---\n")
+      .filter((m) => m.trim())
+      .map((m) =>
+        Object.fromEntries(
+          m
+            .trim()
+            .split("\n")
+            .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+        ),
+      );
+  };
 };
 
 describe("lease priority, as the real takes record it", () => {
-  it("land's unsynced typecheck queues for its check lease with priority", async () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const leases = landEnv().RISA_LEASE_ROOT;
-    const pause = join(landRoot, "lease-pause");
-    const marks = caught(leases, pause);
-    const r = go({ RISA_LEASE_TEST_PAUSE: `write:${pause}` });
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    const seen = await marks;
-    expect(seen.map((m) => [m.kind, /unsynced typecheck/.test(m.check), m.priority])).toEqual([
-      ["check", true, "1"],
-    ]);
-  });
+  it(
+    "land's unsynced typecheck queues for its check lease with priority",
+    async () => {
+      started();
+      toDev({ "web/dev.ts": "d" });
+      const leases = landEnv().RISA_LEASE_ROOT;
+      const pause = join(landRoot, "lease-pause");
+      const marks = caught(leases, pause);
+      const r = go({ ...compileCache(landRoot), RISA_LEASE_TEST_PAUSE: `write:${pause}` });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      const seen = await marks();
+      expect(seen.map((m) => [m.kind, /unsynced typecheck/.test(m.check), m.priority])).toEqual([
+        ["check", true, "1"],
+      ]);
+    },
+    LIMIT_MS,
+  );
 
   it(
     "a check on a hotfix branch queues with priority, one on a slice branch without",
@@ -78,7 +100,8 @@ describe("lease priority, as the real takes record it", () => {
         copyLoops(f.repo, { roots: [], extra: ["lease.sh"], shell: false });
         writeFileSync(join(f.repo, "loops/check-run.sh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
       };
-      const envOf = (name) => () => ({
+      const envOf = (name) => (f) => ({
+        ...compileCache(f.root),
         RISA_LEASE_ROOT: at(name).leases,
         RISA_LEASE_TEST_PAUSE: `write:${at(name).pause}`,
         RISA_LEASE_POLL: "0.2",
@@ -101,12 +124,12 @@ describe("lease priority, as the real takes record it", () => {
       const marks = cases.map((c) => caught(at(c.name).leases, at(c.name).pause));
       const { seen } = await runs(cases.map((c) => ["check", c]));
       for (const s of seen) expect(s.code, s.err).toBe(0);
-      const got = await Promise.all(marks);
+      const got = await Promise.all(marks.map((m) => m()));
       expect(got.map((ms) => ms.map((m) => [m.kind, m.priority ?? ""]))).toEqual([
         [["check", "1"]],
         [["check", ""]],
       ]);
     },
-    scaledWait(90_000),
+    LIMIT_MS,
   );
 });
