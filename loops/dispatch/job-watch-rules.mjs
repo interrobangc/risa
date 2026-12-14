@@ -86,13 +86,15 @@ const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
  * directory (MAIN, the main checkout), the follow-up (the tell), the default label (the
  * condition's kind), re-arm on, the record's `watch`, and `topic` for
  * `orchestrator:<topic>` or a declarer on a slice branch (BRANCH `slice/<topic>/<n>`).
- * HEAD, the declarer's commit, is `since`. Throws a one-line JobRefusal.
+ * HEAD, the declarer's commit, is `since`. CHECKOUT, the declaring checkout's top, is kept
+ * as `watch.checkout`, and a `cmd` poll runs its command there (`--cwd`, RISA-2418), while
+ * the record's `cwd` stays MAIN (the tell finds the mailbox through it). Throws a one-line JobRefusal.
  * @param {string[]} args
- * @param {{ main: string, branch?: string | null, head?: string | null, now?: Date, node?: string }} ctx
+ * @param {{ main: string, checkout?: string | null, branch?: string | null, head?: string | null, now?: Date, node?: string }} ctx
  */
 export function declare(
   args,
-  { main, branch = null, head = null, now = new Date(), node = process.execPath },
+  { main, checkout = null, branch = null, head = null, now = new Date(), node = process.execPath },
 ) {
   /** @type {Record<string, string>} */ const opts = {};
   let i = 0;
@@ -112,13 +114,20 @@ export function declare(
   const topic = orchestrator?.[1] ?? slice?.[1] ?? null;
   const pollFor = condition.kind === "cmd" ? ["cmd", "--", ...condition.cmd] : [condition.text];
   const since = condition.kind === "commit" && head ? ["--since", head] : [];
+  const at = condition.kind === "cmd" && checkout ? ["--cwd", checkout] : [];
   return {
-    cmd: [node, ...TS_HOOK_ARGS, SELF, "poll", ...since, "--for", ...pollFor],
+    cmd: [node, ...TS_HOOK_ARGS, SELF, "poll", ...since, ...at, "--for", ...pollFor],
     cwd: main,
     then: `${[node, ...TS_HOOK_ARGS, SELF].map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`,
     label: opts.label?.trim() || condition.kind,
     rearm: true,
-    watch: { condition: condition.text, tell: role, note: opts.note?.trim() ?? "", since: head },
+    watch: {
+      condition: condition.text,
+      tell: role,
+      note: opts.note?.trim() ?? "",
+      since: head,
+      ...(checkout ? { checkout } : {}),
+    },
     ...(topic ? { topic } : {}),
   };
 }
@@ -134,14 +143,16 @@ export const live = (record, state) =>
 
 /**
  * Whether RECORD is a twin of DECLARED (declare's output): a live wait with the same
- * condition, role and note.
- * @param {any} record @param {string} state @param {{ watch: { condition: string, tell: string, note?: string } }} declared
+ * condition, role and note, declared in the same checkout (`watch.checkout`, absent equal to
+ * absent): a twin from another worktree is its own wait (RISA-2418).
+ * @param {any} record @param {string} state @param {{ watch: { condition: string, tell: string, note?: string, checkout?: string } }} declared
  */
 export const sameWatch = (record, state, declared) =>
   live(record, state) &&
   record.watch.condition === declared.watch.condition &&
   record.watch.tell === declared.watch.tell &&
-  (record.watch.note ?? "") === (declared.watch.note ?? "");
+  (record.watch.note ?? "") === (declared.watch.note ?? "") &&
+  (record.watch.checkout ?? null) === (declared.watch.checkout ?? null);
 
 /**
  * The ended waits nobody was told of: `done` or `failed` watch records with no

@@ -127,6 +127,30 @@ describe("pr.sh", () => {
     expect(read()).toBe("pr create\n");
   });
 
+  // RISA-2462: a concurrent run opened the PR between the lookup and the create.
+  const exists =
+    "pull request create failed: GraphQL: A pull request already exists for owner/repo:prd/throwaway-x";
+  it("reuses the PR another run opened when the create says one already exists, trying once", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr(
+      { CREATE_FAILS: "1", CREATE_LEAVES: "1", CREATE_ERR: exists, RISA_PR_RETRY_SLEEP: "9" },
+      "throwaway-x",
+    );
+    expect(r.status).toBe(0);
+    expect(r.stderr).not.toContain("trying again");
+    expect(r.stdout).toContain("PR #9 was opened by another run");
+    expect(r.stdout).toContain("opened https://example.test/pr/9");
+    expect(read()).toBe("pr create\n");
+  });
+
+  it("still fails when the create says a PR exists but none is listed", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ CREATE_FAILS: "1", CREATE_ERR: exists }, "throwaway-x");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    expect(read()).toBe("pr create\n");
+  });
+
   // RISA-1575, RISA-2657: the doc budget land holds it to, run as land runs it, refuses ahead of land.
   const budgetHook = (code) => {
     const raw = JSON.parse(readFileSync(config, "utf8"));

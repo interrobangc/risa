@@ -7,11 +7,12 @@
 // The pure rules (declare, the role table, live, sameWatch, untold, told, the message
 // text) are job-watch-rules.mjs's, re-exported here.
 //
-//   job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>]
+//   job-watch.ts poll [--since <sha>] [--cwd <dir>] --for <condition> [-- <command…>]
 //       checks the condition every POLL_MS (60 s) until met, each check limited to
 //       CHECK_LIMIT_MS (5 min: one still running then is ended with its process group
 //       and read as not met); a reader that throws is not met. Prints one line,
-//       `wait met: <result>`, and exits 0. Run from the main checkout (the record's cwd).
+//       `wait met: <result>`, and exits 0. Run from the main checkout (the record's cwd);
+//       `--cwd`, a `cmd` wait's declaring worktree, is where its checks run (RISA-2418).
 //       RISA_WATCH_POLL_MS replaces POLL_MS (tests).
 //   job-watch.ts tell <id>
 //       the wait's follow-up: one message to its role's mailbox (in the record's main
@@ -28,8 +29,8 @@
 // instead while that session is live: messages.mjs backlogMailbox, RISA-1761),
 // `orchestrator:<topic>` (`prd-<topic>`), `planner:<topic>` (`plan-<topic>`).
 //
-// The record keeps `watch: { condition, tell, note, since }` (`since`: the declarer's
-// head) and, for `orchestrator:<topic>` or a declarer on a slice branch, `topic`. The tell
+// The record keeps `watch: { condition, tell, note, since, checkout }` (`since`: the
+// declarer's head; `checkout`: its worktree's top) and, for `orchestrator:<topic>` or a declarer on a slice branch, `topic`. The tell
 // adds `watch.tellKey` (random, kept across tries: the message's storeId is
 // `wait:<id>:<tellKey>`, so a retry writes no second message and only a local wait's
 // message carries a key a local record holds), `watch.result` and `watch.toldAt`. Other
@@ -41,7 +42,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.mjs";
@@ -107,13 +108,14 @@ const timeMet: Reader = (cond, { now }) => (now() >= Date.parse(cond.value) ? co
 
 /**
  * `cmd`: runs the command in its own process group in CWD; met on exit 0, the result its
- * last output line. An abort ends the group and reads as not met.
+ * last output line. An abort ends the group and reads as not met. A CWD that is gone (a
+ * removed declaring worktree) runs it in the process's own folder, the main checkout.
  */
 const cmdMet: Reader = (cond, { signal, cwd }) =>
   new Promise<string | null>((resolve) => {
     let out = "";
     const child = spawn(cond.cmd[0], cond.cmd.slice(1), {
-      cwd,
+      cwd: existsSync(cwd) ? cwd : process.cwd(),
       detached: true,
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -466,21 +468,27 @@ export function tell(
 
 // ---- CLI ---------------------------------------------------------------------
 
-/** Reads `poll`'s arguments: `[--since <sha>] --for <condition> [-- <command…>]`. */
+const POLL_USAGE = "job-watch.ts poll [--since <sha>] [--cwd <dir>] --for <condition> [-- <command…>]";
+
+/**
+ * Reads `poll`'s arguments: `[--since <sha>] [--cwd <dir>] --for <condition> [-- <command…>]`.
+ * No `--cwd` (a record from before RISA-2418) polls in the process's own folder.
+ */
 function pollArgs(argv: string[]) {
   let since: string | null = null;
+  let cwd: string | undefined;
   let args = argv;
   if (args[0] === "--since" && args[1]) [since, args] = [args[1], args.slice(2)];
-  if (args[0] !== "--for" || args.length < 2)
-    throw new JobRefusal("usage: job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>]");
+  if (args[0] === "--cwd" && args[1]) [cwd, args] = [args[1], args.slice(2)];
+  if (args[0] !== "--for" || args.length < 2) throw new JobRefusal(`usage: ${POLL_USAGE}`);
   const rest = args.slice(2);
   if (rest.length && rest[0] !== "--") throw new JobRefusal(`unknown argument ${rest[0]}`);
-  return { cond: parseCondition(args[1], rest.slice(1)), since };
+  return { cond: parseCondition(args[1], rest.slice(1)), since, cwd };
 }
 
 /** Runs the poll as a process: a TERM or INT ends the running check's group, then itself. */
 async function pollMain(args: string[]) {
-  const { cond, since } = pollArgs(args);
+  const { cond, since, cwd } = pollArgs(args);
   let abort = () => {};
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as NodeJS.Signals[])
     process.once(sig, () => {
@@ -488,10 +496,16 @@ async function pollMain(args: string[]) {
       process.kill(process.pid, sig);
     });
   const every = Number(process.env.RISA_WATCH_POLL_MS);
-  return poll(cond, { since, onAbort: (a) => (abort = a), ...(every > 0 ? { intervalMs: every } : {}) });
+  return poll(cond, {
+    since,
+    ...(cwd ? { cwd } : {}),
+    onAbort: (a) => (abort = a),
+    ...(every > 0 ? { intervalMs: every } : {}),
+  });
 }
 
-async function main(argv: string[]): Promise<number> {
+/** The CLI: `poll`, `tell` or `told` (exported for the tests). */
+export async function main(argv: string[]): Promise<number> {
   const [sub, ...args] = argv;
   if (sub === "poll") return pollMain(args);
   if (sub === "tell" && args[0]) {
@@ -504,9 +518,7 @@ async function main(argv: string[]): Promise<number> {
       console.log([r.id, r.watch.condition, r.watch.note ?? ""].join("\t"));
     return 0;
   }
-  throw new JobRefusal(
-    "usage: job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>] | tell <id> | told <session>",
-  );
+  throw new JobRefusal(`usage: ${POLL_USAGE} | tell <id> | told <session>`);
 }
 
 const isMain = () => {

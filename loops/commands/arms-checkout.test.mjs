@@ -8,10 +8,10 @@
 // each line); dev-sync's trunk after (unchanged, moved to origin's tip, or a new commit and its
 // parents). Every start is told the main checkout (RISA_MAIN), with CDPATH unset and PATH as
 // given. No output is compared as text.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { withFilesList } from "./arms-checkout.ts";
+import { libChild, merged, withFilesList } from "./arms-checkout.ts";
 import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -274,5 +274,59 @@ describe("the check's file-list folder (RISA-2718)", () => {
     } finally {
       err.mockRestore();
     }
+  });
+});
+
+describe("a child's whole stdout (RISA-2489)", () => {
+  it("a library child printing past Node's 1 MB default is read whole, not 127", () => {
+    const bin = join(testTempDir("risa-big-out-"), "bin");
+    mkdirSync(bin);
+    const size = 3_000_000;
+    writeFileSync(join(bin, "bash"), `#!/bin/sh\nhead -c ${size} /dev/zero | tr '\\0' a\n`);
+    chmodSync(join(bin, "bash"), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    const r = libChild("trunk_lists", [], bin, env, { read: true });
+    expect(r.status).toBe(0);
+    expect(r.out.length).toBe(size);
+  });
+});
+
+describe("sync's merged output (RISA-2506)", () => {
+  const repo = () => {
+    const dir = testTempDir("risa-merged-");
+    git(dir, "init", "-q");
+    git(
+      dir,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "a",
+    );
+    return dir;
+  };
+
+  it("leaves no temp folder, for a pass or a failing merge", () => {
+    const dir = repo();
+    const tmp = testTempDir("risa-merged-tmp-");
+    const env = { ...process.env, TMPDIR: tmp };
+    expect(merged(["--version"], dir, env)).toMatch(/^git version/);
+    expect(merged(["merge", "no-such-ref"], dir, env)).not.toBe("");
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("an unwritable TMPDIR gives the same combined output, in order, without throwing", () => {
+    const dir = repo();
+    const good = { ...process.env, TMPDIR: testTempDir("risa-merged-tmp-") };
+    const gone = { ...process.env, TMPDIR: join(testTempDir("risa-merged-tmp-"), "gone") };
+    // A merge of a missing ref writes stderr; `status` then writes stdout after it.
+    const args = ["-c", "alias.both=!git merge no-such-ref; git status --short --branch", "both"];
+    const want = merged(args, dir, good);
+    expect(want.split("\n").length).toBeGreaterThan(1);
+    expect(merged(args, dir, gone)).toBe(want);
   });
 });
