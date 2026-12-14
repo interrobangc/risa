@@ -372,11 +372,12 @@ describe("answerStep", () => {
     expect(existsSync(shipBriefFile(r.p.state, "0.1.1"))).toBe(false);
   });
 
-  /** A yes whose routes are spent: the next tick past the hour signals. Returns that tick's time. */
+  /** A live coordinator, its posts dropped. */
+  const coord = { coordinatorLive: () => true, message: () => {} };
+  /** A yes a live coordinator held: the tick at the returned time (under `coord`) signals. */
   const spent = (/** @type {ReturnType<typeof proposed>} */ r) => {
     answerAsk(r.p.asks, r.id, "Tag v0.1.1");
-    const live = { coordinatorLive: () => true, message: () => {} };
-    for (let n = 0; n < 3; n++) tick(r, T0 + n * HOUR, live);
+    for (let n = 0; n < 3; n++) tick(r, T0 + n * HOUR, coord);
     return T0 + 3 * HOUR;
   };
 
@@ -386,10 +387,10 @@ describe("answerStep", () => {
     const at = spent(r);
     const ship = r.g().state.tagProposal.ship;
     r.lines.length = 0;
-    tick(r, at, { signal: () => ({ outcome: "error", lines: [] }) });
+    tick(r, at, { ...coord, signal: () => ({ outcome: "error", lines: [] }) });
     expect(r.g().state.tagProposal.ship).toEqual(ship);
     expect(r.lines).toEqual(["tag v0.1.1: the report didn't go (error); trying again next tick"]);
-    tick(r, at + 60_000, { signal: () => ({ outcome: "sent", lines: [] }) });
+    tick(r, at + 60_000, { ...coord, signal: () => ({ outcome: "sent", lines: [] }) });
     expect(r.g().state.tagProposal).toBeUndefined();
   });
 
@@ -397,7 +398,7 @@ describe("answerStep", () => {
     for (const outcome of ["off", "duplicate"]) {
       const r = proposed();
       const at = spent(r);
-      tick(r, at, { signal: () => ({ outcome, lines: [] }) });
+      tick(r, at, { ...coord, signal: () => ({ outcome, lines: [] }) });
       expect(r.g().state.tagProposal).toBeUndefined();
     }
   });
@@ -534,6 +535,63 @@ describe("answerStep", () => {
     tick(r, T0 + 2 * HOUR + 5 * 60_000, { coordinatorLive: () => false, message: box.message });
     expect(readRequests(r.p.requests)).toHaveLength(3);
     expect(r.g().state.tagProposal.ship).toMatchObject({ via: "request", refiles: 2 });
+  });
+
+  // RISA-2193: a coordinator holding the ship on purpose got the same message hourly.
+  it("a live coordinator's ship isn't routed again; its death files the task", () => {
+    for (const alive of [true, false]) {
+      const r = proposed();
+      answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+      const box = mailbox(r);
+      tick(r, T0, { coordinatorLive: () => true, message: box.message });
+      const ship = r.g().state.tagProposal.ship;
+      tick(r, T0 + (3 * HOUR) / 2, { coordinatorLive: () => alive, message: box.message });
+      expect(box.posts()).toHaveLength(1);
+      if (alive) {
+        expect(readRequests(r.p.requests)).toEqual([]);
+        expect(r.g().state.tagProposal.ship).toEqual(ship);
+      } else {
+        expect(readRequests(r.p.requests)).toHaveLength(1);
+        expect(r.g().state.tagProposal.ship).toMatchObject({ via: "request", refiles: 1 });
+      }
+    }
+  });
+
+  it("a request-routed ship re-routes after an hour while the coordinator is live", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const box = mailbox(r);
+    tick(r, T0, { coordinatorLive: () => false, message: box.message });
+    const [req] = readRequests(r.p.requests);
+    settleRequest(r.p.requests, req.id, { state: "opened", now: T0 });
+    tick(r, T0 + HOUR, { coordinatorLive: () => true, message: box.message });
+    expect(box.posts()).toHaveLength(1);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", refiles: 1 });
+  });
+
+  it("a ship a live coordinator holds past the refile span signals once and clears; a refused signal keeps it", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const box = mailbox(r);
+    const signals = /** @type {any[]} */ ([]);
+    let outcome = "error";
+    const signal = (/** @type {any} */ s) => (signals.push(s), { outcome, lines: [] });
+    const live = { coordinatorLive: () => true, message: box.message, signal };
+    tick(r, T0, live);
+    const ship = r.g().state.tagProposal.ship;
+    tick(r, T0 + 3 * HOUR - 60_000, live);
+    expect(signals).toEqual([]);
+    tick(r, T0 + 3 * HOUR, live);
+    expect(signals).toHaveLength(1);
+    expect(r.g().state.tagProposal.ship).toEqual(ship);
+    outcome = "sent";
+    tick(r, T0 + 3 * HOUR + 60_000, live);
+    expect(signals).toHaveLength(2);
+    expect(signals[1].key).toBe("ship-v0.1.1");
+    expect(r.g().state.tagProposal).toBeUndefined();
+    tick(r, T0 + 5 * HOUR, live);
+    expect(signals).toHaveLength(2);
+    expect(box.posts()).toHaveLength(1);
   });
 
   // RISA-2089: a ship the backlog session or the coordinator started on the same yes.
