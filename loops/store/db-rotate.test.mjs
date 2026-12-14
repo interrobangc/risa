@@ -30,6 +30,7 @@ import { publishFacts } from "../fleet/state-facts.ts";
 import { LOCK_DIR, takeRotateLock } from "./rotate-lock.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -517,7 +518,6 @@ describe("risa db rotate as a child", () => {
       file,
       `import { rotate } from ${JSON.stringify(mod("db-rotate.ts"))};
 import { connect } from ${JSON.stringify(mod("./hub-db.ts"))};
-import { scaledWait } from "../test-support/test-limits.mjs";
 const pg = await connect(process.argv[2]);
 const conn = { ...pg, end: async () => {} };
 let said = false;
