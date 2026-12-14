@@ -1,5 +1,5 @@
 // A missing pinned release installs itself (RISA-1538): the launcher's installMissing with an
-// injected install runner, and `install` (loops/landing/install.mjs) cloning one fictional tag
+// injected install runner, and `install` (loops/landing/install.ts) cloning one fictional tag
 // into one temp releases folder twice at once, or failing its clone beside a release another
 // run made. The source is a temp repo tagged v9.9.9 holding the modules the machine check
 // runs; HOME is a temp folder. Nothing reaches the network or the real ~/.risa.
@@ -12,7 +12,7 @@ import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-
 import { decide, installMissing } from "./launch.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
-const INSTALL = join(HERE, "loops", "landing", "install.mjs");
+const INSTALL = join(HERE, "loops", "landing", "install.ts");
 
 /** ARGS run, its stdout. @param {string[]} args */
 const sh = (...args) => String(runGroup(args[0], args.slice(1), { encoding: "utf8", limit: 30 }).stdout);
@@ -34,7 +34,7 @@ describe("installMissing", () => {
       executable: (file) => file === "/home/.risa/releases/v9.9.9/bin/risa",
     });
     expect(calls).toEqual([
-      [process.execPath, "/tool/loops/landing/install.mjs", "install", "9.9.9", "--no-link"],
+      [process.execPath, "/tool/loops/landing/install.ts", "install", "9.9.9", "--no-link"],
     ]);
     if (!("pin" in got)) throw new Error("no pin");
     expect(
@@ -61,7 +61,7 @@ describe("the entry on a failed install", () => {
     // A release with no origin: its install refuses (no source).
     const release = join(home, ".risa", "releases", "v0.2.0");
     copyLoops(release, {
-      roots: ["loops/commands/launch.ts", "loops/landing/pin.mjs", "loops/landing/install.mjs"],
+      roots: ["loops/commands/launch.ts", "loops/landing/pin.mjs", "loops/landing/install.ts"],
       shell: false,
     });
     const project = testTempDir("risa-launch-install-project-");

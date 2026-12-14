@@ -2,7 +2,7 @@
 // The machine move (self-healing-3, US 5-8): every project's dispatcher, each tick, moves
 // this machine's `risa` link to the hub's newest Risa release, so no one relinks by hand
 // after a ship. Only a link into the releases folder moves (a development checkout's is
-// left), never while the machine is busy (machine-busy.mjs: a check lease held, a landing
+// left), never while the machine is busy (machine-busy.ts: a check lease held, a landing
 // running), one mover per machine, at once (not waiting for a safe mark, RISA-1671).
 //
 //   moveDue({ newest, link, linked, releases, busy, lock, state, now })   pure: `{ version,
@@ -40,8 +40,8 @@ import { fileURLToPath } from "node:url";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { start as startJob } from "../dispatch/job.mjs";
-import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.mjs";
-import { machineBusy } from "./machine-busy.mjs";
+import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.ts";
+import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { listReleases, newestRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";

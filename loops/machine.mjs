@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An installed release runs `loops/machine.mjs check` in the release it installs
-// (loops/landing/install.mjs, and the ship's smoke); the module is loops/config/machine.ts.
+// (loops/landing/install.ts, and the ship's smoke); the module is loops/config/machine.ts.
 import { main } from "./config/machine.ts";
 import { isMain } from "./shared/is-main.mjs";
 

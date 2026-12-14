@@ -51,7 +51,7 @@ import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
-import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
+import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../cost/usage.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
@@ -1101,7 +1101,7 @@ function tickOnce(
   }
 
   // A managed tender or coordinator on an older release whose prompt changed is ended and
-  // reopened on the release this project launches on (RISA-1559; release-cycle.mjs).
+  // reopened on the release this project launches on (RISA-1559; release-cycle.ts).
   // Not while the work switch is off (facts.work), as the keep-alive opens nothing then.
   if (
     facts.work?.on !== false &&

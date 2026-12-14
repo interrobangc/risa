@@ -25,7 +25,7 @@
 // Rollback (RISA-1677): the landing is the commit point. A failure before it (and a refusal
 // at `worktree`) undoes what rollbackPlan lists: the worktree and branch this run made
 // (the pin and lockfile changed only there), and, when the install moved the link, the
-// link back to the release it ran before (link-check.mjs relinkTo, through install's busy
+// link back to the release it ran before (link-check.ts relinkTo, through install's busy
 // check: a busy machine waits, retried every minute up to 30 minutes, then left and said
 // so), the autostart job reinstalled from that release. The dispatcher follows the link
 // back itself (dispatch/base.ts followsLink); tenders and coordinators started on the new
@@ -39,9 +39,9 @@ import { checkoutRoot, configIn, getValue, isVersion, loadConfig, storeNameOf } 
 import { peersOf } from "../fleet/peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";
-import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
-import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
-import { installBusy } from "./machine-busy.mjs";
+import { BUSY_EXIT, reinstallAutostart } from "./install.ts";
+import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.ts";
+import { installBusy } from "./machine-busy.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -109,7 +109,7 @@ const bare = (v: string) =>
 /**
  * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
  * the exit code. OUT prints a line. BUSY (install's installBusy), SLEEP
- * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink. HOOKSPAWN
+ * and AUTOSTART (install.ts reinstallAutostart) serve the rollback's relink. HOOKSPAWN
  * (install-hooks' stepSpawn) runs the setup step and the postUpgrade hook.
  */
 export async function upgrade({

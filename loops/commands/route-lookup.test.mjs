@@ -124,7 +124,7 @@ const ran = (/** @type {string} */ out) => out.split("\n").filter((l) => /^(file
 
 /**
  * A `node` in F's root that says it is v22 and fails on a `.ts` file (as a Node too old to
- * strip types does), running this one for anything else (CASES: more case arms); its folder.
+ * strip types does), running this one for anything else (CASES: case arms tried first); its folder.
  */
 function oldNode(/** @type {{ root: string }} */ f, /** @type {string} */ cases = "") {
   const stubs = join(f.root, "stub-bin");
@@ -135,8 +135,8 @@ function oldNode(/** @type {{ root: string }} */ f, /** @type {string} */ cases 
 case \${1:-} in -v | --version) echo v22.0.0; exit 0 ;; esac
 for a in "$@"; do
   case $a in
-    *.ts) echo "stub node: can't run $a" >&2; exit 9 ;;
     ${cases}
+    *.ts) echo "stub node: can't run $a" >&2; exit 9 ;;
   esac
 done
 exec ${quote(process.execPath)} "$@"
@@ -226,12 +226,12 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
 
 describe("bin/risa install's Node (RISA-2147)", () => {
   /**
-   * A fixture whose install.mjs prints its PATH's first entry and its arguments, appends a line
+   * A fixture whose install.ts prints its PATH's first entry and its arguments, appends a line
    * to count.log and exits 7; run `bin/risa install 1.2.3` with EXTRA: its status, lines and run count.
    */
   const install = (/** @type {(f: { root: string }) => Record<string, string>} */ extraOf) => {
     const f = fixture({
-      "loops/landing/install.mjs": `import { appendFileSync } from "node:fs";
+      "loops/landing/install.ts": `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.COUNT_LOG, "ran\\n");
 process.stdout.write(JSON.stringify({ first: process.env.PATH.split(":")[0], args: process.argv.slice(2) }));
 process.exitCode = 7;
@@ -257,7 +257,12 @@ process.exitCode = 7;
   });
 
   it("runs the install once on the old node, PATH unchanged, when nvm has no Node 24", () => {
-    const r = install((f) => ({ PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, false) }));
+    // A Node 22 that strips types (22.18+): the install entry is .ts, and one that can't already
+    // failed at install's first lazy .ts import before it was.
+    const r = install((f) => ({
+      PATH: `${oldNode(f, "*/landing/install.ts) ;;")}:${process.env.PATH}`,
+      NVM_DIR: nvmDir(f, false),
+    }));
     expect(r.first).toBe(r.extra.PATH.split(":")[0]);
     expect(r.args).toEqual(["install", "1.2.3"]);
     expect(r.runs).toBe(1);

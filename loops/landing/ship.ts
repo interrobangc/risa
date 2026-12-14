@@ -99,7 +99,7 @@ import { createAsk } from "../asks/asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { compareVersions } from "./link-check.mjs";
+import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";

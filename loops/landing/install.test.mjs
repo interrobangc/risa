@@ -1,4 +1,4 @@
-// `risa install` (loops/landing/install.mjs) through bin/risa: the source is a temp repo
+// `risa install` (loops/landing/install.ts) through bin/risa: the source is a temp repo
 // holding a copy of this checkout's bin/, loops/ and backlog/, tagged v9.9.9 (an
 // annotated tag, so the reuse check compares its peeled commit); HOME is a temp
 // folder (its ~/.local/bin/risa the link install relinks, RISA-1456) and the machine
@@ -22,11 +22,11 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { installPlan, reinstallAutostart, tagCommit } from "./install.mjs";
+import { installPlan, reinstallAutostart, tagCommit } from "./install.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
-import { relink } from "./link-check.mjs";
+import { relink } from "./link-check.ts";
 import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
-import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
+import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { readRecord, writeRecord } from "../sessions/sessions.mjs";
 

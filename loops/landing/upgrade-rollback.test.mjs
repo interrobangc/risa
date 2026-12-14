@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { linkedVersion, relinkTo } from "./link-check.mjs";
+import { linkedVersion, relinkTo } from "./link-check.ts";
 import { BUSY_RETRY_MS, BUSY_WAIT_MS, upgrade } from "./upgrade.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 

@@ -1,6 +1,6 @@
-// `risa install`'s machine steps (loops/install.mjs, RISA-1672, RISA-1489): the busy
+// `risa install`'s machine steps (loops/install.ts, RISA-1672, RISA-1489): the busy
 // check right before the relink, the autostart job's reinstall after it, and
-// machineBusy (loops/machine-busy.mjs). The busy reason, the job reader and its runner
+// machineBusy (loops/machine-busy.ts). The busy reason, the job reader and its runner
 // are injected, so no lease, process list, launchd or systemd is read. The release
 // source is a temp repo tagged v9.9.9 (fictional) with no peers, a passing
 // loops/machine.mjs and a stub loops/autostart.mjs; HOME and the link are temp, the
@@ -10,8 +10,8 @@ import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
-import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.mjs";
+import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.ts";
+import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -59,7 +59,7 @@ const run = async (argv, opts) => {
 const recorder = () => {
   /** @type {{ cmd: string, args: string[], cwd?: string }[]} */
   const calls = [];
-  /** @type {import("./install.mjs").StepRunner} */
+  /** @type {import("./install.ts").StepRunner} */
   const step = (cmd, args, { cwd }) => {
     calls.push({ cmd, args, cwd });
     return { status: 0 };

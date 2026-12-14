@@ -101,7 +101,7 @@ const sessionsMod = () => require("../sessions/sessions.mjs");
 const hostMod = () => require("../config/host.ts");
 /**
  * The URL of a .ts module at PATH from here, ts-hook.mjs loaded first under node_modules,
- * where Node strips no types. By URL, not a literal specifier, as landing/install.mjs does:
+ * where Node strips no types. By URL, not a literal specifier, as landing/install.ts does:
  * a project's node_modules copy reaches this module, and the node_modules guard
  * (checks/node-modules-ts.ts) reads a literal, a JSDoc type's too, as a load with no hook.
  * @param {string} path

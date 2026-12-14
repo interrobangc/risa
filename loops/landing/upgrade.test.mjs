@@ -9,7 +9,7 @@ import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { STEP_TIMEOUT_MS } from "./install-hooks.ts";
-import { BUSY_EXIT } from "./install.mjs";
+import { BUSY_EXIT } from "./install.ts";
 import { upgrade } from "./upgrade.ts";
 
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => {

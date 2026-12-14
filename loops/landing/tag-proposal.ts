@@ -90,7 +90,7 @@ import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
-import { compareVersions, versionParts } from "./link-check.mjs";
+import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.mjs";
 import { ownMailbox } from "../asks/messages.mjs";

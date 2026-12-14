@@ -85,7 +85,7 @@
 //                     its store project may be messaged as well. Last, its steps
 //                     (RISA-1316): step=pinned below v<version>: <name> (v<pin>), …
 //                     naming each repo in the machine config (this one too) pinned below
-//                     it, then the `risa` link (landing/link-check.mjs's binLink; RISA-1456):
+//                     it, then the `risa` link (landing/link-check.ts's binLink; RISA-1456):
 //                     missing or running an older installed release, it is relinked to
 //                     the install (relink), step=relinked ~/.local/bin/risa: v<x> → v<version>;
 //                     a newer one is left, link=left …: <why>; any other link (a dev
@@ -157,8 +157,8 @@ import {
   pinnedBelow,
   relink,
   versionParts,
-} from "../loops/landing/link-check.mjs";
-import { autostartScript, optionalPeers } from "../loops/landing/install.mjs";
+} from "../loops/landing/link-check.ts";
+import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
@@ -173,7 +173,7 @@ export const BACKLOG_PREFIX = "plans/";
 /** How far back origin/main is searched for the release base. */
 const BASE_DEPTH = 200;
 
-/** A version's parts (landing/link-check.mjs's versionParts). */
+/** A version's parts (landing/link-check.ts's versionParts). */
 const parts = versionParts;
 
 /**
@@ -1267,16 +1267,16 @@ const STEP_MS = 120_000;
 
 /**
  * The new release's own install, run on its folder DIR (RISA-1347): its
- * loops/landing/install.mjs, from the shipping repo, so the dependencies it needs (its optional
+ * loops/landing/install.ts, from the shipping repo, so the dependencies it needs (its optional
  * peers, which an older release's worktree lacks) come with it, with --no-link: the
  * relink and the autostart job are notify's (linkLine, autostartLine). A release with no
- * loops/landing/install.mjs has nothing to install. A failed run, or one that leaves an
+ * loops/landing/install.ts has nothing to install. A failed run, or one that leaves an
  * optional peer missing (install only warns of that), refuses naming the step.
  */
 function installRelease(version: string, dir: string, seen: Set<string> = new Set()) {
-  const script = join(dir, "loops", "landing", "install.mjs");
+  const script = join(dir, "loops", "landing", "install.ts");
   if (!existsSync(script)) return;
-  const name = "loops/landing/install.mjs install";
+  const name = "loops/landing/install.ts install";
   const from = must(["rev-parse", "--show-toplevel"], "finding the shipping repo");
   const r = spawnSync(process.execPath, [script, "install", version, "--from", from, "--no-link"], {
     encoding: "utf8",
@@ -1523,7 +1523,7 @@ export function rawStoreName(path: string | null): string | null {
 }
 
 /**
- * Notify's link line: the relinked step (landing/link-check.mjs's relink), the reason a newer
+ * Notify's link line: the relinked step (landing/link-check.ts's relink), the reason a newer
  * link is left, or nothing when it runs the install; with NO_LINK, or a link relink
  * leaves for any other reason (a dev checkout's), linkStep's ask, or null.
  */

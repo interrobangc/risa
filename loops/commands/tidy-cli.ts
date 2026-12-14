@@ -78,7 +78,7 @@ import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
-import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
+import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.mjs";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
@@ -393,7 +393,7 @@ export function newestMtime(path: string) {
  * mtime in its tree is past SESSION_TMP_SECS, with whether a live or rotating session
  * of its name runs in any repo on the machine (names aren't project-qualified: risa's
  * and caretook's backlog share one). The machine's repos come from its config
- * (landing/link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
+ * (landing/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
  */
 export function collectSessionTmp({

@@ -48,7 +48,7 @@ import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { lockHolder } from "../dispatch.mjs";
 import { claudeName as hostClaudeName, serviceHost } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { machineBusy } from "./machine-busy.mjs";
+import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
 import { servicesHere } from "../config/service-cli.ts";
 import { servicesPath } from "../config/service-config.ts";
