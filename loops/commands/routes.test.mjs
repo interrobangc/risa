@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.ts";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../asks/card-section.mjs";
+import { skepticDir } from "../asks/card-section.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -210,13 +210,13 @@ describe("the lookup", () => {
     }
   });
 
-  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
+  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.ts spells the rule (RISA-3128)", () => {
     // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
     const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.mjs"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
@@ -241,7 +241,7 @@ describe("the lookup", () => {
     const files = String(ls.stdout)
       .split("\n")
       .filter(
-        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.mjs",
+        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.ts",
       );
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")

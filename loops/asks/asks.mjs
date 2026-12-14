@@ -2,7 +2,7 @@
 // ask in a directory (`.loops/.asks/<id>.json` in the main checkout; machine
 // local, untracked). `asks/ask.ts` is its command line (`ask`, `asks`,
 // `answer`); this module keeps the rules and reads and writes asks only through the
-// store (asks-store.mjs storeFor), the one code that touches their storage.
+// store (asks-store.ts storeFor), the one code that touches their storage.
 //
 // An ask: { id, kind: "question" | "report", session, topic, text, options,
 // recommended, defaults, defaultAt, askedAt, answer, answeredAt, defaulted,
@@ -111,7 +111,7 @@ import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "../sessions/coordinator-live.ts";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
+import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.ts";
 
@@ -216,7 +216,7 @@ export function validateAsk({
  * card: the question is its topic's card (`ask --card`); unwaited: a card no plan waits on
  * (`--no-wait`, a `no-card-wait` row). Each stored only when set.
  * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
- * (asks-queue.mjs) and return it with its q<n> id and `queued: true`; off by default.
+ * (asks-queue.ts) and return it with its q<n> id and `queued: true`; off by default.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,

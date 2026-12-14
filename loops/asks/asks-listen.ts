@@ -13,14 +13,14 @@
 //   any retry, and a pending next ("timeout").
 // - waitAsk(dir, id, opts) and watchAsks(dir, opts): `ask --wait` and `asks --watch`
 //   (ask.ts, which passes its own fail, print, headless, label and sessions). Each pass
-//   looks at the store's form (asks-store.mjs storeFor): on files it sleeps the
+//   looks at the store's form (asks-store.ts storeFor): on files it sleeps the
 //   RISA_ASK_POLL poll as before; on the hub it sleeps on next(SAFETY_SEC), or the poll
 //   while a deadline (the --timeout, a default, a relay turning overdue, a held question's
 //   window) is within a minute, so each is still met on time. The waiter opens on the first
 //   hub pass and closes on every way out. A read the hub can't answer (HubDown) is nothing
 //   new: the loop goes on waiting. Both return the exit code (0, or 76 for the asker's own
 //   push); fail ends them (75 at the timeout).
-// - A wait on a queued id (q<n>, asks-queue.mjs, fleet-state-3-2): each look drains the queue
+// - A wait on a queued id (q<n>, asks-queue.ts, fleet-state-3-2): each look drains the queue
 //   first; while the ask is still queued it is neither due nor overdue (the user can't see
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
 //   and waits on the hub id; an unanswered question with no push field (an attended asker's)
@@ -30,7 +30,7 @@ import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
+import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
 import {
   AskError,

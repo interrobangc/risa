@@ -5,12 +5,12 @@
 // the hub down; the hub without the asks table (naming `risa db migrate`); the store's home
 // claims unreadable; this machine not the project's home while home has not moved (the
 // operation's `{ wait: "home" }`, naming the home machine). Else it takes the folder lock
-// (asks-store.mjs IMPORTING), then each unarchived ask's lock as it reads it, and sends the
+// (asks-store.ts IMPORTING), then each unarchived ask's lock as it reads it, and sends the
 // asks with the folder's highest number (archive included) in one `asks.import`; then writes
 // the marker (`{ v: 1, project, at, renumbered, sent }`), lists the folder once more and
 // sends any ask it did not send, or whose file changed since it read it (a changed one also
 // as an `asks.update`), and only then lets go. A create or change of the files form waits
-// on the folder lock and checks again once its write is its own (asks-store.mjs), so
+// on the folder lock and checks again once its write is its own (asks-store.ts), so
 // nothing filed during the move is lost; a crash leaves a stale lock, taken over as an
 // ask's is. The files stay, unread.
 //
@@ -47,7 +47,7 @@ import {
   updateMarker,
   withAskLock,
   withSent,
-} from "./asks-store.mjs";
+} from "./asks-store.ts";
 import { factsPaths } from "./asks.mjs";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";

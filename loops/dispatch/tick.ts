@@ -13,7 +13,7 @@ import {
   settleDue,
   tidyAsks,
 } from "../asks/asks.mjs";
-import { onHub as asksOnHub } from "../asks/asks-store.mjs";
+import { onHub as asksOnHub } from "../asks/asks-store.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,

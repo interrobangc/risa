@@ -59,8 +59,8 @@ const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 export const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/** The skeptic records' folder (card-section.mjs holds the one rule, RISA-3128). */
-export { skepticDir } from "./card-section.mjs";
+/** The skeptic records' folder (card-section.ts holds the one rule, RISA-3128). */
+export { skepticDir } from "./card-section.ts";
 
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;

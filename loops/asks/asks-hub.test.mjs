@@ -1,5 +1,5 @@
 // The hub form of the asks store (fleet-state-3 slice 3): asks folders marked `.on-hub`
-// (asks-store.mjs ON_HUB) on one hub (freshHub: a test Postgres database or a `pglite:`
+// (asks-store.ts ON_HUB) on one hub (freshHub: a test Postgres database or a `pglite:`
 // folder), reached through hubCall's child (RISA_HUB_URL), the store and the asks module's
 // exports called in process; the working directory and a dead hub in child processes. Each
 // hub call is a child process, so the cases are few and share their asks. All projects,
@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { AskError, ON_HUB, storeFor } from "./asks-store.mjs";
+import { AskError, ON_HUB, storeFor } from "./asks-store.ts";
 import {
   answerAsk,
   archiveAsks,

@@ -34,7 +34,7 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or
 
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
-- **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
+- **The store** (`asks-store.ts`): `.on-hub` in the folder: on the hub.
 - **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; after a day tidy deletes the sent ones the hub holds, naming any written since; `archive/` stays. Rerun: sends strays. Restart what it names.
 - **The dispatcher** moves nothing: it says once that asks are still in files, and names each stray file.
 - **Waits** wake on `asks` notifications (60 s check); on files they poll.
@@ -77,7 +77,7 @@ With `claims` on the hub, every writer to `main` takes one lock (`landing/land-q
 
 **The outage tick** (asks moved) says so once, then tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup; no reopen.
 
-**The queue** (`asks-queue.mjs`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's).
+**The queue** (`asks-queue.ts`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's).
 
 ## The backlog
 

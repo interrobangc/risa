@@ -52,7 +52,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
-import { runningTopics } from "./card-gate.mjs";
+import { runningTopics } from "./card-gate.ts";
 import {
   DESIGN_RETIRED,
   SkepticError,

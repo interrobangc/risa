@@ -17,7 +17,7 @@
 //
 // The card gate (card-gate): after the skeptic's verdict passes, a `draft` row neither
 // `standing` nor `replan`, with `planning.card` not false, needs its PRD as saved to carry
-// a `## Card` section that verifies (card-gate.mjs verifyCard, on the asks folder every asks
+// a `## Card` section that verifies (card-gate.ts verifyCard, on the asks folder every asks
 // reader uses); a draft or `replan` row whose PRD carries one anyway is verified the same
 // way. Unless --check, a verified card is stamped (stampCard: `planned` on an unanswered
 // card, the topic's late cards dismissed) before draft is cleared; a finish stopped between
@@ -40,8 +40,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.mjs";
-import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.mjs";
+import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.ts";
+import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { formatted, localPath } from "../../backlog/plan-copy.mjs";
@@ -144,7 +144,7 @@ export type FinishResult = {
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
  * to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
  * PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
- * asksDir to card-gate.mjs's.
+ * asksDir to card-gate.ts's.
  */
 export function finishPlan({
   topic,

@@ -7,8 +7,8 @@ import { frontDoor } from "../commands/launch.ts";
 import { createNotice } from "../asks/notices.mjs";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.mjs";
 import { moveNote } from "../asks/asks-import.ts";
-import { asksProjectOf, drainQueue } from "../asks/asks-store.mjs";
-import { entries as queueEntries } from "../asks/asks-queue.mjs";
+import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
+import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
@@ -229,7 +229,7 @@ export function outageStep(
 }
 
 /**
- * File a marked checkout's queued asks (asks-store.mjs drainQueue, through HUB or the store's
+ * File a marked checkout's queued asks (asks-store.ts drainQueue, through HUB or the store's
  * own hub), one line naming each q<n> and its a<n>, one per refusal. Nothing queued: no hub
  * call. A down or old hub: no line. A dry run files nothing and says what it would.
  */
