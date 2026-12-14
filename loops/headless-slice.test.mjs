@@ -20,6 +20,7 @@ import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mj
 import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -337,10 +338,11 @@ describe("commands/new.sh slice --redo", () => {
     copyLoopsFolders(join(main, "loops"));
     cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
     writeFileSync(join(main, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
-    const backlogDir = join(HERE, "../backlog");
-    mkdirSync(join(main, "backlog"), { recursive: true });
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    // Every backlog/ module, with the .ts files their doors load (copyBacklog follows them).
+    const backlogRoots = readdirSync(join(HERE, "../backlog"))
+      .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
+      .map((f) => `backlog/${f}`);
+    copyBacklog(main, { roots: backlogRoots });
     runEnv.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));

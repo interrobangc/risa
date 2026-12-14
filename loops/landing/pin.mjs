@@ -117,9 +117,10 @@ const PASS_MISSING = new Set(["ask", "asks"]);
 
 /**
  * Commands that run from the release asked, never the pinned one: `types` reads the pin
- * itself (types-link.ts resolveLink), and an older pinned release may not know it (RISA-1929).
+ * itself (types-link.ts resolveLink), and an older pinned release may not know it (RISA-1929);
+ * `machine` is the masked view the machine-file guard names, which an older release lacks (RISA-3937).
  */
-const RUN_ASKED = new Set(["types"]);
+const RUN_ASKED = new Set(["types", "machine"]);
 
 /**
  * The config this run's pin comes from: RISA_CONFIG when it is a pin (one equal to
@@ -141,7 +142,7 @@ export function pinnedConfig(env, cwd) {
  * run, already the pinned release, or RISA_NO_PIN=1), `run` ROOT (the pinned release, installed in
  * HOME), or `missing` with the refusal line, the pinned VERSION (bare) and the ROOT it would
  * run once installed (RISA-1538: the launcher installs it). COMMAND (the first word) `ask` or `asks`
- * is never missing: none instead; `types` (RUN_ASKED) is always none. Reads only the config's pin (pinIn) and whether the
+ * is never missing: none instead; `types` and `machine` (RUN_ASKED) are always none. Reads only the config's pin (pinIn) and whether the
  * folder exists.
  * @param {{ toolRoot: string, env?: Record<string, string | undefined>, cwd?: string, home?: string, command?: string }} o
  * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string, version: string, root: string }}

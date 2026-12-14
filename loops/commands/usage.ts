@@ -290,6 +290,8 @@ export function usage(n: Names): string {
     service restart|stop|status [<name>] [--json] [--user]   a service the config declares and this machine
                               opts into; in a worktree its copy on its own port; stop <name> --user in the main
                               checkout (only the user stops one); service --help: the details
+    machine show              the machine config (~/.risa/machine.json) with every URL's password masked: the
+                              safe way for a session to see it, never cat or a Read of the file
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
@@ -590,6 +592,7 @@ export function summaries(n: Names): Record<string, string> {
     landings: "landing reports in the inbox store: list, show, write, append",
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
+    machine: "the machine config, every URL's password masked",
     report: "send a tooling fault or an inefficiency to this project's backlog session",
     workspace: "the fleet folder: migrate the projects into it, add one",
     status: "every worktree, session, the dispatcher, leases, the load and the waits",

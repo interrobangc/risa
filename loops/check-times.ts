@@ -5,7 +5,7 @@
 // line, judging that line even when another check's follows it). Pure
 // functions, plus a small CLI at the bottom.
 //
-// A line has twenty tab-separated fields: start, worktree, branch, mode,
+// A line has twenty-three tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
 // files in all, the seconds the check waited for the load (the load gate), the
 // step that failed, the failed test files and the flaky ones (comma-separated),
@@ -13,8 +13,10 @@
 // time gate's verdict (`ok`, `warn`, `fail` or `unjudged`; empty when it judged
 // nothing), the step times (`<step>:<seconds>`, comma-separated, in order), the
 // failed test files that only timed out (comma-separated, RISA-3217) and `trend`
-// when the load gate started the check on its trend rule (else empty, RISA-3676).
-// Older lines have nine to nineteen, and none of what they lack.
+// when the load gate started the check on its trend rule (else empty, RISA-3676),
+// then, when the gate waited, the 5- and 1-minute loads at its wait's end (`unread`
+// for one it lacked) and the rising polls it counted then (else three empty; RISA-3935).
+// Older lines have nine to twenty, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
 import { branchKinds } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
@@ -40,6 +42,8 @@ export type Run = {
   stepTimes: { step: string; seconds: number }[];
   timedOutFiles: string[];
   loadGate: string;
+  /** The load gate's wait at its end: the loads (null: unread) and its rising polls; null for no wait. */
+  waitEnd: { load5: number | null; load1: number | null; risingPolls: number } | null;
 };
 
 export type FailureKind = "test" | "budget" | "silence" | "time";
@@ -68,6 +72,16 @@ const stepTimes = (s: string | undefined) =>
     const m = /^([^:]+):(\d+(?:\.\d+)?)$/.exec(x);
     return m ? [{ step: m[1], seconds: Number(m[2]) }] : [];
   });
+
+/** The three wait-end fields into waitEnd; null when the polls field is missing or not a count. */
+const waitEnd = (
+  five: string | undefined,
+  one: string | undefined,
+  polls: string | undefined,
+): Run["waitEnd"] => {
+  const risingPolls = num(polls);
+  return risingPolls === null ? null : { load5: num(five), load1: num(one), risingPolls };
+};
 
 export function parseLog(text: string): { runs: Run[]; skipped: number } {
   const runs: Run[] = [];
@@ -109,6 +123,7 @@ export function parseLog(text: string): { runs: Run[]; skipped: number } {
       stepTimes: stepTimes(f[17]),
       timedOutFiles: names(f[18]),
       loadGate: f[19] ?? "",
+      waitEnd: waitEnd(f[20], f[21], f[22]),
     });
   }
   return { runs, skipped };
