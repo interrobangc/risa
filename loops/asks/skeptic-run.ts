@@ -23,7 +23,7 @@ const PARENT_SESSION = [
   "RISA_CONTEXT_HOOK",
 ];
 // The child also gets RISA_NO_SESSION=1: it runs in the parent's checkout, and without the
-// marker message.mjs callerSession would take it for the session whose record names that dir.
+// marker message.ts callerSession would take it for the session whose record names that dir.
 
 /**
  * The Claude Code session the parent runs in: a claude started with these takes itself for

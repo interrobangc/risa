@@ -1,4 +1,4 @@
-// `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a waiter
+// `messages --wait` wakes on the mailbox folder (message.ts waitForMessages): a waiter
 // with a 60 s interval prints a message made in its mailbox once it has made that folder
 // (just before arming its watch) and past the watch's settle window, and exits inside its run
 // limit, so only the watch can have woken it (RISA-2884: no elapsed bound). That watch is a
@@ -18,13 +18,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.ts";
-import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.mjs";
+import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.ts";
 import { PICKUP_SEC } from "./message-pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.mjs");
+const CLI = join(HERE, "message.ts");
 const CONTEXT = join(HERE, "..", "sessions", "context.ts");
 
 /** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
@@ -202,7 +202,7 @@ describe("messages --wait", () => {
   });
 });
 
-// The caller's mailbox (message.mjs readerOf) and a watch's once-per-session rule
+// The caller's mailbox (message.ts readerOf) and a watch's once-per-session rule
 // (messages.ts isShownTo, markShown): a session record in a temp records folder names
 // the session and its start, its process live.
 describe("the caller's mailbox", () => {

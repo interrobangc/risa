@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // risa report: one route for a session to report a tooling fault or an inefficiency
 // (self-healing). The report goes, in one fixed form, to a backlog session through the
-// peer messaging (message.mjs `send`): the project's own, or with --risa Risa's own,
+// peer messaging (message.ts `send`): the project's own, or with --risa Risa's own,
 // named by the machine config's repo whose config sets `tool.self` (the own one when
 // this project is it; refused, saying why, when no such repo is set up). --upstream
 // also files an ask report (asks.ts `createAsk`, kind `report`) under the topic
@@ -41,7 +41,7 @@ import {
 } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
-import { send } from "./message.mjs";
+import { send } from "./message.ts";
 import { MessageError } from "./messages.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { appendEvent } from "../landing/run-log.ts";
@@ -263,7 +263,7 @@ export function runReport(
   const top = checkoutRoot(cwd);
   const main = args.main ?? (top ? (mainOf(top) ?? top) : null);
   if (!main) throw new ReportError("not in a project's checkout: run it from one (or pass --main)");
-  // The project's config, as message.mjs's send reads it (RISA_CONFIG, set here when unset).
+  // The project's config, as message.ts's send reads it (RISA_CONFIG, set here when unset).
   // A found RISA_CONFIG naming another or a removed checkout gives way to the current
   // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
   const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });

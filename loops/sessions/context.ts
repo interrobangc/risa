@@ -735,7 +735,7 @@ export function sizeNote(
 // three at most, each stamped delivered (and shown to it), never done: its
 // `messages --done <id>` closes one (RISA-2493). One reader owns that mailbox: while a
 // `messages --wait` runs under the session's own process (messagesWaitUnder: a
-// `node …/message.mjs messages … --wait` among the record pid's descendants, one ps read,
+// `node …/message.ts messages … --wait` among the record pid's descendants, one ps read,
 // taken only with mail waiting), the hook leaves the mail to the wait, printing and
 // stamping nothing; a ps read that fails counts as no wait. A subagent's call never gets any.
 //
@@ -921,7 +921,7 @@ export function noteGroups(
   };
 }
 
-/** How a session answers a peer's message (message.mjs reply): linked to it, the original done once sent. */
+/** How a session answers a peer's message (message.ts reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
 
@@ -1001,7 +1001,7 @@ function coordinatorLiveAt(sessions: string, now: number) {
   return mod.coordinatorLiveIn(sessions, now);
 }
 
-/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.mjs reportMinOf). */
+/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.ts reportMinOf). */
 function reportMinOf(env: NodeJS.ProcessEnv) {
   const v = env.RISA_REPORT_MIN;
   const n = v == null || v === "" ? NaN : Number(v);
@@ -1010,7 +1010,7 @@ function reportMinOf(env: NodeJS.ProcessEnv) {
 
 /**
  * Whether a tender is live in SESSIONS: asks.ts tenderLive over its `tender` record
- * alone (message.mjs tenderLiveIn); unreadable: none, so nothing is held back.
+ * alone (message.ts tenderLiveIn); unreadable: none, so nothing is held back.
  */
 function tenderLiveAt(sessions: string, now: number) {
   try {
@@ -1275,13 +1275,13 @@ function ownSessionMessages(
 }
 
 /**
- * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.mjs and
+ * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.ts (or an older release's message.mjs) and
  * `messages`, with `--wait` after it. A session whose prompt quotes the command runs claude, not node. Pure.
  */
 export function isMessagesWait(args: string | undefined): boolean {
   const words = (args ?? "").trim().split(/\s+/);
   if (basename(words[0] ?? "") !== "node") return false;
-  const i = words.findIndex((w) => basename(w) === "message.mjs");
+  const i = words.findIndex((w) => ["message.mjs", "message.ts"].includes(basename(w)));
   return i > 0 && words[i + 1] === "messages" && words.slice(i + 2).includes("--wait");
 }
 

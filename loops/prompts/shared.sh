@@ -165,7 +165,7 @@ fill topic "${2:-<topic>}"
 # prompts, which name a worktree, forbid both (worktree).
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
-# prd message (message.mjs), whose mailbox keeps it until that session reads it
+# prd message (message.ts), whose mailbox keeps it until that session reads it
 # (message-fallback: the orchestrator's, the coordinator's, the backlog's, the tender's and the
 # hotfix's prompts).
 # mail, the mail an addressed session gets (direct-messaging): the orchestrator's, the

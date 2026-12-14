@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { sentList } from "./message.mjs";
+import { sentList } from "./message.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
 import { listMessages, mailboxDir } from "./messages.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

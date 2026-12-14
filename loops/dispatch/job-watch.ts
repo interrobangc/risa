@@ -60,7 +60,7 @@ import {
   waitMessage,
   declare,
 } from "./job-watch-rules.mjs";
-import { deliverLocal } from "../asks/message.mjs";
+import { deliverLocal } from "../asks/message.ts";
 import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../asks/messages.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";

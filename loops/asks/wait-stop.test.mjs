@@ -20,6 +20,11 @@ describe("waitProcesses", () => {
     const rows = [...keep, ...drop].map((c, i) => row(100 + i, 1, c));
     expect(waitProcesses(rows).map((r) => r.command)).toEqual(keep);
   });
+
+  it("keeps a wait on message.ts, as on message.mjs", () => {
+    const ts = "node /h/loops/asks/message.ts messages --wait --main /m";
+    expect(waitProcesses([row(100, 1, ts)]).map((r) => r.command)).toEqual([ts]);
+  });
 });
 
 describe("toStop", () => {

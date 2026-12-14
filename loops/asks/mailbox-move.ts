@@ -1,5 +1,5 @@
 // The move of a checkout's mailboxes to the hub (direct-messaging-3, RISA-1525), by hand:
-// `risa messages --move [--dry-run]`, which message.mjs runs in a process of its own. Nothing
+// `risa messages --move [--dry-run]`, which message.ts runs in a process of its own. Nothing
 // else starts one, and there is no move back.
 //
 // moveMail(main) refuses, changing nothing, with every reason it finds: no hub; the hub down or

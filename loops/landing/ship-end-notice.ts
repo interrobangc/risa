@@ -10,13 +10,13 @@
 //                               read from v0.20.1's ship task
 //   shipEndNotice(version, o)   with a v<version> tag and a coordinator live
 //                               (coordinator-live.ts coordinatorLiveIn), one message to the
-//                               project's own mailbox (message.mjs deliverLocal, as
+//                               project's own mailbox (message.ts deliverLocal, as
 //                               tag-proposal.ts posts); none live: nothing posted, a line said;
 //                               a failed post said aloud (stderr), never thrown: the ship has
 //                               shipped. Git, liveness, the writer and the output injected.
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
-import { deliverLocal } from "../asks/message.mjs";
+import { deliverLocal } from "../asks/message.ts";
 import { ownMailbox } from "../asks/messages.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";

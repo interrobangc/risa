@@ -209,7 +209,7 @@ export const routes: Route[] = [
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "cost", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "config", "loops/config/account.ts", { defaults: [usageDir] }),
-  node("message", "asks", "loops/asks/message.mjs", {
+  node("message", "asks", "loops/asks/message.ts", {
     spellings: ["messages"],
     passWord: true,
     main: "after",

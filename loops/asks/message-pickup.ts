@@ -82,7 +82,7 @@
 // before the create) holds because only the lock's holder picks up.
 //
 // A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
-// runs, so `risa messages` and its `--wait` (message.mjs) run one pickup themselves while no
+// runs, so `risa messages` and its `--wait` (message.ts) run one pickup themselves while no
 // watcher is live: the pass takes the watcher's lock for its pickup and lets it go after, so
 // it and a watcher never pick up at once. It picks up as the watcher's mode would (home when
 // the homes file names this machine, else away) and drains the outbox first in a moved checkout,

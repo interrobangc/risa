@@ -15,7 +15,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { runHook } from "../sessions/context.ts";
-import { readerOf, readerTest, waitForMessages } from "./message.mjs";
+import { readerOf, readerTest, waitForMessages } from "./message.ts";
 import {
   FIRST_SEEN,
   SESSION_KEEP_MS,

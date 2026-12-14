@@ -923,7 +923,7 @@ async function toCoordinator(dir: string, id: string) {
   const { storeNameOf } = await import("../fleet/peers.mjs");
   const { machineName } = await import("../fleet/home.mjs");
   const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
-  const { deliverLocal } = await import("./message.mjs");
+  const { deliverLocal } = await import("./message.ts");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(
     ownMailbox(main),

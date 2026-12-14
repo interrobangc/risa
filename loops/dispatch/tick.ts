@@ -204,7 +204,7 @@ function tickOnce(
     outage = outageCheck as typeof outageCheck | null,
     backlogHub = backlogOnHubOf,
     toolRoot = OWN_ROOT,
-    // The coordinator's mailbox (RISA-2257): message.mjs's send to this project's own unless given.
+    // The coordinator's mailbox (RISA-2257): message.ts's send to this project's own unless given.
     tell = null as Tell | null,
   } = {},
 ) {

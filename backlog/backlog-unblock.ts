@@ -81,7 +81,7 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
   const u: Unblocking = {
     ...(await import("./unblock.mjs")),
     fleetOf: peers.fleetOf,
-    send: (await import("../loops/asks/message.mjs")).send,
+    send: (await import("../loops/asks/message.ts")).send,
     storeNameOf: peers.storeNameOf,
   };
   const before = read(run).items;

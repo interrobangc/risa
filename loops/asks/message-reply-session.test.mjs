@@ -1,4 +1,4 @@
-// A hotfix session's sends and reads by its worktree (RISA-2624): message.mjs callerSession,
+// A hotfix session's sends and reads by its worktree (RISA-2624): message.ts callerSession,
 // the reply it gets, and the refusal of a reply with no sending session. A temp main checkout
 // with a linked worktree stands in for the hotfix's; its record is live as this test's own
 // process. The project (sample) and machine (alpha) are fictional. Its inbox store has
@@ -12,14 +12,14 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { callerSession } from "./message.mjs";
+import { callerSession } from "./message.ts";
 import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {
