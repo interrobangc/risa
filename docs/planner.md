@@ -19,4 +19,5 @@ Never ask about module layout, naming, the slice breakdown, test choices, or wor
 
 ## The plan's shape
 
+- **Before a slice names an item,** run `git log main --grep RISA-<n>` and write what is already on main into its Build: the commit and the part still failing.
 - **A follow-on topic you cut** gets its row added held, the reason naming the topic it follows and "waits for the user's pick at its checkpoint", and goes on the card under _Later_. Never release it.
