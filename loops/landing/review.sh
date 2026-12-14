@@ -35,8 +35,8 @@
 #                      minutes (default 20); a waiting verdict keeps it waiting,
 #                      a stale one (not carried) first asks again once per head, as
 #                      --again (exit 75 if Codex never takes it up), and out of
-#                      credits ends it at once (no review is coming). Run it in
-#                      the background.
+#                      credits or no environment ends it at once (no review is
+#                      coming). Run it in the background.
 #
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
@@ -45,7 +45,9 @@
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale (and --again without
 # --wait, which only asks), 4 out of credits (Codex
-# answered with its usage-limit comment), 75 when --wait times out, 3 for
+# answered with its usage-limit comment), 5 no environment (Codex answered that
+# the repo has no environment at Codex: not a review, so no run-log answer nor
+# credits mark, RISA-2279), 75 when --wait times out, 3 for
 # too long to read whole (landing/codex-review.mjs's too-long: never clean) or
 # anything else (no open PR, gh failing, a bad argument). A call with a --reply
 # or --resolve and neither --wait nor --again exits 0 once its acts succeed,
@@ -218,4 +220,4 @@ fi
 # --again alone it exited 2 above, once it asked; with --wait, the answer's status.
 acted=$((${#reply[@]} + ${#resolve[@]}))
 if ((acted > 0 && !again)) && [[ -z $wait ]]; then exit 0; fi
-case $state in clean) exit 0 ;; findings) exit 1 ;; out-of-credits) exit 4 ;; too-long) exit 3 ;; *) exit 2 ;; esac
+case $state in clean) exit 0 ;; findings) exit 1 ;; out-of-credits) exit 4 ;; no-environment) exit 5 ;; too-long) exit 3 ;; *) exit 2 ;; esac
