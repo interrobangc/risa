@@ -202,8 +202,10 @@ function project(
 /**
  * What a case does: its exit code; where the worktree's branch went (headOf); the worktree's
  * status lines (default none); the plan in the worktree and in the store, and the worktree's
- * changelog, where the case is about them (null: no file).
- * @typedef {{ code: number, head: unknown, status?: string[], plan?: string | null, store?: string | null, changelog?: string | null }} Want
+ * changelog, where the case is about them (null: no file); and, where the case is about the
+ * migrations it brought (RISA-1622), the names its output gives (named), those it must not
+ * (unnamed), and whether it says the project sets no hooks.migrationsBehind (unguarded).
+ * @typedef {{ code: number, head: unknown, status?: string[], plan?: string | null, store?: string | null, changelog?: string | null, named?: string[], unnamed?: string[], unguarded?: boolean }} Want
  * @typedef {Case & { want: Want }} SyncCase
  */
 
@@ -259,8 +261,81 @@ const MERGED = {
 const CHANGELOG_MERGED =
   "# Changelog\n\n## Unreleased\n\n### Added\n\n- the trunk's line\n- the branch's line\n\n## v1.0.0\n\n### Added\n\n- the base's line\n";
 
+/** The migration a trunk commit adds, and the config's change that drops paths.migrations (the default folder). */
+const MIGRATION = "0002_x.sql";
+const defaultFolder = (/** @type {any} */ c) => {
+  delete c.paths.migrations;
+  delete c.hooks?.migrationsBehind;
+};
+const guarded = (/** @type {any} */ c) => {
+  defaultFolder(c);
+  c.hooks = { ...c.hooks, migrationsBehind: "tools/stack-hook.sh migrations-behind" };
+};
+const RESET = SAMPLE.commands.datastoreReset;
+
 /** @type {SyncCase[]} */
 const SYNC = [
+  {
+    name: "a merge that brought a migration, no hooks.migrationsBehind",
+    want: { ...MERGED, named: [MIGRATION, RESET], unguarded: true },
+    args: ["sync", "--force"],
+    config: defaultFolder,
+    setup: (f) => {
+      own(f);
+      f.trunk({ [`db/migrations/${MIGRATION}`]: "create table x ();\n" }, "feat: a migration");
+    },
+  },
+  {
+    name: "a merge that brought a migration, hooks.migrationsBehind set",
+    want: { ...MERGED, named: [MIGRATION, RESET], unguarded: false },
+    args: ["sync", "--force"],
+    config: guarded,
+    setup: (f) => {
+      own(f);
+      f.trunk({ [`db/migrations/${MIGRATION}`]: "create table x ();\n" }, "feat: a migration");
+    },
+  },
+  {
+    name: "a merge that brought no migration (a meta/ file and another file)",
+    want: { ...MERGED, named: [RESET], unnamed: ["0003_snapshot.sql", "0004_y.sql"], unguarded: false },
+    args: ["sync", "--force"],
+    config: defaultFolder,
+    setup: (f) => {
+      own(f);
+      f.trunk(
+        { "db/migrations/meta/0003_snapshot.sql": "-- meta\n", "web/0004_y.sql": "-- not one\n" },
+        "feat: no migration",
+      );
+    },
+  },
+  {
+    name: "a merge that brought a migration in paths.migrations' folder, not the default's",
+    want: { ...MERGED, named: ["0005_z.sql"], unnamed: [MIGRATION] },
+    args: ["sync", "--force"],
+    config: (c) => {
+      c.paths.migrations = "sql/migs";
+    },
+    setup: (f) => {
+      own(f);
+      f.trunk(
+        { "sql/migs/0005_z.sql": "-- z\n", [`db/migrations/${MIGRATION}`]: "-- x\n" },
+        "feat: two folders",
+      );
+    },
+  },
+  {
+    name: "a fast-forward to a trunk with a new migration",
+    want: { code: 0, head: "trunk", named: ["0005_z.sql", RESET] },
+    args: ["sync"],
+    config: (c) => {
+      c.paths.migrations = "sql/migs";
+    },
+    setup: (f) => {
+      own(f);
+      f.land();
+      f.trunk({ "sql/migs/0005_z.sql": "-- z\n" }, "feat: a migration");
+    },
+  },
   { name: "an unknown option", want: { code: 1, head: "before" }, args: ["sync", "--bogus"], setup: own },
   {
     name: "a branch without a topic prefix",
@@ -598,6 +673,12 @@ describe("what sync does", () => {
       if (w.plan !== undefined) expect(s.plan, `${at}the worktree's plan`).toBe(w.plan);
       if (w.store !== undefined) expect(s.store, `${at}the store's plan`).toBe(w.store);
       if (w.changelog !== undefined) expect(s.changelog, `${at}the changelog`).toBe(w.changelog);
+      for (const n of w.named ?? []) expect(s.out, `${at}names ${n}`).toContain(n);
+      for (const n of w.unnamed ?? []) expect(s.out, `${at}doesn't name ${n}`).not.toContain(n);
+      if (w.unguarded !== undefined)
+        expect(s.out.includes("hooks.migrationsBehind"), `${at}says no hooks.migrationsBehind`).toBe(
+          w.unguarded,
+        );
     });
   }, 120_000);
 });

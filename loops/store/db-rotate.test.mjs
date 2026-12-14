@@ -5,7 +5,7 @@
 // in for psql: an `alter role … password` on its standard input changes which URL the hub
 // takes. The machines' tenders are simulated between polls (the injected sleep). Homes,
 // machines and passwords are fictional; no real hub, psql or tender is reached.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +27,7 @@ import { markerText } from "./live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
 import { publishFacts } from "../fleet/state-facts.ts";
+import { LOCK_DIR, takeRotateLock } from "./rotate-lock.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -464,6 +465,44 @@ describe("risa db rotate", () => {
     expect(stagedUrl({ env: m.env })).toBeNull();
   });
 
+  it("a rotation already running on this machine refuses: exit 1, nothing run, put or staged", async () => {
+    const m = hubHome();
+    stage({ password: STAGED_PASS, env: m.env });
+    const file = join(m.home, NEXT_URL_FILE);
+    const before = readFileSync(file, "utf8");
+    await machineRecord("galley");
+    const other = takeRotateLock({ env: m.env });
+    const w = world(m.env, { machines: { galley: { stages: true, switches: true } } });
+    expect(await go(m.env, w)).toBe(1);
+    expect(w.err).toEqual(["db rotate: another rotation is running on this machine; nothing changed"]);
+    expect(w.runs).toEqual([]);
+    expect(w.events).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(existsSync(join(m.home, LOCK_DIR))).toBe(true);
+    other.release();
+  });
+
+  it("leaves no lock after a rotation, a failed one and a refusal past the lock; the next run isn't refused", async () => {
+    const m = hubHome();
+    await machineRecord("galley");
+    const lockGone = () => expect(existsSync(join(m.home, LOCK_DIR))).toBe(false);
+    const machines = { galley: { stages: true, switches: true } };
+    expect(await go(m.env, world(m.env, { machines }))).toBe(0);
+    lockGone();
+    const failed = world(m.env, { runFails: true, machines });
+    expect(await go(m.env, failed)).toBe(1);
+    expect(failed.err.join("\n")).toMatch(/psql refused the change/);
+    lockGone();
+    const down = world(m.env, { down: true });
+    expect(await go(m.env, down)).toBe(1);
+    expect(down.err.join("\n")).toMatch(/doesn't answer/);
+    lockGone();
+    const again = world(m.env, { accept: [hubUrlIn(m.env)], machines });
+    expect(await go(m.env, again)).toBe(0);
+    expect(again.err.join("\n")).not.toContain("another rotation");
+    lockGone();
+  });
+
   it("polls every five seconds", () => {
     expect(POLL_MS).toBe(5000);
   });
@@ -507,7 +546,7 @@ process.exit(code);
     return file;
   }
 
-  it("SIGINT, SIGHUP and SIGTERM while it waits each leave the row {} and a non-zero exit", async () => {
+  it("SIGINT, SIGHUP and SIGTERM while it waits each leave the row {}, no lock and a non-zero exit", async () => {
     const m = hubHome();
     const { url: hub, drop } = await freshHub(join(m.home, "hub"));
     const seed = await connect(hub);
@@ -539,6 +578,7 @@ process.exit(code);
       const row = (await OPS["records.list"](after, { kind: NEXT_KIND })).find((r) => r.key === NEXT_KEY);
       await after.end();
       expect(row?.record).toEqual({});
+      expect(existsSync(join(m.home, LOCK_DIR)), sig).toBe(false);
     }
     await drop();
   }, 60_000);
