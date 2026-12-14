@@ -19,7 +19,7 @@ import {
   renderLedger,
   renderRanks,
   setRank,
-} from "./fleet-records.mjs";
+} from "./fleet-records.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

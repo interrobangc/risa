@@ -43,8 +43,8 @@ import {
   renderClaims,
 } from "../fleet/fleet-claims.mjs";
 import { DIGEST_V } from "../fleet/fleet-digest.mjs";
-import { machineFileFor } from "../fleet/fleet-machine.mjs";
-import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.mjs";
+import { machineFileFor } from "../fleet/fleet-machine.ts";
+import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.ts";
 import { HOMES_FILE, homeTick } from "../fleet/home.mjs";
 import { readinessOf } from "./ready.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

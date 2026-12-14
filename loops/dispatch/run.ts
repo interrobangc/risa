@@ -34,11 +34,11 @@ export type FleetDigest = Pick<
 > & { answersStep?: typeof import("../fleet/fleet-asks.mjs").answersStep } & Partial<
     Pick<typeof import("../fleet/fleet-digest.mjs"), "digestBuilds">
   > &
-  Partial<Pick<typeof import("../fleet/fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
-  Partial<Pick<typeof import("../fleet/fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-overlay.ts"), "applyRanks" | "ranksNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<
-      typeof import("../fleet/fleet-machine.mjs"),
+      typeof import("../fleet/fleet-machine.ts"),
       "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
     >
   > &
@@ -58,7 +58,7 @@ export type FleetDigest = Pick<
     >
   > &
   Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">> &
-  Partial<Pick<typeof import("../fleet/fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
+  Partial<Pick<typeof import("../fleet/fleet-queue.ts"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
@@ -129,15 +129,15 @@ async function loadFleet() {
   const digest = await optionalImport(() => import("../fleet/fleet-digest.mjs"), "fleet-digest.mjs");
   if (!digest) return null;
   const answers = await optionalImport(() => import("../fleet/fleet-asks.mjs"), "fleet-asks.mjs");
-  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.mjs"), "fleet-overlay.mjs");
-  const budget = await optionalImport(() => import("../fleet/fleet-budget.mjs"), "fleet-budget.mjs");
-  const machine = await optionalImport(() => import("../fleet/fleet-machine.mjs"), "fleet-machine.mjs");
+  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.ts"), "fleet-overlay.ts");
+  const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
+  const machine = await optionalImport(() => import("../fleet/fleet-machine.ts"), "fleet-machine.ts");
   const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;
   const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
   const live = claims
     ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
     : null;
-  const queue = await optionalImport(() => import("../fleet/fleet-queue.mjs"), "fleet-queue.mjs");
+  const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),

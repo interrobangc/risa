@@ -1,7 +1,7 @@
 # The fleet brief
 
 What the fleet brief's writer is told: each part of the prompt that the fleet brief module
-(`loops/fleet/fleet-brief.mjs`'s `briefPrompt`) builds is a fragment here (prompt-text.ts
+(`loops/fleet/fleet-brief.ts`'s `briefPrompt`) builds is a fragment here (prompt-text.ts
 documents the marks). Code fills in the data (the digests, the records, the previous brief),
 picks how much of it to cut to fit, and joins the parts in order with the blank lines between
 them. What stands between two parts is never printed.

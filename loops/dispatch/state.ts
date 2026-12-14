@@ -23,7 +23,7 @@ import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
 import type { HomeState } from "../fleet/home.mjs";
 import type { DigestState } from "../fleet/fleet-digest.mjs";
-import type { MachineState } from "../fleet/fleet-machine.mjs";
+import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.mjs";

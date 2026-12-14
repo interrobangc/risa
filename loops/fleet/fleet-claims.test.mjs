@@ -23,7 +23,7 @@ import {
   renew,
   stale,
 } from "./fleet-claims.mjs";
-import { machineFileFor, machineText } from "./fleet-machine.mjs";
+import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

@@ -35,7 +35,7 @@
 // orchestrator lanes, a whole number from 1 to MAX_LANES, across every repo listed
 // (laneCapOf; absent: no machine-wide cap). `tags` (optional, top level): what this
 // machine offers placement, a list of `[a-z0-9-]+` with no repeats (tagsOf; absent: none).
-// Both go into the machine's record in the inbox store (fleet-machine.mjs).
+// Both go into the machine's record in the inbox store (fleet-machine.ts).
 // `hub` (optional, top level; fleet-state): the fleet hub's database, `{ "url": "…" }`
 // with one string field, a `postgres://…` URL (or `pglite:<folder>` in dev). hubUrlOf
 // reads it: RISA_HUB_URL overrides it (set empty: no hub). Set it on a machine only once

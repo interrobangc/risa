@@ -1,4 +1,4 @@
-// Machine records on the hub (fleet-state-2-2 slice 3): fleet-machine.mjs machineStep and
+// Machine records on the hub (fleet-state-2-2 slice 3): fleet-machine.ts machineStep and
 // machinesNow, and fleet.mjs machineFiles and `risa fleet machines`, against a temp bare
 // repo standing in for the inbox store and a hub (freshHub: a test Postgres database, else a
 // `pglite:` folder) reached through hubCall's child. HOME, RISA_HUB_URL and RISA_MACHINE_CONFIG are the test's own; the machines
@@ -16,7 +16,7 @@ import {
   machineRecordOf,
   machineStep,
   machinesNow,
-} from "../fleet/fleet-machine.mjs";
+} from "../fleet/fleet-machine.ts";
 import { machineFiles } from "../fleet/fleet.mjs";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";

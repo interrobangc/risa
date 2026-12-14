@@ -137,7 +137,7 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
-import type { Ranks } from "../fleet/fleet-records.mjs";
+import type { Ranks } from "../fleet/fleet-records.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 
@@ -491,7 +491,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
-  // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
+  // The ranks (fleet-overlay.ts), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick), with
   // the pick's caps (RISA-2040).
   let pickFacts = facts;
@@ -510,7 +510,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
-    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // The account budget (fleet-budget.ts, RISA-1170), on the overlay's facts: a lower lane
     // cap from the budget and the account's other projects' digests and shares (the store's
     // last fetched copy). An unreadable budgets file is one line and nothing applied.
     if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
@@ -704,7 +704,7 @@ function tickOnce(
         });
     }
   }
-  // The placement (fleet-queue.mjs placeTick): away from the home, no brake on and no claimed
+  // The placement (fleet-queue.ts placeTick): away from the home, no brake on and no claimed
   // lane cared for, the queue's first offer this machine can run, when it is this project's.
   /** The topic placed here this tick: its claim this machine's, its start this tick's. */
   let placed = null as string | null;
@@ -813,7 +813,7 @@ function tickOnce(
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
-  // The machine record (fleet-machine.mjs): the inbox keeper's dispatcher only, home held or not.
+  // The machine record (fleet-machine.ts): the inbox keeper's dispatcher only, home held or not.
   if (fleet?.machineStep && home && keepsInbox)
     try {
       lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));

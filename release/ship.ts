@@ -160,7 +160,7 @@ import {
 } from "../loops/landing/link-check.ts";
 import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.ts";
-import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
+import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
 import { codeRead, fragmentText } from "../loops/prompts/prompt-text.ts";

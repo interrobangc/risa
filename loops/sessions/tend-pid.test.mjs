@@ -1,4 +1,4 @@
-// sessions/tend.ts lockFacts and fleet/fleet-queue.mjs dispatcherHere: the dispatcher lock's
+// sessions/tend.ts lockFacts and fleet/fleet-queue.ts dispatcherHere: the dispatcher lock's
 // pid read as the dispatcher reads it (dispatch-tick's pidAlive): a zombie is stopped, a live
 // process alive (RISA-2512, RISA-2518).
 import { once } from "node:events";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lockFacts } from "./tend.ts";
 import { pidAlive } from "../dispatch/dispatch-tick.ts";
-import { dispatcherHere } from "../fleet/fleet-queue.mjs";
+import { dispatcherHere } from "../fleet/fleet-queue.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // A zombie: the background subshell prints its pid, waits for stdin's EOF and exits;
@@ -45,7 +45,7 @@ describe("tend lockFacts", () => {
     expect(lockFacts(lock)).toEqual({ pid: parent, alive: true });
   });
 
-  // fleet-queue.mjs keeps a plain-JS copy of dispatch-tick's pidAlive (RISA-2518): the
+  // fleet-queue.ts keeps a copy of dispatch-tick's pidAlive (RISA-2518): the
   // queue must not place work on a repo whose dispatcher is a zombie or gone.
   it("fleet-queue's dispatcherHere reads the lock's pid as dispatch-tick's pidAlive does", async () => {
     const main = testTempDir("fleet-pid-");

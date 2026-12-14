@@ -246,12 +246,12 @@
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
 //
-// The ranks (fleet-overlay.mjs, loaded with it): while this machine holds the home, the
+// The ranks (fleet-overlay.ts, loaded with it): while this machine holds the home, the
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 //
-// The machine record (fleet-machine.mjs, loaded with it): the inbox keeper's dispatcher
+// The machine record (fleet-machine.ts, loaded with it): the inbox keeper's dispatcher
 // (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
 // each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 //
@@ -271,11 +271,11 @@
 // not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
 // Away from the home (the homes file names another machine), this machine's running claims
 // are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
-// alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
+// alone (fleet-queue.ts awayFacts) takes its reopen, or its ask after the last reopen, past
 // the home gate, as does the resume of a lane's session; anything else stays held (the
 // tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
 //
-// The placement (fleet-queue.mjs placeTick, fleet-placement-2): away from the home, not
+// The placement (fleet-queue.ts placeTick, fleet-placement-2): away from the home, not
 // paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
 // resume, the first offer in the store's queue this machine can run (runnableHere), when it
 // is this project's, is claimed (claimIn, on the start's account), the main checkout checked
