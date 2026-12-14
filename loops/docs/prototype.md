@@ -49,11 +49,41 @@ We are freezing the prototype "<name>". Change nothing more in the design. Do th
 4. Tell me the path of HANDOFF.md and the pinned commit, then stop. Make no more changes.
 ```
 
+## The Codex permission profile
+
+Tested on codex-cli 0.177.4; a newer Codex may read it differently. A sample for `~/.codex/config.toml`, which Risa never installs; replace the project path and the folder names:
+
+```toml
+default_permissions = "prototype"
+approval_policy = "on-request"
+
+[permissions.prototype]
+extends = ":workspace"
+
+[permissions.prototype.filesystem]
+"~/path/to/project/.env" = "deny"
+
+[permissions.prototype.filesystem.":workspace_roots"]
+"migrations" = "read"
+"**/.env" = "deny"
+"**/.env.local" = "deny"
+```
+
+Start Codex in the worktree, the one folder the profile lets it write besides temp folders.
+
+- **Project folders it must not change are `read`, never `deny`:** a deny stops every process, not only Codex's edits, so the project's check command fails with EPERM on a folder it only reads (it did on `migrations/meta`).
+- **`.env` files are denied,** the main checkout's too: the profile otherwise lets Codex read outside the worktree.
+- **No GitHub in the sandbox:** the backlog session pushes the branch (_The hand-off_). A commit writes the main checkout's `.git`, outside the sandbox too, so Codex asks: approve each one, with no standing rule.
+- **The inbox store isn't writable,** so the hand-off is a local file, `HANDOFF.md`.
+- **`127.0.0.1` and `ps` fail with EPERM:** Codex can't open the dev server or list processes. Run the server and look at it yourself, or approve that one command.
+- **The worktree sits inside `.loops`** so that its tests get their own test database.
+- **No broad allow rules for `{{prd}}` or the package manager:** an allowed command runs outside the sandbox, with everything it starts.
+
 ## The hand-off
 
 The user points the backlog session at a frozen prototype. The backlog session then:
 
-1. **Reads `HANDOFF.md`** in `.loops/review-<name>`, and checks that its pinned commit is the tip of `review/<name>`. If it isn't, or a section is missing, it asks the user before going on.
+1. **Reads `HANDOFF.md`** in `.loops/review-<name>`, and checks that its pinned commit is the tip of `review/<name>`. It also runs `git status` there: `HANDOFF.md` must be the only uncommitted file, apart from files the freeze named, since removing the worktree deletes the rest with no warning. If any of this fails, or a section is missing, it asks the user before going on.
 2. **Pushes the branch:** `git push origin review/<name>`, never forced.
 3. **Files the items and a draft PRD** from the hand-off, the PRD naming `review/<name>` and the pinned commit as its source. `HANDOFF.md` is never committed and goes with the worktree, so the PRD carries its decisions, approved wording, what must keep working and what is unfinished.
 

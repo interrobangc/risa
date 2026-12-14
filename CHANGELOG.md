@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A handbook for outside-tool prototypes:** the new role doc `prototype.md` (`risa doc prototype`) has _The opening prompt_ and _The freeze prompt_, to paste into a tool such as Codex, and _The hand-off_, what the backlog session does with the frozen prototype (RISA-3775)
+- **A sample Codex permission profile:** `prototype.md` has a new section, _The Codex permission profile_: a `~/.codex/config.toml` sample that lets a project's checks run, and what the sandbox can't do (RISA-3777)
 
 ## v0.21.1
 
