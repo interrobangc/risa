@@ -5,3 +5,5 @@ to-test/
 .env
 .env.*
 *.scratch.test.mjs
+# Vitest's default `--reporter=json` output when no `outputFile` is set (RISA-2244).
+.vitest/
