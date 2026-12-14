@@ -152,7 +152,8 @@
 # the cap and the bound both, in the unit step and the tooling step (RISA-2131).
 # On a loaded machine the picks shrink further, to as many as check-budget.ts says fit the hard
 # limit (fit_load, RISA-3535), or the time gate's cutoff for a slice or quick check when lower
-# (RISA-3835), the farthest from the change left to CI. An affectedTests that
+# (RISA-3835), the farthest from the change left to CI, and changed tests too when they and the
+# Check files alone don't fit, those changing only an import's path first. An affectedTests that
 # isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
@@ -686,8 +687,8 @@ related_tests() {
 # whether any module's importers stayed (RISA-2433); when `named` alone
 # passes it (RISA-1689: loops/prd.sh, which most tooling tests run), it drops
 # those as well, `named_count` saying how many (0 when it kept them). FILE… and
-# the changed tests always stay. Sets `cap`, `affected_count` and, under the
-# cap, `affected_list`. The places the narrowed list leaves under the cap go to the affected
+# the changed tests always stay (only the load drops a changed one, fit_load). Sets
+# `cap`, `affected_count` and, under the cap, `affected_list`. The places the narrowed list leaves under the cap go to the affected
 # tests nearest the change, then the cheapest (`filled`, checks/fill-tests.ts, RISA-3746), never
 # one the bound or the cap dropped; `left` names the affected tests neither run nor in
 # `bounded`. Returns 1 under the cap, 2 with no list to count (an
@@ -771,7 +772,7 @@ cap_tests() {
 over_cap() {
   local f code=0 picked=()
   cap_tests "$@" || code=$?
-  by_cap=$((code == 0)) unfit=() picked_count=""
+  by_cap=$((code == 0)) unfit=() own_count=0 own_unfit=0 picked_count=""
   ((code < 2)) || return "$code"
   if ((by_cap)); then
     picked=(${narrowed[@]+"${narrowed[@]}"})
@@ -790,37 +791,45 @@ over_cap() {
 # fitted by the median 7.3 s, overran the cutoff; RISA-3535: 78 of
 # them, most a changed module's direct importers, which the cap keeps, were stopped at the limit
 # at a load of 64). Then the unit step runs, into `narrowed`, only as many as fit: FILE… (the
-# Check files) and the changed tests, all of them whatever the load, then those nearest the
-# change while their seconds fit (checks/fill-tests.ts --nearest --ranked), the guard tests and
+# Check files), all of them whatever the load, then in order while their seconds fit the changed
+# tests (a slice changing 141 test files, mostly an import line each, kept them all and was
+# stopped with 18 done), those changing more than an import's or a mock's path first, and those
+# nearest the change (checks/fill-tests.ts --nearest --ranked), the guard tests and
 # those naming changed scripts ranked as direct importers: that check's guards alone were 39,
 # and kept whole they left the changed modules' own tests no place. `unfit` names the rest, left
-# to the wave's CI run.
+# to the wave's CI run, `own_count` says how many changed tests it weighed and `own_unfit` how
+# many of them are in `unfit`.
 # False, changing nothing, when they fit, or with too few samples, an unread load or a helper
 # that failed.
 fit_load() {
-  local f load steps=static,unit out rest ranked must=() near=()
+  local f load steps=static,unit own rest ranked must=() all=() near=()
+  while IFS= read -r f; do [[ -z $f ]] || must+=("$f"); done <<< "$(dedup "$@")"
   # shellcheck disable=SC2046 # changed_tests: test paths, one a word
-  while IFS= read -r f; do [[ -z $f ]] || must+=("$f"); done <<< "$(dedup "$@" $(changed_tests))"
-  rest=$(printf '%s\n' ${picked[@]+"${picked[@]}"} | without ${must[@]+"${must[@]}"})
-  [[ -n $rest ]] || return 1
+  own=$(dedup $(changed_tests) | without ${must[@]+"${must[@]}"})
+  # shellcheck disable=SC2086 # own: test paths, one a word
+  rest=$(printf '%s\n' ${picked[@]+"${picked[@]}"} | without ${must[@]+"${must[@]}"} $own)
+  while IFS= read -r f; do [[ -z $f ]] || all+=("$f"); done <<< "$own"$'\n'"$rest"
+  ((${#all[@]})) || return 1
   load=${RISA_CHECK_BUDGET_LOAD:-$(load_avg | tr -d ',' | awk '$2 ~ /^[0-9.]+$/ { print $2; exit }')}
   [[ $tooling == 0 ]] || steps+=,tooling
   # Whether they all fit doesn't hang on their order: rank them only when some don't.
-  fit_count "$rest" || return 1
-  ((${#picked[@]} > fit)) || return 1
+  fit_count "${all[*]}" || return 1
+  ((${#must[@]} + ${#all[@]} > fit)) || return 1
   # Then the count is the ranked order's, whatever the unranked prefix kept (RISA-3856: an
   # unranked prefix of the must files alone, a 100 s test first, left a 1 s nearer one to CI).
   ranked=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest --ranked \
-    --room "${#picked[@]}" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
-    echo "The slice check couldn't pick the tests nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
+    --room "${#all[@]}" --first "${own//$'\n'/ }" --base "$base" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
+    echo "The slice check couldn't order its changed tests and those nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
     return 1
   }
   fit_count "$ranked" || return 1
   read -r -a near <<< "$ranked"
   # Must's seconds don't hang on the order: fit is at least its count, all of it kept first.
   if ((fit > ${#must[@]})); then near=(${near[@]+"${near[@]:0:$((fit - ${#must[@]}))}"}); else near=(); fi
-  while IFS= read -r f; do [[ -z $f ]] || unfit+=("$f"); done <<< "$(without ${near[@]+"${near[@]}"} <<< "$rest")"
+  while IFS= read -r f; do [[ -z $f ]] || unfit+=("$f"); done <<< "$(printf '%s\n' "${all[@]}" | without ${near[@]+"${near[@]}"})"
   ((${#unfit[@]})) || return 1
+  own_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$own")
+  own_unfit=$(without ${near[@]+"${near[@]}"} <<< "$own" | awk 'END { print NR }')
   narrowed=(${must[@]+"${must[@]}"} ${near[@]+"${near[@]}"})
 }
 # fit_count REST: how many of `must` and then REST (test paths, in the order the check would add
@@ -877,7 +886,9 @@ say_fit() {
   ((${#unfit[@]})) || return 0
   local what="The load shrinks" limit="the hard limit of $fit_limit s"
   [[ ${fit_by:-} != cutoff ]] || what="The time gate's cutoff shrinks" limit="the time gate's cutoff of $fit_limit s for a $mode check (gates in the tier data)"
-  echo "$what the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass $limit. The unit step runs ${#narrowed[@]}: the Check files and the changed tests always, then those nearest the change."
+  local runs="the Check files and the changed tests, then those nearest the change"
+  ((!own_unfit)) || runs="the Check files, then $((own_count - own_unfit)) of the $own_count other changed tests, those changing more than an import's or a mock's path first; the $own_unfit changed tests past what fits are left out, to the wave's CI run"
+  echo "$what the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass $limit. The unit step runs ${#narrowed[@]}: $runs."
 }
 say_cap() {
   local kept=("the Check files" "the changed tests") gone=() what drop=""
@@ -917,7 +928,9 @@ say_left() {
   ((${#all[@]})) || return 0
   ((!${#bounded[@]})) || echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run)."
   ((!${#left[@]})) || echo "It leaves to the wave's CI run the ${#left[@]} affected tests past the cap of $cap."
-  ((!${#unfit[@]})) || echo "It leaves to the wave's CI run the ${#unfit[@]} picked tests farthest from the change, past what fits its limit at this load."
+  local far="picked tests farthest from the change"
+  ((!own_unfit)) || far="picked tests last in that order, $own_unfit of them changed by the slice"
+  ((!${#unfit[@]})) || echo "It leaves to the wave's CI run the ${#unfit[@]} $far, past what fits its limit at this load."
   if ((${#all[@]} <= shown)); then
     echo "Left out; run those you expect the change to break: ${all[*]}."
   elif { mkdir -p "$top/.loops" && printf '%s\n' "${all[@]}" > "$top/$file"; } 2> /dev/null; then

@@ -13,6 +13,9 @@
 // With --nearest (RISA-3535), the picked tests a loaded machine has room for within the hard
 // limit (check-hook.sh, fit_load): nearest first as above, but no bound, and every test ranks:
 // one of --named (a changed script's, a guard) as a direct importer, one nothing reaches last.
+// The changed tests (--first) go before them all, for when they alone pass the limit (a rename
+// slice changed 141, mostly one import line each): those with a change beyond the path an import
+// or a mock names, then the rest.
 //
 // CLI: node fill-tests.ts --repo DIR --cap N --bound K --room R --rest "TESTS" < changed-files
 //   → one line: at most R of TESTS (the affected tests the unit step doesn't run yet), nearest
@@ -20,9 +23,12 @@
 //      node fill-tests.ts --repo DIR --nearest --room R --rest "TESTS" --named "TESTS" < changed-files
 //   → one line: the R of TESTS nearest the change, the same way
 //      node fill-tests.ts --repo DIR --nearest --ranked --room R --rest "TESTS" --named "TESTS" < changed-files
-//   → one line: the R of TESTS nearest the change, nearest first (check-hook.sh's fit_load, RISA-3839)
+//   → one line: the R of TESTS nearest the change, nearest first (check-hook.sh's fit_load, RISA-3839);
+//     with --first "TESTS" --base BASE, the changed tests before them (changedOrder), within R too;
+//     exit 2 when git can't read BASE...HEAD
+import { spawnSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
-import { boundTests, importerTests, repoTexts, testSeconds } from "../importer-tests.ts";
+import { boundTests, importerTests, parseDiff, repoTexts, testSeconds } from "../importer-tests.ts";
 
 type Source = { file: string; text: string };
 
@@ -99,6 +105,44 @@ export function nearestOrder(
   return [...new Set(rest)].sort((a, b) => rank[a] - rank[b] || (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** A quoted path an import, a require or a Vitest mock call names. */
+const SPECIFIER =
+  /(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bvi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock)\s*(?:<[^()]*>)?\(\s*)(["'`])[^"'`\n]+\2/g;
+
+/** Whether a file's changed lines differ only in the paths their imports and mocks name. */
+export function onlySpecifiers({ removed, added }: { removed: string[]; added: string[] }): boolean {
+  const masked = (lines: string[]) => lines.map((l) => l.replace(SPECIFIER, "$1")).sort();
+  const is = masked(added);
+  return removed.length === added.length && masked(removed).every((l, i) => l === is[i]);
+}
+
+/**
+ * The changed TESTS in the order a check that can't fit them all runs them (RISA-3535): those
+ * DIFF (`git diff -U0`) changes beyond a specifier, then the specifier-only ones; in each, a test
+ * with no SECONDS (a new one) first, then the cheapest, ties by name.
+ */
+export function changedOrder(tests: string[], diff: string, seconds: Record<string, number>): string[] {
+  const light = new Set(
+    parseDiff(diff)
+      .filter((d) => !d.created && onlySpecifiers(d))
+      .map((d) => d.to),
+  );
+  const rank = (t: string) => (light.has(t) ? HOP : 0) + (seconds[t] ?? 0);
+  return [...new Set(tests)].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** REPO's `git diff -U0` of BASE...HEAD for FILES; exits 2, said, when git can't read it. */
+function diffOf(repo: string, base: string, files: string[]): string {
+  const flags = ["-U0", "--no-renames", "--no-prefix", "--no-color", "--no-ext-diff"];
+  const r = spawnSync("git", ["-C", repo, "diff", ...flags, `${base}...HEAD`, "--", ...files], {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+  });
+  if (r.status === 0) return r.stdout;
+  console.error(`fill-tests: can't read the changed tests' diff against ${base} (${r.stderr.trim()})`);
+  process.exit(2);
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (name: string): string => args[args.indexOf(name) + 1] ?? "";
@@ -108,7 +152,7 @@ if (isMain(import.meta.url)) {
   const [room, cap, bound] = limits.map((n) => Number.parseInt(opt(n), 10));
   if (missing.length || ![room, cap, bound].slice(0, limits.length).every(Number.isInteger)) {
     console.error(
-      'usage: fill-tests.ts --repo DIR (--cap N --bound K | --nearest [--named "TESTS"]) --room R --rest "TESTS" < changed-files',
+      'usage: fill-tests.ts --repo DIR (--cap N --bound K | --nearest [--named "TESTS"] [--ranked [--first "TESTS" --base BASE]]) --room R --rest "TESTS" < changed-files',
     );
     process.exit(2);
   }
@@ -120,11 +164,12 @@ if (isMain(import.meta.url)) {
   const words = (name: string): string[] => (args.includes(name) ? opt(name).split(" ").filter(Boolean) : []);
   const changed = piped.split("\n").filter(Boolean);
   const sources = { tests, modules: modules() };
+  const first = words("--first");
   const picked = args.includes("--ranked")
-    ? nearestOrder(changed, words("--rest"), sources, { seconds, named: words("--named") }).slice(
-        0,
-        Math.max(0, room!),
-      )
+    ? [
+        ...(first.length ? changedOrder(first, diffOf(opt("--repo"), opt("--base"), first), seconds) : []),
+        ...nearestOrder(changed, words("--rest"), sources, { seconds, named: words("--named") }),
+      ].slice(0, Math.max(0, room!))
     : nearest
       ? nearestTests(changed, words("--rest"), sources, { room: room!, seconds, named: words("--named") })
       : fillTests(changed, words("--rest"), sources, { cap: cap!, bound: bound!, room: room!, seconds });
