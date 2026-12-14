@@ -26,6 +26,9 @@ const MIGRATION = /^(\d+)[-_].*\.sql$/;
 /** A migration name's digits, or null for any other name. */
 const digitsOf = (name: string) => name.match(MIGRATION)?.[1] ?? null;
 
+/** Whether NAME (a file name, no folder) is a migration by migrationClash's rule. */
+export const isMigration = (name: string): boolean => MIGRATION.test(name);
+
 export function migrationClash({ trunk, added }: { trunk: string[]; added: string[] }): {
   clashes: { name: string; why: string }[];
   next: string;
