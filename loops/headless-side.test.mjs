@@ -73,7 +73,7 @@ const SESSION = {
   RISA_JOB_ID: "x-1",
 };
 const resultHook = (/** @type {any} */ entry) =>
-  entry.hooks.some((/** @type {any} */ h) => /job-agent\.mjs" stop-hook/.test(h.command));
+  entry.hooks.some((/** @type {any} */ h) => /job-agent\.ts" stop-hook/.test(h.command));
 
 describe("settingsFor a side", () => {
   it("keeps the prd base's hooks and status line, adds the job result Stop hook beside the base's", () => {
