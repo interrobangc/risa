@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
+  run,
   git,
   plan,
   MERGED,
@@ -39,6 +40,8 @@ echo "rm $?" >> "$STUB_STATE/log"
 | --- | ----- | ----- | --------- | ------------- |
 | \`rlf\` | — | — | — | landed, its row write fails |
 | \`rlo\` | — | — | — | landed, its row write works |
+| \`rmf\` | — | — | — | landed, its row write fails, rm from the main checkout |
+| \`rmo\` | — | — | — | landed, its row write works, rm from the main checkout |
 
 ## Items
 `;
@@ -74,6 +77,8 @@ echo "rm $?" >> "$STUB_STATE/log"
       "plans/backlog.md": REG,
       "plans/rlf-plan.md": plan(MERGED),
       "plans/rlo-plan.md": plan(MERGED),
+      "plans/rmf-plan.md": plan(MERGED),
+      "plans/rmo-plan.md": plan(MERGED),
     }))
       writeFileSync(join(main, f), text);
     git(main, "add", "-A");
@@ -83,11 +88,11 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(exclude, "plans/rlf-*.md\nplans/rlo-*.md\n");
-    // The injected fault: the fixture's backlog tool fails `prd set rlf flags=…`, and only that.
+    writeFileSync(exclude, "plans/rlf-*.md\nplans/rlo-*.md\nplans/rmf-*.md\nplans/rmo-*.md\n");
+    // The injected fault: the fixture's backlog tool fails `prd set rlf|rmf flags=…`, and only that.
     tool = join(main, "backlog/backlog.mjs");
     original = readFileSync(tool, "utf8");
-    const fail = `const __a = process.argv.slice(2);\nif (__a[0] === "prd" && __a[1] === "set" && __a[2] === "rlf" && __a[3]?.startsWith("flags=")) { console.error("injected: row write fails"); process.exit(1); }\n`;
+    const fail = `const __a = process.argv.slice(2);\nif (__a[0] === "prd" && __a[1] === "set" && ["rlf", "rmf"].includes(__a[2]) && __a[3]?.startsWith("flags=")) { console.error("injected: row write fails"); process.exit(1); }\n`;
     writeFileSync(tool, fail + original.replace(/^#!.*\n/, ""));
   }, scaledWait(60_000));
   afterAll(() => {
@@ -111,5 +116,23 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.log).toContain("ended");
     expect(existsSync(dir)).toBe(false);
     expect(flagsOf("rlo")).toContain("done");
+  });
+
+  // RISA-1976: from the main checkout, a row left planned after the removal exits non-zero too.
+  it("from the main checkout, exits non-zero naming the row write when it fails, the worktree gone", () => {
+    const dir = landed("rmf");
+    const r = run("commands/rm.sh", ["rmf"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/prd set rmf flags=done`/);
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("rmf")).not.toContain("done");
+  });
+
+  it("from the main checkout, exits zero with the row written", () => {
+    const dir = landed("rmo");
+    const r = run("commands/rm.sh", ["rmo"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("rmo")).toContain("done");
   });
 });

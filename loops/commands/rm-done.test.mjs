@@ -60,6 +60,8 @@ The registry.
 | \`prk\` | — | — | — | landed, only a blocked item left |
 | \`prkx\` | — | — | — | landed, only a blocked item left, claims unreadable |
 | \`fcl\` | — | — | — | landed and finished, claimed |
+| \`urg\` | — | — | — | landed and finished, its registry unreadable |
+| \`uit\` | — | — | — | landed and finished, its items unreadable |
 
 ## Items
 
@@ -115,12 +117,16 @@ Intro.
   const flagsOf = (topic) =>
     JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
 
-  it("skips it with the old prose table", () => {
+  // RISA-1976: a registry it can't read (here the old prose table) refuses; --force removes it.
+  it("skips it with the old prose table, removing it only with --force", () => {
     commitOnDev({ "plans/backlog.md": OLD, "plans/pre-plan.md": plan(MERGED) });
     prdWorktree("pre");
-    const r = run("commands/rm.sh", ["pre"]);
-    expect(r.status).toBe(0);
+    let r = run("commands/rm.sh", ["pre"]);
+    expect(r.status).not.toBe(0);
     expect(r.stdout).toMatch(/Not marking pre done: .*old prose form/);
+    expect(existsSync(join(loops, "pre"))).toBe(true);
+    r = run("commands/rm.sh", ["pre", "--force"]);
+    expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/Removed pre and its branch prd\/pre/);
   });
 
@@ -485,6 +491,54 @@ Intro.
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, "prkx"))).toBe(false);
       expect(r.stderr).toContain(`rm: couldn't release ${project}/prkx's claim`);
+    });
+  });
+
+  // RISA-1976: a close-out that can't read the registry or the topic's items is work left, so
+  // the merged branch isn't deleted with the row still planned; --force removes it as before.
+  describe("an unreadable registry or item list", () => {
+    /** rm with the fixture's backlog tool failing each call whose args start with FAIL. */
+    const rmFailing = (fail, args) => {
+      const tool = join(main, "backlog/backlog.mjs");
+      const original = readFileSync(tool, "utf8");
+      const inject = `if (process.argv.slice(2).join(" ").startsWith(${JSON.stringify(fail)})) { console.error("injected: read fails"); process.exit(1); }\n`;
+      writeFileSync(tool, inject + original.replace(/^#!.*\n/, ""));
+      try {
+        return run("commands/rm.sh", args);
+      } finally {
+        writeFileSync(tool, original);
+      }
+    };
+    beforeAll(() => {
+      commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        "plans/urg-plan.md": plan(MERGED),
+        "plans/uit-plan.md": plan(MERGED),
+      });
+      for (const t of ["urg", "uit"]) prdWorktree(t);
+    }, scaledWait(60_000));
+
+    it("refuses when the registry can't be read, keeping worktree and branch; --force removes it, the row untouched", () => {
+      let r = rmFailing("prd list", ["urg"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(
+        /urg isn't done \(the PRD registry couldn't be read \(injected: read fails\)\)/,
+      );
+      expect(existsSync(join(loops, "urg"))).toBe(true);
+      expect(git(main, "branch", "--list", "prd/urg")).not.toBe("");
+      r = rmFailing("prd list", ["urg", "--force"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(loops, "urg"))).toBe(false);
+      expect(flagsOf("urg")).toEqual([]);
+    });
+
+    it("refuses when its items can't be read, removing nothing", () => {
+      const r = rmFailing("list --all", ["uit"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
+      expect(existsSync(join(loops, "uit"))).toBe(true);
+      expect(git(main, "branch", "--list", "prd/uit")).not.toBe("");
+      expect(flagsOf("uit")).toEqual([]);
     });
   });
 

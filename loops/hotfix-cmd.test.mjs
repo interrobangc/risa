@@ -11,7 +11,8 @@
 // id (RISA-1736). A rerun with no --item restores its recorded item through the same
 // checks (RISA-2187). A tab iTerm2 doesn't answer (the opener's 124, RISA-2298): an agent's
 // or the coordinator's hotfix starts headless, the host marked hung; the user's stops,
-// naming -1712 and the fix, starting nothing. A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
+// naming -1712 and the fix, starting nothing; a tab that still opens late (its start claim shows
+// within the wait, RISA-1959) is the start for both, and nothing starts beside it. A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
 import {
@@ -30,6 +31,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { processOf } from "./sessions/sessions.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
@@ -45,8 +47,10 @@ mkdir -p "$loops/hotfix-$2"
 echo "$*" >> "$loops/new.log"
 `;
 // open-session.sh: its --command line in a file; OPEN_FAILS=<code> fails the open with it
-// (124: iTerm2 didn't answer).
+// (124: iTerm2 didn't answer). LATE_CLAIM: a start claim (sessions.mjs pending) the tab's wrapper
+// writes half a second after the open fails, as a tab iTerm2 opened late would (RISA-1959).
 const OPEN_SH = `#!/usr/bin/env bash
+[[ -z \${LATE_CLAIM:-} ]] || { s=$(sed -n 's/.*--session \\([^ ]*\\).*/\\1/p' <<<"$*"); (sleep 0.5; printf '%s' "$LATE_CLAIM" > "$RISA_SESSIONS_DIR/$s.pending") </dev/null >/dev/null 2>&1 & }
 [[ -n \${OPEN_FAILS:-} ]] && { echo "no tab" >&2; exit "$OPEN_FAILS"; }
 printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 `;
@@ -131,7 +135,9 @@ describe("the front door's hotfix: the name check and --item", () => {
         item("B-4", "Cog report skips a week", "triaged") +
         item("B-5", "Lever menu flickers", "triaged") +
         item("B-6", "Dial reading lags", "triaged") +
-        item("B-7", "Knob label wraps", "triaged"),
+        item("B-7", "Knob label wraps", "triaged") +
+        item("B-8", "Switch toggles twice", "triaged") +
+        item("B-9", "Gauge needle sticks", "triaged"),
     );
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
@@ -145,6 +151,8 @@ describe("the front door's hotfix: the name check and --item", () => {
       RISA_OPEN_HERE: "",
       BACKLOG_BY: "",
       OPEN_FAILS: "",
+      LATE_CLAIM: "",
+      RISA_HOTFIX_TAB_LATE_WAIT: "1",
     };
   });
 
@@ -291,4 +299,30 @@ describe("the front door's hotfix: the name check and --item", () => {
     expect(existsSync(join(loops, "session.log"))).toBe(false);
     expect(show("B-7")).toMatch(/^ {2}status: triaged$/m);
   });
+  it.each([
+    ["agent", "B-8", "la"],
+    ["user", "B-9", "lu"],
+  ])(
+    "a tab iTerm2 opens late: the %s's hotfix starts nothing beside it and claims its item (RISA-1959)",
+    (by, id, name) => {
+      rmSync(join(loops, "session.log"), { force: true });
+      mkdirSync(env.RISA_SESSIONS_DIR, { recursive: true });
+      const started = new Date(
+        /** @type {any} */ (processOf(process.pid, Date.now())).startedMs,
+      ).toISOString();
+      env.OPEN_FAILS = "124";
+      env.LATE_CLAIM = JSON.stringify({ pid: process.pid, started });
+      env.RISA_HOTFIX_TAB_LATE_WAIT = "10";
+      const r = prd(name, "--item", id, "--by", by, "--open");
+      env.OPEN_FAILS = "";
+      env.LATE_CLAIM = "";
+      env.RISA_HOTFIX_TAB_LATE_WAIT = "1";
+      rmSync(join(env.RISA_SESSIONS_DIR, `hotfix-${name}.pending`), { force: true });
+      expect(r.status, r.out).toBe(0);
+      expect(existsSync(join(loops, "session.log"))).toBe(false);
+      const text = show(id);
+      expect(text).toMatch(/^ {2}status: in-progress$/m);
+      expect(text).toContain(`Hotfix hotfix-${name} opened by ${by}`);
+    },
+  );
 });
