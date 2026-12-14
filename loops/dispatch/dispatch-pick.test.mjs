@@ -125,6 +125,33 @@ describe("a planned topic held by a running topic's hot files reserves them agai
     expect(go(facts([after, later]))).toMatchObject({ action: "start", topic: "later" });
   });
 
+  it("a row blocked on its planner reserves nothing; once the planner is done it reserves again (RISA-3859)", () => {
+    const later = row("later", "planned", { hot: ["loops/x/z.ts"] });
+    const detached = { name: "plan-lander", branch: "", detached: true };
+
+    const branch = go(facts([lander, later], { worktrees: [prdWt("a"), planWt("lander")] }));
+    expect(branch).toMatchObject({ action: "start", topic: "later" });
+    expect(whyOf(branch, "lander")).toContain("its plan worktree plan-lander is still there");
+
+    const live = go(
+      facts([lander, later], {
+        worktrees: [prdWt("a"), detached],
+        sessions: [session("prd-a"), session("plan-lander")],
+      }),
+    );
+    expect(live).toMatchObject({ action: "start", topic: "later" });
+    expect(whyOf(live, "lander")).toContain("its planner plan-lander is live");
+
+    for (const sessions of [
+      [session("prd-a")],
+      [session("prd-a"), session("plan-lander", { live: false })],
+    ]) {
+      const done = go(facts([lander, later], { worktrees: [prdWt("a"), detached], sessions }));
+      expect(done.action).not.toBe("start");
+      expect(whyOf(done, "later")).toContain("reserved by lander");
+    }
+  });
+
   it("holds no row with disjoint or no hot files, and never one before it", () => {
     expect(go(facts([lander, row("later", "planned")]))).toMatchObject({ action: "start", topic: "later" });
     expect(go(facts([lander, row("later", "planned", { hot: ["loops/z/"] })]))).toMatchObject({

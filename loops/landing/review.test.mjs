@@ -1,6 +1,6 @@
 // review.sh's run log: Codex's answer on a head is recorded once per PR and
 // head, however often it's polled, and out of credits apart; --json's stdout is
-// only the verdict; --again --wait times out when Codex never takes it up;
+// only the verdict; --again alone only asks (exit 2); --again --wait times out when Codex never takes it up;
 // --wait on a stale verdict asks again once per head itself; a clean verdict carries
 // over docs-only commits after it. A throwaway repo
 // with these scripts copied in and a stubbed `gh` serving a fixture PR state
@@ -138,11 +138,25 @@ describe("review.sh's output and waits", () => {
     const waited = review("clean", "--json", "--wait", "1");
     expect(waited.status).toBe(0);
     expect(JSON.parse(waited.stdout)).toMatchObject({ state: "clean", headSha: headOf("clean") });
+  });
 
-    const asked = review("clean", "--json", "--again");
-    expect(asked.status).toBe(0);
-    expect(JSON.parse(asked.stdout)).toMatchObject({ state: "clean" });
-    expect(asked.stderr).toContain("asked Codex to review PR #7 again");
+  // RISA-2072: the old clean is no answer to the new ask.
+  it("--again alone asks once and exits 2 with no clean verdict, nor a run-log answer", () => {
+    const ghLog = join(root, "gh.log");
+    const asked = reviewWith({ GH_LOG: ghLog }, "clean", "--again");
+    expect(asked.status).toBe(2);
+    expect(readFileSync(ghLog, "utf8").split("\n").filter(Boolean)).toEqual([
+      expect.stringContaining("--body @codex review"),
+    ]);
+    expect(asked.stdout).not.toContain("clean");
+    expect(events()).toEqual([]);
+
+    const json = review("clean", "--json", "--again");
+    expect(json.status).toBe(2);
+    expect(JSON.parse(json.stdout)).toMatchObject({ state: "waiting", headSha: headOf("clean") });
+    expect(json.stderr).toContain("asked Codex to review PR #7 again");
+    expect(json.stdout).not.toContain("asked Codex");
+    expect(events()).toEqual([]);
   });
 
   it("--again --wait exits 75 when Codex's summary never changes, not with the old verdict", () => {
@@ -425,9 +439,9 @@ describe("review.sh --reply (RISA-1596)", () => {
     expect(mutations()).toEqual(["reply id=A body=t", "resolve id=A body=", "resolve id=B body="]);
   });
 
-  it("--again keeps the verdict's status; no acts keep it too", () => {
+  it("--again alone resolves first, then exits 2 (asked, no answer yet); no acts keep the verdict's status", () => {
     const again = runOn("findings", "--resolve", "X", "--again");
-    expect(again.status).toBe(1);
+    expect(again.status).toBe(2);
     expect(mutations()).toEqual(["resolve id=X body="]);
     expect(runOn("findings").status).toBe(1);
     expect(runOn("stale").status).toBe(2);

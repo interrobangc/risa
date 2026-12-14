@@ -16,7 +16,8 @@
 //       Loads the config as `config.mjs check` does from the current directory
 //       (configPath: RISA_CONFIG, else the tool's own checkout's, or the current
 //       directory's checkout's when the tool is a package or a release): prints
-//       `config ok: <file>`, else each problem and exit 2.
+//       `config ok: <file>`, else each problem and exit 2. A .nvmrc at the config's
+//       checkout root naming a Node major below NEEDED_NODE is a problem too.
 //   node setup.ts init --name <slug> [--trunk <branch>] [--check <command>]
 //                       [--prefix <kind>=<prefix>]...
 //       Writes .risa/config.json (Risa's defaults for the rest: paths under plans/, the
@@ -63,6 +64,24 @@ const PREFERENCES = "docs/preferences.md";
 const PLANNER = "docs/planner.md";
 const FIXES_RULES = "plans/fixes-rules.md";
 const KEPT = new Set([PREFERENCES, PLANNER, FIXES_RULES]);
+
+/**
+ * The oldest Node major Risa runs on: package.json's `engines` (>=24), which cli.ts
+ * refuses below. Spelled here, not imported from sessions/ (a context pair).
+ */
+const NEEDED_NODE = 24;
+
+/**
+ * A project's .nvmrc text (null: no file) against NEEDED_NODE: the problem line when it
+ * names an older major, else null. An alias (`lts/*`, `node`, `stable`) can't be read
+ * without nvm, so it is no problem here (RISA-2058).
+ */
+export function nvmrcProblem(text: string | null): string | null {
+  const version = (text ?? "").trim().replace(/^v/, "");
+  const major = /^(\d+)/.exec(version)?.[1];
+  if (major === undefined || Number(major) >= NEEDED_NODE) return null;
+  return `.nvmrc names Node ${version}; Risa needs Node ${NEEDED_NODE} or newer`;
+}
 // The never list's line as the skeptic brief reads it (skeptics.mjs's readRules).
 const NEVER_LINE =
   /\*\*Default on silence:\*\*.*Never \(`--waits`\):\s*.+?\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/m;
@@ -486,11 +505,12 @@ function configCheck(
   { env = process.env, toolRoot }: { env?: Record<string, string | undefined>; toolRoot?: string },
 ): { out: string[]; err: string[]; code: number } {
   try {
-    return {
-      out: [`config ok: ${loadConfig({ path: configPath(env, cwd, toolRoot) }).path}`],
-      err: [],
-      code: 0,
-    };
+    const { path, root } = loadConfig({ path: configPath(env, cwd, toolRoot) });
+    // The .nvmrc use_node and startEnv put first on PATH, from the config's checkout.
+    const nvmrc = join(root, ".nvmrc");
+    const problem = nvmrcProblem(existsSync(nvmrc) ? readFileSync(nvmrc, "utf8") : null);
+    if (problem) return { out: [], err: [`${nvmrc}: ${problem}`], code: 2 };
+    return { out: [`config ok: ${path}`], err: [], code: 0 };
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     return { out: [], err: e.problems, code: 2 };

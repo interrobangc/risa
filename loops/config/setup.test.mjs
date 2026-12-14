@@ -19,7 +19,7 @@ import { tiersFrom } from "../../ci/tier-data.mjs";
 import { checkPlanFor } from "../check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.ts";
+import { cli, ensureIgnores, initFiles, migratePlan, nvmrcProblem, withIgnores } from "./setup.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -482,6 +482,38 @@ describe("risa config check", () => {
     expect(got.err.length).toBeGreaterThan(1);
     for (const line of got.err) expect(line.startsWith(`${join(root, CONFIG_NAME)}: `)).toBe(true);
     expect(got.err.join("\n")).toMatch(/: name: /);
+  });
+
+  it("a .nvmrc naming an older Node than Risa needs exits 2, from a subfolder too", () => {
+    const root = repo("nvmrc-");
+    expect(run(root, ["init", "--name", "acme"]).status).toBe(0);
+    const nvmrc = join(root, ".nvmrc");
+    writeFileSync(nvmrc, "22.18.0\n");
+    const got = cli(["config", "check"], root, opts);
+    expect(got.code).toBe(2);
+    expect(got.out).toEqual([]);
+    expect(got.err).toHaveLength(1);
+    expect(got.err[0]?.startsWith(`${nvmrc}: `)).toBe(true);
+    expect(got.err[0]).toContain("22.18.0");
+    // Read from the config's checkout root, not the current directory.
+    mkdirSync(join(root, "sub"));
+    expect(cli(["config", "check"], join(root, "sub"), opts)).toEqual(got);
+    const ok = { out: [`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}`], err: [], code: 0 };
+    writeFileSync(nvmrc, "v24.22.3\n");
+    expect(cli(["config", "check"], root, opts)).toEqual(ok);
+    rmSync(nvmrc);
+    expect(cli(["config", "check"], root, opts)).toEqual(ok);
+  });
+
+  it("nvmrcProblem flags only a readable major below Risa's", () => {
+    for (const text of [null, "", "  \n", "24", "v24.22.3", "25", "lts/*", "node", "stable", "lts/iron"])
+      expect(nvmrcProblem(text)).toBeNull();
+    for (const [text, version] of [
+      ["22", "22"],
+      ["v22.18.0", "22.18.0"],
+      ["20.11.1\n", "20.11.1"],
+    ])
+      expect(nvmrcProblem(text)).toContain(version);
   });
 
   it("takes no arguments", () => {
