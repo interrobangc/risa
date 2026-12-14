@@ -258,10 +258,7 @@ const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
 const { Checked, FiledEarlier, GIT_TIMEOUT_MS, SIX, newRun, readText } = await import("./backlog-context.ts");
 const {
   HUB_EXIT,
-  archiveNow,
-  backlogNow,
   checkFrozen,
-  driftNow,
   hotText,
   onHubNow,
   parseArgs,
@@ -271,18 +268,10 @@ const {
   showAt,
   withLock,
 } = await import("./backlog-store-io.ts");
-const {
-  archivedRows,
-  containment,
-  hotfixNamed,
-  ingest,
-  looksLikeNote,
-  refreshStatuses,
-  similarPool,
-  storeFindings,
-  strandedFindings,
-} = await import("./backlog-shared.ts");
+const { archivedRows, containment, hotfixNamed, ingest, looksLikeNote, refreshStatuses, similarPool } =
+  await import("./backlog-shared.ts");
 const { write } = await import("./backlog-store-commit.ts");
+const { archiveFinished, doctor, list, show } = await import("./backlog-read.ts");
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 /** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.mjs claimedBy). */
@@ -350,7 +339,6 @@ const {
   ARCHIVE_NAME,
   ARCHIVE_REL,
   BACKLOG_FILES,
-  BACKLOG_NAME,
   INBOX_REL,
   NAME,
   PLANNING,
@@ -837,206 +825,6 @@ function inboxRemove(args) {
   pickup("an inbox push");
 }
 
-// ---- commands -------------------------------------------------------------
-
-function list(opts) {
-  const items = [
-    ...read(run).items,
-    ...(opts.all ? (readArchive(run)?.items ?? []).map((i) => ({ ...i, archived: true })) : []),
-  ];
-  const status = containment(run, false);
-  status.prime(items);
-  const rows = items
-    .map((i) => ({ ...i, status: status(i) }))
-    .filter((i) => opts.all || !["live", "dropped"].includes(i.status))
-    .filter((i) => !opts.prd || i.prd === opts.prd)
-    .filter((i) => !opts.status || i.status === opts.status)
-    .filter((i) => !opts.type || i.type === opts.type)
-    .filter((i) => !opts.owner || i.owner === opts.owner);
-  if (opts.json)
-    return console.log(JSON.stringify(opts.notes ? rows : rows.map(({ notes: _notes, ...r }) => r)));
-  const w = (k, min) => Math.max(min, ...rows.map((r) => r[k].length));
-  const ws = {
-    id: w("id", 4),
-    type: w("type", 4),
-    status: w("status", 6),
-    prd: w("prd", 3),
-    owner: w("owner", 5),
-  };
-  const line = (r) =>
-    [
-      r.id.padEnd(ws.id),
-      r.type.padEnd(ws.type),
-      r.status.padEnd(ws.status),
-      r.prd.padEnd(ws.prd),
-      r.owner.padEnd(ws.owner),
-      r.waits ? `waits on ${r.waits} · ${r.title}` : r.title,
-    ].join("  ");
-  console.log(line({ id: "ID", type: "TYPE", status: "STATUS", prd: "PRD", owner: "OWNER", title: "TITLE" }));
-  for (const r of rows) console.log(line(r));
-  if (!rows.length) console.log("(no items)");
-}
-
-function show(id) {
-  let it;
-  let archived = false;
-  try {
-    it = fmt.find(read(run), id);
-  } catch (e) {
-    const archive = readArchive(run);
-    if (!archive || !archive.items.some((i) => i.id === fmt.normId(id))) throw e;
-    it = fmt.find(archive, id);
-    archived = true;
-  }
-  const status = containment(run, false)(it);
-  console.log(`${it.id} · ${it.type} · ${it.title}${archived ? ` (archived in ${ARCHIVE_NAME})` : ""}`);
-  for (const f of fmt.FIELDS.filter((f) => f !== "waits" || it.waits))
-    console.log(
-      `  ${f}: ${f === "status" && status !== it.status ? `${status} (file says ${it.status})` : it[f]}`,
-    );
-  for (const f of fmt.OPTIONAL_FIELDS) if (it[f]) console.log(`  ${f}: ${it[f]}`);
-  if (it.notes) console.log(`\n${it.notes}`);
-}
-
-/**
- * Move finished items (landed, staging, live, dropped, by their status from
- * git) to the archive with their notes, and their bullets out of the inbox.
- * With `wanted` ids, only those; one that isn't finished refuses them all.
- * @param {import("./format.mjs").Backlog} b @param {import("./backlog-store-commit.ts").WriteContext} ctx @param {string[]} [wanted]
- */
-function archiveFinished(b, ctx, wanted = []) {
-  refreshStatuses(run, b);
-  const named = wanted.map((id) => fmt.find(b, id));
-  const open = named.filter((i) => !fmt.FINISHED.includes(i.status));
-  if (open.length)
-    throw new fmt.BacklogError(
-      `${open.map((i) => `${i.id} is ${i.status}`).join(", ")}, not finished; nothing archived`,
-    );
-  const done = wanted.length ? named : b.items.filter((i) => fmt.FINISHED.includes(i.status));
-  if (!done.length) return [];
-  const archive = ctx.archive();
-  for (const it of done) {
-    if (archive.items.some((a) => a.id === it.id))
-      throw new fmt.BacklogError(`${it.id} is already in ${ARCHIVE_NAME} (run ${toolCmd.backlog} doctor)`);
-    archive.items.push(it);
-  }
-  b.items = b.items.filter((i) => !done.includes(i));
-  const gone = done.map((i) => i.id);
-  ctx.inbox.edit = (text) => fmt.removeInboxEntries(text, gone);
-  return done;
-}
-
-/**
- * Everything wrong with the backlog. Each finding is { id, problem, fixable }.
- * Fixable ones (stale statuses, the summary) are what any write repairs.
- */
-function findings() {
-  /** @type {{ id: string, problem: string, fixable: boolean, store?: boolean }[]} */
-  const out = [];
-  const text = backlogNow(run);
-  const b = fmt.parse(text, { lenient: true });
-  const archiveText = archiveNow(run);
-  const archive = archiveText === null ? null : fmt.parse(archiveText, { lenient: true });
-  const archived = archive?.items ?? [];
-
-  for (const id of fmt.duplicateIds(b.items))
-    out.push({ id, problem: `appears more than once in ${BACKLOG_NAME}`, fixable: false });
-  for (const id of fmt.duplicateIds(archived))
-    out.push({ id, problem: `appears more than once in ${ARCHIVE_NAME}`, fixable: false });
-  const archivedIds = new Set(archived.map((i) => i.id));
-  for (const it of b.items)
-    if (archivedIds.has(it.id))
-      out.push({ id: it.id, problem: `is in both ${BACKLOG_NAME} and ${ARCHIVE_NAME}`, fixable: false });
-
-  // Inbox tags: each must name an item that came from that bullet, once (a trunk check:
-  // with inbox.planning the inbox is the store's).
-  const inboxText = PLANNING ? null : readText(inboxFile);
-  if (inboxText !== null) {
-    const all = [...b.items, ...archived];
-    const tagged = new Map();
-    for (const e of fmt.parseInbox(inboxText)) {
-      if (!e.id) continue;
-      const where = `inbox line ${e.line + 1} ("${fmt.titleFromBullet(e.text).slice(0, 60)}")`;
-      if (tagged.has(e.id))
-        out.push({
-          id: e.id,
-          problem: `tags both inbox lines ${tagged.get(e.id)} and ${e.line + 1}`,
-          fixable: false,
-        });
-      else tagged.set(e.id, e.line + 1);
-      const it = all.find((i) => i.id === e.id);
-      if (!it)
-        out.push({
-          id: e.id,
-          problem: `${where} is tagged with it, but there's no such item`,
-          fixable: false,
-        });
-      else if (!fmt.titleFromEntry(e, it))
-        out.push({
-          id: e.id,
-          problem: `${where} is tagged with it, but its title ("${it.title.slice(0, 60)}") didn't come from that line`,
-          fixable: false,
-        });
-    }
-  }
-
-  // Statuses worked out from git.
-  const status = containment(run, false);
-  status.prime(b.items);
-  const branches = new Set(
-    git(mainCheckout, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").filter(Boolean),
-  );
-  for (const it of b.items) {
-    const s = status(it);
-    if (s !== it.status)
-      out.push({ id: it.id, problem: `status says ${it.status}, but git says ${s}`, fixable: true });
-    if (it.owner && !fmt.FINISHED.includes(s) && !branches.has(it.owner))
-      out.push({
-        id: it.id,
-        problem: `is ${s}, owned by ${it.owner}, which isn't a branch any more`,
-        fixable: false,
-      });
-  }
-
-  // The summary against the items (as written: stale statuses are reported above).
-  const rows = fmt.summaryRows(text);
-  const rowIds = new Set(rows.map((r) => r.id));
-  const itemIds = new Set(b.items.map((i) => i.id));
-  for (const r of rows)
-    if (!itemIds.has(r.id))
-      out.push({ id: r.id, problem: "is in the summary but has no item", fixable: true });
-  for (const it of b.items)
-    if (!rowIds.has(it.id)) out.push({ id: it.id, problem: "has no row in the summary", fixable: true });
-  const expected = new Map(fmt.expectedSummaryRows(b).map((r) => [r.id, r.row]));
-  const differ = rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.row).map((r) => r.id);
-  if (differ.length)
-    out.push({
-      id: differ.length === 1 ? differ[0] : `${differ.length} items`,
-      problem: `summary row${differ.length === 1 ? "" : "s"} out of date${differ.length > 1 ? ` (${differ.slice(0, 8).join(", ")}${differ.length > 8 ? ", …" : ""})` : ""}`,
-      fixable: true,
-    });
-
-  // The PRD registry (an old prose table is no one's to check).
-  const registry = reg.parseRegistry(b.preamble);
-  if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows(run)));
-  if (STORE) out.push(...storeFindings(run));
-  if (STORE && !PLANNING) out.push(...strandedFindings(run));
-  // After storeFindings' fetch: the store commits that wrote the frozen files after the move.
-  for (const c of driftNow(run)?.commits ?? [])
-    out.push({
-      id: c.sha.slice(0, 7),
-      problem: `is a store commit ("${c.subject}") that changed the frozen ${c.files.map((w) => /** @type {NonNullable<typeof PLANNING>} */ (PLANNING)[w]).join(" and ")} after the move (an older release wrote it); apply it to the hub by hand, then risa backlog to-hub --refreeze`,
-      fixable: false,
-    });
-  for (const e of queueing?.refused(QUEUE_DIR) ?? [])
-    out.push({
-      id: `f${e.n}`,
-      problem: `was queued while the hub was down, then refused on ${String(e.refusedAt).slice(0, 10)}: ${e.argv.join(" ")} (${e.refused}); it goes 7 days after`,
-      fixable: false,
-    });
-  return out;
-}
-
 // ---- the PRD registry ---------------------------------------------------
 
 /** What stateOf needs, from dev and the worktrees. @param {import("./format.mjs").Item[]} items @returns {reg.Facts} */
@@ -1378,40 +1166,6 @@ function prd(pos, opts) {
     default:
       throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive, sweep)`);
   }
-}
-
-function doctor(fix) {
-  let found = findings();
-  checkFrozen(run);
-  if (fix && found.some((f) => f.fixable)) {
-    const n = found.filter((f) => f.fixable).length;
-    // With inbox.planning, the store inbox's filed lines go in the same store commit.
-    const gone = write(
-      run,
-      "doctor",
-      { ids: [], text: `doctor: fix ${n} finding${n === 1 ? "" : "s"} (statuses, summary)` },
-      (b, c) => {
-        if (!PLANNING || !c.storeInbox) return 0;
-        const dropped = dropFiled(c.storeInbox.text, [
-          ...b.items,
-          ...(readArchive(run, { lenient: true })?.items ?? []),
-        ]);
-        c.storeInbox.text = dropped.text;
-        return dropped.gone;
-      },
-      { lenient: true },
-    );
-    if (PLANNING && gone) {
-      const st = /** @type {{ repo: string, file: string }} */ (STORE);
-      console.log(`removed ${gone} filed line${gone === 1 ? "" : "s"} from ${st.repo} ${st.file}`);
-    } else if (!PLANNING && found.some((f) => f.store)) for (const line of settleStore()) console.log(line);
-    console.log(`fixed ${n}`);
-    found = findings();
-  }
-  for (const f of found) console.log(`${f.id}  ${f.problem}${f.fixable && !fix ? " (--fix)" : ""}`);
-  if (!found.length) return console.log("backlog ok");
-  console.log(`${found.length} finding${found.length === 1 ? "" : "s"}`);
-  process.exitCode = 1;
 }
 
 const ids = (pos) => {
@@ -2223,9 +1977,9 @@ function main() {
     drainQueue();
   switch (cmd) {
     case "list":
-      return list(opts);
+      return list(run, opts);
     case "show":
-      return show(ids(pos)[0]);
+      return show(run, ids(pos)[0]);
     case "path":
       if (onHubNow(run, { fetch: true }))
         return console.log(`the hub (${storeNameOf(config)})\n${inboxFile}`);
@@ -2479,7 +2233,7 @@ function main() {
       );
     }
     case "doctor":
-      return doctor(!!opts.fix);
+      return doctor(run, !!opts.fix, { dropFiled, settleStore });
     case "to-store":
       return toStore(pos);
     case "to-hub":
@@ -2503,7 +2257,7 @@ function main() {
           ids: items.map((i) => i.id),
           text: `archive ${items.length} finished item${items.length === 1 ? "" : "s"}`,
         }),
-        (b, c) => archiveFinished(b, c, wanted),
+        (b, c) => archiveFinished(run, b, c, wanted),
       );
       return console.log(
         moved.length
