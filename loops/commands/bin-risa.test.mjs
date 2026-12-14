@@ -13,10 +13,11 @@ const STUBS = {
   "loops/commands/launch.ts": "process.exit(1);\n",
   "loops/config/host.mjs": "",
   "loops/landing/install.mjs": print("installer"),
-  "loops/store/db-cli.ts": print("database"),
+  "loops/store/db-cli.ts": `if (process.env.SHOW_CACHE) console.log(process.env.NODE_COMPILE_CACHE);
+else ${print("database")}`,
 };
 
-function run(args) {
+function run(args, extra = {}) {
   const root = testTempDir("bin-risa-");
   for (const [file, text] of Object.entries(STUBS)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -25,7 +26,11 @@ function run(args) {
   mkdirSync(join(root, "bin"));
   cpSync(bin, join(root, "bin", "risa"));
   chmodSync(join(root, "bin", "risa"), 0o755);
-  const r = runGroup(join(root, "bin", "risa"), args, { cwd: root, encoding: "utf8" });
+  const r = runGroup(join(root, "bin", "risa"), args, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, ...extra },
+  });
   return { root, status: r.status, out: r.stdout.trim() };
 }
 
@@ -48,3 +53,25 @@ test.each([[[]], [["--no-pin"]]])(
     });
   },
 );
+
+test("the compile cache is this session's own, never another session's default; one set on purpose is kept (RISA-3915)", () => {
+  const sessions = testTempDir("bin-risa-tmp-");
+  const own = join(sessions, "slice-b");
+  mkdirSync(own);
+  const cacheFrom = (NODE_COMPILE_CACHE, TMPDIR = own) =>
+    run(["db", "migrate", "--db", "u"], {
+      RISA_TMP_ROOT: sessions,
+      TMPDIR,
+      NODE_COMPILE_CACHE,
+      SHOW_CACHE: "1",
+    }).out;
+  const ownCache = join(own, "node-compile-cache");
+  expect(cacheFrom(join(sessions, "prd-a", "node-compile-cache"))).toBe(ownCache);
+  expect(cacheFrom(undefined)).toBe(ownCache);
+  // A command whose temp folder is inside the session's keeps the session's cache.
+  const inner = join(own, "inner");
+  mkdirSync(inner);
+  expect(cacheFrom(ownCache, inner)).toBe(ownCache);
+  const chosen = join(sessions, "prd-a", "chosen", "node-compile-cache");
+  expect(cacheFrom(chosen)).toBe(chosen);
+});

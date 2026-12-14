@@ -347,6 +347,20 @@ describe("session.sh's temp folder (RISA-2522)", () => {
     expect(statSync(dir).mode & 0o777).toBe(0o700);
   });
 
+  it("gives claude a compile cache of its own, never another session's or the caller's default; one set on purpose is kept (RISA-3915)", () => {
+    const tmpRoot = join(root, "tmp-root");
+    const cacheFrom = (/** @type {string | undefined} */ NODE_COMPILE_CACHE) => {
+      expect(session(project, { RISA_TMP_ROOT: tmpRoot, NODE_COMPILE_CACHE }).status).toBe(0);
+      return stubEnv().NODE_COMPILE_CACHE;
+    };
+    const own = join(tmpRoot, "inbox", "node-compile-cache");
+    expect(cacheFrom(join(tmpRoot, "prd-ended", "node-compile-cache"))).toBe(own);
+    expect(cacheFrom(`${env.TMPDIR}/node-compile-cache`)).toBe(own);
+    expect(cacheFrom(undefined)).toBe(own);
+    const chosen = join(root, "chosen", "node-compile-cache");
+    expect(cacheFrom(chosen)).toBe(chosen);
+  });
+
   it("one it can't make leaves the inherited TMPDIR and says so", () => {
     const blocked = join(root, "tmp-blocked");
     writeFileSync(blocked, "a file, not a folder");
