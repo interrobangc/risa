@@ -1,9 +1,9 @@
-// `pnpm prd recover --dry-run` (recover.sh, recover-lib.mjs, commands/inventory-facts.mjs,
-// commands/inventory.mjs): what it finds and plans after a cold boot, with a live dispatcher,
+// `pnpm prd recover --dry-run` (recover.sh, recover-lib.ts, commands/inventory-facts.ts,
+// commands/inventory.ts): what it finds and plans after a cold boot, with a live dispatcher,
 // managed sessions or a cut-off landing; and that it changes nothing on disk. The plan's
 // rules are inventory.test.mjs's; the real runs, recover-down's and recover-unattended's.
 // The throwaway repo and fakes are test-support/recover-fixture.mjs's.
-// Tests ./recover.sh and ./recover-lib.mjs.
+// Tests ./recover.sh and ./recover-lib.ts.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

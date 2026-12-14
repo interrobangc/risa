@@ -125,7 +125,7 @@ beforeAll(() => {
   });
   // status's parts on the dispatcher, sessions and workers: nine of its node starts, none
   // of them near the disk line, which commands/ls.sh prints itself (RISA-3873).
-  writeFileSync(join(main, "loops/commands/status-extra.mjs"), "");
+  writeFileSync(join(main, "loops/commands/status-extra.ts"), "");
   // The stack hooks (serve among them, which commands/browser.sh calls to start and build
   // the check server) on the sample project's stub, logging to FAKE_LOG.
   env.RISA_CONFIG = stubHookConfig(main);

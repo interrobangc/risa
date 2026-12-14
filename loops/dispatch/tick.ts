@@ -45,7 +45,7 @@ import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../config/host.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
-import { topicFolder } from "../commands/topic-folder.mjs";
+import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";

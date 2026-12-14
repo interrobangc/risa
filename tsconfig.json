@@ -69,7 +69,6 @@
     "loops/asks/skeptics.mjs",
     "loops/config/account.mjs",
     "loops/asks/asks.mjs",
-    "loops/commands/inventory.mjs",
     "loops/config/host.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
