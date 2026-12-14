@@ -368,6 +368,12 @@ describe("risa job --at and tick", () => {
       `if [ -f ${mark} ]; then echo second; else touch ${mark}; sleep 30; fi`,
     ]);
     const rec = readRecord(dir, id);
+    // Under load the kill can land before bash has run its first line: the re-armed run
+    // would then sleep too, never printing "second". Kill only once the mark is there.
+    await waitUntil(
+      () => existsSync(mark),
+      () => `the first run's mark ${mark}`,
+    );
     kill(rec.runnerPid);
     kill(-rec.pid);
     // A killed process lingers (still listed, then a zombie until reaped) for a while
