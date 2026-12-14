@@ -7,7 +7,8 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { HubDown, HubOld } from "../loops/store/hub-db.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
-import { ON_HUB, archiveText, backlogText, writeBacklog } from "./backlog-home.mjs";
+import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.mjs";
+import { toRows } from "./backlog-rows.mjs";
 import { moveToHub } from "./backlog-to-hub.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -31,6 +32,8 @@ import {
   move,
   fake,
   notMoved,
+  hubIsSwitch,
+  pushNewer,
   useToHubFixture,
 } from "./test-to-hub-fixture.mjs";
 
@@ -231,5 +234,96 @@ describe("moveToHub", () => {
       expect(hubIds()).toContain("B-4");
     },
     scaledWait(60_000),
+  );
+});
+
+// RISA-1932: a crash between the switch and its confirm, then another machine's older import
+// (without B-4, which only the switch's frozen files hold): a write naming B-4 is refused by
+// its own edit before any backlog.write, so only that refusal can trigger the repair.
+describe("a write on a moved project whose hub holds an older import", () => {
+  const olderImport = () => {
+    pushNewer();
+    const paused = fake({
+      "backlog.confirm": () => {
+        throw new Error("paused");
+      },
+    });
+    expect(() => move({ hub: paused })).toThrow("paused");
+    real("backlog.import", {
+      project: "sample",
+      ...toRows(texts),
+      snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
+    });
+    expect(hubIds()).not.toContain("B-4");
+  };
+  const claim = (/** @type {string} */ id, /** @type {any} */ hub = undefined) =>
+    writeBacklog(
+      config(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        fmt.setField(fmt.find(b, id), "owner", "keeper");
+        return { backlog: fmt.render(b) };
+      },
+      "claim",
+      { env: envOf(), ...(hub ? { hub } : {}) },
+    );
+  const counting = () => {
+    const calls = { confirm: 0 };
+    const hub = fake({
+      "backlog.confirm": (args) => {
+        calls.confirm++;
+        return real("backlog.confirm", args);
+      },
+    });
+    return { calls, hub };
+  };
+  const ownerOf = (/** @type {string} */ id) =>
+    real("backlog.read", { project: "sample" }).items.find((/** @type {any} */ x) => x.id === id)?.owner;
+
+  it(
+    "an edit naming an item only the switch's files hold confirms them, then applies",
+    () => {
+      olderImport();
+      claim("B-4");
+      expect(state().live).toBe(true);
+      expect(ownerOf("B-4")).toBe("keeper");
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "an edit naming an item that exists nowhere still throws, writing nothing; live, no repair",
+    () => {
+      olderImport();
+      const { calls, hub } = counting();
+      expect(() => claim("B-9", hub)).toThrow(/no item B-9/);
+      expect(calls.confirm).toBeGreaterThan(0);
+      // The repair's confirm: the switch's rows, nothing of the edit.
+      hubIsSwitch();
+      const { rev } = state();
+      // Live: refused on the first try, no confirm.
+      const live = counting();
+      expect(() => claim("B-9", live.hub)).toThrow(/no item B-9/);
+      expect(live.calls.confirm).toBe(0);
+      expect(state().rev).toBe(rev);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "a switch whose frozen files changed since names the confirm, not the item",
+    () => {
+      olderImport();
+      elsewhere().write(
+        BACKLOG_FILE,
+        (t) => t.replace("the spring is bent", "the spring snapped"),
+        "edit",
+        quiet,
+      );
+      expect(() => claim("B-4")).toThrow(/move can't be confirmed/);
+      expect(state().live).toBe(false);
+      expect(hubIds()).not.toContain("B-4");
+    },
+    scaledWait(120_000),
   );
 });

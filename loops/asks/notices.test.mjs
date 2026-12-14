@@ -34,6 +34,11 @@ import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs"
 const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
+/** A plan's move notice with its (fictional) file names filled in: 231 characters. */
+const MOVE_NOTICE =
+  "moving sample/orders/dispatch-queue.mjs, sample/orders/dispatch-lease.mjs and " +
+  "sample/orders/dispatch-board.mjs to sample/dispatch/: rebase onto prd/sample-dispatch " +
+  "before you edit them, then sync it; imports are rewritten in place.";
 
 let root;
 beforeAll(() => {
@@ -123,9 +128,20 @@ describe("the notice store", () => {
   it("refuses an empty or overlong line, and folds whitespace into one line", () => {
     const dir = fresh();
     expect(() => createNotice(dir, { text: "  \n ", now: NOW })).toThrow(/needs its text/);
-    expect(() => createNotice(dir, { text: "x".repeat(MAX_TEXT + 1), now: NOW })).toThrow(/200 characters/);
+    expect(() => createNotice(dir, { text: "x".repeat(MAX_TEXT + 1), now: NOW })).toThrow(
+      new RegExp(`at most ${MAX_TEXT} characters \\(this one has ${MAX_TEXT + 1}\\)`),
+    );
+    expect(() => createNotice(dir, { text: "x".repeat(MAX_TEXT + 1), now: NOW })).toThrow(NoticeError);
     expect(createNotice(dir, { text: "x".repeat(MAX_TEXT), now: NOW }).text).toHaveLength(MAX_TEXT);
     expect(createNotice(dir, { text: "two\n  lines", now: NOW }).text).toBe("two lines");
+  });
+
+  it("takes a plan's move notice of 231 characters whole (RISA-1994)", () => {
+    const dir = fresh();
+    expect(MOVE_NOTICE).toHaveLength(231);
+    const n = createNotice(dir, { text: MOVE_NOTICE, now: NOW });
+    expect(n.text).toBe(MOVE_NOTICE);
+    expect(listNotices(dir, { now: NOW }).map((x) => x.text)).toEqual([MOVE_NOTICE]);
   });
 
   it("withdraws a live notice, and refuses an unknown or expired id", () => {
@@ -266,10 +282,19 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     expect(prd(["notices"], { cwd: root }).stdout).toContain("No live notices.");
   });
 
+  it("notice takes a plan's 231-character move notice and prints its id (RISA-1994)", () => {
+    const r = prd(["notice", MOVE_NOTICE]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toMatch(/^n\d+$/);
+    const j = JSON.parse(prd(["notices", "--json"], { cwd: root }).stdout);
+    expect(j.map((n) => n.text)).toContain(MOVE_NOTICE);
+  });
+
   it("refuses a bad --for, an overlong line and an unknown id, exiting non-zero", () => {
     expect(prd(["notice", "x", "--for", "1500"]).stderr).toMatch(/24 hours/);
     expect(prd(["notice", "x", "--for", "soon"]).status).not.toBe(0);
-    expect(prd(["notice", "y".repeat(201)]).status).not.toBe(0);
+    expect(prd(["notice", "y".repeat(MAX_TEXT + 1)]).status).not.toBe(0);
+    expect(prd(["notices", "--json"], { cwd: root }).stdout.trim()).toBe("[]");
     const r = prd(["notices", "--done", "n7"], { cwd: root });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("no live notice n7");

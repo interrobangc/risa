@@ -42,10 +42,10 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, w
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
+import { loadConfig } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
+import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
 import { LoadError, NEED_SECS, ROOT, restart } from "./service.ts";
@@ -76,17 +76,6 @@ export function readLanded(main: string) {
   } catch {
     return null;
   }
-}
-
-/**
- * The config a landing's restart reads: a pinned RISA_CONFIG (not its found mark,
- * RISA_CONFIG_FOUND), else MAIN's own. A found one is the checkout the landing ran
- * in, a hotfix or PRD worktree whose config may predate a service the trunk declares
- * (RISA-2019), so it gives way to MAIN's (configPath with MAIN as the directory).
- */
-function landingConfig(main: string, env: NodeJS.ProcessEnv) {
-  if (env.RISA_CONFIG) return configPath(env, main);
-  return configIn(main) || join(main, CONFIG_NAME);
 }
 
 /**

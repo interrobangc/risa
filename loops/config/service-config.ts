@@ -18,6 +18,8 @@
 // - worktreeName(path): a worktree's name in a copy's name and label.
 // - serviceEnv(svc, { preflight }): the env a service, its health check and its
 //   preflight run with. Pure; the one place that env is built.
+// - landingConfig(main, env): the config path a main-checkout read takes: a pinned
+//   RISA_CONFIG, else MAIN's own (a landing's restart, a worktree's release on rm).
 //
 // `env` comes from risa.json's `services.<name>.env`, `NAME=template` lines read with
 // {port}, {origin} (the first of the machine's origins), {main} and {name}. Values come
@@ -31,10 +33,21 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { CONFIG_NAME, sharedNames } from "./config.mjs";
+import { CONFIG_NAME, configIn, configPath, sharedNames } from "./config.mjs";
 
 export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";
+
+/**
+ * The config a landing's restart reads: a pinned RISA_CONFIG (not its found mark,
+ * RISA_CONFIG_FOUND), else MAIN's own. A found one is the checkout the landing ran
+ * in, a hotfix or PRD worktree whose config may predate a service the trunk declares
+ * (RISA-2019), so it gives way to MAIN's (configPath with MAIN as the directory).
+ */
+export function landingConfig(main: string, env: NodeJS.ProcessEnv) {
+  if (env.RISA_CONFIG) return configPath(env, main);
+  return configIn(main) || join(main, CONFIG_NAME);
+}
 
 /** The keys a machine's service entry may hold. */
 const ENTRY_KEYS = ["port", "serve", "atLogin", "origins", "restartOnLand", "worktreePorts"];
