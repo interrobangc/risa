@@ -29,7 +29,7 @@ const compileCache = useCompileCache();
 // Each case's own limit, scaled for the load and a throttled CPU: nothing here waits on a clock,
 // but at background priority (a stand-in for a throttled CPU) the landing took 90 s, not 20 (RISA-3882).
 const LIMIT_MS = scaledWait(90_000);
-// The mark catcher's, in seconds: past the landing's 300 s, so it never dies under a take still
+// The mark catcher's, in seconds: past the landing's own (landWith's), so it never dies under a take still
 // on its way to the pause. It ends on its events; this only bounds one whose test was killed.
 const CATCHER_LIMIT = Math.ceil(scaledWait(330_000) / 1000);
 
