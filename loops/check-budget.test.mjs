@@ -322,7 +322,9 @@ describe("filesThatFit by the picked files' own seconds (RISA-3839)", () => {
       expect(byCount).toBe(String(files));
       const own = fit("--repo", root, "--must", slow[0], "--rest", slow.slice(1).join(" ")).split(" ");
       expect(own[0]).toBe(String(Math.min(40, Math.floor(Number(limit) / 15))));
-      expect(own.slice(1)).toEqual([rate, scale, limit, expect.stringMatching(/^(hard|cutoff)$/)]);
+      expect(own.slice(1)).toEqual([rate, scale, limit, expect.stringMatching(/^(hard|cutoff)$/), "0"]);
+      // the --must files alone past the limit: over (RISA-3932)
+      expect(fit("--repo", root, "--must", slow.join(" ")).split(" ").at(-1)).toBe("1");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

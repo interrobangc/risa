@@ -35,9 +35,10 @@
 // Given the picked files (RISA-3839), the fit reads their own seconds in ci/test-times.json,
 // scaled from CI to a local check by one ratio, the samples' seconds a test file over the
 // table's median, and the load scale once; a file the table lacks (or times at 0) costs the
-// samples' rate. The files a check must run (the Check files) always count, then the rest
-// (the changed tests, then the others) in the order given while the sum fits: 37 files at
+// samples' rate. The files a check must run (the Check files and the changed tests, RISA-3932)
+// always count, then the rest in the order given while the sum fits: 37 files at
 // 11 s a file against a 7.3 s median were fitted 44-49 by the count alone and overran the 360 s cutoff.
+// `over` says the files it must run alone pass the limit.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -198,7 +199,7 @@ export function localSeconds(seconds: Record<string, number>, rate: number): (fi
  * times the load scale (RISA-3535: 78 files at a load of 64 were stopped at the limit, and
  * passed in 9 minutes at 29); at least one. Given the picked files (RISA-3839), each costs
  * its own seconds (localSeconds) times the load scale: `must` all count, then `rest` in order
- * while the sum fits. `by` names the limit it fits. Null, so nothing shrinks, with too few
+ * while the sum fits. `by` names the limit it fits; `over`, that `must` alone passes it. Null, so nothing shrinks, with too few
  * samples that logged their files or a load that couldn't be read.
  */
 export function filesThatFit(
@@ -206,24 +207,32 @@ export function filesThatFit(
   query: BudgetQuery,
   cutoff: number | null = null,
   picks: Picks | null = null,
-): { files: number; rate: number; scale: number; limit: number; by: "hard" | "cutoff" } | null {
+): {
+  files: number;
+  rate: number;
+  scale: number;
+  limit: number;
+  by: "hard" | "cutoff";
+  over: boolean;
+} | null {
   if (!query.load || query.load <= 0) return null;
   const { rate, rated, scale } = checkBudget(runs, query);
   if (!rate || rated < (query.minSamples ?? DEFAULTS.minSamples)) return null;
   const by = cutoff !== null && cutoff > 0 && cutoff < query.ceiling ? "cutoff" : "hard";
   const limit = by === "cutoff" ? (cutoff as number) : query.ceiling;
   const fit = { rate, scale, limit, by } as const;
-  if (!picks) return { files: Math.max(1, Math.floor(limit / (rate * scale))), ...fit };
+  if (!picks) return { files: Math.max(1, Math.floor(limit / (rate * scale))), ...fit, over: false };
   const each = localSeconds(picks.seconds, rate);
   let spent = picks.must.reduce((sum, f) => sum + each(f) * scale, 0);
   let files = picks.must.length;
+  const over = spent > limit;
   for (const f of picks.rest) {
     const s = each(f) * scale;
     if (spent + s > limit) break;
     spent += s;
     files++;
   }
-  return { files: Math.max(1, files), ...fit };
+  return { files: Math.max(1, files), ...fit, over };
 }
 
 /**
@@ -345,10 +354,11 @@ if (isMain(import.meta.url)) {
   //   [--expect 1 --worktree W] [--fit 1]
   //   [--repo DIR --must "TESTS" --rest "TESTS"]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
-  //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff>", the
+  //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff> <over>", the
   //   test files that fit the hard limit or the time gate's cutoff for the mode, the lower
   //   (filesThatFit), or an empty line. With --repo, --must and --rest: of those files, each at
-  //   its own seconds in DIR's ci/test-times.json, the --must files first, then the --rest in order.
+  //   its own seconds in DIR's ci/test-times.json, the --must files first, then the --rest in order;
+  //   <over> 1 when the --must files alone pass the limit, else 0.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -397,7 +407,9 @@ if (isMain(import.meta.url)) {
           ? { must: words(opt.must), rest: words(opt.rest), seconds: testSeconds(opt.repo, () => {}) }
           : null;
       const f = filesThatFit(runs, query, cutoff, picks);
-      console.log(f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by}` : "");
+      console.log(
+        f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by} ${f.over ? 1 : 0}` : "",
+      );
       process.exit(0);
     });
   else {
