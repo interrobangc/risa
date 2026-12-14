@@ -4,13 +4,13 @@
 // differs, a risa command, its check and the Node loader read the slice's; run in the
 // PRD worktree, the PRD's; a pinned RISA_CONFIG (no mark) stays. On the sample project
 // in a temp dir, with no machine config (find_repo's unlisted path).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 describe("a found config from the PRD worktree, in a slice worktree", () => {
   let root = "";
@@ -120,8 +120,8 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
   let root = "";
   let a = "";
   let b = "";
-  /** @type {import("node:child_process").ChildProcess | undefined} */
-  let live;
+  // The live sessions' pid: this test's own, alive while it runs.
+  const live = process.pid;
   const envFor = (/** @type {string} */ sessions) => {
     const env = {
       ...process.env,
@@ -136,10 +136,11 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
     return env;
   };
   const risa = (/** @type {string} */ cwd, /** @type {string[]} */ args, /** @type {string} */ sessions) => {
-    const r = spawnSync(process.execPath, [join(cwd, "loops/commands/cli.ts"), ...args], {
+    const r = runGroup(process.execPath, [join(cwd, "loops/commands/cli.ts"), ...args], {
       cwd,
       encoding: "utf8",
       env: envFor(sessions),
+      limit: 60,
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
@@ -162,16 +163,12 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
     mkdirSync(join(root, "iTerm.app"));
     writeFileSync(join(root, "bin/osascript"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(root, "bin/osascript"), 0o755);
-    live = spawn("sleep", ["60"], { stdio: "ignore" });
     const started = new Date().toISOString();
-    record(a, "backlog", { pid: live.pid, started, kind: "backlog" });
-    record(a, "prd-alphaonly", { pid: live.pid, started });
-    record(b, "prd-bravoonly", { pid: live.pid, started });
+    record(a, "backlog", { pid: live, started, kind: "backlog" });
+    record(a, "prd-alphaonly", { pid: live, started });
+    record(b, "prd-bravoonly", { pid: live, started });
   });
-  afterAll(() => {
-    live?.kill("SIGKILL");
-    removeTemp(root);
-  });
+  afterAll(() => removeTemp(root));
 
   it("risa status in B lists B's sessions only; risa open backlog there doesn't call it live", () => {
     const sessions = join(a, ".loops/.sessions");
@@ -188,7 +185,7 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
     mkdirSync(pin);
     writeFileSync(
       join(pin, "prd-pinned.json"),
-      JSON.stringify({ pid: live?.pid, started: new Date().toISOString() }),
+      JSON.stringify({ pid: live, started: new Date().toISOString() }),
     );
     const status = risa(b, ["status", "--json"], pin);
     expect(JSON.parse(status.out).sessions.map((/** @type {any} */ s) => s.name)).toEqual(["prd-pinned"]);
