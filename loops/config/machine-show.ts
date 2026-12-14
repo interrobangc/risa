@@ -1,5 +1,5 @@
 // risa machine show: the machine config (~/.risa/machine.json, or RISA_MACHINE_CONFIG's
-// file; machine.mjs machineConfigPath) as JSON, every URL's password masked, so a session
+// file; machine.ts machineConfigPath) as JSON, every URL's password masked, so a session
 // can see the settings without the hub database's password reaching its transcript
 // (RISA-3937; sessions/machine-file-guard.ts refuses a print of the file itself and names
 // this). A URL's password is `scheme://user:***@…`, a `password=` query value `***`; a URL
@@ -13,7 +13,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { machineConfigPath } from "./machine.mjs";
+import { machineConfigPath } from "./machine.ts";
 
 const USAGE = `usage: risa machine show   the machine config with every URL's password masked
 `;
