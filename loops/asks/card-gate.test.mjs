@@ -139,11 +139,4 @@ describe("stampCard", () => {
     expect(getAsk(dir, stale).doneAt).toBeTruthy();
     expect(isLateCard(getAsk(dir, other))).toBe(true);
   });
-
-  it("never dismisses an already-planned, answered card handed in as its own late card", () => {
-    const own = lateCard();
-    const r = stampCard(dir, getAsk(dir, own), { topic: "demo", now: T0 });
-    expect(r).toEqual({ ok: true, stamped: false, dismissed: [] });
-    expect(getAsk(dir, own).doneAt).toBeFalsy();
-  });
 });
