@@ -209,7 +209,7 @@ describe("load runs and the shared check slots", SLOW, () => {
     });
 
     it("takes over at once one whose recorded process is gone", () => {
-      const gone = spawnSync("true").pid;
+      const gone = runGroup("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
       const root = left(0, gone);
       expect(run(root, 15).status).toBe(0);
       expect(inKind(root)).not.toContain(".load-run");
