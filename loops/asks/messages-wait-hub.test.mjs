@@ -13,6 +13,7 @@ import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from ".
 import { entries, outboxDir } from "./outbox.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
+import { processOf } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { idleWait } from "../test-support/idle-wait.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -101,6 +102,19 @@ function file(/** @type {string} */ name, /** @type {string} */ text, more = {})
 const note = () => writeNote(box, realCall("mailbox.summary", { project, machine: "alpha" }));
 const open = (/** @type {string} */ name) =>
   realCall("mailbox.list", { project, machine: "alpha", box: name });
+
+/**
+ * Writes session NAME's record, of KIND, live by isLive: this worker's pid with its own start, as
+ * ps reads it. Never `new Date()`: a worker older than isLive's slack (a long vitest run) would
+ * read as a reused pid, its session ended (RISA-3964).
+ */
+function live(/** @type {string} */ name, /** @type {string} */ kind) {
+  const started = new Date(/** @type {any} */ (processOf(process.pid)).startedMs).toISOString();
+  writeFileSync(
+    join(main, ".loops", ".sessions", `${name}.json`),
+    JSON.stringify({ kind, pid: process.pid, started }),
+  );
+}
 
 /** The hub answers again, past the quiet period viaHub recorded. */
 const back = () => {
@@ -231,12 +245,7 @@ describe("messages --wait in a moved checkout", () => {
 
   it("leaves a report to the tender with no call in between, and takes it once the tender is gone", async () => {
     const sessions = join(main, ".loops", ".sessions");
-    const started = new Date().toISOString();
-    for (const name of ["coordinator", "tender"])
-      writeFileSync(
-        join(sessions, `${name}.json`),
-        JSON.stringify({ kind: name, pid: process.pid, started }),
-      );
+    for (const name of ["coordinator", "tender"]) live(name, name);
     file("", "Report (fault) from bakery: the oven hung");
     await wait(box, {
       5: () => {
@@ -322,10 +331,7 @@ const run = (/** @type {any} */ env, /** @type {string[]} */ ...args) =>
 describe("the commands in a moved checkout", () => {
   it("two waits of one session, woken together, print a message once between them", async () => {
     const env = { ...cliEnv("prd-tarts"), RISA_MESSAGES_POLL_MS: "100" };
-    writeFileSync(
-      join(main, ".loops", ".sessions", "prd-tarts.json"),
-      JSON.stringify({ kind: "prd", pid: process.pid, started: new Date().toISOString() }),
-    );
+    live("prd-tarts", "prd");
     const start = () => {
       const child = spawnGroup(process.execPath, [CLI, "messages", "--wait", "--main", main], {
         env,
@@ -352,10 +358,7 @@ describe("the commands in a moved checkout", () => {
 
   it("a wait ended by SIGTERM exits 143 saying so, and the next prints the mail it left", async () => {
     const env = { ...cliEnv("prd-tarts"), RISA_MESSAGES_POLL_MS: "60000" };
-    writeFileSync(
-      join(main, ".loops", ".sessions", "prd-tarts.json"),
-      JSON.stringify({ kind: "prd", pid: process.pid, started: new Date().toISOString() }),
-    );
+    live("prd-tarts", "prd");
     // No folder watch, so the mail wakes nothing; the wait says on fd 3 that no read is due for
     // a minute.
     const preload = join(main, "no-wake.mjs");
