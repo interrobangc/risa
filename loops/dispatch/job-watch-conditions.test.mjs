@@ -74,11 +74,16 @@ describe("commitMet", () => {
     expect(sh(r.repo, ["rev-parse", WAIT_REF])).toBe(sh(r.origin, ["rev-parse", "main"]));
   });
 
-  it("is not met by a commit already in since", async () => {
+  it("is not met by a word whose commit is already in since, and is by one pushed after", async () => {
     const r = repos();
     r.push("feat(sample): the gadget (RISA-150)");
     sh(r.repo, ["pull", "-q", "origin", "main"]);
-    expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since: r.head() })).toBeNull();
+    const since = r.head();
+    expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since })).toBeNull();
+    r.push("feat(sample): the widget (RISA-150)");
+    expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since })).toMatch(
+      /^[0-9a-f]{7,} feat\(sample\): the widget \(RISA-150\)$/,
+    );
   });
 
   it("is met by a pushed commit's short or full SHA, any case, only after the push", async () => {
@@ -92,19 +97,45 @@ describe("commitMet", () => {
     expect(await commitMet("0".repeat(12), { git: r.git, trunk: "main", since })).toBeNull();
   });
 
-  it("is not met by a SHA before its push or already in since", async () => {
+  // RISA-2109: a SHA names one commit, so one already landed is met at the first check.
+  it("is met by the SHA of a commit already on the trunk and in since, any case", async () => {
+    const r = repos();
+    const full = r.push("feat(sample): the gadget");
+    sh(r.repo, ["pull", "-q", "origin", "main"]);
+    const since = r.head();
+    const expected = `${sh(r.repo, ["rev-parse", "--short", full])} feat(sample): the gadget`;
+    expect(await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since })).toBe(expected);
+    expect(await commitMet(full, { git: r.git, trunk: "main", since })).toBe(expected);
+    expect(await commitMet(full.toUpperCase(), { git: r.git, trunk: "main", since })).toBe(expected);
+    expect(await commitMet(full.slice(0, 7).toUpperCase(), { git: r.git, trunk: "main", since })).toBe(
+      expected,
+    );
+  });
+
+  it("is not met, and doesn't throw, by a SHA unpushed, naming no commit, or on another branch only", async () => {
     const r = repos();
     const since = r.head();
     const pusher = join(r.origin, "..", "pusher");
     sh(pusher, ["commit", "-q", "--allow-empty", "-m", "feat(sample): the gadget"]);
-    const full = sh(pusher, ["rev-parse", "HEAD"]);
-    expect(await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since })).toBeNull();
+    const unpushed = sh(pusher, ["rev-parse", "HEAD"]);
+    expect(await commitMet(unpushed.slice(0, 8), { git: r.git, trunk: "main", since })).toBeNull();
+    expect(await commitMet(unpushed, { git: r.git, trunk: "main", since })).toBeNull();
+    expect(await commitMet("deadbeef".repeat(5), { git: r.git, trunk: "main", since })).toBeNull();
+    expect(await commitMet("0".repeat(12), { git: r.git, trunk: "main", since })).toBeNull();
+    for (const [k, v] of [
+      ["user.email", "sample@example.test"],
+      ["user.name", "Sample"],
+    ])
+      sh(r.repo, ["config", k, v]);
+    sh(r.repo, ["checkout", "-q", "-b", "side"]);
+    sh(r.repo, ["commit", "-q", "--allow-empty", "-m", "feat(sample): the side one"]);
+    const side = sh(r.repo, ["rev-parse", "HEAD"]);
+    expect(await commitMet(side.slice(0, 8), { git: r.git, trunk: "main", since })).toBeNull();
+    expect(await commitMet(side, { git: r.git, trunk: "main", since: side })).toBeNull();
     sh(pusher, ["push", "-q", "origin", "main"]);
-    expect(await commitMet(full.slice(0, 8), { git: r.git, trunk: "main", since })).toMatch(
-      new RegExp(`^${full.slice(0, 7)}[0-9a-f]* feat\\(sample\\): the gadget$`),
+    expect(await commitMet(unpushed, { git: r.git, trunk: "main", since })).toMatch(
+      /^[0-9a-f]{7,} feat\(sample\): the gadget$/,
     );
-    sh(r.repo, ["pull", "-q", "origin", "main"]);
-    expect(await commitMet(full, { git: r.git, trunk: "main", since: r.head() })).toBeNull();
   });
 
   it("is met by a whole word in the body, not by a longer word there, naming only the subject", async () => {
