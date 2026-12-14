@@ -91,7 +91,6 @@ import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.mjs";
 import { ownMailbox } from "../asks/messages.mjs";
 import { itemsBetween } from "./releases.ts";
-import { shipsDir } from "./ship.ts";
 import {
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
@@ -349,8 +348,10 @@ export function tagStep(
   const prior = g.state.tagProposal ?? null;
   if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
-    // A ship the dispatcher didn't route holds the lock: RISA_SHIPS_DIR, else the main checkout's.
-    const held = shipHeld(shipsDir({ RISA_MAIN: p.main, ...env }));
+    // A ship the dispatcher didn't route holds the lock: RISA_SHIPS_DIR, else the main checkout's
+    // .loops/.ships (ship.ts's shipsDir rule, not imported: ship.ts imports this module).
+    const ships = env.RISA_SHIPS_DIR || join(env.RISA_MAIN || p.main, ".loops", ".ships");
+    const held = shipHeld(ships);
     if (held) {
       out(`tag proposal waits: ship v${held.version.replace(/^v/, "")} is running`);
       return;
