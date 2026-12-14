@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as amend from "./amend.mjs";
+import * as fmt from "./format.mjs";
 import { inboxStore, planningStore } from "../loops/config/config.mjs";
 import type { loadConfigOrExit } from "../loops/config/config.mjs";
 
@@ -134,6 +135,8 @@ export interface BacklogRun extends Loaded {
 export class Checked extends Error {}
 /** A replay the hub had applied before: the edit never ran. */
 export class FiledEarlier extends Error {}
+/** A usage error: the message on stderr, exit 2. */
+export class UsageError extends fmt.BacklogError {}
 
 /** The commands that queue on a moved project. */
 export const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
