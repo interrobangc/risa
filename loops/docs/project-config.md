@@ -2,7 +2,7 @@
 
 **Where:** `.risa/config.json`, else `risa.json` (one); in `.risa/`, unset `paths.{tierData,checkPlanRules,brakeList,quarantine}` are `tiers.json`, `check-plan.json`, `brake-list.txt`, `quarantine.txt`.
 
-**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`), direct importers, then nearest; 12 a file (`RISA_IMPORTER_BOUND`), its own and the cheapest; prd `--quick`: since last merge.
+**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`) or what fits the hard limit and time-gate cutoff at the load, importers, then nearest, the rest to CI; 12 a file (`RISA_IMPORTER_BOUND`), its own and the cheapest; prd `--quick`: since last merge.
 
 **Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher opens the hotfix `pin-v<x>-<y>-<z>` at the newest safe one.
 
