@@ -289,7 +289,9 @@ if (isMain(import.meta.url)) {
       process.exit(0);
     }
     const asksHelp = role === "help" || role === "--help" || role === "-h";
-    if (!role || asksHelp || rest[0] === "--help" || rest[0] === "-h") {
+    // A help flag first after the role, or last after a section, asks for the usage (RISA-2287).
+    const flagsHelp = (w: string | undefined) => w === "--help" || w === "-h";
+    if (!role || asksHelp || flagsHelp(rest[0]) || flagsHelp(rest.at(-1))) {
       const usage = `usage: ${toolCommands(config).prd} doc <role> [section]\n  the roles: ${knownRoles(config).join(", ")}\n`;
       // Asked for help: usage on stdout, exit 0. No role at all is a mistake: stderr, exit 2.
       (role ? process.stdout : process.stderr).write(usage);

@@ -245,6 +245,23 @@ describe("doc help", () => {
   it("no argument stays exit 2", () => {
     fails();
   });
+  // A trailing help flag after a section is a help request, not part of its name (RISA-2287).
+  it.each([
+    ["planner", "Shape", "--help"],
+    ["planner", "Shape", "-h"],
+    ["planner", "Sample's", "rules", "--help"],
+    ["nosuchrole", "Shape", "--help"],
+  ])("%s %s %s prints the usage, not the section, exit 0", (...args) => {
+    const out = ok(...args);
+    expect(out).toContain("machinery");
+    expect(heads(out)).toEqual([]);
+    expect(out).not.toContain("Generic shape.");
+    expect(out).not.toContain("The sample's own.");
+  });
+  it("a section without the flag still prints it; an unknown one still exits 2", () => {
+    expect(heads(ok("planner", "Shape"))).toEqual(["## Shape", "### Detail"]);
+    expect(fails("planner", "no such section")).toContain('"no such section"');
+  });
 });
 
 describe("roleDoc's other errors", () => {
