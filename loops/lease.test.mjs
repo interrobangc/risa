@@ -1576,6 +1576,9 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(lines()).toEqual(["start", "start"]); // nobody ran past the limit while waiting
 
       writeFileSync(go, "");
+      // The three waiters then take in turn: a timeout here says which one stuck.
+      const ended = (r) => r.child.exitCode !== null || r.child.signalCode !== null;
+      await until(() => runs.every(ended), 20_000, state);
       expect(await Promise.all(runs.map((r) => r.exit))).toEqual([0, 0, 0, 0, 0]);
       expect(runs.filter(waiting)).toHaveLength(3);
       let running = 0;
@@ -1587,6 +1590,8 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(most).toBe(2);
       expect(lines()).toHaveLength(10);
     },
+    // Its own limit: up to three 20 s waits (the slowed case), each scaled.
+    scaledWait(80_000),
   );
 });
 
