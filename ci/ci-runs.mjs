@@ -384,6 +384,22 @@ async function newRun(
   }
 }
 
+/** The waits between a push's tries (RISA-1681): three tries in all. */
+const PUSH_BACKOFF_MS = [2000, 5000];
+/** A push error worth trying again: the connection, never a rejection (pushes are never forced past a lease). */
+const TRANSIENT_PUSH =
+  /Could not read from remote repository|Connection .*(closed|reset|timed out)|Operation timed out|early EOF|ETIMEDOUT/i;
+
+/** git ARGS (a push), tried again after a transient failure, up to three times. */
+async function pushRetrying(/** @type {Io} */ io, /** @type {string[]} */ args) {
+  for (let i = 0; ; i++) {
+    const r = io.git(args);
+    if (r.ok || i >= PUSH_BACKOFF_MS.length || !TRANSIENT_PUSH.test(r.err ?? "")) return r;
+    io.log(`push failed (${r.err}); trying again (${i + 2}/${PUSH_BACKOFF_MS.length + 1})`);
+    await io.sleep(PUSH_BACKOFF_MS[i]);
+  }
+}
+
 /**
  * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void }} request
  * @param {Io} io
@@ -401,13 +417,13 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
     if (at === sha && !deleteRef(io, ref, sha))
       return unknown(io, `could not delete ${ref} to push it again`);
     const expected = at === sha ? "" : at;
-    const pushed = io.git([
+    const pushed = await pushRetrying(io, [
       "push",
       `--force-with-lease=refs/heads/${ref}:${expected}`,
       "origin",
       `${sha}:refs/heads/${ref}`,
     ]);
-    if (!pushed.ok) return unknown(io, `could not push ${ref}`);
+    if (!pushed.ok) return unknown(io, `could not push ${ref}: ${pushed.err || "git gave no reason"}`);
     io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
 
     const seen = new Set(before.map((r) => r.databaseId));

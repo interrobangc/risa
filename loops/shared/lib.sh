@@ -1272,6 +1272,39 @@ gh_transient() {
   grep -Eqi 'Something went wrong|HTTP 5[0-9][0-9]|\b5[0-9][0-9] (Internal|Bad Gateway|Service|Gateway)|timed? ?out|timeout' <<<"$1"
 }
 
+# git_push_retry ARG… → `git ARG…` (a push), tried again up to three times in all
+# (backoff 2 s, then 5 s; RISA_PUSH_RETRY_SLEEP overrides both) when it fails with a
+# transient connection error; a rejection (non-fast-forward) is never retried, since
+# pushes are never forced. On failure $push_err holds git's reason. With no
+# GIT_SSH_COMMAND of the operator's, ssh runs in batch mode with timeouts, so a dead
+# connection fails in about a minute and a missing agent at once (RISA-1681, RISA-1647;
+# ci/ci-io.mjs sets the same for ci's own pushes). landing/pr.sh and push_trunk call it.
+git_push_retry() {
+  local try=1 f out waits=(2 5)
+  [[ -n ${GIT_SSH_COMMAND:-} ]] ||
+    export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+  f=$(mktemp "${TMPDIR:-/tmp}/risa-push.XXXXXX")
+  push_err=
+  while :; do
+    if git "$@" 2>"$f"; then rm -f "$f"; return 0; fi
+    out=$(<"$f")
+    # git's reason: a hook's remote: lines, then the fatal: or [rejected] line (else the last).
+    push_err=$(grep '^remote: *[^ ]' <<<"$out" | sed 's/^remote: *//' | paste -sd ';' - || true)
+    push_err+=${push_err:+; }$(grep -m1 -E '^fatal:|\[(remote )?rejected\]' <<<"$out" ||
+      grep -v '^[[:space:]]*$' <<<"$out" | tail -n 1 || true)
+    push_err=$(sed 's/^[[:space:]]*//' <<<"$push_err")
+    if ((try >= 3)) || grep -q -e '\[rejected\]' -e 'non-fast-forward' <<<"$out" ||
+      ! grep -Eqi 'Could not read from remote repository|Connection .*(closed|reset|timed out)|Operation timed out|early EOF' <<<"$out"; then
+      [[ -z $out ]] || printf '%s\n' "$out" >&2
+      rm -f "$f"
+      return 1
+    fi
+    echo "a push failed (${push_err}): trying again ($((try + 1))/3)" >&2
+    sleep "${RISA_PUSH_RETRY_SLEEP:-${waits[try - 1]}}"
+    try=$((try + 1))
+  done
+}
+
 # node_is VERSION → true when `node` on PATH is VERSION (24, 24.22 or 24.22.3).
 node_is() {
   local have
@@ -1820,7 +1853,7 @@ _push_trunk() {
   if [[ $here == "$there" ]]; then echo "origin/$trunk is up to date"; return 0; fi
   [[ -z $there ]] || git -C "$main" merge-base --is-ancestor "$there" "$here" ||
     die "origin/$trunk has diverged from the main checkout's $trunk (it has commits $trunk lacks): bring them in (${prd_cmd} dev-sync), then rerun"
-  git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk" || die "couldn't push $trunk to origin"
+  git_push_retry -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk" || die "couldn't push $trunk to origin: $push_err"
   echo "pushed $trunk to origin (${there:0:7}..${here:0:7})"
 }
 
