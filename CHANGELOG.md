@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **`risa upgrade` runs the project's install in its worktree:** after the pin, a new `setup` step runs the config's `commands.install` in the `hotfix/risa-pin-<version>` worktree (as a slice worktree's start does), so gitignored setup it makes (a `.risa-types` link) is there for `hooks.postUpgrade` and the landing's check; a failure there is `upgrade=failed step=setup` and rolls back. The `message` step never sends to the project's own mailbox. (RISA-3914, RISA-3905)
+
 ## v0.22.0
 
 ### Changes a project may need to act on

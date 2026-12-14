@@ -4,12 +4,16 @@
 // backlog's files alone, which ride into the landing), `install` (`risa install <v>`, steps included;
 // exit 75, a busy machine whose link waits, goes on: the release is installed), `worktree`
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
-// `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
-// worktree, hookEnv's env plus RISA_UPGRADE_VERSION, run as an install step runs: `bash -c` under
-// runInstallSteps' 10-minute group-kill supervisor (RISA-3368), a failure carrying what it printed (RISA-3376); none set passes), `commit`
+// `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `setup` (the config's
+// `commands.install` in the worktree, the command a slice worktree's start runs (new.sh
+// run_project install), so the gitignored setup it makes, `.risa-types` say, is there for the
+// hook and for land's check, which runs in this worktree (RISA-3914); none set passes),
+// `postUpgrade` (the config's `hooks.postUpgrade` in the worktree), both with hookEnv's env plus
+// RISA_UPGRADE_VERSION, run as an install step runs: `bash -c` under
+// runInstallSteps' 10-minute group-kill supervisor (RISA-3368), a failure carrying what it printed (RISA-3376); `commit`
 // (`build(tooling): pin Risa to v<x>`), `land` (`risa land <branch> --local -m <subject>` from
-// the main checkout, never --force) and `message` (one `risa message <peer> …` per peer; a
-// failed send is a `warning=` line, never a failure).
+// the main checkout, never --force) and `message` (one `risa message <peer> …` per peer, never
+// the project's own mailbox (RISA-3905); a failed send is a `warning=` line, never a failure).
 //
 //   risa upgrade <version>   prints `upgrade=v<x> landed` (exit 0), or `upgrade=failed step=<name>`
 //                            and the step's output (exit 1); a refusal at `clean` or `worktree`
@@ -31,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { backlogFiles } from "../../backlog/amend.mjs";
-import { checkoutRoot, configIn, isVersion, loadConfig } from "../config/config.mjs";
+import { checkoutRoot, configIn, getValue, isVersion, loadConfig, storeNameOf } from "../config/config.mjs";
 import { peersOf } from "../fleet/peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";
@@ -48,7 +52,7 @@ export type StepRun = { ok: boolean; code: number | null; out: string };
 export type UpgradeRun = (cmd: string, args: string[], opts: { cwd: string; env?: Env }) => StepRun;
 
 export type UpgradeStep =
-  "clean" | "install" | "worktree" | "pin" | "postUpgrade" | "commit" | "land" | "message";
+  "clean" | "install" | "worktree" | "pin" | "setup" | "postUpgrade" | "commit" | "land" | "message";
 
 /** The steps, in order. Pure. */
 export const upgradeSteps = (_version: string): UpgradeStep[] => [
@@ -56,6 +60,7 @@ export const upgradeSteps = (_version: string): UpgradeStep[] => [
   "install",
   "worktree",
   "pin",
+  "setup",
   "postUpgrade",
   "commit",
   "land",
@@ -105,7 +110,7 @@ const bare = (v: string) =>
  * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
  * the exit code. OUT prints a line. BUSY (install's installBusy), SLEEP
  * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink. HOOKSPAWN
- * (install-hooks' stepSpawn) runs the postUpgrade hook.
+ * (install-hooks' stepSpawn) runs the setup step and the postUpgrade hook.
  */
 export async function upgrade({
   cwd,
@@ -266,10 +271,12 @@ export async function upgrade({
     } else if (step === "pin") {
       const r = run("risa", ["pin", v], { cwd: folder, env });
       if (!r.ok) return fail(step, r.out);
-    } else if (step === "postUpgrade") {
-      const command = config.hooks?.postUpgrade;
+    } else if (step === "setup" || step === "postUpgrade") {
+      // setup reads commands.install as lib.sh's run_project does (getValue: config_get's key).
+      const command =
+        step === "setup" ? getValue(config, "commands.install").value : config.hooks?.postUpgrade;
       if (typeof command !== "string" || !command.trim()) continue;
-      // The hook's output streams to stderr and its tail is kept for the failure (RISA-3376); its
+      // The step's output streams to stderr and its tail is kept for the failure (RISA-3376); its
       // one line says how it ended (`failed (timeout)` past 10 minutes).
       let printed = "";
       const [line = ""] = runInstallSteps([{ where: step, cwd: folder, command }], {
@@ -282,7 +289,7 @@ export async function upgrade({
       });
       if (line === `hook=${step} ok`) continue;
       const why = line.endsWith("(timeout)")
-        ? `${line}\nthe hook timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`
+        ? `${line}\nthe ${step === "setup" ? "install" : "hook"} timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`
         : line;
       return fail(step, [printed, why].filter(Boolean).join("\n"));
     } else if (step === "commit") {
@@ -296,7 +303,8 @@ export async function upgrade({
     } else {
       // The landing is the commit point: a send's failure is a warning and a report, no rollback.
       const failed: string[] = [];
-      for (const peer of peers(cwd, env, err)) {
+      const self = new Set([config.name, storeNameOf(config)]);
+      for (const peer of peers(cwd, env, err).filter((p) => !self.has(p.name))) {
         const text = `${config.name} now pins v${v}`;
         const r = run("risa", ["message", peer.name, text], { cwd, env });
         if (r.ok) continue;
