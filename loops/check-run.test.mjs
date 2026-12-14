@@ -235,7 +235,9 @@ describe("check-run.sh budget and silence limit", () => {
     expect(counted.stdout).toMatch(
       /^Check budget 10m20s \(from 5 passing quick runs .*; 310 test files to run\.$/m,
     );
-    // the command reported no count: the log's files run take the counted one
+    // the command reported no count: the log's files run take the counted one, and its
+    // first budget stands, never raised (RISA-3671)
+    expect(counted.stdout).not.toMatch(/raised/);
     expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({ reason: "files", filesRun: 310 });
     // no count, or not a count: the history's budget, as before
     for (const files of ["", "many"]) {
@@ -272,10 +274,7 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.stdout).toMatch(/hook reports 40 test files/);
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/passed its budget of 800s .*; 40 files to run/);
-    // a command reporting no count keeps its first budget
-    const quiet = run("quick", "no counts", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "3" });
-    expect(quiet.stdout).toMatch(/^Check budget 10m00s /m);
-    expect(quiet.stdout).not.toMatch(/raised/);
+    // a command reporting no count keeps its first budget: the RISA_CHECK_FILES case above
   });
 
   it("prints the test files it will run after the count, capped, on a pass (RISA-2688)", () => {
@@ -685,10 +684,14 @@ describe("check-run.sh and the load gate", () => {
   const busy = () => setLoad("9 9 9\n");
   const quiet = () => setLoad("1 1 1\n");
 
-  it("waits while busy, starts when the load drops, and logs the wait", async () => {
+  // One wait: busy, then unread for several of the gate's polls (0.05 s and a load read
+  // each), then quiet (RISA-1022).
+  it("waits while busy, through an unread load, starts when the load drops, and logs the wait", async () => {
     busy();
     const { done, said } = start("waits");
     await said(BUSY);
+    setLoad("not a load\n");
+    await sleep(500);
     await nextSecond();
     quiet();
     const r = await done;
@@ -696,6 +699,7 @@ describe("check-run.sh and the load gate", () => {
     expect(r.out).toMatch(
       /machine is busy \(5-minute load 9, over 4\): waiting up to 600s before the check's tests/,
     );
+    expect(r.out).not.toMatch(/load dropped to -/);
     expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
     expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("\nran\n"));
     expect(last()).toMatchObject({ reason: "waits", exit: 0 });
@@ -756,25 +760,6 @@ describe("check-run.sh and the load gate", () => {
       expect(last()).toMatchObject({ reason: "no wait", loadWaited: 0 });
     }
     quiet();
-  });
-
-  it("keeps waiting through an unread load once busy, then starts when it drops (RISA-1022)", async () => {
-    busy();
-    const { done, said } = start("waits through unread");
-    await said(BUSY);
-    // Unread for several of the gate's polls (0.05 s and a load read each).
-    setLoad("not a load\n");
-    await sleep(500);
-    await nextSecond();
-    quiet();
-    const r = await done;
-    expect(r.status).toBe(0);
-    expect(r.out).toMatch(/machine is busy \(5-minute load 9, over 4\)/);
-    expect(r.out).not.toMatch(/load dropped to -/);
-    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
-    expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("\nran\n"));
-    expect(last()).toMatchObject({ reason: "waits through unread", exit: 0 });
-    expect(last().loadWaited).toBeGreaterThanOrEqual(1);
   });
 
   it("isn't busy when the load can't be read", async () => {
@@ -839,14 +824,21 @@ describe("check-run.sh and the time gate", () => {
     { step: "tooling", seconds: 165 },
   ];
 
-  // RISA-2910: a time breach warns and never fails a check whose steps passed.
-  it("passes a quiet 400 s check past its cutoff, armed or not, logging a warning and its measure", () => {
-    for (const [mode, extra] of [
-      ["quick", { RISA_CONFIG: armedConfig }],
-      ["slice", {}],
+  // RISA-2910: a time breach warns and never fails a check whose steps passed. The armed
+  // quick check ends on a busy machine and is judged on its quiet start, naming both loads.
+  it("passes a quiet 400 s check past its cutoff, armed or not, logging a warning and its measure, judged on its quiet start", () => {
+    for (const [mode, extra, end] of [
+      ["quick", { RISA_CONFIG: armedConfig }, `echo "99999 99999 99999" > "${sysload}"`],
+      ["slice", {}, ""],
     ]) {
-      const r = timed(mode, { extra });
+      let r;
+      try {
+        r = timed(mode, { extra, end });
+      } finally {
+        writeFileSync(sysload, "1 1 1\n");
+      }
       expect(r.status).toBe(0);
+      if (mode === "quick") expect(r.stdout).toContain("(load 1 at the start, 99999 at the end)");
       // a slice check prints its budget and gate lines, and no digest
       if (mode === "slice") {
         expect(r.stderr).toBe("");
@@ -864,20 +856,6 @@ describe("check-run.sh and the time gate", () => {
         verdict: "warn",
         stepTimes: STEPS,
       });
-    }
-  });
-
-  it("judges a check that ended on a busy machine on its quiet start, naming both loads", () => {
-    try {
-      const r = timed("quick", {
-        end: `echo "99999 99999 99999" > "${sysload}"`,
-        extra: { RISA_CONFIG: armedConfig },
-      });
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("(load 1 at the start, 99999 at the end)");
-      expect(lastRun()).toMatchObject({ exit: 0, verdict: "warn", stepTimes: STEPS });
-    } finally {
-      writeFileSync(sysload, "1 1 1\n");
     }
   });
 
@@ -905,7 +883,9 @@ describe("the quiet slice check", () => {
     `echo " Test Files  1 failed (1)"; exit 2`;
   const lastLog = () => join(repo, ".loops/.check-last.log");
 
-  it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log", () => {
+  // One failure, then a pass over it: the failure's digest and kept log, then the pass's
+  // log in its place (RISA-3176, RISA-3236).
+  it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it", () => {
     const r = run("slice", "noisy failure", NOISY);
     expect(r.status).toBe(2);
     expect(r.stdout + r.stderr).not.toMatch(/noise line/);
@@ -921,30 +901,24 @@ describe("the quiet slice check", () => {
     expect(kept.trimEnd().split("\n")).toHaveLength(200);
     expect(kept.split("\n").filter((l) => /^noise line /.test(l))).toHaveLength(196);
     expect(kept).toContain(" Test Files  1 failed (1)");
+
+    const passed = run("slice", "quiet pass", `echo "ran fictional-pass.test.ts"`);
+    expect(passed.status).toBe(0);
+    expect(passed.stdout).toContain(`Its whole output: ${lastLog()}\n`);
+    expect(passed.stdout).not.toContain("ran fictional-pass.test.ts");
+    const keptPass = readFileSync(lastLog(), "utf8");
+    expect(keptPass).toContain("ran fictional-pass.test.ts");
+    expect(keptPass).not.toMatch(/noise line/);
   });
 
-  it("prints a failed quick check's output to stdout and stderr as it runs, and no digest", () => {
+  // One failure, then a pass: the failure's output as it runs, each kept in turn (RISA-2681, RISA-3286).
+  it("prints a failed quick check's output to stdout and stderr as it runs, and no digest; keeps each quick check's own output in .check-last.log", () => {
     const r = run("quick", "loud failure", NOISY);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain("noise line 195\n");
     expect(r.stdout).not.toContain("noise line 196");
     expect(r.stderr).toContain("noise line 196\n");
     expect(r.stdout + r.stderr).not.toMatch(/full log:/);
-  });
-
-  it("keeps a passing slice check's output in .check-last.log over the failure before it, and names it (RISA-3176, RISA-3236)", () => {
-    expect(run("slice", "noisy failure", NOISY).status).toBe(2);
-    const r = run("slice", "quiet pass", `echo "ran fictional-pass.test.ts"`);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Its whole output: ${lastLog()}\n`);
-    expect(r.stdout).not.toContain("ran fictional-pass.test.ts");
-    const kept = readFileSync(lastLog(), "utf8");
-    expect(kept).toContain("ran fictional-pass.test.ts");
-    expect(kept).not.toMatch(/noise line/);
-  });
-
-  it("keeps each quick check's own output in .check-last.log, a fail then a pass (RISA-2681, RISA-3286)", () => {
-    expect(run("quick", "loud failure", NOISY).status).toBe(2);
     expect(readFileSync(lastLog(), "utf8")).toContain(" Test Files  1 failed (1)");
     expect(run("quick", "loud pass", `echo "lint clean"`).status).toBe(0);
     const kept = readFileSync(lastLog(), "utf8");
@@ -1128,33 +1102,47 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
     g(main, "worktree", "add", "-q", "-b", "part/x/1", slice, "topic/x");
   });
   const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
-  const check = (cwd, extra = {}) =>
-    runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "check", "--quick", "tc"], {
-      cwd,
-      encoding: "utf8",
-      env: {
-        ...base,
-        RISA_MACHINE_CONFIG: "",
-        RISA_CHECK_LOG: join(root, "tc-log"),
-        RISA_LEASE_ROOT: join(root, "tc-leases"),
-        RISA_LOAD_FILE: loadFile,
-        RISA_LOAD_GATE: "off",
-        RISA_CHECK_POLL: "0.02",
-        RISA_CHECK_LIMIT: "",
-        RISA_CHECK_SILENCE: "",
-        RISA_CHECK_BUDGET_LOAD: "1",
-        RISA_CLOCK_FILE: "",
-        TC_EXIT: "",
-        ...extra,
+  // The slice's and the prd worktree's checks run at once (two checkouts, the lease's two
+  // check slots): each case's pair costs one check's time, not two.
+  const check = (cwd, extra = {}) => {
+    const child = spawnGroup(
+      process.execPath,
+      [join(main, "loops/commands/cli.ts"), "check", "--quick", "tc"],
+      {
+        cwd,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...base,
+          RISA_MACHINE_CONFIG: "",
+          RISA_CHECK_LOG: join(root, "tc-log"),
+          RISA_LEASE_ROOT: join(root, "tc-leases"),
+          RISA_LOAD_FILE: loadFile,
+          RISA_LOAD_GATE: "off",
+          RISA_CHECK_POLL: "0.02",
+          RISA_CHECK_LIMIT: "",
+          RISA_CHECK_SILENCE: "",
+          RISA_CHECK_BUDGET_LOAD: "1",
+          RISA_CLOCK_FILE: "",
+          TC_EXIT: "",
+          ...extra,
+        },
       },
-    });
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (d) => (stdout += d));
+    child.stderr?.on("data", (d) => (stderr += d));
+    return new Promise((resolve) => child.on("close", (status) => resolve({ status, stdout, stderr })));
+  };
+  const both = (extra = {}) => Promise.all([slice, prd].map((dir) => check(dir, extra)));
   const record = (dir) => join(g(dir, "rev-parse", "--absolute-git-dir").trim(), "sample-checked");
   const tcRuns = () => parseLog(readFileSync(join(root, "tc-log"), "utf8")).runs;
 
-  it("exits with the typecheck's code and writes no passing line or record, in a slice and a prd worktree", () => {
-    for (const dir of [slice, prd]) {
-      writeFileSync(record(dir), "a stale record\n");
-      const r = check(dir);
+  it("exits with the typecheck's code and writes no passing line or record, in a slice and a prd worktree", async () => {
+    for (const dir of [slice, prd]) writeFileSync(record(dir), "a stale record\n");
+    const results = await both();
+    for (const [i, dir] of [slice, prd].entries()) {
+      const r = results[i];
       expect(r.status, r.stderr).toBe(3);
       expect(r.stdout).toContain("typecheck failed\n");
       expect(r.stdout).not.toContain("hook tests ran");
@@ -1165,9 +1153,10 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
     }
   });
 
-  it("writes the passing line and record once the typecheck passes", () => {
-    for (const dir of [slice, prd]) {
-      const r = check(dir, { TC_EXIT: "0" });
+  it("writes the passing line and record once the typecheck passes", async () => {
+    const results = await both({ TC_EXIT: "0" });
+    for (const [i, dir] of [slice, prd].entries()) {
+      const r = results[i];
       expect(r.status, r.stderr).toBe(0);
       // A slice check prints no command output (check-run.sh's quiet slice check).
       if (dir === prd) expect(r.stdout).toContain("hook tests ran\n");
