@@ -42,7 +42,7 @@ export type FleetDigest = Pick<
       "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
     >
   > &
-  Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
+  Partial<Pick<typeof import("./ready.ts"), "readyAll" | "readinessOf">> &
   Partial<
     Pick<
       typeof import("../fleet/fleet-claims.mjs"),
@@ -132,7 +132,7 @@ async function loadFleet() {
   const overlay = await optionalImport(() => import("../fleet/fleet-overlay.mjs"), "fleet-overlay.mjs");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.mjs"), "fleet-budget.mjs");
   const machine = await optionalImport(() => import("../fleet/fleet-machine.mjs"), "fleet-machine.mjs");
-  const ready = machine ? await optionalImport(() => import("./ready.mjs"), "ready.mjs") : null;
+  const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;
   const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
   const live = claims
     ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")

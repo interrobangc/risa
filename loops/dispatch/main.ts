@@ -24,7 +24,7 @@
 //                                           before stopping anything
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
-//                                           reopens and resumes (read every tick; drain-core.mjs drainHolds)
+//                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
 //   dispatch --wave-min <n>|default  the wave minimum (wave-min.mjs, RISA-1658), read every tick: a
 //                                           non-urgent fixes topic starts, or cuts its next wave, only
 //                                           with N waiting
@@ -47,10 +47,10 @@
 //     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
-//   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
+//   - keep-alive (keep-alive.ts), beside the pick and outside the PRD slots:
 //     a fresh managed backlog session, and the inbox session (once its folder
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
-//     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
+//     closed: keep-alive.ts keptKinds), through the opener when none is live, or its
 //     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
 //   - session requests (sessions/session-requests.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
@@ -94,7 +94,7 @@
 // paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
 // tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
-// Each tick first takes the drain decision (drain-core.mjs) from the usage readings
+// Each tick first takes the drain decision (drain-core.ts) from the usage readings
 // (usage.ts, .loops/.usage/), at the lines read from the machine config each tick (its
 // `usage`, so an edit counts at the next tick; RISA-1402): draining (98% of the 5-hour
 // window or 99% of the weekly by default; RISA_USAGE_DRAIN overrides both) holds starts,
@@ -112,7 +112,7 @@
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (account.ts,
 // the one new sessions open on), never the dispatcher's own environment's. After an account
-// swap (its state file, drain-core.mjs swapActions), a managed orchestrator or planner still on
+// swap (its state file, drain-core.ts swapActions), a managed orchestrator or planner still on
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
@@ -297,10 +297,10 @@ import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MACHINE_DIR } from "../config/machine.ts";
-import { allowableTopic, readAllowance } from "./drain-core.mjs";
-import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
+import { allowableTopic, readAllowance } from "./drain-core.ts";
+import { URGENT_TOPIC } from "./urgent-hotfix.ts";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
-import { clearKeepStops } from "./keep-alive.mjs";
+import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.ts";

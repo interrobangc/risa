@@ -27,10 +27,10 @@ import {
   planRestartsKept,
   standingRun,
 } from "./dispatch-pick.mjs";
-import { drainSettings, stalledSessions } from "./drain-core.mjs";
+import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
-import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
 import {
   keepAliveDecision,
@@ -40,7 +40,7 @@ import {
   keptKinds,
   hubConfigured,
   workOffWhy,
-} from "./keep-alive.mjs";
+} from "./keep-alive.ts";
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";

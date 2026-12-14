@@ -89,7 +89,7 @@ import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
+import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.ts";

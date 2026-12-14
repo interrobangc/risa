@@ -20,7 +20,7 @@ import { staleCode } from "./base.ts";
 import { pidAlive } from "./dispatch-tick.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
-import type { KeepState } from "./keep-alive.mjs";
+import type { KeepState } from "./keep-alive.ts";
 import type { HomeState } from "../fleet/home.mjs";
 import type { DigestState } from "../fleet/fleet-digest.mjs";
 import type { MachineState } from "../fleet/fleet-machine.mjs";

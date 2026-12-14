@@ -61,7 +61,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
-import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
+import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.ts";
 import { CLAUDE } from "../config/host.ts";
 import {

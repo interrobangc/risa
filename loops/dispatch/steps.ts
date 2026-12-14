@@ -25,7 +25,7 @@ import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
-import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
+import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
 import { createNotice } from "../asks/notices.ts";
 import { claudeName } from "../config/host.ts";
 import {

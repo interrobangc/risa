@@ -30,7 +30,7 @@
 //     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
 //     minimum, dispatch/wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
 //     the go it rotates on: handOverGo); or, fixes-urgent, it has exactly one item
-//     waiting (dispatch/urgent-hotfix.mjs urgentWaiting) and no go: the next tick routes that
+//     waiting (dispatch/urgent-hotfix.ts urgentWaiting) and no go: the next tick routes that
 //     item to a hotfix (RISA-1659). The urgent topic waiting counts whether its pick
 //     is a start or a lone item's hotfix (RISA-1740). A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
@@ -96,7 +96,7 @@ import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 import { defaultDir, readRecord } from "./sessions.ts";
 import { sliceStates } from "../landing/landed.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
-import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
+import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
 import { goText, spendGo } from "../dispatch/wave-min.mjs";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
 import type { WaveGo } from "../dispatch/wave-min.mjs";

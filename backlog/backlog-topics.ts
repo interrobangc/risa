@@ -19,7 +19,7 @@ type Item = import("./format.mjs").Item;
 /** A command's `--` options, as parseArgs gives them. */
 type Opts = Record<string, string | true | undefined>;
 
-/** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.mjs claimedBy). */
+/** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.ts claimedBy). */
 const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 
 // ---- the PRD registry ---------------------------------------------------

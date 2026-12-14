@@ -1,4 +1,4 @@
-// The keep-alive's decision (keep-alive.mjs). Pure: facts in, one decision per kind out.
+// The keep-alive's decision (keep-alive.ts). Pure: facts in, one decision per kind out.
 import { describe, expect, it } from "vitest";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
@@ -14,7 +14,7 @@ import {
   keepOpenStale,
   remoteNamesOf,
   workOffWhy,
-} from "./keep-alive.mjs";
+} from "./keep-alive.ts";
 import { CAPTAINS } from "../sessions/captain.ts";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");

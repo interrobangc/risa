@@ -1,4 +1,4 @@
-// Lone urgent routing (urgent-hotfix.mjs, RISA-1659): loneUrgent on fixture facts; the pick's
+// Lone urgent routing (urgent-hotfix.ts, RISA-1659): loneUrgent on fixture facts; the pick's
 // hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
 // the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (commands/cli.ts) stubbed to send a hotfix
 // to the stubbed opener, so no tab opens.
@@ -18,7 +18,7 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 
 useDispatchRepo();
 

@@ -22,7 +22,7 @@
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
-// `ready`: each repo's readiness on this machine (dispatch/ready.mjs). `machines`: each machine's
+// `ready`: each repo's readiness on this machine (dispatch/ready.ts). `machines`: each machine's
 // record (fleet-machine.mjs), one past its 60 minutes marked stale, and `machines drop`
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
@@ -111,7 +111,7 @@ import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { readyCli } from "../dispatch/ready.mjs";
+import { readyCli } from "../dispatch/ready.ts";
 import {
   ANSWERS_SUFFIX,
   FleetError,
@@ -185,7 +185,7 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 drop an account's budget (a model can't drop a user's)
   fleet ready [<project>] [--json] [--no-fetch]
                                 can each repo the machine config lists (or the one named) run a start
-                                on this machine (ready.mjs): every reason when not; exit 1 when any can't
+                                on this machine (ready.ts): every reason when not; exit 1 when any can't
   fleet machines [--json] [--no-fetch]
                                 each machine's record from the inbox store: load, lanes (running and
                                 cap), each account's percents, tags and the projects it can't run with
