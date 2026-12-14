@@ -14,7 +14,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message.mjs";
-import { pickup } from "./message-pickup.mjs";
+import { pickup } from "./message-pickup.ts";
 import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, outboxDir, put } from "./outbox.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

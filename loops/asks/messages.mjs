@@ -197,7 +197,7 @@ export function backlogMailbox(main) {
 
 /**
  * The marker file in a moved checkout's project mailbox: `{ v: 1, project, machine, at, floors? }`,
- * FLOORS once each mailbox's highest number is on the hub (message-pickup.mjs sweepFiles).
+ * FLOORS once each mailbox's highest number is on the hub (message-pickup.ts sweepFiles).
  */
 export const ON_HUB = ".on-hub";
 
@@ -702,7 +702,7 @@ function writeWhole(dir, name, value) {
 
 /**
  * Write a new message's temp file in DIR, making DIR again and writing once more when it has
- * gone (RISA-2800): the mailbox sweep (message-pickup.mjs sweepMailboxes, or end-session's
+ * gone (RISA-2800): the mailbox sweep (message-pickup.ts sweepMailboxes, or end-session's
  * dropEmptyMailbox) may remove an ended session's empty folder after createMessage's mkdir.
  * The retry is on the write side because both removers take a folder of any age, and an old
  * empty folder's mkdir changes nothing a sweep could read; once the temp file is in, the

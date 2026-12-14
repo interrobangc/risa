@@ -468,7 +468,7 @@ function tickOnce(
   }
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
-  // The message watcher (message-pickup.mjs), after the home step and paused or not.
+  // The message watcher (message-pickup.ts), after the home step and paused or not.
   watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
   // The answers given on other machines (fleet-asks.mjs), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.

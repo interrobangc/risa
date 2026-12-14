@@ -389,7 +389,7 @@ export function homeStepOf(
 }
 
 /**
- * The message watcher (message-pickup.mjs), after the home step and paused or not: a
+ * The message watcher (message-pickup.ts), after the home step and paused or not: a
  * message is not work. Only the long-running loop passes a real one; a dry run prints.
  * Home mode where this machine holds the home, away mode where the home is elsewhere or
  * unknown. A live one whose project has no inbox any more (no home step) is stopped, and

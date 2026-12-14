@@ -9,7 +9,7 @@ import type { pathsOf } from "./state.ts";
 
 // ---- the message watcher ---------------------------------------------------------
 
-/** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
+/** The message watcher's lock in `.loops/` (message-pickup.ts takes it): its pid. */
 export const WATCH_LOCK = ".messages-watch.lock";
 
 /** Beside the lock: the inbox store (`{ repo, file }`) the live watcher was started on. */
@@ -17,7 +17,7 @@ export const WATCH_INBOX = ".messages-watch.json";
 
 /**
  * Who holds the watcher's lock: the live pid, and whether it runs the watcher. A reader's own
- * pickup pass (message-pickup.mjs pickupPass, run by `risa messages` while no watcher is live)
+ * pickup pass (message-pickup.ts pickupPass, run by `risa messages` while no watcher is live)
  * and a mailbox move hold it too, and neither is the dispatcher's to stop: it ended live
  * sessions' waits with TERM (RISA-3506, RISA-2592). A holder ps can't read is taken for none.
  */
@@ -26,7 +26,7 @@ export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watch
   if (!pid) return null;
   const r = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
   if (r.error) console.error(`watcher.ts: ps can't say what pid ${pid} runs: ${r.error.message}`);
-  return { pid, watcher: /message-pickup\.mjs watch(\s|$)/.test(r.stdout ?? "") };
+  return { pid, watcher: /message-pickup\.(?:mjs|ts) watch(\s|$)/.test(r.stdout ?? "") };
 }
 
 /**
@@ -91,7 +91,7 @@ export type Watcher = {
 };
 
 /**
- * The real watcher, for the long-running loop alone: `message-pickup.mjs watch` started
+ * The real watcher, for the long-running loop alone: `message-pickup.ts watch` started
  * detached by path (never imported here), without RISA_MESSAGES_DIR (the mailbox is the
  * main checkout's own), with `--away` in away mode; stopped with TERM.
  */
@@ -99,7 +99,7 @@ export const realWatcher: Watcher = {
   spawn: (main, env, { away = false } = {}) => {
     const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
     const args = [
-      join(HERE, "asks", "message-pickup.mjs"),
+      join(HERE, "asks", "message-pickup.ts"),
       "watch",
       "--main",
       main,

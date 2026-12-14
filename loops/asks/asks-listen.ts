@@ -52,7 +52,7 @@ import {
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
-/** The longest wait between reconnects, in seconds (message-pickup.mjs's BACKOFF_MAX_SEC). */
+/** The longest wait between reconnects, in seconds (message-pickup.ts's BACKOFF_MAX_SEC). */
 export const BACKOFF_MAX_SEC = 60;
 /** The first wait after a failed connect, in ms; doubled per failure in a row. */
 const RETRY_MS = 2000;

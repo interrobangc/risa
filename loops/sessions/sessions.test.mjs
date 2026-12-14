@@ -485,7 +485,7 @@ beforeAll(() => {
     roots: [
       "commands/cli.ts",
       "sessions/sessions.ts",
-      "asks/message-pickup.mjs",
+      "asks/message-pickup.ts",
       "sessions/session-names.ts",
       "sessions/captain.ts",
       "config/host.ts",
@@ -1013,7 +1013,7 @@ describe.concurrent("pnpm prd end", () => {
   // never fails the end.
   it("warns on stderr when an ended session's mailbox drop fails", async (context) => {
     const { loops, sessions, scripts, run } = await setup(context);
-    const pickup = scripts("asks/message-pickup.mjs");
+    const pickup = scripts("asks/message-pickup.ts");
     renameSync(pickup, `${pickup}.away`);
     try {
       const box = join(loops, ".messages-to", "prd-gone");

@@ -1,5 +1,5 @@
 // Drop notices (direct-messaging slice 9, US 6): every message dropped unread tells its
-// sender. The hub's pickup (loops/asks/message-pickup.mjs) on one in-memory PGlite hub, its rows
+// sender. The hub's pickup (loops/asks/message-pickup.ts) on one in-memory PGlite hub, its rows
 // signed by keys made here; the outbox's 7-day expiry (loops/asks/outbox.mjs drain) with the hub
 // down; and messages.mjs dropNotice itself. The projects (sample, other), machines (alpha,
 // beta) and session names are fictional; temp dirs come from loops/test-support/test-temp.mjs.
@@ -13,7 +13,7 @@ import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { SESSION_KEEP_MS, pickup } from "./message-pickup.mjs";
+import { SESSION_KEEP_MS, pickup } from "./message-pickup.ts";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
 import { KEEP_MS, drain, entries, put } from "./outbox.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";

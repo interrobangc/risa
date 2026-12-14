@@ -226,7 +226,7 @@ export function publishKey(key, machine, { hub, log = defaultLog, dir, now, env 
 
 /**
  * Signs RECORDS by this machine's key (envelope.mjs; the key published first, once) and puts
- * each in the outbox, undrained: a drop notice from the pickup (message-pickup.mjs). Every
+ * each in the outbox, undrained: a drop notice from the pickup (message-pickup.ts). Every
  * record is from this machine (`from.machine`). Returns the outbox folder, or a promise of it
  * when the hub call returns one. A refused key throws (or rejects with) a MessageError.
  * @param {any[]} records
