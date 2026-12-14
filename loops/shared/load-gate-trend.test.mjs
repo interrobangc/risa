@@ -1,5 +1,6 @@
 // ./lib.sh's load_gate_wait trend rule (RISA_LOAD_TREND, RISA-3314): a wait ends once a
-// trend window shows the load isn't falling, and keeps waiting while it falls. The load
+// trend window shows the load isn't falling, or sooner once four polls in a row show it
+// rising (RISA-2714), and keeps waiting while it falls. The load
 // comes from RISA_LOAD_FILE (load-gate.mjs's stand-in), rewritten on each poll by the
 // wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a 600 s
 // wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
@@ -9,17 +10,18 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const LIB = new URL("./lib.sh", import.meta.url).pathname;
 
-/** Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i)). */
+/** Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none). */
 function wait(next, one) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
+  const loads = one ? `$(( ${one("$i")} )) $(( ${next("$i")} )) 1` : `$(( ${next("$i")} ))`;
   const script = `
     source "${LIB}"
     clock=1000 i=0
     date() { echo "$clock"; }
     sleep() { clock=$((clock + $1)); }
-    load() { echo "$(( ${one("$i")} )) $(( ${next("$i")} )) 1" > "$RISA_LOAD_FILE"; }
+    load() { echo "${loads}" > "$RISA_LOAD_FILE"; }
     tick() { i=$((i + 1)); load; }
     load
     load_wait_tick=tick load_gate_wait "the check's tests"
@@ -36,25 +38,45 @@ function wait(next, one) {
 }
 
 describe("load_gate_wait's trend rule", () => {
-  it("ends a wait on a rising load after the trend window, not at RISA_LOAD_WAIT", () => {
+  it("ends a wait on a load rising from its first reading after four polls, well inside the window (RISA-2714)", () => {
     // 5-minute load 48, 58, 68, …; the 1-minute load above it.
     const r = wait(
       (i) => `48 + 10 * ${i}`,
       (i) => `53 + 10 * ${i}`,
     );
     expect(r.gated).toBe("trend");
+    expect(r.waited).toBe(45);
+    expect(r.out).toContain(
+      "The load is rising (5-minute load 78, 1-minute 83, on 4 polls in a row; over 30)",
+    );
+  });
+
+  it("with no 1-minute load, a rising load ends the wait at the trend window", () => {
+    const r = wait((i) => `48 + 10 * ${i}`, null);
+    expect(r.gated).toBe("trend");
     expect(r.waited).toBe(150);
     expect(r.out).toContain("isn't falling");
   });
 
-  it("keeps waiting while the load falls", () => {
-    // 5-minute load 200, 197, …: still over 30 at 600 s; the 1-minute load under it.
+  it("keeps waiting while the load falls, through a spike of the 1-minute load, until it is under the limit", () => {
+    // 5-minute load 100, 95, …, 30 at poll 14; the 1-minute load under it but on poll 3.
     const r = wait(
-      (i) => `200 - 3 * ${i}`,
-      (i) => `190 - 3 * ${i}`,
+      (i) => `100 - 5 * ${i}`,
+      (i) => `${i} == 3 ? 400 : 90 - 5 * ${i}`,
     );
     expect(r.gated).toBe("");
-    expect(r.waited).toBe(600);
-    expect(r.out).not.toContain("isn't falling");
+    expect(r.waited).toBe(210);
+    expect(r.out).toContain("The load dropped to 30 ");
+  });
+
+  it("keeps waiting on a falling 5-minute load whatever the 1-minute one lags at", () => {
+    // Work that just ended: the 1-minute load still over the 5-minute one, which already
+    // falls; under it from poll 8, before the window is judged.
+    const r = wait(
+      (i) => `100 - 5 * ${i}`,
+      (i) => `${i} < 8 ? 110 - 5 * ${i} : 90 - 5 * ${i}`,
+    );
+    expect(r.gated).toBe("");
+    expect(r.waited).toBe(210);
   });
 });

@@ -757,7 +757,7 @@ describe("the lines per window, from the machine config, read at each call (RISA
     expect(at(env, "fiveHour", 75)).toBe("draining");
     expect(at(env, "sevenDay", 98.9)).toBe("normal");
     expect(drainLineFor(null, env)).toBe(70);
-    // A config that doesn't load: the defaults (machine.mjs check names its problems).
+    // A config that doesn't load: the defaults (machine.ts check names its problems).
     write({ drain: { fiveHour: 120 } });
     expect(configuredLines(env)).toEqual(configuredLines({}));
     expect(at(env, "fiveHour", 97.9)).toBe("normal");

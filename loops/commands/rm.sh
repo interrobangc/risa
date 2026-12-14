@@ -29,8 +29,9 @@
 # prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
 # (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
 # removes it without marking it done) or --replan; a standing topic never does. With no slice
-# left and only blocked items left (RISA-1268), it removes it without --force, marking nothing
-# done (`Not marking <topic> done: <ids> blocked`): the row parks until the item unblocks.
+# left and only blocked or triaged items left (RISA-1268, RISA-2504), it removes it without --force,
+# marking nothing done (`Not marking <topic> done: <ids> blocked`, `… <ids> triaged`, or both as
+# `<ids> blocked; <ids> triaged`: RISA-3930): the row parks until the item unblocks or is rehomed.
 # A held topic with nothing of its own (RISA-2227: its row flagged hold, its branch no commit
 # past the trunk, its worktree clean, no live prd-/plan- session) is removed without --force
 # all the same, never marked done and its hold kept: its worktree alone made it read running.
@@ -321,10 +322,13 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
       item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || items_read=""
       [[ -n $items_read ]] || item_json=""
       if ! items=$(node "$(dirname "$0")/../landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
-        # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+        # Only blocked or triaged items left (RISA-1268, RISA-2504): the topic closes, its worktree freed,
+        # but isn't marked done; triaged follow-ups keep their prd= for the backlog session to rehome.
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
         if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/../landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
-          echo "Not marking $topic done: $items blocked"
+          # Named by status (RISA-3930): `<ids> blocked; <ids> triaged`; the old line if that fails.
+          parked_phrase=$(node "$(dirname "$0")/../landing/landed.mjs" parked <<<"$item_json" 2>/dev/null) || parked_phrase=""
+          echo "Not marking $topic done: ${parked_phrase:-$items blocked}"
           parked=1
         else
           echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
@@ -488,11 +492,11 @@ if [[ -z $gone ]] && has_hook testDb; then
 fi
 # A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the
-# main checkout's instead (config.mjs where: its .risa/config.json or risa.json).
+# main checkout's instead (config.ts where: its .risa/config.json or risa.json).
 if [[ -n ${RISA_CONFIG:-} ]]; then
   config_dir=$(cd "$(dirname "$RISA_CONFIG")" 2>/dev/null && pwd -P) || config_dir=""
   if [[ -n $config_dir && ($config_dir == "$real_dir" || $config_dir == "$real_dir"/*) ]]; then
-    if main_config=$(node "$(dirname "$0")/../config/config.mjs" where "$main"); then
+    if main_config=$(node "$(dirname "$0")/../config/config.ts" where "$main"); then
       export RISA_CONFIG=$main_config RISA_CONFIG_FOUND=$main_config
     else
       unset RISA_CONFIG RISA_CONFIG_FOUND

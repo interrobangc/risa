@@ -10,7 +10,7 @@ import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs"
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {
   blockedOf,
@@ -24,7 +24,7 @@ import {
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
-import { claudeName } from "../config/host.mjs";
+import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
@@ -41,7 +41,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.mjs";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
+import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
@@ -521,7 +521,7 @@ export function gather(
       waveGo: readGoes(p.waveGo),
       urgentItems: urgentItemsOf(rows, items),
       now: nowOf(env),
-      // The work switch (machine.mjs): off, nothing starts or is planned here.
+      // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       waited: waitedOf(p.main, env),
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.

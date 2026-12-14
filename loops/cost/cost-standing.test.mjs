@@ -19,7 +19,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import {
   STALE_LOCK_MS,
   backfillNamed,
@@ -29,7 +29,7 @@ import {
 } from "./cost-standing.ts";
 import { writeLedger } from "./cost.ts";
 import { claudeTag } from "../sessions/heartbeat.mjs";
-import { projectFolder } from "../config/host.mjs";
+import { projectFolder } from "../config/host.ts";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";

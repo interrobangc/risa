@@ -54,12 +54,15 @@
 //   - inProgressOf(items): the ids of the in-progress ones.
 //   - blockedOf(items): the ids of the blocked ones (status blocked: waiting on
 //     another item, RISA-1268).
-//   - workItemsLeft(left, inProgress, slicesLeft, blocked): the item ids truly left
-//     (RISA-1308), what finish's decision and the dispatcher's guard both read:
-//     LEFT (itemsLeft), less INPROGRESS once no slice is left (slicesLeft is
-//     []): rm's close-out sweep lands those (RISA-1293); less BLOCKED then too:
-//     a topic left with only blocked items frees its lane, never marked done
-//     (itemsLeft still lists them). Inbox and triaged items stay left.
+//   - triagedOf(items): the ids of the triaged ones (follow-ups filed during the
+//     run, awaiting rehome by the backlog session, RISA-2504).
+//   - workItemsLeft(left, inProgress, slicesLeft, blocked, triaged): the item ids
+//     truly left (RISA-1308), what finish's decision and the dispatcher's guard
+//     both read: LEFT (itemsLeft), less INPROGRESS once no slice is left
+//     (slicesLeft is []): rm's close-out sweep lands those (RISA-1293); less
+//     BLOCKED then too, and less TRIAGED when given (only rm's work-left passes
+//     it): a topic left with only blocked or triaged items frees its lane, never
+//     marked done (itemsLeft still lists them). Inbox and open items stay left.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
 //     landedTopics reads it ("" when missing).
 //   - localBranches(repo): every local branch and its sha, one `git for-each-ref`
@@ -83,21 +86,25 @@
 //   node landed.mjs items-left        stdin: the items' JSON; prints the ids
 //                                      left (exit 1), or nothing (exit 0)
 //   node landed.mjs work-left         stdin: the items' JSON; prints the ids of
-//                                      work left with no slice left, blocked and
-//                                      in-progress ones left out (exit 1), or
-//                                      nothing (exit 0)
+//                                      work left with no slice left, blocked,
+//                                      triaged and in-progress ones left out
+//                                      (exit 1), or nothing (exit 0)
+//   node landed.mjs parked            stdin: the items' JSON; prints the
+//                                      not-finished ids by status, `<ids>
+//                                      blocked; <ids> triaged` (RISA-3930)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** A State that means the slice has nothing left to run. */
-const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped|stopped)\b/i;
+const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped|stopped|no-op|no op|noop)\b/i;
 
 /** A table row's cells: "| a | b |" → ["a", "b"]. */
 const cells = (/** @type {string} */ line) =>
@@ -384,12 +391,16 @@ export function slicesAfter(repo, branch, trunk, planText) {
 export function planAt(repo, branch, topic, planning) {
   if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
   try {
-    return execFileSync(process.execPath, [BACKLOG, "plans", "show", topic, "plan", "--ref", branch], {
-      cwd: repo,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    return execFileSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, BACKLOG, "plans", "show", topic, "plan", "--ref", branch],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
   } catch (e) {
     const { status, message } = /** @type {Error & { status?: number }} */ (e);
     // `plans show` exits 1 for a missing plan.
@@ -448,16 +459,36 @@ export function blockedOf(items) {
   return items.filter((i) => i.status === "blocked").map((i) => i.id);
 }
 
+/** The ids of the triaged items (RISA-2504). @param {{ id: string, status: string }[]} items */
+export function triagedOf(items) {
+  return items.filter((i) => i.status === "triaged").map((i) => i.id);
+}
+
+/**
+ * The blocked and triaged ids, as rm's close line names them (RISA-3930): `<ids> blocked; <ids>
+ * triaged`, either part left out when empty. @param {{ id: string, status: string }[]} items
+ */
+export function parkedPhrase(items) {
+  return [
+    [blockedOf(items), "blocked"],
+    [triagedOf(items), "triaged"],
+  ]
+    .filter(([ids]) => ids.length)
+    .map(([ids, word]) => `${/** @type {string[]} */ (ids).join(", ")} ${word}`)
+    .join("; ");
+}
+
 /**
  * The item ids truly left of a topic's work (RISA-1308): LEFT (itemsLeft), less INPROGRESS when the
  * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293),
- * and less BLOCKED then too: a topic left with only blocked items is closed, not done (RISA-1268).
+ * and less BLOCKED then too: a topic left with only blocked items is closed, not done (RISA-1268);
+ * less TRIAGED as well when given (rm's work-left only, RISA-2504): follow-ups awaiting rehome.
  * A slice left, or no table to read (null), keeps them left.
  * @param {string[]} left @param {string[] | undefined} inProgress
- * @param {string[] | null | undefined} slicesLeft @param {string[]} [blocked]
+ * @param {string[] | null | undefined} slicesLeft @param {string[]} [blocked] @param {string[]} [triaged]
  */
-export function workItemsLeft(left, inProgress, slicesLeft, blocked = []) {
-  const out = new Set(slicesLeft?.length === 0 ? [...(inProgress ?? []), ...blocked] : []);
+export function workItemsLeft(left, inProgress, slicesLeft, blocked = [], triaged = []) {
+  const out = new Set(slicesLeft?.length === 0 ? [...(inProgress ?? []), ...blocked, ...triaged] : []);
   return left.filter((id) => !out.has(id));
 }
 
@@ -469,13 +500,17 @@ export function workItemsLeft(left, inProgress, slicesLeft, blocked = []) {
  */
 export function itemsOf(repo, topic, env = process.env) {
   try {
-    const out = execFileSync(process.execPath, [BACKLOG, "list", "--all", "--prd", topic, "--json"], {
-      cwd: repo,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const out = execFileSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, BACKLOG, "list", "--all", "--prd", topic, "--json"],
+      {
+        cwd: repo,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
     return JSON.parse(out);
   } catch (e) {
     console.error(`landed: couldn't list the items of ${topic}: ${/** @type {Error} */ (e).message}`);
@@ -531,14 +566,16 @@ if (isMain(import.meta.url)) {
     }
   } else if (cmd === "work-left") {
     const items = JSON.parse(readFileSync(0, "utf8"));
-    const left = workItemsLeft(itemsLeft(items), inProgressOf(items), [], blockedOf(items));
+    const left = workItemsLeft(itemsLeft(items), inProgressOf(items), [], blockedOf(items), triagedOf(items));
     if (left.length) {
       console.log(left.join(", "));
       process.exit(1);
     }
+  } else if (cmd === "parked") {
+    console.log(parkedPhrase(JSON.parse(readFileSync(0, "utf8"))));
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left | parked",
     );
     process.exit(2);
   }

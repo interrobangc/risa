@@ -19,7 +19,7 @@ import {
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { ENFORCED, overBudget } from "../docs-budget.ts";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 import {

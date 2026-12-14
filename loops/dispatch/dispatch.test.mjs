@@ -47,7 +47,7 @@ import {
 import { parse } from "./main.ts";
 import { prdCapOf } from "./state.ts";
 import { waveMinOf } from "./wave-min.mjs";
-import { workSwitch } from "../config/machine.mjs";
+import { workSwitch } from "../config/machine.ts";
 
 useDispatchRepo();
 
@@ -443,7 +443,7 @@ describe("the load gate and the rules through a tick", () => {
   });
 });
 
-describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
+describe("the automatic swap at 99% (account.ts autoSwapDecision)", () => {
   /** @type {import("node:child_process").ChildProcess[]} */
   let procs = [];
   const usageDir = () => join(loops, ".usage");

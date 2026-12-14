@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import { namedRunFiles } from "./quarantine-run.ts";
 import { listedTests, quarantineHook, runFiles, skipsTest } from "./test-quarantine.mjs";
 import { testTempDir } from "./test-temp.mjs";

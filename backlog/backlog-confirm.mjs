@@ -5,7 +5,7 @@
 // the switch's hashes, then byte for byte) and confirms again.
 //
 // Loaded by backlog-home.mjs as it loads, so it imports no module with a top-level await
-// (inbox-store.mjs, config.mjs) and loads backlog-rows.mjs (whose format.mjs reads the
+// (inbox-store.mjs, config.ts) and loads backlog-rows.mjs (whose format.mjs reads the
 // project's config as it loads) only on first use.
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";

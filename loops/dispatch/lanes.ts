@@ -5,12 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.mjs";
-import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.mjs";
-import { CONFIG_DIR_VAR, accountKey } from "../config/host.mjs";
+import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
+import { CONFIG_DIR_VAR, accountKey } from "../config/host.ts";
 import { runningRelease } from "../landing/pin.mjs";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
-import { backlogIds, branchKinds, loadConfig } from "../config/config.mjs";
+import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
 import { run } from "./run.ts";
@@ -22,8 +22,8 @@ import type { gather } from "./facts.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
-import type { MachineAccount } from "../config/machine.mjs";
-import type * as AccountModule from "../config/account.mjs";
+import type { MachineAccount } from "../config/machine.ts";
+import type * as AccountModule from "../config/account.ts";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -205,7 +205,7 @@ function accountFactsOf(
   const m = loadMachineConfig({ env });
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
-  const mod: typeof AccountModule = requireHere("./config/account.mjs");
+  const mod: typeof AccountModule = requireHere("./config/account.ts");
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
   const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
   const staleMs = staleMsOf(env);
@@ -253,7 +253,7 @@ function accountFactsOf(
 }
 
 /**
- * The account a start opens on (account.mjs headroomAccount, RISA-1194), from the account
+ * The account a start opens on (account.ts headroomAccount, RISA-1194), from the account
  * facts (accountFactsOf). Null with none, or no usable account.
  */
 export function startAccountOf(
@@ -271,7 +271,7 @@ export function startAccountOf(
 }
 
 /**
- * The lane's account (account.mjs laneAccountStep, RISA-1194): each of this repo's live
+ * The lane's account (account.ts laneAccountStep, RISA-1194): each of this repo's live
  * managed lanes whose record account is at the swap line or stalled moves to the best other
  * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
  * and the context hook tells the session to hand off. Its lines.

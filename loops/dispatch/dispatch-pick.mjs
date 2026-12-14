@@ -107,7 +107,7 @@
 //      plan) is never started or reopened, whatever its row says: the guard
 //      beside the `done` flag (B-431: planner-3 landed with its row still
 //      planned, and was started nine times). A standing topic is never one.
-//   9. The work switch off (machine.mjs; facts.work): no start and no plan,
+//   9. The work switch off (machine.ts; facts.work): no start and no plan,
 //      each planned, to-write and replan row's reason naming it (reopens still happen).
 //  10. Retired: a `design` row once waited on a design review's go; it starts on
 //      its landed plan like any row (skeptic-placement, RISA-2207).
@@ -117,8 +117,8 @@
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks/asks.mjs";
-import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.mjs";
-import { WORK_VAR } from "../config/machine.mjs";
+import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
+import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.mjs";
@@ -275,8 +275,10 @@ export function hotHold(row, running) {
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
  * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
- * NORMALIZE (config.mjs backlogIds' normalize) keys each id as the backlog row names it, so a
- * wait naming a former id (B-772) matches its row's RISA-772; none: as written.
+ * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
+ * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
+ * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that
+ * item lands the commit, so they're skipped; its note and label still name items.
  * @param {{ id: string, label?: string, watch: { condition: string, note?: string } }[]} waits
  * @param {(id: string) => string} [normalize]
  * @returns {Record<string, string>}
@@ -284,11 +286,13 @@ export function hotHold(row, running) {
 export function waitedItems(waits, normalize = (id) => id) {
   /** @type {Record<string, string>} */
   const out = {};
-  for (const w of waits)
-    for (const [id] of `${w.watch.note ?? ""} ${w.watch.condition} ${w.label ?? ""}`.matchAll(
+  for (const w of waits) {
+    const condition = w.watch.condition.startsWith("commit:") ? "" : w.watch.condition;
+    for (const [id] of `${w.watch.note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
     ))
       out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;
+  }
   return out;
 }
 

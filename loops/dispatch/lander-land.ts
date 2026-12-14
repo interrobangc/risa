@@ -20,7 +20,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { lastLanding } from "../landing/landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
@@ -28,11 +28,12 @@ import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../asks/report.mjs";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 import { frontDoor } from "../commands/launch.ts";
+import { planAnswer } from "../../backlog/plan-copy.mjs";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 
-/** The project's config (loops/config/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+/** The project's config (loops/config/config.ts: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
@@ -372,9 +373,15 @@ const AFTER_LAND = [
       const ids = wave.slices.filter((s: any) => s.state === "done" && s.id).map((s: any) => s.id);
       const subject = `docs(${topic}): wave ${wave.wave} landed${ids.length ? ` (${ids.join(", ")})` : ""}`;
       // A store topic's plan is saved to the store (as the hand-back's save, dispatch/lander-wake.ts);
-      // only a repo topic's is committed.
+      // a repo answer (in the repo, or no plan yet committed: RISA-3911) is committed; any other
+      // answer (a failed status) throws, never a "nothing to save" over an unsaved store plan.
       const where = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
-      if (!/in the repo/.test(`${where.stdout}`)) {
+      const home = planAnswer(`${where.stdout}`);
+      if (!home)
+        throw new Error(
+          `risa backlog plans status ${topic} exited ${where.status}: ${String(where.stderr ?? "").trim()}`,
+        );
+      if (home === "store") {
         const r = deps.run(["backlog", "plans", "save", topic, "-m", subject, "--dir", dir], { cwd: dir });
         if (r.status !== 0)
           throw new Error(

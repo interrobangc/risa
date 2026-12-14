@@ -1,0 +1,333 @@
+// The entry of `risa backlog` (RISA-3903): backlog.mjs, the door, loads this module after its
+// ts hook and calls runBacklog once per run. It loads the config and the modules a setting or
+// the command needs, builds the run (backlog-context.ts newRun), checks the arguments, files
+// the queue first on the hub, runs the command (each command's module loaded only when it
+// runs) and maps an error to its exit code: hub faults 69, a look-alike 3, usage 2, the
+// backlog's and the store's refusals 1. The usage is the door's header comment.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import * as fmt from "./format.mjs";
+import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
+import {
+  inboxStore,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config/config.ts";
+import { SIX, UsageError, newRun } from "./backlog-context.ts";
+import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
+import { write } from "./backlog-store-commit.ts";
+import type { BacklogRun, Loaded } from "./backlog-context.ts";
+import type { Opts } from "./backlog-filing.ts";
+import type { QueueLoaded } from "./backlog-filing-queue.ts";
+
+/** The door, whose header comment is the usage. */
+const DOOR = new URL("./backlog.mjs", import.meta.url);
+
+// ---- usage -----------------------------------------------------------------
+
+/**
+ * The usage: the command lines of the door's header comment (each `backlog …` line and the
+ * deeper-indented lines that carry it on), read from the file itself so the comment stays
+ * the one source (RISA-1346). Each command's lines, without the comment marks.
+ */
+function usageEntries(): string[][] {
+  const header: string[] = [];
+  for (const line of readFileSync(fileURLToPath(DOOR), "utf8").split("\n").slice(1)) {
+    if (!line.startsWith("//")) break;
+    header.push(line.replace(/^\/\/ ?/, ""));
+  }
+  const entries: string[][] = [];
+  let on = false;
+  for (const line of header) {
+    if (/^ {2}backlog \S/.test(line)) {
+      entries.push([line]);
+      on = true;
+    } else if (on && /^ {6,}\S/.test(line)) entries[entries.length - 1]?.push(line);
+    else on = false;
+  }
+  return entries;
+}
+
+/** The usage lines of one command (`plans`: every `backlog plans …` entry), or all of them. */
+function usageLines(cmd?: string): string[] {
+  const entries = usageEntries().filter((e) => !cmd || (e[0] ?? "").trim().split(/\s+/)[1] === cmd);
+  return entries.flat();
+}
+
+/** Prints the usage (one command's, when it has lines) on stdout. */
+function printUsage(cmd: string | undefined): void {
+  const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
+  console.log(`usage: ${toolCmd.backlog} <command> … (${toolCmd.backlog} <command> --help: just its lines)`);
+  for (const line of lines) console.log(line);
+}
+
+const HELP = ["help", "--help", "-h"];
+
+/** The flags each checked command takes: any other is a usage error, never dropped (RISA-1377). */
+const FLAGS: Record<string, string[]> = {
+  add: ["prd", "status", "note", "details", "anyway"],
+  set: ["note", "archived"],
+  note: ["archived"],
+  unblock: ["dry-run", "json", "tell"],
+  "to-hub": ["refreeze"],
+};
+
+/** Refuses a `--flag` that `cmd` doesn't take (exit 2, with its usage lines). */
+function refuseUnknownFlags(cmd: string, argv: string[]): void {
+  const takes = FLAGS[cmd] ?? [];
+  const bad = argv.find((a) => a.startsWith("--") && !takes.includes(a.slice(2)));
+  if (bad === undefined) return;
+  throw new UsageError([`${cmd} takes no ${bad}; usage:`, ...usageLines(cmd)].join("\n"));
+}
+
+// ---- the commands the entry runs itself -----------------------------------
+
+/**
+ * `to-hub [--refreeze]` (backlog-to-hub.mjs): the move, or the frozen files' hashes again.
+ * Refused: one line, exit 1.
+ */
+async function toHub(run: BacklogRun, opts: Opts): Promise<void> {
+  const m = await import("./backlog-to-hub.mjs");
+  const { config, nowMs } = run;
+  if (opts.refreeze) {
+    const r = m.refreeze(config, { now: nowMs() });
+    if ("refused" in r) throw new fmt.BacklogError(`not refrozen: ${r.refused}`);
+    return console.log(
+      r.frozen
+        ? `backlog: frozen again at ${r.frozen.slice(0, 7)}`
+        : "backlog: the switch file already holds the frozen files' hashes",
+    );
+  }
+  const r = m.moveToHub(config, { now: nowMs() });
+  if ("refused" in r) throw new fmt.BacklogError(`not moved: ${r.refused}`);
+  if ("already" in r) return console.log("backlog: already on the hub");
+  const { items, archived, topics } = r.moved;
+  console.log(
+    `backlog: moved to the hub (${items} items, ${archived} archived, ${topics} topics); the git files stay, frozen`,
+  );
+  for (const machine of r.unchecked)
+    console.log(
+      `not checked: ${machine} (an older release there reads the frozen copy until it is on this release)`,
+    );
+}
+
+/** `archive [B-n…]`: landed, staging, live and dropped items (with ids only those) to the archive. */
+async function archive(run: BacklogRun, pos: string[]): Promise<void> {
+  const reading = await import("./backlog-read.ts");
+  const wanted = pos.length ? ids(pos) : [];
+  const moved = write(
+    run,
+    "archive",
+    (items: { id: string }[]) => ({
+      ids: items.map((i) => i.id),
+      text: `archive ${items.length} finished item${items.length === 1 ? "" : "s"}`,
+    }),
+    (b, c) => reading.archiveFinished(run, b, c, wanted),
+  );
+  console.log(
+    moved.length
+      ? `archived ${moved.length} to ${run.ARCHIVE_NAME}: ${moved.map((i) => i.id).join(", ")}`
+      : "nothing to archive",
+  );
+}
+
+/** One of the six: on the hub through the filing queue, else written here. */
+async function sixCommand(
+  run: BacklogRun,
+  cmd: string,
+  rest: string[],
+  pos: string[],
+  opts: Opts,
+  loaded: QueueLoaded,
+): Promise<void> {
+  const { six } = await import("./backlog-filing.ts");
+  const queue = run.PLANNING ? await import("./backlog-filing-queue.ts") : null;
+  // On the hub these six go through the filing queue, hub up or down.
+  if (queue && onHubNow(run)) return queue.queueCommand(run, [cmd, ...rest], loaded);
+  if (!queue) return void six(run, cmd, pos, opts, console.log, loaded.landed);
+  try {
+    six(run, cmd, pos, opts, console.log, loaded.landed);
+  } catch (e) {
+    // RISA-1918: this clone hadn't fetched the switch; the write found it (on the tip, or
+    // in the clone after a read fetched it) and stopped before any hub call. Queued, hub
+    // up or down, so a stored write whose answer is lost is filed once.
+    if ((e as { name?: unknown } | null)?.name === "SwitchFound") {
+      run.movedSeen = true;
+      run.hubTexts = null;
+      return queue.queueCommand(run, [cmd, ...rest], loaded);
+    }
+    // RISA-1900: a read inside the command found the switch with the hub down. Queued as
+    // the queue path would, the hub not tried again for the quiet period.
+    if ((e as { name?: unknown } | null)?.name !== "HubDown" || !onHubNow(run)) throw e;
+    (run.queueing as NonNullable<BacklogRun["queueing"]>).downMark(run.QUEUE_DIR, run.nowMs());
+    return queue.queueCommand(run, [cmd, ...rest], loaded);
+  }
+}
+
+/** The command line ARGV (the command first) run on RUN. */
+async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promise<void> {
+  const { config, file, inboxFile } = run;
+  const [cmd, ...rest] = argv;
+  // Help goes before parseArgs, which would take `--help` for an option needing a value.
+  if (cmd === undefined || HELP.includes(cmd)) return printUsage(HELP.includes(rest[0] ?? "") ? "" : rest[0]);
+  if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
+  if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
+  const { pos, opts } = parseArgs(rest);
+  // On the hub every other command files the queue first, waiting for no one; a drain that
+  // was skipped or stopped changes nothing for it.
+  if (run.queueing && !SIX.has(cmd)) {
+    const queue = await import("./backlog-filing-queue.ts");
+    if (queue.queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(config))
+      queue.drainQueue(run, loaded);
+  }
+  switch (cmd) {
+    case "list":
+      return (await import("./backlog-read.ts")).list(run, opts);
+    case "show":
+      return (await import("./backlog-read.ts")).show(run, ids(pos)[0] as string);
+    case "path":
+      if (onHubNow(run, { fetch: true }))
+        return console.log(`the hub (${storeNameOf(config)})\n${inboxFile}`);
+      return console.log(`${file}\n${inboxFile}`);
+    case "inbox": {
+      const [sub, ...args] = pos;
+      // The move's module only when the command line's second word names it (as before the split).
+      if (sub === "to-repo" && argv[1] === "to-repo")
+        return (await import("./backlog-moves.ts")).inboxToRepo(run, args);
+      return (await import("./backlog-inbox.ts")).inboxCommand(run, sub, args, opts);
+    }
+    case "ingest":
+      return (await import("./backlog-ingest.ts")).ingestCommand(run);
+    case "similar":
+      return (await import("./backlog-ingest.ts")).similarCommand(run, pos);
+    case "add":
+    case "set":
+    case "note":
+    case "claim":
+    case "release":
+    case "done":
+      return sixCommand(run, cmd, rest, pos, opts, loaded);
+    case "reopen":
+      return (await import("./backlog-filing.ts")).reopen(run, pos, opts);
+    case "hotfix-landed":
+      return (await import("./backlog-filing.ts")).hotfixLanded(run, pos);
+    case "refresh":
+      return (await import("./backlog-filing.ts")).refresh(run, opts);
+    case "commit":
+      return (await import("./backlog-filing.ts")).commit(run, pos);
+    case "ci-file":
+      return (await import("./backlog-ci-file.ts")).ciFile(run, opts);
+    case "doctor":
+      return (await import("./backlog-read.ts")).doctor(run, !!opts.fix);
+    case "to-store":
+      return (await import("./backlog-moves.ts")).toStore(run, pos);
+    case "to-hub":
+      return toHub(run, opts);
+    case "prd":
+      return (await import("./backlog-topics.ts")).prd(run, pos, opts);
+    case "plans":
+      return (await import("./backlog-topics.ts")).plans(
+        run,
+        await import("./plan-copy.mjs"),
+        pos,
+        opts,
+        usageLines,
+      );
+    case "prefs":
+      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.mjs"), pos, opts);
+    case "memory":
+      return (await import("./backlog-topics.ts")).memory(
+        run,
+        await import("./memory-copy.mjs"),
+        await import("./memory-retire.mjs"),
+        pos,
+        opts,
+      );
+    case "unblock":
+      return (await import("./backlog-unblock.ts")).unblock(run, opts);
+    case "archive":
+      return archive(run, pos);
+    default:
+      throw new fmt.BacklogError(`unknown command "${cmd}" (${toolCmd.backlog} help lists them)`);
+  }
+}
+
+/** The error E of a run on CONFIG to its exit code and its lines on stderr; any other rethrown. */
+function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"]): never {
+  const hubError = e instanceof Error ? e.name : "";
+  if (hubError === "NoHub" || hubError === "HubDown" || hubError === "HubOld") {
+    console.error(
+      hubError === "NoHub"
+        ? `backlog: ${storeNameOf(config)}'s backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)`
+        : hubError === "HubDown"
+          ? `backlog: the hub is down (${(e as Error).message}); nothing was read or written`
+          : "backlog: the hub's schema is older than this release (risa db migrate)",
+    );
+    process.exit(HUB_EXIT);
+  }
+  if (e instanceof LookAlikeStop) {
+    console.error("backlog: this looks like what's already filed or in the inbox; nothing was added:");
+    for (const m of e.matches) console.error(`  ${lookAlikeLine(m)}`);
+    console.error(
+      `Note the existing item (${toolCmd.backlog} note ${fmt.IDS.prefix}<n> …), or rerun with --anyway.`,
+    );
+    process.exit(3);
+  }
+  if (e instanceof UsageError) {
+    console.error(`backlog: ${e.message}`);
+    process.exit(2);
+  }
+  if (e instanceof fmt.BacklogError || (store && e instanceof store.StoreError)) {
+    console.error(`backlog: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  if (e && typeof e === "object" && "stderr" in e && e.stderr) console.error(String(e.stderr));
+  throw e;
+}
+
+/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
+export async function runBacklog(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const [cmd] = argv;
+  // A config that doesn't load has exited (2) inside.
+  const { config, path: configFile } = loadConfigOrExit("backlog") as NonNullable<
+    ReturnType<typeof loadConfigOrExit>
+  >;
+  // Loaded only with a store: a trunk-only project loads nothing more than before.
+  const store = inboxStore(config)
+    ? { ...(await import("./inbox-commands.mjs")), ...(await import("./inbox-store.mjs")) }
+    : null;
+  /** With `inbox.planning` (the store files the backlog and archive are). */
+  const planning = planningStore(config) !== null;
+  // Loaded only for the commands that fetch the store for a reason of their own (prd list
+  // --fetch, ingest, doctor): on a moved project they check the frozen files.
+  const frozen =
+    planning && ["prd", "ingest", "doctor"].includes(cmd ?? "")
+      ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.mjs")).send }
+      : null;
+  const loaded: Loaded = {
+    store,
+    home: planning ? await import("./backlog-home.mjs") : null,
+    planHome: planning ? await import("./plan-home.mjs") : null,
+    queueing: planning ? await import("./backlog-queue.mjs") : null,
+    frozen,
+  };
+  // A new context per run: the in-process tests evaluate the door afresh while this module stays loaded.
+  const run = newRun(config, process.env, { configFile, loaded });
+  const queueLoaded: QueueLoaded = {
+    // The message sender, to tell refused entries: loaded only when the queue holds an entry.
+    send:
+      loaded.queueing && loaded.queueing.hasEntries(run.QUEUE_DIR)
+        ? (await import("../loops/asks/message.mjs")).send
+        : null,
+    // Only a claim reads main's log for commits naming its items (RISA-1734).
+    landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,
+  };
+  try {
+    await main(run, argv, queueLoaded);
+  } catch (e) {
+    exitFor(e, config, store);
+  }
+}

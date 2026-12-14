@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config/config.mjs";
+import { loadConfig } from "../loops/config/config.ts";
 import { connect } from "../loops/store/hub-db.ts";
 import { OPS } from "../loops/store/hub-ops.ts";
 import { hubCall } from "../loops/store/hub.ts";

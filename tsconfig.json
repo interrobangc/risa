@@ -51,7 +51,6 @@
   ],
   "checkJsSkip": [
     "backlog/backlog-move.mjs",
-    "backlog/backlog.mjs",
     "backlog/format.mjs",
     "backlog/inbox-edit.mjs",
     "backlog/inbox-merge.mjs",
@@ -67,10 +66,7 @@
     "ci/release-gate.mjs",
     "loops/asks/notices.mjs",
     "loops/asks/skeptics.mjs",
-    "loops/config/account.mjs",
     "loops/asks/asks.mjs",
-    "loops/commands/inventory.mjs",
-    "loops/config/host.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
     "loops/fleet/fleet-asks.mjs",

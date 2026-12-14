@@ -41,7 +41,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../loops/config/config.mjs";
+import { planningStore } from "../loops/config/config.ts";
 import { BacklogError } from "./format.mjs";
 import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -503,6 +503,22 @@ export function status(config, topic, dir, { env = process.env, fetch = true } =
       ...(behind.length ? [behindAdvice(topic, behind.join(", "))] : []),
     ],
   };
+}
+
+/**
+ * Where `status`'s output TEXT puts the plan: "store" (`saved`, `unsaved: …`, `new store topic,
+ * no files yet: …`: `plans save` saves it), "repo" (`in the repo` or the no-plan line: a commit
+ * saves it) or null (anything else, a failed status among them: no save may guess; the lander's
+ * saves, RISA-3911).
+ * @param {string} text
+ * @returns {"store" | "repo" | null}
+ */
+export function planAnswer(text) {
+  const [first] = `${text ?? ""}`.trim().split("\n");
+  if (first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet"))
+    return "store";
+  if (first === "in the repo" || /^no plan for \S+ in the store or the repo:/.test(first)) return "repo";
+  return null;
 }
 
 /**

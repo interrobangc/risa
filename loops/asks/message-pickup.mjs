@@ -104,13 +104,13 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
-import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.mjs";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "../fleet/home.mjs";
 import { connect as connectHub, withRetry } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.ts";
-import { HUB_VAR } from "../config/machine.mjs";
+import { HUB_VAR } from "../config/machine.ts";
 import {
   MessageError,
   checkText,

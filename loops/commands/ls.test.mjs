@@ -4,10 +4,19 @@
 // the fixture config without its stack and test database hooks: nothing here
 // touches real containers, slots or worktrees.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 
@@ -52,7 +61,7 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, the config reader, landing/pin.mjs and the backlog CLI: status-extra.mjs and
+  // The scripts, the config reader, landing/pin.mjs and the backlog CLI: status-extra.ts and
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
   // landing/pin.mjs and what it imports, with every script, not the modules they run (shell: false),
@@ -236,4 +245,106 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
     expect(r.stdout).toMatch(/\n\ntest database: up \(fixture\)\n\n/);
     expect(r.stdout).toMatch(/\n\nload: .*\n(.*\n)?disk: /);
   }, 30_000);
+});
+
+describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
+  const realGit = String(process.env.PATH)
+    .split(":")
+    .map((d) => join(d, "git"))
+    .find((f) => existsSync(f));
+  const gone = () => join(main, ".loops", "gone");
+  const stays = () => join(main, ".loops", "stays");
+  /** The two slice worktrees: gone (slice/demo/1, removed mid-run) and stays (slice/demo/2), afresh. */
+  const worktrees = () => {
+    git(main, "worktree", "prune");
+    if (!git(main, "branch", "--list", "prd/demo")) git(main, "branch", "prd/demo");
+    for (const [dir, branch] of [
+      [gone(), "slice/demo/1"],
+      [stays(), "slice/demo/2"],
+    ]) {
+      if (existsSync(dir)) continue;
+      const known = git(main, "branch", "--list", branch);
+      git(main, "worktree", "add", "-q", ...(known ? [dir, branch] : ["-b", branch, dir, "prd/demo"]));
+    }
+  };
+  /**
+   * `prd status` with a git first on PATH that counts its calls with -C <gone> into a log and,
+   * on the Nth (0: never), removes that folder before it runs the real git.
+   */
+  const run = (/** @type {number} */ n) => {
+    const bin = testTempDir("ls-git-");
+    const log = join(bin, "calls.log");
+    writeFileSync(
+      join(bin, "git"),
+      [
+        "#!/usr/bin/env bash",
+        'prev=""',
+        'for a in "$@"; do',
+        '  if [[ $prev == -C && ${a%/} == "$RISA_TEST_GONE" ]]; then',
+        '    echo "$*" >>"$RISA_TEST_LOG"',
+        '    c=$(wc -l <"$RISA_TEST_LOG")',
+        '    ((c != RISA_TEST_N)) || rm -rf "$RISA_TEST_GONE"',
+        "    break",
+        "  fi",
+        "  prev=$a",
+        "done",
+        `exec '${realGit}' "$@"`,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const r = runGroup("bash", [join(main, "loops", "commands", "ls.sh")], {
+      cwd: main,
+      encoding: "utf8",
+      env: {
+        ...env,
+        PATH: `${bin}:${process.env.PATH}`,
+        RISA_TEST_GONE: gone(),
+        RISA_TEST_LOG: log,
+        RISA_TEST_N: String(n),
+      },
+      input: "",
+    });
+    const calls = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [];
+    return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), calls };
+  };
+  const clean = (/** @type {{ status: number | null, stdout: string, stderr: string }} */ r) => {
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(r.stderr).not.toMatch(/fatal:|cannot change to/);
+    expect(r.stdout).not.toMatch(/^ {2}gone: *$/m);
+    expect(r.stdout).toMatch(/^stays +- +slice\/demo\/2 +\+0 prd\/demo +clean +none +-$/m);
+    expect(r.stdout).toMatch(/^ {2}stays: \S/m);
+  };
+
+  it("gone before its first read: no row, no Slices line, no fatal:, the other row intact", () => {
+    worktrees();
+    const r = run(1);
+    expect(existsSync(gone())).toBe(false);
+    clean(r);
+    expect(r.stdout).not.toMatch(/^gone\b/m);
+    expect(r.stdout).not.toMatch(/slice\/demo\/1/);
+    expect(r.stdout).not.toMatch(/^ {2}gone:/m);
+  }, 60_000);
+
+  it("gone at any read in the Slices loop: no empty state line and no fatal:", () => {
+    worktrees();
+    const whole = run(0);
+    clean(whole);
+    expect(whole.stdout).toMatch(/^gone +- +slice\/demo\/1 /m);
+    expect(whole.stdout).toMatch(/^ {2}gone: \S/m);
+    // The Slices loop's read is the last branch read before slice_state's own one.
+    const reads = whole.calls.flatMap((c, i) => (/ branch --show-current$/.test(c) ? [i + 1] : []));
+    const first = reads[reads.length - 2];
+    expect(first).toBeGreaterThan(1);
+    // That read, slice_state's own branch read, its checked-file read (the call before its
+    // status read) and its last call: each run of ls.sh takes seconds, so not every call.
+    const porcelain = whole.calls.findLastIndex((c) => / status --porcelain$/.test(c)) + 1;
+    expect(porcelain).toBeGreaterThan(first);
+    for (const n of new Set([first, first + 1, porcelain - 1, whole.calls.length])) {
+      worktrees();
+      const r = run(n);
+      expect(existsSync(gone()), `call ${n}`).toBe(false);
+      clean(r);
+    }
+  }, 120_000);
 });

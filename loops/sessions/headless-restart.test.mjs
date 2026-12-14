@@ -5,7 +5,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { liveSessions } from "../commands/status-extra.mjs";
+import { liveSessions } from "../commands/status-extra.ts";
 import {
   daemonPid,
   liveState,

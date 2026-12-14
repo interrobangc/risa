@@ -4,7 +4,7 @@
 // hermeticEnv's (test-env.mjs): RISA_CONFIG is the fixture project's
 // (config-fixture.mjs's FIXTURE_CONFIG: today's names, its own data files) unless
 // RISA_TEST_CONFIG names another, whatever the shell held; there is no machine config
-// (machine.mjs), never the machine's own ~/.risa; no Claude state file, never the
+// (machine.ts), never the machine's own ~/.risa; no Claude state file, never the
 // machine's own ~/.claude.json, so no test reads the developer's plan or trusted folders
 // (RISA_CLAUDE_CONFIG: a path that never exists); the inbox store (RISA_INBOX_STORE) is a
 // temp folder of this process's own (test-temp.mjs tempDir, swept once the process is

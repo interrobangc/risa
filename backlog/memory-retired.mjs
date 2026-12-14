@@ -12,7 +12,7 @@
 // (RISA-3626).
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { configIn, inboxStore, loadConfig } from "../loops/config/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
 import { storeFor } from "./inbox-store.mjs";
 
 /** The marker's name in the project's store folder. */

@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import {
@@ -16,9 +16,11 @@ import {
   ratchet,
   ratchetCeiling,
   readReports,
+  readTierMap,
   tierBreaches,
   tierMap,
   tierTotals,
+  vitestIn,
 } from "./test-times.mjs";
 
 const CHECKOUT = "/home/runner/work/sample/sample";
@@ -317,11 +319,21 @@ describe("tiers", () => {
       { file: "/home/sample/repo/src/a.test.mjs", projectName: "core:unit" },
       { file: "/home/sample/repo/web/c.test.mjs", projectName: "web:unit" },
     ]);
-    expect(tierMap(list, "/home/sample/repo")).toEqual({
-      "src/a.test.mjs": "core:unit",
-      "web/c.test.mjs": "web:unit",
-    });
+    const want = { "src/a.test.mjs": "core:unit", "web/c.test.mjs": "web:unit" };
+    expect(tierMap(list, "/home/sample/repo")).toEqual(want);
     expect(() => tierMap(JSON.stringify([{ file: "/x.test.mjs" }]), "/")).toThrow(/projectName/);
+  });
+
+  it("a failed vitest list names its cause: readTierMap carries the runner's why, vitestIn a failing pnpm's exit and stderr (RISA-2399)", () => {
+    const fail = (/** @type {string} */ why) => ({ root: "/", vitest: () => ({ ok: false, out: "", why }) });
+    expect(() => readTierMap(fail("timed out after 300 s"))).toThrow(/failed: timed out after 300 s/);
+    expect(() => readTierMap(fail(undefined))).toThrow(/vitest list --filesOnly --json failed$/);
+    const dir = testTempDir("test-times-pnpm-");
+    writeFileSync(join(dir, "pnpm"), "#!/bin/sh\necho no-config-here >&2\nexit 3\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
+    const r = vitestIn(dir)(["list"]);
+    vi.unstubAllEnvs();
+    expect(r).toMatchObject({ ok: false, why: expect.stringMatching(/exit 3.*no-config-here/s) });
   });
 
   it("ratchets a ceiling down to the total plus the margin, never up, and seeds an empty tier", () => {
@@ -435,8 +447,8 @@ describe("a run's speed", () => {
 
   it("compares a run as it is when it shares too few files with the table", () => {
     const w = world(N - 1, 20 * (N - 1));
-    const [breach] = tierBreaches(w.table, w.map, w.ran(1.1));
-    expect(breach.total).toBe(22 * (N - 1));
+    const [breach] = tierBreaches(w.table, w.map, { ...w.ran(1.1), [first]: 44 });
+    expect(breach.total).toBe(22 * N);
     expect(breach).not.toHaveProperty("speed");
   });
 
@@ -463,6 +475,62 @@ describe("a run's speed", () => {
       expect(r.tiers).toEqual(usual.tiers);
       expect(r.ceiling).toBe(usual.ceiling);
     }
+  });
+});
+
+describe("a tier with no speed of its own", () => {
+  const paths = Array.from({ length: 20 }, (_, i) => `src/t${i}.test.mjs`);
+  const table = {
+    ceiling: 120,
+    tiers: { "core:unit": { ceiling: 10 } },
+    files: Object.fromEntries(paths.map((p) => [p, 0.5])),
+  };
+  /** Every file 0.1 or 0.2 s over its row: 13 s in all, as a slow runner gives. */
+  const noisy = Object.fromEntries(paths.map((p, i) => [p, i % 2 ? 0.6 : 0.7]));
+  const extra = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/new${i}.test.mjs`, 0.2]));
+  const [first] = paths;
+
+  /** Refreshes TABLE's repo from a run of TIMES: the printed lines and the table written. */
+  const refresh = (/** @type {Record<string, number>} */ times, /** @type {any} */ from = table) => {
+    const all = [...new Set([...paths, ...Object.keys(times)])];
+    const root = repo(all, from);
+    const dir = testTempDir("test-times-from-");
+    put(dir, { "reports/vitest-1.json": vitestReport(times) });
+    const m = machine(root, []);
+    const vitest = () => ({
+      ok: true,
+      out: JSON.stringify(all.map((p) => ({ file: join(root, p), projectName: "core:unit" }))),
+    });
+    expect(main(["refresh", "--from", dir], { ...m.deps, vitest })).toBe(0);
+    return {
+      lines: m.lines.join("\n"),
+      table: JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8")),
+    };
+  };
+
+  it("is no breach when each file is off by tenths, its line saying why, and no run moves its rows or ceiling", () => {
+    const slow = refresh(noisy);
+    expect(slow.lines).toMatch(/^tier core:unit: 13s of a 10s ceiling \(.*no breach: 10s/m);
+    expect(slow.lines).not.toContain("warning");
+    const fast = refresh(Object.fromEntries(paths.map((p) => [p, 0.2])));
+    for (const r of [slow, fast]) {
+      expect(r.table.files).toEqual(table.files);
+      expect(r.table.tiers).toEqual(table.tiers);
+    }
+  });
+
+  it("is a breach when one file grew by 3 s, naming it first", () => {
+    const { lines } = refresh({ ...noisy, [first]: 3.5 });
+    expect(lines).toMatch(
+      /warning: tier core:unit over its 10s ceiling at 15\.8s; grew most:\n {2}\+3s .*t0\.test/,
+    );
+  });
+
+  it("is a breach when many small files are new, and still once the table has their rows", () => {
+    const added = refresh({ ...noisy, ...extra });
+    expect(added.lines).toContain("warning: tier core:unit over its 10s ceiling at 15.4s");
+    const later = refresh({ ...noisy, ...extra }, added.table);
+    expect(later.lines).toContain("warning: tier core:unit over its 10s ceiling at 15.4s");
   });
 });
 

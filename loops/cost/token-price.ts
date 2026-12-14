@@ -1,7 +1,7 @@
 // Token use priced by model and cache kind (RISA-883). Token counts hide cost: cache
 // writes are a few percent of the tokens a session uses but a large share of what it
 // costs. This reads Claude Code's JSONL transcripts (a config folder's `projects/`,
-// as host.mjs's claudeProjects finds it) and prices every assistant reply's usage by
+// as host.ts's claudeProjects finds it) and prices every assistant reply's usage by
 // its model and by kind (input, output, cache write, cache read), before and after a
 // cutoff date, with the totals and the change.
 //
@@ -19,7 +19,7 @@
 // ratio of its own.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { claudeProjects } from "../config/host.mjs";
+import { claudeProjects } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One model's prices: US dollars per million tokens, by kind. */

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { status } from "../backlog/plan-copy.mjs";
 import { formatPlanCopies, loadPrettier } from "./check-plan-format.ts";
-import { loadConfig } from "./config/config.mjs";
+import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { main } from "./store/status-trim.ts";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";

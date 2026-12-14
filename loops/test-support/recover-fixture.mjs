@@ -1,5 +1,5 @@
 // The throwaway repo recover*.test.mjs share (`pnpm prd recover` and `pnpm prd down`:
-// commands/recover.sh, commands/down.sh, commands/recover-lib.mjs, commands/inventory-facts.mjs, commands/inventory.mjs): these
+// commands/recover.sh, commands/down.sh, commands/recover-lib.ts, commands/inventory-facts.ts, commands/inventory.ts): these
 // scripts copied in, real git worktrees (a PRD, its slices, a planner), slot leases,
 // the sample project's stub stack hook (its state and calls shared with the fakes),
 // and fake lsof, open, sleep, claude, nvm and osascript (with RISA_ITERM_APP a folder
@@ -26,7 +26,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { displayName } from "../sessions/session-names.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { MIN_CLAUDE } from "../asks/skeptic-agents.ts";

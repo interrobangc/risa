@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { costPerItem, formatTopicChurn, topicChurn } from "./cost-items.ts";
 import { putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";

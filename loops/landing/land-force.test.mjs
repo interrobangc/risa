@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
+import { landDenials } from "./land-denials.mjs";
 import { declinesSince, markLanded } from "./land-skeptic.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
@@ -120,6 +121,49 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     const r = await seam(["--force", "--skeptic", record()]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("--force: skeptic s1 go: the failure is unrelated");
+  });
+
+  // RISA-2562: --skeptic <id>… takes every id after it, as its usage reads; the second
+  // was the branch (prd/<id>). The report names the first go, as with repeated flags.
+  it("--skeptic takes several ids after one flag, each a go for the tip", async (context) => {
+    const { expect } = context;
+    const { record, seam } = forced(context);
+    const [a, b] = [record(), record({ why: "a flaky timer" })];
+    const r = await seam(["--force", "--skeptic", a, b]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain(`skeptic ${a} go`);
+  });
+
+  it("--skeptic's several ids still refuse on a no, and on a word that isn't an id", async (context) => {
+    const { expect } = context;
+    const { record, seam } = forced(context);
+    const go = record();
+    const no = record({ verdict: "no", why: "a real bug" });
+    const refused = await seam(["--force", "--skeptic", go, no]);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("a real bug");
+    expect((await seam(["--force", "--skeptic", "notanid"])).stderr).toContain(
+      "--skeptic takes a verdict's id",
+    );
+  });
+
+  it("a denied land call's branch skips every --skeptic id", ({ expect }) => {
+    const transcript = (command) =>
+      [
+        { message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command } }] } },
+        {
+          toolDenialKind: "automode-blocked",
+          message: { content: [{ type: "tool_result", tool_use_id: "t1" }] },
+        },
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n");
+    const prdBranch = (t) => `prd/${t}`;
+    for (const command of [
+      "risa land topic --force --skeptic s1 s2",
+      "risa land --force --skeptic s1 s2 topic",
+    ])
+      expect(landDenials(transcript(command), { prdBranch }).map((d) => d.branch)).toEqual(["prd/topic"]);
   });
 
   // A go's tip, topic, action and age: skeptics.test.mjs's checker cases; land's passing

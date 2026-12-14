@@ -1,15 +1,15 @@
 // `risa tidy` and done PRD rows (RISA-2112): the pure sorter's `registry-archive`
-// finding, then tidy-cli.mjs --yes against a throwaway repo with a fictional
+// finding, then tidy-cli.ts --yes against a throwaway repo with a fictional
 // backlog, the real backlog tool archiving (stub hooks, a stub lsof; no session,
 // stack or GitHub is touched).
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { tidy as sortFacts } from "./tidy.mjs";
+import { tidy as sortFacts } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const BACKLOG_CLI = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 
 describe("the sorter and done registry rows", () => {
@@ -63,7 +63,7 @@ const BACKLOG = `# Backlog tracker
 - prd: gamma
 `;
 
-describe("tidy-cli.mjs --yes and done registry rows", () => {
+describe("tidy-cli.ts --yes and done registry rows", () => {
   it("archives the done rows with no worktree in one commit, keeping the others and the stored After", () => {
     const root = realpathSync(testTempDir("tidy-rows-"));
     const main = join(root, "repo");

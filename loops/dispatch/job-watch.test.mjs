@@ -8,6 +8,7 @@ import { newRecord, readRecord, writeRecord } from "./job.mjs";
 import {
   declare,
   live,
+  main,
   parseCondition,
   poll,
   sameWatch,
@@ -111,6 +112,81 @@ describe("declare", () => {
     expect(
       declare(["--for", "time:+5m", "--tell", "backlog"], { main: MAIN, branch: "prd/sample", now: NOW }),
     ).not.toHaveProperty("topic");
+  });
+});
+
+describe("a cmd wait runs in its declaring checkout (RISA-2418)", () => {
+  const ELSEWHERE = "/tmp/sample-slice";
+
+  it("declare: a cmd poll carries --cwd <checkout>, the record's cwd stays main; other kinds none", () => {
+    const d = declare(CMD, { main: MAIN, checkout: ELSEWHERE, now: NOW });
+    expect(d.cwd).toBe(MAIN);
+    expect(d.watch.checkout).toBe(ELSEWHERE);
+    expect(d.cmd.slice(2)).toEqual(["poll", "--cwd", ELSEWHERE, "--for", "cmd", "--", "test", "-f", "flag"]);
+    const time = declare(["--for", "time:+5m", "--tell", "backlog"], {
+      main: MAIN,
+      checkout: ELSEWHERE,
+      now: NOW,
+    });
+    expect(time.cmd).not.toContain("--cwd");
+    const commit = declare(["--for", "commit:feat", "--tell", "backlog"], {
+      main: MAIN,
+      checkout: ELSEWHERE,
+      head: "abc",
+      now: NOW,
+    });
+    expect(commit.cmd.slice(2)).toEqual(["poll", "--since", "abc", "--for", "commit:feat"]);
+    expect(declare(CMD, { main: MAIN, now: NOW }).cmd).not.toContain("--cwd");
+  });
+
+  /** Two temp dirs, the first holding `flag`. */
+  const dirs = () => {
+    const root = testTempDir("risa-watch-cwd-");
+    const [flagged, other] = [join(root, "flagged"), join(root, "other")];
+    mkdirSync(flagged);
+    mkdirSync(other);
+    writeFileSync(join(flagged, "flag"), "");
+    return { root, flagged, other };
+  };
+  const FLAG = parseCondition("cmd", ["test", "-f", "flag"]);
+  /** A sleep that ends the poll at its second call. */
+  const ender = () => {
+    const s = { calls: 0 };
+    const sleep = async () => {
+      if (++s.calls >= 2) throw new Error("ended");
+    };
+    return { s, sleep };
+  };
+
+  it("poll runs the command in its cwd: met in the flagged dir, not in the other", async () => {
+    const { flagged, other } = dirs();
+    const out = vi.fn();
+    expect(await poll(FLAG, { cwd: flagged, sleep: async () => {}, out })).toBe(0);
+    expect(out).toHaveBeenCalledWith("wait met: exit 0\n");
+    const { s, sleep } = ender();
+    const quiet = vi.fn();
+    await expect(poll(FLAG, { cwd: other, sleep, out: quiet })).rejects.toThrow("ended");
+    expect(s.calls).toBe(2);
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it("poll in a cwd that no longer exists runs the command in the main checkout, never throwing", async () => {
+    const { root, flagged } = dirs();
+    const out = vi.fn();
+    const cond = parseCondition("cmd", ["test", "-f", join(flagged, "flag")]);
+    await expect(poll(cond, { cwd: join(root, "gone"), sleep: async () => {}, out })).resolves.toBe(0);
+    expect(out).toHaveBeenCalledWith("wait met: exit 0\n");
+  });
+
+  it("the poll CLI's --cwd runs the command in that dir", async () => {
+    const { flagged } = dirs();
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(await main(["poll", "--cwd", flagged, "--for", "cmd", "--", "test", "-f", "flag"])).toBe(0);
+      expect(write).toHaveBeenCalledWith("wait met: exit 0\n");
+    } finally {
+      write.mockRestore();
+    }
   });
 });
 
@@ -436,5 +512,14 @@ describe("live, untold, told, sameWatch", () => {
     expect(sameWatch(watchRecord(CMD, { state: "done" }), "done", declared)).toBe(false);
     expect(sameWatch(watchRecord(CMD, { watch: { stopAsked: "x" } }), "lost", declared)).toBe(false);
     expect(sameWatch(watchRecord(CMD, { watch: { note: "other" } }), "running", declared)).toBe(false);
+  });
+
+  it("sameWatch: a twin declared from another checkout is its own wait (RISA-2418)", () => {
+    const from = (/** @type {string} */ checkout) => declare(CMD, { main: MAIN, checkout, now: NOW });
+    const record = watchRecord(CMD, { watch: { checkout: "/tmp/sample-a" } });
+    expect(sameWatch(record, "running", from("/tmp/sample-a"))).toBe(true);
+    expect(sameWatch(record, "running", from("/tmp/sample-b"))).toBe(false);
+    expect(sameWatch(record, "running", declare(CMD, { main: MAIN, now: NOW }))).toBe(false);
+    expect(sameWatch(watchRecord(CMD), "running", declare(CMD, { main: MAIN, now: NOW }))).toBe(true);
   });
 });

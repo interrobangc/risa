@@ -3,7 +3,7 @@
 // to (RISA-1041). The only code that knows the packs; every
 // other file asks it. `starfleet` is the default; `none` is the empty pack (no
 // persona, no line). The machine config's `flavor` picks one for the machine
-// (machine.mjs validates it against FLAVORS).
+// (machine.ts validates it against FLAVORS).
 //
 // The flavor lives only in replies to the user and in labels: a persona's line
 // keeps it out of questions, options, commands, commits, files and whatever an

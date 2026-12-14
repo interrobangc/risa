@@ -23,39 +23,42 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config.ts";
+
+type Env = Record<string, string | undefined>;
+/** What a hook's run gives: its exit, and its trimmed stdout and stderr. */
+export type HookResult = { status: number; ok: boolean; out: string; err: string };
 
 /**
  * The main checkout of the repo the config's folder is in (the first worktree
  * line of git's list), else that folder (lib.sh's stack_hook).
  */
-function projectTop(/** @type {string} */ root) {
+function projectTop(root: string): string {
   const r = spawnSync("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
   const main = r.status === 0 ? /^worktree (.+)$/m.exec(r.stdout)?.[1] : undefined;
   return main || root;
 }
 
 /** Hook NAME's command and the folder it runs in, or null when the config sets none. */
-function hookCommand(/** @type {string} */ name, /** @type {NodeJS.ProcessEnv} */ env) {
+function hookCommand(name: string, env: Env): { cmd: string; cwd: string } | null {
   const { config, root } = loadConfig({ env });
   const cmd = config.hooks?.[name];
   return typeof cmd === "string" && cmd ? { cmd, cwd: projectTop(root) } : null;
 }
 
-const noHook = (/** @type {string} */ name) => ({
+const noHook = (name: string): HookResult => ({
   status: 127,
   ok: false,
   out: "",
   err: `no hooks.${name} in the config`,
 });
 
-/**
- * @param {string} name the hook (stackReady, testDb…)
- * @param {string[]} [args]
- * @param {{ env?: NodeJS.ProcessEnv }} [opts]
- * @returns {{ status: number, ok: boolean, out: string, err: string }}
- */
-export function runHook(name, args = [], { env = process.env } = {}) {
+/** Runs the hook NAME (stackReady, testDb…) with ARGS. */
+export function runHook(
+  name: string,
+  args: string[] = [],
+  { env = process.env }: { env?: Env } = {},
+): HookResult {
   const hook = hookCommand(name, env);
   if (!hook) return noHook(name);
   const r = spawnSync("bash", ["-c", `${hook.cmd} "$@"`, name, ...args], {
@@ -78,12 +81,12 @@ export function runHook(name, args = [], { env = process.env } = {}) {
  * runHook as a promise, for a caller that must know the hook's pid while it runs
  * (ship.ts's lock). The hook's shell reads one line from stdin before the command
  * runs; ONSTART gets the pid, then the line is sent.
- * @param {string} name
- * @param {string[]} [args]
- * @param {{ env?: NodeJS.ProcessEnv, onStart?: (pid: number) => void }} [opts]
- * @returns {Promise<{ status: number, ok: boolean, out: string, err: string }>}
  */
-export function startHook(name, args = [], { env = process.env, onStart = () => {} } = {}) {
+export function startHook(
+  name: string,
+  args: string[] = [],
+  { env = process.env, onStart = () => {} }: { env?: Env; onStart?: (pid: number) => void } = {},
+): Promise<HookResult> {
   const hook = hookCommand(name, env);
   if (!hook) return Promise.resolve(noHook(name));
   const script = `IFS= read -r _ || exit 125; exec 0</dev/null; ${hook.cmd} "$@"`;
@@ -95,11 +98,11 @@ export function startHook(name, args = [], { env = process.env, onStart = () => 
   return new Promise((resolve) => {
     let out = "";
     let err = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
+    child.stdout.on("data", (d: unknown) => (out += d));
+    child.stderr.on("data", (d: unknown) => (err += d));
     child.stdin.on("error", () => {});
-    child.on("error", (e) => resolve({ status: 127, ok: false, out: "", err: e.message }));
-    child.on("close", (code) => {
+    child.on("error", (e: Error) => resolve({ status: 127, ok: false, out: "", err: e.message }));
+    child.on("close", (code: number | null) => {
       const status = code ?? 1;
       resolve({ status, ok: status === 0, out: out.trim(), err: err.trim() });
     });
@@ -114,20 +117,25 @@ export function startHook(name, args = [], { env = process.env, onStart = () => 
 }
 
 /** The docBudget hook's arguments, as landing/land.sh passes them: the one form land, pr, ready, ci run and tier run. */
-export const docBudgetArgs = (
-  /** @type {string} */ trunk,
-  /** @type {string} */ head,
-  /** @type {string} */ repo,
-) => ["land", trunk, "--head", head, "--repo", repo];
+export const docBudgetArgs = (trunk: string, head: string, repo: string): string[] => [
+  "land",
+  trunk,
+  "--head",
+  head,
+  "--repo",
+  repo,
+];
 
 /**
  * The project's doc budget on HEAD, the check land refuses on (the config's docBudget hook):
  * status 1 is a breach, its lines name each doc, its size and its budget; another non-zero
  * status, a hook that didn't run. Null when the config sets no docBudget hook (no budget).
- * @param {string} head a ref or commit
- * @param {{ trunk: string, repo: string, env?: NodeJS.ProcessEnv }} opts
+ * HEAD is a ref or commit.
  */
-export function docBudgetHook(head, { trunk, repo, env = process.env }) {
+export function docBudgetHook(
+  head: string,
+  { trunk, repo, env = process.env }: { trunk: string; repo: string; env?: Env },
+): HookResult | null {
   if (!hookCommand("docBudget", env)) return null;
   return runHook("docBudget", docBudgetArgs(trunk, head, repo), { env });
 }
@@ -139,14 +147,15 @@ export function docBudgetHook(head, { trunk, repo, env = process.env }) {
  * 1 refuses it; any other status is a check that didn't run (125: no scratch tree; 127: no
  * such command; 128+n: a signal), never a refusal. Null when the config sets no
  * quarantineCheck hook (RISA-2702).
- * @param {string} text the would-be quarantine list
- * @param {{ repo: string, ref?: string, rel: string, env?: NodeJS.ProcessEnv }} opts
  */
-export function quarantineCheckHook(text, { repo, ref = "HEAD", rel, env = process.env }) {
+export function quarantineCheckHook(
+  text: string,
+  { repo, ref = "HEAD", rel, env = process.env }: { repo: string; ref?: string; rel: string; env?: Env },
+): HookResult | null {
   if (!hookCommand("quarantineCheck", env)) return null;
   const dir = mkdtempSync(join(tmpdir(), "risa-quarantine-check-"));
   const tree = join(dir, "tree");
-  const git = (/** @type {string[]} */ ...args) =>
+  const git = (...args: string[]) =>
     spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {
     const add = git("worktree", "add", "--quiet", "--detach", tree, ref);
@@ -162,7 +171,7 @@ export function quarantineCheckHook(text, { repo, ref = "HEAD", rel, env = proce
 }
 
 /** Every value of KEY in a hook's key=value lines, in order. */
-export function factList(/** @type {string} */ key, /** @type {string} */ out) {
+export function factList(key: string, out: string): string[] {
   return out
     .split("\n")
     .filter((l) => l.startsWith(`${key}=`))
@@ -170,6 +179,6 @@ export function factList(/** @type {string} */ key, /** @type {string} */ out) {
 }
 
 /** KEY's value in a hook's key=value lines (the last one), or "" (lib.sh's fact). */
-export function fact(/** @type {string} */ key, /** @type {string} */ out) {
+export function fact(key: string, out: string): string {
   return factList(key, out).at(-1) ?? "";
 }

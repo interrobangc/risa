@@ -31,8 +31,12 @@
 // A pattern's `*` matches anything, `/` and a newline too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../loops/config/config.mjs";
-import {
+
+// A door (mjs-to-ts-folders-2): CT can import this path from node_modules, where Node strips no
+// types; it loads Risa's ts hook there before its other imports, which load by import().
+if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
+const { loadConfig } = await import("../loops/config/config.ts");
+const {
   DEFAULT_LIMITS,
   DEFAULT_LOCAL_MODES,
   DEFAULT_QUIET_LOAD_PER_CORE,
@@ -41,7 +45,7 @@ import {
   gatesFrom,
   gatesProblems,
   measureForMode,
-} from "../loops/time-gate.mjs";
+} = await import("../loops/time-gate.mjs");
 
 const KEYS = [
   "tiers",

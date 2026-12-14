@@ -16,6 +16,11 @@
 //   pinBumpBrief(newest, pin)   the hotfix's brief: read the changelog, then `risa upgrade`
 //   pinName(version)            `pin-v0-2-0`: the hotfix's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
+//   releaseNoticeVersion(message)   the Risa release a ship's notice message names
+//         (landing/ship.ts noticeText, sent by session `ship`), or null for any other message
+//   noticesAside({ messages, pin, newest })   each release notice set aside, with its line: the
+//         pin bump alone answers them, one hotfix to the newest safe release, so no session
+//         takes a notice and none is acted on one by one in order (RISA-3910, RISA-3912)
 //
 // All pure; the marks are hub records of kind PIN_BUMP_KIND (loops/store/hub-kinds.ts), kept.
 //
@@ -105,4 +110,54 @@ export const newestSafe = (project: string, releases: Release[]) =>
 export function pinBumpBrief(newest: string, pin: string) {
   const values = new Map(Object.entries({ to: bare(newest), from: bare(pin) }));
   return fragmentText("pin-bump", codeRead("landing"), { values, on: new Set() });
+}
+
+/** A mailbox message, as far as the notice's reading needs it. */
+export type NoticeMessage = { id: string; text?: unknown; from?: { session?: string } | null };
+
+/** A Risa release notice's opening: `risa v<version> carries ` (ship.ts noticeText). */
+const RELEASE_NOTICE = /^risa v(\S+) carries /;
+
+/**
+ * The Risa release MESSAGE tells of (no leading `v`), or null: not from the ship, or other words.
+ */
+export function releaseNoticeVersion(message: NoticeMessage): string | null {
+  if (message?.from?.session !== "ship" || typeof message.text !== "string") return null;
+  const hit = RELEASE_NOTICE.exec(message.text);
+  return hit ? bare(hit[1]) : null;
+}
+
+/**
+ * The release notices among MESSAGES, each with why it is set aside: one at or below PIN has
+ * nothing to do; one at or below NEWEST (the newest safe release) is the pin bump's to NEWEST;
+ * a newer one isn't marked safe yet, and the pin bump moves to it once it is. A version that
+ * can't be compared is left to whoever reads the mailbox.
+ */
+export function noticesAside({
+  messages,
+  pin,
+  newest,
+}: {
+  messages: NoticeMessage[];
+  pin: string;
+  newest: string | null | undefined;
+}): { id: string; version: string; why: string }[] {
+  const to = newest ? bare(newest) : null;
+  const out: { id: string; version: string; why: string }[] = [];
+  for (const m of messages) {
+    const version = releaseNoticeVersion(m);
+    if (!version) continue;
+    let why;
+    try {
+      if (compareVersions(version, bare(pin)) <= 0) why = `v${version} is at or below the pin v${bare(pin)}`;
+      else if (to && version === to) why = `the pin bump to v${to} takes it`;
+      else if (to && compareVersions(version, to) < 0) why = `v${to}'s pin bump covers it`;
+      else why = `v${version} isn't marked safe yet; the pin bump moves to it once it is`;
+    } catch (e) {
+      console.error(`pin-bump: couldn't compare notice ${m.id}'s v${version}: ${(e as Error).message}`);
+      continue;
+    }
+    out.push({ id: m.id, version, why });
+  }
+  return out;
 }

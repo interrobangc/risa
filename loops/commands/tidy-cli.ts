@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tidy [--yes] [--json]: collects the facts tidy.mjs sorts, prints the
+// tidy [--yes] [--json]: collects the facts tidy.ts sorts, prints the
 // safe and ask lists, and with --yes removes the safe ones and files the ask
 // list as one report in the asks queue.
 //
@@ -51,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { quarantineLines } from "../../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../../ci/outstanding.mjs";
-import { collectFacts, parentOf } from "./inventory-facts.mjs";
+import { collectFacts, parentOf } from "./inventory-facts.ts";
 import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.mjs";
 import {
@@ -69,31 +69,30 @@ import {
   recordLive,
   writeRecord,
 } from "../sessions/sessions.mjs";
-import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
-import { factList, runHook } from "../config/hooks.mjs";
-import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
-import { gh as hostGh } from "../config/host.mjs";
+import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
+import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
+import { factList, runHook } from "../config/hooks.ts";
+import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
+import { gh as hostGh } from "../config/host.ts";
 import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
-import { loadMachineConfig } from "../config/machine.mjs";
+import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.mjs";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
+const run = (cmd: string, args: string[], opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 };
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
-  run("git", ["--no-optional-locks", "-C", cwd, ...args]);
-const lines = (/** @type {string} */ s) => s.split("\n").filter(Boolean);
-const tipOf = (/** @type {string} */ main, /** @type {string} */ ref) =>
-  git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
-const ageSecs = (/** @type {string} */ p, /** @type {number} */ now) => {
+const git = (cwd: string, args: string[]) => run("git", ["--no-optional-locks", "-C", cwd, ...args]);
+const lines = (s: string) => s.split("\n").filter(Boolean);
+const tipOf = (main: string, ref: string) => git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
+const ageSecs = (p: string, now: number) => {
   try {
     return Math.max(0, Math.round((now - statSync(p).mtimeMs) / 1000));
   } catch {
@@ -107,9 +106,7 @@ const ageSecs = (/** @type {string} */ p, /** @type {number} */ now) => {
  * killed, an exit other than 0 or 1, or exit 1 with nothing printed but an
  * error. A null means "unknown", never "nothing running".
  */
-export function processCwds(
-  /** @type {{ error?: Error, status: number | null, stdout?: string, stderr?: string }} */ r,
-) {
+export function processCwds(r: { error?: Error; status: number | null; stdout?: string; stderr?: string }) {
   const stdout = (r.stdout ?? "").trim();
   // lsof exits 1 both when some processes can't be read (what it printed still
   // counts) and when it finds nothing (none, if it said nothing else).
@@ -119,8 +116,7 @@ export function processCwds(
     (r.status === 1 && !stdout && `${r.stderr ?? ""}`.trim())
   )
     return null;
-  /** @type {{ pid: number, cwd: string }[]} */
-  const out = [];
+  const out: { pid: number; cwd: string }[] = [];
   let pid = 0;
   for (const l of lines(stdout)) {
     if (l.startsWith("p")) pid = Number(l.slice(1));
@@ -130,9 +126,12 @@ export function processCwds(
 }
 
 /** Why a worktree counts as busy when processCwds' result R is null. */
-export const unknownProcesses = (
-  /** @type {{ error?: Error, status: number | null, signal?: string | null, stderr?: string }} */ r,
-) =>
+export const unknownProcesses = (r: {
+  error?: Error;
+  status: number | null;
+  signal?: string | null;
+  stderr?: string;
+}) =>
   `its processes are unknown (${
     r.error
       ? `lsof couldn't run: ${r.error.message}`
@@ -147,9 +146,9 @@ export const unknownProcesses = (
  * removed). An unreachable GitHub lists nothing.
  */
 export function collectCiRefs(
-  /** @type {string} */ main,
-  /** @type {number} */ now,
-  gh = (/** @type {string[]} */ args) => hostGh(args, { cwd: main, timeout: 15_000 }),
+  main: string,
+  now: number,
+  gh = (args: string[]) => hostGh(args, { cwd: main, timeout: 15_000 }),
 ) {
   const listed = run("git", ["-C", main, "ls-remote", "origin", "refs/heads/ci/*"], { timeout: 15_000 });
   if (!listed.ok) return [];
@@ -158,7 +157,7 @@ export function collectCiRefs(
     const ref = full.replace(/^refs\/heads\//, "");
     const r = gh(["run", "list", "--branch", ref, "--limit", "5", "--json", "status,createdAt"]);
     if (!r.ok) return [];
-    /** @type {{ status: string, createdAt: string }[]} */ let runs;
+    let runs: { status: string; createdAt: string }[];
     try {
       runs = JSON.parse(r.out || "[]");
     } catch {
@@ -182,7 +181,7 @@ export function collectCiRefs(
  * The quarantine entries on dev whose item is finished or archived. Anything
  * unreadable lists nothing, so tidy never removes an entry on a guess.
  */
-export function collectQuarantineDone(/** @type {string} */ main) {
+export function collectQuarantineDone(main: string) {
   const list = loadConfig().config.paths.quarantine;
   if (!list) return [];
   const text = git(main, ["show", `HEAD:${list}`]);
@@ -195,10 +194,8 @@ export function collectQuarantineDone(/** @type {string} */ main) {
     // `list --all` includes archived items, each with its worked-out status.
     const finished = new Set(
       JSON.parse(listed.out)
-        .filter((/** @type {{ status: string }} */ i) =>
-          ["landed", "staging", "live", "dropped"].includes(i.status),
-        )
-        .map((/** @type {{ id: string }} */ i) => i.id),
+        .filter((i: { status: string }) => ["landed", "staging", "live", "dropped"].includes(i.status))
+        .map((i: { id: string }) => i.id),
     );
     // The list's lenient reader, which filing's prune and land's drop share.
     return quarantineLines(text.out)
@@ -212,9 +209,8 @@ export function collectQuarantineDone(/** @type {string} */ main) {
 /**
  * The ended jobs past their state's keep in the jobs dir, each with its files (dispatch/job-tick.mjs
  * oldJobFiles, which each job tick also prunes); none when the folder can't be found.
- * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
  */
-export function collectOldJobs(main, env, now) {
+export function collectOldJobs(main: string, env: Record<string, string | undefined>, now: number) {
   let dir;
   try {
     dir = jobsDir(env, main);
@@ -238,15 +234,17 @@ export function collectOldJobs(main, env, now) {
  * origin/TRUNK's, without a local one) are kept by design and don't count. Under
  * `inbox.planning` the planning files live in the store: a branch made before the move
  * still has them, and pushing it leaks them.
- * @param {string} main @param {string} trunk @param {string[]} [kept]
- * @returns {{ ref: string, remote: boolean, files: string[] }[]}
  */
-export function collectPlanningLeaks(main, trunk, kept = []) {
-  const plansOf = (/** @type {string} */ ref) =>
+export function collectPlanningLeaks(
+  main: string,
+  trunk: string,
+  kept: string[] = [],
+): { ref: string; remote: boolean; files: string[] }[] {
+  const plansOf = (ref: string) =>
     lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
   const trunkRef = git(main, ["rev-parse", "--verify", "--quiet", trunk]).ok ? trunk : `origin/${trunk}`;
   const byDesign = new Set(plansOf(trunkRef));
-  const skip = (/** @type {string} */ name) =>
+  const skip = (name: string) =>
     name === trunk || kept.includes(name) || name === "HEAD" || name.startsWith("ci/");
   const refs = [
     ...lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out)
@@ -270,13 +268,6 @@ export function collectPlanningLeaks(main, trunk, kept = []) {
  * and, for a merged slice, what holds it (its topic's OUTSTANDING runs, its
  * wave). BASE is collectFacts' for MAIN. Also the processes' cwds (null when
  * the inspection failed).
- * @param {{
- *   main: string,
- *   base: ReturnType<typeof collectFacts>,
- *   env?: NodeJS.ProcessEnv,
- *   lsof: Parameters<typeof processCwds>[0],
- *   outstanding?: () => ReturnType<typeof outstandingRuns>,
- * }} facts
  */
 export function worktreeFacts({
   main,
@@ -288,11 +279,17 @@ export function worktreeFacts({
       git: (args) => git(main, args),
       gh: (args) => hostGh(args, { cwd: main, timeout: 15_000 }),
     }),
+}: {
+  main: string;
+  base: ReturnType<typeof collectFacts>;
+  env?: NodeJS.ProcessEnv;
+  lsof: Parameters<typeof processCwds>[0];
+  outstanding?: () => ReturnType<typeof outstandingRuns>;
 }) {
   const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
   const backlog = join(HERE, "../../backlog/backlog.mjs");
-  const planStatus = (/** @type {string} */ topic, /** @type {string} */ dir) => {
+  const planStatus = (topic: string, dir: string) => {
     if (!existsSync(backlog)) return null;
     const r = spawnSync(process.execPath, [backlog, "plans", "status", topic, "--dir", dir], {
       cwd: main,
@@ -314,7 +311,7 @@ export function worktreeFacts({
       l.split(" ").slice(1),
     ),
   );
-  const inTrunk = (/** @type {string} */ ref) => git(main, ["merge-base", "--is-ancestor", ref, trunk]).ok;
+  const inTrunk = (ref: string) => git(main, ["merge-base", "--is-ancestor", ref, trunk]).ok;
 
   // An inspection that failed keeps every worktree as busy: unknown, not idle.
   const cwds = processCwds(lsof);
@@ -374,7 +371,7 @@ export function worktreeFacts({
  * The newest lstat mtime (ms) anywhere in PATH's tree, PATH included; a symlink counts
  * as itself and is never followed. Null when any of it can't be read.
  */
-export function newestMtime(/** @type {string} */ path) {
+export function newestMtime(path: string) {
   try {
     const st = lstatSync(path);
     let newest = st.mtimeMs;
@@ -398,12 +395,18 @@ export function newestMtime(/** @type {string} */ path) {
  * and caretook's backlog share one). The machine's repos come from its config
  * (landing/link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
- * @param {{ main: string, env?: Record<string, string | undefined>, now?: number }} opts
  */
-export function collectSessionTmp({ main, env = process.env, now = Date.now() }) {
+export function collectSessionTmp({
+  main,
+  env = process.env,
+  now = Date.now(),
+}: {
+  main: string;
+  env?: Record<string, string | undefined>;
+  now?: number;
+}) {
   const root = env.RISA_TMP_ROOT || join(env.HOME || homedir(), ".risa", "tmp");
-  /** @type {{ name: string, path: string, ageSecs: number, live?: boolean }[]} */
-  const dirs = [];
+  const dirs: { name: string; path: string; ageSecs: number; live?: boolean }[] = [];
   let names;
   try {
     names = readdirSync(root);
@@ -433,10 +436,14 @@ export function collectSessionTmp({ main, env = process.env, now = Date.now() })
  * The record folders a session name can be held in (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions, and each machine repo's), each read once to know it can be; a config
  * naming no repos, or a folder that can't be read, gives `skipped` instead.
- * @param {{ main: string, env: Record<string, string | undefined> }} opts
- * @returns {{ dirs: string[] } | { skipped: string }}
  */
-function sessionRecordDirs({ main, env }) {
+function sessionRecordDirs({
+  main,
+  env,
+}: {
+  main: string;
+  env: Record<string, string | undefined>;
+}): { dirs: string[] } | { skipped: string } {
   const repos = machineRepos(env);
   if (!repos.length)
     return { skipped: "the machine config names no repos, so which sessions are live is unknown" };
@@ -450,14 +457,14 @@ function sessionRecordDirs({ main, env }) {
     try {
       readdirSync(d);
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
         return { skipped: `${d} can't be read (${messageOf(e)})` };
     }
   return { dirs };
 }
 
 /** Whether NAME is held in the record folder DIR: a start claim, a rotating or live record, or a record that can't be read. */
-function nameHeldIn(/** @type {string} */ dir, /** @type {string} */ name, /** @type {number} */ now) {
+function nameHeldIn(dir: string, name: string, now: number) {
   if (!isSessionName(name)) return false;
   if (readPending(dir, name)) return true;
   let record;
@@ -476,19 +483,23 @@ function nameHeldIn(/** @type {string} */ dir, /** @type {string} */ name, /** @
  * be parsed; null when a records folder can't be read or the config names no repos. Asked
  * again just before a session's temp folder is removed: a reopen claims the name before
  * session.sh's tmp step and drops the claim only once its record is written.
- * @param {string} name
- * @param {{ main: string, env?: Record<string, string | undefined>, now?: number }} opts
- * @returns {boolean | null}
  */
-export function sessionNameHeld(name, { main, env = process.env, now = Date.now() }) {
+export function sessionNameHeld(
+  name: string,
+  {
+    main,
+    env = process.env,
+    now = Date.now(),
+  }: { main: string; env?: Record<string, string | undefined>; now?: number },
+): boolean | null {
   const where = sessionRecordDirs({ main, env });
   if ("skipped" in where) return null;
   return where.dirs.some((d) => nameHeldIn(d, name, now));
 }
 
-const messageOf = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Whether PATH exists, a dangling link included. */
-const lexists = (/** @type {string} */ path) => {
+const lexists = (path: string) => {
   try {
     lstatSync(path);
     return true;
@@ -498,9 +509,8 @@ const lexists = (/** @type {string} */ path) => {
 };
 
 /** One release folder's facts: worktree or clone, its owning clone, whether it is clean. */
-function releaseFolder(/** @type {string} */ name, /** @type {string} */ path) {
-  /** @type {import("./tidy.mjs").TidyRelease} */
-  const f = { name, path, worktree: false, clean: false };
+function releaseFolder(name: string, path: string) {
+  const f: TidyRelease = { name, path, worktree: false, clean: false };
   try {
     f.worktree = !lstatSync(join(path, ".git")).isDirectory();
   } catch {
@@ -523,14 +533,25 @@ function releaseFolder(/** @type {string} */ name, /** @type {string} */ path) {
  * with why; `unknown` when any reading failed, so none is removed. DIR: the releases
  * folder; MAIN: this project's main checkout; CWDS: processCwds' reading (null: failed);
  * PROCS: processTable's (null: failed).
- * @param {{ main: string, env: Record<string, string | undefined>, now: number, dir: string,
- *   cwds: { pid: number, cwd: string }[] | null, procs: Map<number, { ppid: number, args: string }> | null }} o
- * @returns {{ keep: { name: string, why: string }[], unknown?: string }}
  */
-function releaseKeep({ main, env, now, dir, cwds, procs }) {
-  /** @type {{ name: string, why: string }[]} */ const keep = [];
-  const fail = (/** @type {string} */ unknown) => ({ keep, unknown });
-  const add = (/** @type {string | null} */ name, /** @type {string} */ why) => {
+function releaseKeep({
+  main,
+  env,
+  now,
+  dir,
+  cwds,
+  procs,
+}: {
+  main: string;
+  env: Record<string, string | undefined>;
+  now: number;
+  dir: string;
+  cwds: { pid: number; cwd: string }[] | null;
+  procs: Map<number, { ppid: number; args: string }> | null;
+}): { keep: { name: string; why: string }[]; unknown?: string } {
+  const keep: { name: string; why: string }[] = [];
+  const fail = (unknown: string) => ({ keep, unknown });
+  const add = (name: string | null, why: string) => {
     if (name) keep.push({ name: `v${name.replace(/^v/, "")}`, why });
   };
   let real = dir;
@@ -541,7 +562,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
   }
   const prefixes = [...new Set([dir, real])];
   /** The release folder PATH is inside, by name, or null. */
-  const inDir = (/** @type {string} */ path) => {
+  const inDir = (path: string) => {
     for (const d of prefixes)
       if (path.startsWith(`${d}/`)) {
         const name = path.slice(d.length + 1).split("/")[0];
@@ -551,7 +572,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
   };
 
   // The risa link: a dangling one still names where it points.
-  const link = binLink(/** @type {NodeJS.ProcessEnv} */ (env));
+  const link = binLink(env as NodeJS.ProcessEnv);
   if (link && lexists(link)) {
     let to;
     try {
@@ -569,7 +590,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
   // The installed watchdog job: no host or no job file is no job.
   const job = (() => {
     try {
-      return where(/** @type {NodeJS.ProcessEnv} */ (env));
+      return where(env as NodeJS.ProcessEnv);
     } catch {
       return null;
     }
@@ -579,7 +600,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
     try {
       text = readFileSync(job.file, "utf8");
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
         return fail(`the watchdog job ${job.file} can't be read (${messageOf(e)})`);
     }
     const tool = text ? jobToolOf(job.kind, text) : null;
@@ -638,7 +659,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
   if (!cwds) return fail("the processes' working folders can't be read (lsof failed)");
   for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
   if (!procs) return fail("the process list can't be read (ps failed)");
-  const escaped = (/** @type {string} */ d) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
+  const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
   const named = prefixes.map((d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=/|\\s|$)`, "g"));
   for (const [pid, p] of procs)
     for (const re of named) for (const m of p.args.matchAll(re)) add(m[1], `pid ${pid} runs it`);
@@ -649,14 +670,23 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
  * The release folders (v<major>.<minor>.<patch> in releasesDir; other names skipped)
  * with their facts, and the keep set (releaseKeep). Undefined when there's no releases
  * folder, and under Vitest without RISA_RELEASES_DIR: a test never reads the machine's.
- * @param {{ main: string, env?: Record<string, string | undefined>, now?: number,
- *   cwds: { pid: number, cwd: string }[] | null, procs: Map<number, { ppid: number, args: string }> | null }} o
- * @returns {import("./tidy.mjs").TidyReleases | undefined}
  */
-export function collectReleases({ main, env = process.env, now = Date.now(), cwds, procs }) {
+export function collectReleases({
+  main,
+  env = process.env,
+  now = Date.now(),
+  cwds,
+  procs,
+}: {
+  main: string;
+  env?: Record<string, string | undefined>;
+  now?: number;
+  cwds: { pid: number; cwd: string }[] | null;
+  procs: Map<number, { ppid: number; args: string }> | null;
+}): TidyReleases | undefined {
   if (env.VITEST && !env.RISA_RELEASES_DIR) return undefined;
   const dir = releasesDir(env);
-  let names;
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
@@ -680,12 +710,11 @@ export function collectReleases({ main, env = process.env, now = Date.now(), cwd
  * remove --force` then `git worktree prune`, both in the owning clone; a clone's folder
  * deleted. "removed", "gone" (already gone, or gone after a failed removal: another
  * tidy raced it), or "failed". GIT runs git in a folder (injectable for tests).
- * @param {{ path?: string, owner?: string }} f
  */
 export function removeRelease(
-  f,
+  f: { path?: string; owner?: string },
   {
-    git: gitIn = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
+    git: gitIn = (cwd: string, args: string[]) =>
       spawnSync("git", ["-C", cwd, ...args], { stdio: ["ignore", "inherit", "inherit"] }).status === 0,
   } = {},
 ) {
@@ -729,38 +758,50 @@ export function collectTidyFacts({
   table = undefined,
   cwdOf = undefined,
   claude = undefined,
+}: {
+  main?: string;
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+  lsof?: Parameters<typeof processCwds>[0];
+  outstanding?: () => ReturnType<typeof outstandingRuns>;
+  base?: ReturnType<typeof collectFacts>;
+  table?: Map<number, { ppid: number; args: string }>;
+  cwdOf?: (pid: number) => string | null;
+  claude?: string;
 } = {}) {
   const loops = join(main, ".loops");
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
   const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
-  const sessions = readRecords(sessionsDir).map(({ name, record }) => {
-    const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
-    const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
-    const w = worktree ? byName.get(worktree) : undefined;
-    const path = join(sessionsDir, `${name}.json`);
-    const state = liveState(record, { now }).state;
-    const mtime = mtimeOf(path);
-    const startedMs = Date.parse(record.started ?? "");
-    const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
-    return {
-      name,
-      // An unknown read is never taken for a dead session (recordLive).
-      live: state !== "dead",
-      state,
-      headless: isHeadless(record),
-      ended: !!record.ended,
-      ...(record.pid ? { pid: record.pid } : {}),
-      ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
-      rotating: !!record.rotating,
-      worktree,
-      worktreeless: record.kind === "backlog" || record.kind === "recovery",
-      worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
-      ...(w ? { branch: w.branch, landed: w.landed } : {}),
-      path,
-    };
-  });
+  const sessions = readRecords(sessionsDir).map(
+    ({ name, record }: ReturnType<typeof readRecords>[number]) => {
+      const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
+      const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
+      const w = worktree ? byName.get(worktree) : undefined;
+      const path = join(sessionsDir, `${name}.json`);
+      const state = liveState(record, { now }).state;
+      const mtime = mtimeOf(path);
+      const startedMs = Date.parse(record.started ?? "");
+      const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
+      return {
+        name,
+        // An unknown read is never taken for a dead session (recordLive).
+        live: state !== "dead",
+        state,
+        headless: isHeadless(record),
+        ended: !!record.ended,
+        ...(record.pid ? { pid: record.pid } : {}),
+        ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
+        rotating: !!record.rotating,
+        worktree,
+        worktreeless: record.kind === "backlog" || record.kind === "recovery",
+        worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
+        ...(w ? { branch: w.branch, landed: w.landed } : {}),
+        path,
+      };
+    },
+  );
 
   const listedWorktrees = git(main, ["worktree", "list", "--porcelain"]);
   const checkedOut = new Set(
@@ -778,7 +819,7 @@ export function collectTidyFacts({
   const staleRemotes = remotes.includes("origin")
     ? lines(git(main, ["remote", "prune", "--dry-run", "origin"]).out)
         .map((l) => /\[would prune\]\s+(\S+)/.exec(l)?.[1])
-        .filter((r) => !!r)
+        .filter((r): r is string => !!r)
     : [];
 
   const ciRefs = remotes.includes("origin") ? collectCiRefs(main, now) : [];
@@ -816,14 +857,14 @@ export function collectTidyFacts({
   const hangs = join(loops, ".browser-hangs");
   const hangLogs = existsSync(hangs)
     ? readdirSync(hangs)
-        .filter((f) => f.endsWith(".log"))
-        .map((f) => ({ path: join(hangs, f), ageSecs: ageSecs(join(hangs, f), now) ?? 0 }))
+        .filter((f: string) => f.endsWith(".log"))
+        .map((f: string) => ({ path: join(hangs, f), ageSecs: ageSecs(join(hangs, f), now) ?? 0 }))
     : [];
 
   const looseFiles = collectLooseFiles(loops, listedWorktrees, now);
 
   const backlog = join(HERE, "../../backlog/backlog.mjs");
-  const json = (/** @type {string[]} */ args) => {
+  const json = (args: string[]) => {
     if (!existsSync(backlog)) return null;
     const r = run(process.execPath, [backlog, ...args], { cwd: main, env });
     try {
@@ -834,12 +875,16 @@ export function collectTidyFacts({
   };
 
   const allItems = json(["list", "--all", "--json"]);
-  /** @type {{ topic: string, flags: string[], state: string, waiting: number, notes?: string }[] | null} */
-  const registry = json(["prd", "list", "--json"]);
+  const registry:
+    { topic: string; flags: string[]; state: string; waiting: number; notes?: string }[] | null = json([
+    "prd",
+    "list",
+    "--json",
+  ]);
 
   // Landed topics with leftovers: every topic the registry or a prd/ worktree names.
   const kinds = branchKinds();
-  const prdWorktree = (/** @type {string} */ topic) =>
+  const prdWorktree = (topic: string) =>
     worktrees.find((w) => w.branch === kinds.branch("prd", topic))?.name ?? null;
   const topics = [...new Set([...(registry ?? []).map((r) => r.topic), ...(prdWorktrees ?? [])])];
   // The configured trunk, as landing/finish.ts reads it.
@@ -868,10 +913,8 @@ export function collectTidyFacts({
   const planningLeaks = planning ? collectPlanningLeaks(main, landTrunk, kinds.kept) : [];
 
   // Live claudes in each topic's prd/ and slice worktrees.
-  /** @type {{ topic: string, pid: number, worktree: string }[]} */
-  const claudes = [];
-  /** @type {Map<number, { ppid: number, args: string }> | null} */
-  let procs = table ?? null;
+  const claudes: { topic: string; pid: number; worktree: string }[] = [];
+  let procs: Map<number, { ppid: number; args: string }> | null = table ?? null;
   if (!procs)
     try {
       procs = processTable();
@@ -882,19 +925,19 @@ export function collectTidyFacts({
   if (procs) {
     const name = claude ?? claudeName();
     // One lookup per pid: from the lsof sweep above when it worked, else each pid's own.
-    /** @type {Map<string, string>} */ const reals = new Map();
-    const realOf = (/** @type {string} */ p) => {
+    const reals: Map<string, string> = new Map();
+    const realOf = (p: string) => {
       if (!reals.has(p))
         try {
           reals.set(p, realpathSync(p));
         } catch {
           reals.set(p, p);
         }
-      return /** @type {string} */ (reals.get(p));
+      return reals.get(p) as string;
     };
     const swept = cwds ? new Map(cwds.map((c) => [c.pid, c.cwd])) : null;
-    /** @type {Map<number, string | null>} */ const seen = new Map();
-    const cwdFor = (/** @type {number} */ pid) => {
+    const seen: Map<number, string | null> = new Map();
+    const cwdFor = (pid: number) => {
       if (cwdOf) return cwdOf(pid);
       if (!seen.has(pid)) {
         const c = swept ? swept.get(pid) : cwdOfPid(pid);
@@ -918,8 +961,7 @@ export function collectTidyFacts({
 
   // A moved asks folder's sent files; an unreadable folder or mark gives none.
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
-  /** @type {{ dir: string, go: string[], kept: string[], age: string } | undefined} */
-  let sentAsks;
+  let sentAsks: { dir: string; go: string[]; kept: string[]; age: string } | undefined;
   try {
     const { at, go, kept } = clearableAsks(asksDir, { now });
     if (at) sentAsks = { dir: asksDir, go, kept, age: ageOf(now - Date.parse(at)) };
@@ -942,7 +984,7 @@ export function collectTidyFacts({
     looseFiles,
     jobs: collectOldJobs(main, env, now),
     // --all: a plain list leaves out live and dropped items, which are what gets archived.
-    items: allItems && allItems.filter((/** @type {{ archived?: boolean }} */ i) => !i.archived),
+    items: allItems && allItems.filter((i: { archived?: boolean }) => !i.archived),
     prdWorktrees,
     registry,
     landed,
@@ -957,7 +999,7 @@ export function collectTidyFacts({
 }
 
 /** PATH's own modification time (a symlink's, not its target's); null when unreadable. */
-const mtimeOf = (/** @type {string} */ path) => {
+const mtimeOf = (path: string) => {
   try {
     return lstatSync(path).mtimeMs;
   } catch {
@@ -965,18 +1007,20 @@ const mtimeOf = (/** @type {string} */ path) => {
   }
 };
 
+/** A directory entry as `readdirSync` gives it `withFileTypes`. */
+type Entry = { name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean };
+
 /**
  * The top level of LOOPS (the main checkout's .loops/), dot-named entries left
  * out: each file (a symlink counts as one) with its age, each folder with whether
  * `git worktree list --porcelain` (LISTED, git()'s result) registers it; a failed
  * listing makes it null (unknown, so kept). Sockets and the like are left out.
- * @returns {import("./tidy.mjs").TidyLoose[]}
  */
 export function collectLooseFiles(
-  /** @type {string} */ loops,
-  /** @type {{ ok: boolean, out: string }} */ listed,
-  /** @type {number} */ now,
-) {
+  loops: string,
+  listed: { ok: boolean; out: string },
+  now: number,
+): TidyLoose[] {
   const entries = (() => {
     try {
       return readdirSync(loops, { withFileTypes: true });
@@ -984,7 +1028,7 @@ export function collectLooseFiles(
       return [];
     }
   })();
-  const real = (/** @type {string} */ p) => {
+  const real = (p: string) => {
     try {
       return realpathSync(p);
     } catch {
@@ -998,7 +1042,7 @@ export function collectLooseFiles(
           .map((l) => real(l.slice("worktree ".length))),
       )
     : null;
-  return entries.flatMap((e) => {
+  return entries.flatMap((e: Entry) => {
     if (e.name.startsWith(".")) return [];
     const path = join(loops, e.name);
     if (e.isDirectory())
@@ -1020,10 +1064,18 @@ export function collectLooseFiles(
  * The local branches: each one's parent, whether it is checked out (CHECKEDOUT)
  * and merged into its parent, and for a slice/ branch whether its tip is in the
  * configured trunk (TRUNK, else KINDS' trunk; a failed reading is "not in").
- * @param {{ main: string, env?: NodeJS.ProcessEnv, checkedOut: Set<string>, kinds?: ReturnType<typeof branchKinds> }} opts
- * @returns {import("./tidy.mjs").TidyBranch[]}
  */
-export function collectBranches({ main, env = process.env, checkedOut, kinds = branchKinds() }) {
+export function collectBranches({
+  main,
+  env = process.env,
+  checkedOut,
+  kinds = branchKinds(),
+}: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  checkedOut: Set<string>;
+  kinds?: ReturnType<typeof branchKinds>;
+}): TidyBranch[] {
   const trunk = env.TRUNK || kinds.trunk;
   return lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out).map((name) => {
     let parent = parentOf(name, trunk);
@@ -1046,7 +1098,7 @@ export function collectBranches({ main, env = process.env, checkedOut, kinds = b
  * stays. "removed" when it's gone, "kept" when it's still there (its holder is
  * running, or another taker holds the mutex), "failed" when lease.sh failed.
  */
-export function removeLease(/** @type {string} */ path, { env = process.env } = {}) {
+export function removeLease(path: string, { env = process.env } = {}) {
   const n = basename(path);
   const kindDir = dirname(path);
   const kind = basename(kindDir);
@@ -1081,7 +1133,7 @@ export function removeLease(/** @type {string} */ path, { env = process.env } = 
  * "removed", "gone" when it was already deleted (another tidy raced it), or
  * "refused" when -d kept it (not merged where git looks), stderr with why.
  */
-export function deleteBranch(/** @type {string} */ main, /** @type {string} */ name) {
+export function deleteBranch(main: string, name: string) {
   const exists = () => git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]).ok;
   if (!exists()) return { result: "gone", err: "" };
   const r = spawnSync("git", ["-C", main, "branch", "-d", name], {
@@ -1097,15 +1149,15 @@ export function deleteBranch(/** @type {string} */ main, /** @type {string} */ n
  * refuses is kept and added to ASK, without failing.
  */
 export function act(
-  /** @type {ReturnType<typeof tidy>["safe"]} */ safe,
-  /** @type {string} */ main,
-  /** @type {ReturnType<typeof tidy>["ask"]} */ ask = [],
-  /** @type {Record<string, string | undefined>} */ env = process.env,
+  safe: ReturnType<typeof tidy>["safe"],
+  main: string,
+  ask: ReturnType<typeof tidy>["ask"] = [],
+  env: Record<string, string | undefined> = process.env,
 ) {
   let failed = 0;
   let pruned = false;
   let unquarantined = false;
-  const step = (/** @type {string} */ label, /** @type {() => boolean} */ fn, done = "removed") => {
+  const step = (label: string, fn: () => boolean, done = "removed") => {
     let ok = false;
     try {
       ok = fn();
@@ -1118,9 +1170,9 @@ export function act(
       failed++;
     }
   };
-  const sh = (/** @type {string[]} */ args) =>
+  const sh = (args: string[]) =>
     spawnSync(args[0], args.slice(1), { cwd: main, stdio: ["ignore", "inherit", "inherit"] }).status === 0;
-  const hook = (/** @type {string} */ name, /** @type {string[]} */ args) => {
+  const hook = (name: string, args: string[]) => {
     const r = runHook(name, args);
     if (r.out) console.log(r.out);
     if (r.err) console.error(r.err);
@@ -1219,7 +1271,7 @@ export function act(
         break;
       case "asks": {
         // A running move or a hub that can't be read: the next run; neither fails.
-        /** @type {ReturnType<typeof clearSentAsks>} */ let r;
+        let r: ReturnType<typeof clearSentAsks>;
         try {
           r = clearSentAsks(f.target);
         } catch (e) {
@@ -1308,10 +1360,12 @@ export function act(
  * Sets `ended` on a dead headless record's file (sessions.mjs writeRecord), only while its pid is
  * the finding's and a second liveState, made now, still finds it dead: a session the daemon
  * resumed since the read stays open, and one that took the name again keeps its record.
- * @param {import("./tidy.mjs").Finding} f @param {string} label
- * @param {(label: string, fn: () => boolean, done?: string) => void} step
  */
-function markEnded(f, label, step) {
+function markEnded(
+  f: Finding,
+  label: string,
+  step: (label: string, fn: () => boolean, done?: string) => void,
+) {
   const dir = dirname(f.path ?? "");
   const name = basename(f.path ?? "", ".json");
   const record = readRecord(dir, name);

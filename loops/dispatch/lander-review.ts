@@ -6,7 +6,9 @@
 //   steps.review                 starts the review agent (`risa job agent --model sonnet`), and
 //                                stops the slice's review agent of an older head
 //   commands.review              risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"
-//   facts(wave, facts)           each slice's newest verdict, as `facts.slices[n].review`
+//   facts(wave, facts, deps)     each slice's newest verdict, as `facts.slices[n].review`; with
+//                                `--no-review` set and not landed, the code skeptic's go for the
+//                                topic branch's tip as `facts.codeGo` { ok, line, tip } (RISA-2525)
 //   reviewPrompt({ topic, n, head, item, criteria, diff })   the agent's prompt
 //   sliceCriteria(planText, n)   slice N's acceptance criteria in a plan, or null
 //   agentEnv(env, bin)           the agent's env: this release's bin first, the current account's folder
@@ -19,7 +21,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.ts";
+import { skepticDir } from "../asks/card-section.mjs";
+import { codeGo } from "../landing/land-skeptic.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { LINES_KEPT } from "./lander-plan.ts";
@@ -39,7 +43,7 @@ export const VERDICT_LOCK_MS = 60_000;
 const FINAL = ["landed", "back"];
 const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
 
-/** The project's config (loops/config/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+/** The project's config (loops/config/config.ts: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
@@ -152,10 +156,10 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
   let acct = account;
   if (acct === undefined)
     try {
-      const { accountsOf, loadMachineConfig } = await import("../config/machine.mjs");
+      const { accountsOf, loadMachineConfig } = await import("../config/machine.ts");
       const machine = loadMachineConfig({ env });
       acct = accountsOf(machine).length
-        ? (await import("../config/account.mjs")).currentAccountOf(machine, env)
+        ? (await import("../config/account.ts")).currentAccountOf(machine, env)
         : null;
     } catch (e) {
       console.error(`lander-review: the account lookup failed: ${(e as Error).message}`);
@@ -244,9 +248,10 @@ export const jobSteps = {};
 
 /**
  * Each slice's newest verdict line, as nextSteps reads it: `slices[n].review`
- * `{ head, verdict, at, findings }` (the why as findings).
+ * `{ head, verdict, at, findings }` (the why as findings). With `--no-review` set (Codex out of
+ * credits) and the wave not landed, `codeGo` too (codeGoFact), when it reads.
  */
-export function facts(wave: any, facts: Record<string, any>) {
+export function facts(wave: any, facts: Record<string, any>, deps?: any) {
   const slices: Record<number, any> = { ...(facts.slices ?? {}) };
   for (const l of wave.lines ?? []) {
     if (l.step !== "verdict" || l.slice == null) continue;
@@ -255,7 +260,36 @@ export function facts(wave: any, facts: Record<string, any>) {
       review: { head: l.head, verdict: l.verdict, at: l.at, findings: l.why },
     };
   }
-  return { slices };
+  const go = deps && wave.landing?.noReview && !wave.landing.landed ? codeGoFact(wave.topic, deps) : null;
+  return go ? { slices, codeGo: go } : { slices };
+}
+
+/**
+ * The code skeptic's go for the topic branch's tip, as land.sh's credits_gate reads it
+ * (land-skeptic.ts codeGo: the records in skeptic_dir, the trunk (DEPS.trunk, else the config's) as
+ * origin's when there is one,
+ * the main checkout): `{ ok, line, tip }`. Null when it can't be read: the land job then
+ * starts, and land's own gate decides (RISA-2525).
+ */
+export function codeGoFact(topic: string, deps: any): { ok: boolean; line: string; tip: string } | null {
+  try {
+    const config = configOf(deps);
+    const kinds = branchKinds(config);
+    const dir = deps.topicDir(topic);
+    const sha = (ref: string) => {
+      const r = deps.git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], dir);
+      return r.status === 0 ? r.stdout.trim() || null : null;
+    };
+    const tip = sha(`refs/heads/${kinds.branch("prd", topic)}`);
+    if (!tip) return null;
+    const own = deps.trunk ?? kinds.trunk;
+    const trunk = sha(`refs/remotes/origin/${own}`) ? `origin/${own}` : own;
+    const r = codeGo(skepticDir(deps.mainDir, deps.env), topic, tip, trunk, deps.mainDir);
+    return { ok: r.ok, line: r.line, tip };
+  } catch (e) {
+    deps.log(`lander review: the code review for ${topic} couldn't be read: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /** Parse the command's args: { topic, n, head, verdict, why } or { error }. */

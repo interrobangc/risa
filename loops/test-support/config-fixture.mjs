@@ -1,5 +1,5 @@
 // For tests that run the tooling from a throwaway repo: import this file, and
-// copy config.mjs in beside lib.sh. The scripts they start then read the fixture
+// copy config.ts in beside lib.sh. The scripts they start then read the fixture
 // project's config (fixture-project/risa.json: today's names, its own data files)
 // through RISA_CONFIG, which the core's test setup sets to it (test-env.mjs)
 // and they pass on in process.env, since the throwaway repo has none of its own.
@@ -24,7 +24,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME } from "../config/config.mjs";
+import { CONFIG_NAME } from "../config/config.ts";
 
 /** The config the throwaway repos use: the fixture project's, never the checkout's. */
 export const FIXTURE_CONFIG = fileURLToPath(new URL(`../fixture-project/${CONFIG_NAME}`, import.meta.url));

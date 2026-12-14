@@ -8,12 +8,12 @@
 # a day), and who holds the machine-wide leases (browser checks and prd
 # check: lease.sh holders), and after the worktree table the dispatcher (running,
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
-# or by hand), the open asks, the workers (status-extra.mjs: every lease, prd
+# or by hand), the open asks, the workers (status-extra.ts: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
 # With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
 # with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
-# lease.sh holders, the load gate and df) are bounded as status-extra.mjs's parts are:
+# lease.sh holders, the load gate and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
 # `status: <part> skipped after <n>s` in its place (RISA-1129).
 set -euo pipefail
@@ -23,7 +23,8 @@ source "$(dirname "$0")/stack-lib.sh"
 status_bound=${RISA_STATUS_BOUND:-15}
 [[ $status_bound =~ ^[1-9][0-9]*$ ]] || status_bound=15
 # bounded VAR CMD… → runs CMD (a function too) as a job of its own process group,
-# stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does) and its
+# stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does; its stderr
+# dropped, so a worktree gone mid-read prints no fatal:, RISA-2540) and its
 # exit code into bounded_rc; still running at status_bound seconds, the job is killed
 # with its group (a hung git, df or hook under it goes too) and bounded_rc is 124.
 # Not in $(…): job control is off in a subshell. macOS has no timeout command.
@@ -32,7 +33,7 @@ bounded() {
   shift
   _out=$(mktemp "${TMPDIR:-/tmp}/risa-status.XXXXXX")
   set -m
-  "$@" >"$_out" </dev/null &
+  "$@" >"$_out" 2>/dev/null </dev/null &
   _pid=$!
   { sleep "$status_bound"; : >"$_out.cut"; kill -KILL -- "-$_pid"; } >/dev/null 2>&1 &
   _dog=$!
@@ -78,15 +79,15 @@ held_prds() {
 }
 
 # --json (RISA-2904): one JSON object, the live sessions (kind, topic, slice, context)
-# and the workers (status-extra.mjs --json). Nothing else.
+# and the workers (status-extra.ts --json). Nothing else.
 if [[ ${1:-} == --json ]]; then
   RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    exec node "$(dirname "$0")/status-extra.mjs" --json
+    exec node "$(dirname "$0")/status-extra.ts" --json
 fi
 
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
 # sessions live), the holds, the dispatcher's one line and anything stuck or dead
-# in full (status-extra.mjs --short: a stuck session, a check over its usual time,
+# in full (status-extra.ts --short: a stuck session, a check over its usual time,
 # a RISA: flag, a part skipped at its bound). Nothing else: no worktree table.
 if [[ ${1:-} == --short ]]; then
   slices=0
@@ -95,7 +96,7 @@ if [[ ${1:-} == --short ]]; then
   done
   counts="PRD worktrees: $(prd_count) of $max_prds · slices in flight: $slices"
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    node "$(dirname "$0")/status-extra.mjs" --short "$counts" 2>/dev/null) || short=""
+    node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   [[ -n $short ]] || short="$counts · sessions live: ?"
   printf '%s\n' "${short%%$'\n'*}"
   holds=$(held_prds --short) || holds=""
@@ -117,7 +118,9 @@ limit=$(gc_stopped_after)
 for dir in "$loops"/*/; do
   [[ -d $dir ]] || continue
   dir=${dir%/}; name=$(basename "$dir")
-  branch=$(git -C "$dir" branch --show-current)
+  # A worktree removed while this reads (gc, a landing) gets no row, and git's fatal: stays off the terminal (RISA-2540).
+  branch=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+  [[ -d $dir ]] || continue
   parent=$(parent_of "$branch")
   ahead=$(git -C "$dir" rev-list --count "$parent..HEAD" 2>/dev/null || echo '?')
   cut=""
@@ -150,6 +153,7 @@ for dir in "$loops"/*/; do
   else
     slot=- stack=none web=-
   fi
+  [[ -d $dir ]] || continue
   found=1
   [[ -z $branch ]] || branches+=("$branch")
   if [[ $branch == "$slice_prefix"*/* ]]; then
@@ -170,9 +174,9 @@ echo "PRD worktrees: $(prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)
 holds=$(held_prds) || holds=""
 [[ -z $holds ]] || printf '\nHolds\n%s\n' "$holds"
 
-# The dispatcher, recorded sessions and open asks (status-extra.mjs): sessions and asks print nothing,
+# The dispatcher, recorded sessions and open asks (status-extra.ts): sessions and asks print nothing,
 # heading included, when there are none.
-extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.mjs" 2>/dev/null || true)
+extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.ts" 2>/dev/null || true)
 [[ -z $extra ]] || printf '\n%s\n' "${extra%$'\n'}"
 # The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
 usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../cost/usage.mjs" status 2>/dev/null || true)
@@ -194,10 +198,12 @@ if ((${#slice_dirs[@]})); then
   echo
   echo "Slices"
   for dir in "${slice_dirs[@]}"; do
-    b=$(git -C "$dir" branch --show-current); t=${b#"$slice_prefix"}; t=${t%%/*}
+    b=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+    t=${b#"$slice_prefix"}; t=${t%%/*}
     going=0
     grep -qE "^  $(re_escape "$prd_prefix$t"): (running|.*\(a run is going\))" <<<"$ci" && going=1
-    echo "  $(basename "$dir"): $(slice_state "$dir" "$going")"
+    state=$(slice_state "$dir" "$going") && [[ -n $state ]] || continue
+    echo "  $(basename "$dir"): $state"
   done
 fi
 

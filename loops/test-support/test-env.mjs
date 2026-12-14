@@ -10,7 +10,7 @@ import { GIT_IDENTITY } from "./git-init.mjs";
 
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own
- * (host.mjs claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
+ * (host.ts claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
  * (dispatch/drain-core.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
  * subscription. A test that reads a temp folder's .claude.json unsets it or sets its own.
  */
@@ -133,7 +133,7 @@ function gitConfigIn(home, identity) {
  * link (landing/link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
- * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
+ * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
  * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:

@@ -1,0 +1,158 @@
+// `risa backlog ingest` and `similar` (RISA-3903): the new inbox lines filed as items, and
+// the store inbox's filed lines removed once their items are on origin's trunk. Every
+// function takes the run (backlog-context.ts) first.
+import * as amend from "./amend.mjs";
+import * as fmt from "./format.mjs";
+import * as edits from "./inbox-edit.mjs";
+import { pushBacklogAhead } from "./origin.mjs";
+import { toolCmd } from "../loops/config/config.ts";
+import { pickup } from "./backlog-inbox.ts";
+import {
+  checkFrozen,
+  onHubNow,
+  projectStore,
+  read,
+  readArchive,
+  showAt,
+  withLock,
+} from "./backlog-store-io.ts";
+import { ingest, similarPool } from "./backlog-shared.ts";
+import { write } from "./backlog-store-commit.ts";
+import type { BacklogRun } from "./backlog-context.ts";
+
+type Item = import("./format.mjs").Item;
+type Filed = ReturnType<typeof ingest>;
+
+/**
+ * After a store ingest's backlog commit: push trunk's backlog-only commits (the trunk
+ * writer's rule), then remove from the store file, in one store write, every line
+ * whose key origin's trunk's backlog (or archive) holds. A line whose item isn't on
+ * origin stays for the next ingest; an origin or store it can't reach leaves them all.
+ * Returns the lines to print.
+ */
+export function settleStore(run: BacklogRun): string[] {
+  const { REMOTE, TRUNK, mainCheckout, tryGit } = run;
+  const st = run.STORE as { repo: string; file: string };
+  const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
+  const leave = (why: string): string[] => [
+    `${why}: the filed lines stay in the inbox store for the next ingest`,
+  ];
+  if (tryGit(mainCheckout, "remote", "get-url", REMOTE) === null) return leave(`no ${REMOTE} remote`);
+  if (tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK) === null)
+    return leave(`couldn't fetch ${REMOTE}/${TRUNK}`);
+  if (!tryGit(mainCheckout, "rev-parse", "--verify", "--quiet", tracking))
+    return leave(`${REMOTE} has no ${TRUNK}`);
+  const pushed = pushBacklogAhead({
+    main: mainCheckout,
+    remote: REMOTE,
+    trunk: TRUNK,
+    backlogFiles: run.BACKLOG_FILES,
+    withLock: <T>(fn: () => T): T => withLock(run, fn),
+  });
+  if (pushed === "refused") console.error(`${REMOTE}/${TRUNK} refused the push of the backlog commits`);
+  const onOrigin = [run.REL, run.ARCHIVE_REL].flatMap((rel) => {
+    const t = showAt(run, tracking, rel);
+    return t === null ? [] : fmt.parse(t, { lenient: true }).items;
+  });
+  let gone = 0;
+  let sha: string | null | undefined;
+  try {
+    sha = projectStore(run).write(
+      st.file,
+      (t: string | null) => {
+        const dropped = dropFiled(t, onOrigin);
+        gone = dropped.gone;
+        return dropped.text;
+      },
+      `inbox: remove the lines filed on ${REMOTE}/${TRUNK}\n\nBy: ${run.who()}\n`,
+    );
+  } catch (e) {
+    if (e instanceof Error && e.name === "StoreError") return leave(e.message);
+    throw e;
+  }
+  if (!sha) return [];
+  return [
+    `removed ${gone} filed line${gone === 1 ? "" : "s"} from ${st.repo} ${st.file} as ${sha.slice(0, 7)}`,
+  ];
+}
+
+/**
+ * TEXT (a store inbox file) without its lines whose key one of ITEMS holds, and how many
+ * went; null stays null.
+ */
+export function dropFiled(text: string | null, items: Item[]): { text: string | null; gone: number } {
+  if (text === null) return { text, gone: 0 };
+  const keys = fmt.inboxKeys(items);
+  const drop = fmt.newInboxEntries(text).filter((e) => keys.has(fmt.lineKey(e)));
+  // Bottom up: a removal never moves the lines above it.
+  return { text: drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), text), gone: drop.length };
+}
+
+/** An ingest's printed report. */
+function sayFiled(filed: Filed): void {
+  for (const { item: it, similar } of filed) {
+    console.log(`${it.id}  ${it.type.padEnd(8)}  ${it.title}`);
+    for (const m of similar) console.log(`  looks like ${fmt.similarLine(m)}`);
+  }
+  console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
+}
+
+/**
+ * `ingest` with inbox.planning: the store inbox's new lines filed and every filed line
+ * dropped from it, in the backlog's one store commit (no pickup, trunk fetch or push).
+ */
+function ingestToStore(run: BacklogRun): void {
+  const filed = write(
+    run,
+    "ingest",
+    (items: Filed) => {
+      const list = items.map((f) => f.item.id);
+      return {
+        ids: list,
+        text: list.length ? `file ${amend.idList(list)} from the inbox` : "drop filed inbox lines",
+      };
+    },
+    (b, c) => {
+      const st = c.storeInbox as { text: string | null };
+      const out = ingest(run, b, c.inbox, st.text);
+      st.text = dropFiled(st.text, [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]).text;
+      return out;
+    },
+  );
+  sayFiled(filed);
+}
+
+/** `ingest`: with inbox.planning the store's one commit, else the trunk's (and the store's lines). */
+export function ingestCommand(run: BacklogRun): void {
+  const { STORE } = run;
+  if (run.PLANNING) {
+    ingestToStore(run);
+    // Its write fetched the store's inbox file.
+    if (onHubNow(run)) checkFrozen(run);
+    return;
+  }
+  pickup(run, `${toolCmd.backlog} ingest`); // before the lock: dev-sync takes it too
+  // A store's file is read before the lock (a fetch); its lines are filed under it.
+  const storeText = STORE ? projectStore(run).read(STORE.file) : undefined;
+  if (STORE) run.storeFetched = true; // the guard reads that fetch's copy
+  const filed = write(
+    run,
+    "ingest",
+    (items: Filed) => {
+      const list = items.map((f) => f.item.id);
+      return { ids: list, text: `file ${amend.idList(list)} from the inbox` };
+    },
+    (b, ctx) => ingest(run, b, ctx.inbox, storeText),
+  );
+  sayFiled(filed);
+  if (STORE) for (const line of settleStore(run)) console.log(line);
+}
+
+/** `similar <text…>`: the items that look like TEXT (read only). */
+export function similarCommand(run: BacklogRun, pos: string[]): void {
+  const text = pos.join(" ");
+  if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…>");
+  const matches = fmt.similarItems(text, similarPool(run, read(run, { lenient: true }).items));
+  for (const m of matches) console.log(fmt.similarLine(m));
+  if (!matches.length) console.log("no look-alikes");
+}

@@ -4,7 +4,7 @@
 //   normal    nothing held;
 //   draining  a plan window at its drain line or more (RISA-1402: 98% of the 5-hour window,
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
-//             either, machine.mjs USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
+//             either, machine.ts USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
 //             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.mjs check`);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
@@ -19,7 +19,7 @@
 //             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
-//             reading's reset time. With a usable backup account (`backup`: account.mjs
+//             reading's reset time. With a usable backup account (`backup`: account.ts
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
 //             the automatic swap moves the work; a stall or overage still limits, and
 //             so does the stop line for a session pinned to its folder (a swap never moves it);
@@ -36,7 +36,7 @@
 // when limited, on that account's numbers, not the dispatcher's.
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
 // side agent, headless or in a tab, ended as a managed one).
-// swapActions (pure): what a tick does after an account swap (account.mjs's state file names
+// swapActions (pure): what a tick does after an account swap (account.ts's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // neither the current account nor its expected one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
@@ -57,11 +57,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { span } from "../asks/asks.mjs";
-import { toolCmd } from "../config/config.mjs";
-import { claudeAccount, claudeState } from "../config/host.mjs";
+import { toolCmd } from "../config/config.ts";
+import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
-import { loadMachineConfig, usageLinesOf } from "../config/machine.mjs";
+import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
 import {
   clock,
   mergeReadings,
@@ -141,7 +141,7 @@ export const drainLineFor = (_plan, env = process.env) => drainSettings(env).dra
 
 /**
  * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
- * default), from its `.claude.json` (host.mjs claudeState, with CLAUDE_CONFIG_DIR set to
+ * default), from its `.claude.json` (host.ts claudeState, with CLAUDE_CONFIG_DIR set to
  * the account, unset for the default one: a folder that is `~/.claude` is the default
  * account, so it reads `.claude.json` in ENV's HOME): the rate-limit tier, else the organization type.
  * Null when the file or both fields are missing.
@@ -170,9 +170,9 @@ export function planOf(account, env = process.env) {
 /** @typedef {{ drain: WindowLines, stop: WindowLines }} UsageLines */
 
 /**
- * The usage lines the machine config sets (`usage`: machine.mjs usageLinesOf), read now, so
- * an edit counts at the next call; the defaults (machine.mjs USAGE_LINES) with none, or with
- * one that doesn't load (`machine.mjs check` names its problems). ENV names the file
+ * The usage lines the machine config sets (`usage`: machine.ts usageLinesOf), read now, so
+ * an edit counts at the next call; the defaults (machine.ts USAGE_LINES) with none, or with
+ * one that doesn't load (`machine.ts check` names its problems). ENV names the file
  * (RISA_MACHINE_CONFIG, HOME) over the process's own.
  * @param {Record<string, string | undefined>} [env]
  * @returns {UsageLines}
@@ -276,7 +276,7 @@ export function drainHolds(drain, topic) {
  *   drain, stop: both windows' lines; lines: each window's (drainSettings'), over them;
  *   allow: the stored allowance (readAllowance): kept only while draining;
  *   line: the drain line named (drainSettings' `line`), in the draining and normal whys;
- *   backup: another account is usable (account.mjs usableTarget): the stop line drains
+ *   backup: another account is usable (account.ts usableTarget): the stop line drains
  * @returns {Drain}
  */
 export function drainDecision(
@@ -412,7 +412,7 @@ export function sessionAccount(readings, session, fallback) {
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.mjs claudeAccount). With PLANOF, each account's lines are
+ * (the dispatcher's own: host.ts claudeAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
  * and drainSettings read.
  * @param {any[]} readings every session's (usage.mjs readReadings)
@@ -582,7 +582,7 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
 
 /**
  * @typedef {{ account: string, from?: string | null, at?: string | number | null }} SwapState
- *   the state file's (account.mjs): the account moved to, the one moved from, when
+ *   the state file's (account.ts): the account moved to, the one moved from, when
  * @typedef {{ holding: boolean, why: string, held: string[], kept: string[], old: Record<string, string | null>,
  *   actions: LimitAction[] }} SwapStep
  *   held: the managed prd/plan sessions and headless slices still on the old account; kept: the
@@ -594,7 +594,7 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  * What a tick does after the swap SWAP. A live session is on the old account when its
  * reading, written by its live pid, names neither CURRENT nor its expected account: EXPECTED's
  * entry for it (the account its own folder choice picks now, a pin first; for a headless slice,
- * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.mjs
+ * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.ts
  * accountKey's form: null for Claude Code's default); a reading from an older pid, or none, counts as the
  * current account, since the folder is chosen at open (so a reopened session is never ended
  * again). The managed prd/plan ones, and the headless slices, hold the tick (no start, plan or reopen); past GRACEMS

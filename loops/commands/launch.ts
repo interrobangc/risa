@@ -14,7 +14,7 @@
 //                                with no plan (Node under 24 for the front door) exits 1,
 //                                writing nothing: bin/risa retries on nvm's Node 24.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -33,6 +33,8 @@ export type Inputs = {
   /** The lookup's route; undefined for an unknown word. */
   route: Route | undefined;
   nodeMajor: number;
+  /** Variables a followed pin's command runs without (foreignSessions). */
+  unset?: string[];
 };
 
 // A front command with the backlog's config: backlog_config exports it (the function
@@ -60,9 +62,12 @@ export function frontDoor(root: string): string[] {
 }
 
 /** The program and arguments to run for the line; null when none can run on this Node. */
-export function decide({ args, root, pin, route, nodeMajor }: Inputs): string[] | null {
+export function decide({ args, root, pin, route, nodeMajor, unset = [] }: Inputs): string[] | null {
   // A pinned folder whose command isn't one to run fails open: this release, no pin.
-  if (pin.kind === "run" && pin.executable) return [join(pin.root, "bin", "risa"), ...args];
+  if (pin.kind === "run" && pin.executable) {
+    const bin = join(pin.root, "bin", "risa");
+    return unset.length ? ["env", ...unset.flatMap((v) => ["-u", v]), bin, ...args] : [bin, ...args];
+  }
   // The folder this command runs from: a dispatcher run from a release asks it between
   // ticks where `risa` now points.
   if (args[0] === "--root") return ["printf", "%s\n", root];
@@ -81,6 +86,39 @@ export function decide({ args, root, pin, route, nodeMajor }: Inputs): string[] 
   // plan: bin/risa retries with nvm's Node 24 first on PATH.
   if (nodeMajor < 24) return null;
   return [...frontDoor(root), "--route", recordOf(route), ...args];
+}
+
+/** P's real path, else P itself (a folder gone or unreadable). */
+function real(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    // fallback: a path that can't be resolved is compared as written
+    return p;
+  }
+}
+
+/**
+ * Whether DIR (an inherited RISA_SESSIONS_DIR) is another project's records folder
+ * (RISA-3909): `<owner>/.loops/.sessions` whose owner holds a project config (risa.json or
+ * .risa/config.json), with CWD outside that owner. A coordinator's shell carries its own
+ * project's; a release before v0.22.0 (lib.sh's RISA-1910 rule) kept it in another project,
+ * so a hotfix it opened there waited on that folder while its tab's session recorded in its
+ * own, and was stopped as never started. A followed pin's command runs without it.
+ */
+export function foreignSessions(
+  dir: string | undefined,
+  cwd: string,
+  hasConfig: (owner: string) => boolean = (o) =>
+    existsSync(join(o, "risa.json")) || existsSync(join(o, ".risa", "config.json")),
+): boolean {
+  const tail = "/.loops/.sessions";
+  if (!dir || !dir.endsWith(tail)) return false;
+  const owner = dir.slice(0, -tail.length);
+  if (!owner || !hasConfig(owner)) return false;
+  const o = real(owner);
+  const here = real(cwd);
+  return here !== o && !here.startsWith(`${o}/`);
 }
 
 /** The pin's answer for a pinned release not installed: its version and the folder it runs from. */
@@ -168,7 +206,15 @@ async function launch(argv: string[]): Promise<void> {
   // Said only for a line that takes its route: an unknown word, `--root` and `db migrate`
   // print what they run prints and nothing more.
   if (warning && route && !isDbMigrate(args)) process.stderr.write(warning);
-  const plan = decide({ args, root, pin, route, nodeMajor: Number(process.versions.node.split(".")[0]) });
+  const unset = foreignSessions(process.env.RISA_SESSIONS_DIR, process.cwd()) ? ["RISA_SESSIONS_DIR"] : [];
+  const plan = decide({
+    args,
+    root,
+    pin,
+    route,
+    nodeMajor: Number(process.versions.node.split(".")[0]),
+    unset,
+  });
   // No plan: exit 1 with nothing written, so bin/risa's retry runs.
   if (!plan) process.exit(1);
   process.stdout.write(plan!.map((item) => `${item}\0`).join(""));

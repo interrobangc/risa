@@ -4,11 +4,12 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { nodeModulesCopy } from "../loops/test-support/node-modules-copy.ts";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { CONFIG_NAME, configPath, loadConfig } from "../loops/config/config.mjs";
+import { CONFIG_NAME, configPath, loadConfig } from "../loops/config/config.ts";
 import * as timeGate from "../loops/time-gate.mjs";
 import * as tierDataModule from "./tier-data.mjs";
 import { TierDataError, measureForMode, tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
@@ -382,5 +383,26 @@ describe("the gates' part (RISA-1915)", () => {
       local: "quick",
       localModes: ["quick", "slice"],
     });
+  });
+});
+
+// mjs-to-ts: under node_modules Node strips no types, so a door that loads no hook fails only there.
+describe("the tier reader from a project's node_modules", () => {
+  it("gives ciTiers as from the repo", () => {
+    const copy = nodeModulesCopy(["ci/tier-data.mjs"]);
+    const run = (/** @type {string} */ specifier) => {
+      const code = `const { ciTiers } = await import(${JSON.stringify(specifier)});
+console.log(JSON.stringify(ciTiers()));`;
+      const r = runGroup("node", ["--input-type=module", "-e", code], {
+        cwd: join(copy, "../.."),
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: FIXTURE_PROJECT },
+      });
+      return [r.status, r.stdout, r.stderr];
+    };
+    const direct = run(new URL("./tier-data.mjs", import.meta.url).href);
+    expect([direct[0], direct[2]]).toEqual([0, ""]);
+    expect(direct[1]).toContain('"TIERS":[');
+    expect(run("risa/ci/tier-data.mjs")).toEqual(direct);
   });
 });

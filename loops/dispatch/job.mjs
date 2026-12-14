@@ -62,8 +62,9 @@
 //                                          re-arm job whose command polls the condition and
 //                                          whose follow-up tells the role; runs from the main
 //                                          checkout (its id named after the declarer's
-//                                          worktree); a live twin (same condition, role and
-//                                          note) starts nothing. Prints the id, then the
+//                                          worktree; a `cmd` condition runs in the declaring
+//                                          worktree: poll --cwd); a live twin (same condition,
+//                                          role, note and worktree) starts nothing. Prints the id, then the
 //                                          `risa job wait <id>` line to run in the background
 //   risa job watch --stop-for <session>    stops each live wait that tells SESSION (`prd-<topic>`,
 //                                          `plan-<topic>`, `backlog`); prints its line per wait
@@ -558,7 +559,8 @@ export function startWatch(args, env, cwd) {
   if (!top) throw new JobRefusal("job watch: not in a git repo");
   const main = realpathSync(top);
   const head = headOf(cwd);
-  const d = declare(args, { main, branch: branchOf(cwd), head });
+  const checkout = checkoutOf(cwd);
+  const d = declare(args, { main, checkout, branch: branchOf(cwd), head });
   const dir = jobsDir(env, cwd);
   const twin = readRecords(dir).find((r) => sameWatch(r, jobState(r, runnerAlive(r)), d));
   if (twin) return { id: twin.id, attached: true };
@@ -577,7 +579,7 @@ export function startWatch(args, env, cwd) {
       watch: d.watch,
       topic: d.topic ?? null,
     }),
-    checkout: checkoutOf(cwd),
+    checkout,
   });
   spawnRunner(dir, id, env, d.cwd);
   return { id, attached: false };

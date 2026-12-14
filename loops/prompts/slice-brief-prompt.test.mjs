@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { renderSections } from "./prompt-render.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -115,12 +115,31 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
     }
   });
 
-  it("names orchestrator:T only in the job watch --tell command", () => {
+  // RISA-2482: job watch refuses a --tell without --for, so the command shown names both.
+  it("names orchestrator:T only in the job watch --for … --tell command", () => {
     for (const { text } of [...headless, ...subagent]) {
-      const outside = text.replaceAll("job watch --tell orchestrator:T`", "");
-      expect(text).toContain("job watch --tell orchestrator:T`");
-      expect(outside).not.toContain("orchestrator:T");
+      const watch = "job watch --for <condition> --tell orchestrator:T`";
+      expect(text).toContain(watch);
+      expect(text.replaceAll(watch, "")).not.toContain("orchestrator:T");
+      for (const [cmd] of text.matchAll(/job watch [^`]*--tell[^`]*/g))
+        expect(cmd).toMatch(/--for \S+ .*--tell/);
     }
+  });
+});
+
+// RISA-2482: the orchestrator's watches name a condition, which job watch requires.
+describe("the orchestrator prompt's job watch commands", () => {
+  const [{ text }] = renderSections(SAMPLE_CONFIG, { cases: [["orchestrator", "T"]] });
+
+  it("the wait-never-poll bullet declares its watch with --for and --tell", () => {
+    const bullet = text.split("\n").find((line) => line.startsWith("- **Wait, never poll.**"));
+    expect(bullet).toContain("job watch --for <condition> --tell orchestrator:T`");
+  });
+
+  it("every job watch it shows names --for, --stop-for or --stop-from", () => {
+    const watches = [...text.matchAll(/job watch[^`]*/g)].map(([cmd]) => cmd);
+    expect(watches.length).toBeGreaterThan(0);
+    expect(watches.filter((cmd) => !/--(for|stop-for|stop-from)\b/.test(cmd))).toEqual([]);
   });
 });
 

@@ -61,7 +61,7 @@ import {
   stagedBase,
   stagedUrl,
 } from "./hub-rotate.ts";
-import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import { releaseOf } from "../fleet/state-tender.ts";
 import { takeRotateLock } from "./rotate-lock.ts";

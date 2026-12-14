@@ -32,6 +32,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
       kind: "node_modules",
       why: "a package export CT imports; it loads the hook before its other imports",
     },
+    "ci/tier-data.mjs": {
+      kind: "node_modules",
+      why: "a package export CT can import; it loads the hook before its other imports",
+    },
     "loops/machine.mjs": {
       kind: "release",
       why: "an older release's install runs the new release's machine.mjs check",
@@ -43,6 +47,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
     "loops/cost/usage.mjs": {
       kind: "release",
       why: "Claude's status line and stop hook run this path with plain node (context-settings.json)",
+    },
+    "loops/config/host.mjs": {
+      kind: "release",
+      why: "bin/risa and lib.sh's use_node run `host.mjs node-dir` on a Node too old to strip types, to find nvm's Node",
     },
   });
 
