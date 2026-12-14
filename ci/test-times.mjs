@@ -663,9 +663,10 @@ export const vitestIn =
 const VITEST_MS = 300_000;
 
 /** Why a vitest run failed: its spawn error (a timeout named), its kill signal, or its exit status and stderr's tail (RISA-2399). */
-function vitestWhy(/** @type {import("node:child_process").SpawnSyncReturns<string>} */ r) {
-  const code = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code;
-  if (code === "ETIMEDOUT") return `timed out after ${VITEST_MS / 1000} s`;
+function vitestWhy(
+  /** @type {{ status: number | null, signal: string | null, stderr?: string, error?: Error & { code?: string } }} */ r,
+) {
+  if (r.error?.code === "ETIMEDOUT") return `timed out after ${VITEST_MS / 1000} s`;
   if (r.error) return r.error.message;
   if (r.signal) return `killed by ${r.signal}`;
   const tail = (r.stderr ?? "").trim().split("\n").slice(-10).join("\n").trim();
