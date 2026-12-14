@@ -108,7 +108,7 @@ describe("rm on a slice worktree with a reformatted store plan copy", () => {
     const dir = sliceWorktree(2);
     // The orchestrator saves a Status edit from elsewhere; the slice's copy has its own.
     const other = join(root, "orch-2");
-    execFileSync("git", ["init", "-q", other]);
+    git(root, "init", "-q", other);
     backlog("plans", "pull", "fx", "--dir", other);
     const moved = SAVED.replace("| 1 | merged |", "| 1 | landed |");
     writeFileSync(join(other, "plans/fx-plan.md"), moved);
@@ -142,7 +142,7 @@ describe("rm on a slice worktree with a reformatted store plan copy", () => {
     const dir = sliceWorktree(4);
     writeFileSync(join(dir, "code.txt"), "slice work\n");
     git(dir, "add", "code.txt");
-    execFileSync("git", ["-C", dir, "commit", "-qm", "slice work"], { env: { ...process.env, ...IDENTITY } });
+    git(dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "slice work");
     writeFileSync(join(dir, "plans/fx-plan.md"), `${FORMATTED}\nAn edit.\n`);
     const r = run("commands/rm.sh", ["fx-4"], storeEnv);
     expect(r.status).not.toBe(0);
