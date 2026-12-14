@@ -5,9 +5,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { newRecord, readRecord, readRecords, settledOf } from "./job.mjs";
+import { newRecord, readRecord, readRecords, settledOf } from "./job.ts";
 
-const CLI = new URL("./job.mjs", import.meta.url).pathname;
+const CLI = new URL("./job.ts", import.meta.url).pathname;
 
 /** @type {string} */ let dir;
 /** @type {Record<string, string | undefined>} */ let env;

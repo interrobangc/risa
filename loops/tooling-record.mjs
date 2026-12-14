@@ -1,6 +1,6 @@
-// A door (mjs-to-ts): CT's ci/ci-runs.mjs reaches this path through loops/dispatch/job.mjs from
+// A door (mjs-to-ts): CT's ci/ci-runs.mjs reaches this path through loops/dispatch/job.ts from
 // node_modules, where Node strips no types; it loads Risa's ts hook there, then
-// loops/tooling-record.ts. No top-level await: job.mjs loads it with require().
+// loops/tooling-record.ts. No top-level await: job.ts loads it with require().
 import { createRequire } from "node:module";
 import { isMain } from "./shared/is-main.mjs";
 

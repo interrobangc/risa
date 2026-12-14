@@ -5,7 +5,7 @@ import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { describe, expect, it } from "vitest";
-import { readRecord, readRecords } from "./job.mjs";
+import { readRecord, readRecords } from "./job.ts";
 import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "./job-fixture.ts";
 
 useJobs();
@@ -89,8 +89,8 @@ describe("risa job", () => {
 describe("the tooling record's module (RISA-2432)", () => {
   it("a broken one fails the job, naming it; a missing one runs the job unrecorded", () => {
     const repo = join(dir, "copy");
-    copyLoops(repo, { roots: ["loops/dispatch/job.mjs"] });
-    const job = join(repo, "loops", "dispatch", "job.mjs");
+    copyLoops(repo, { roots: ["loops/dispatch/job.ts"] });
+    const job = join(repo, "loops", "dispatch", "job.ts");
     writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
     const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
     expect(broken.status, broken.stderr).not.toBe(0);

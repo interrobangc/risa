@@ -22,7 +22,7 @@ import {
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
+import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
@@ -412,7 +412,7 @@ export function stuckStep(
     // Its background commands, and its live slices' (RISA-1641, RISA-2261, RISA-2643).
     background = backgroundSessions(watched, sessions, heartbeats, table);
   }
-  // The jobs (job.mjs), each one's state read: a running one of a watched session's topic
+  // The jobs (job.ts), each one's state read: a running one of a watched session's topic
   // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
   let jobs = [] as ReturnType<typeof liveJobs>;
   if (watched.length)
@@ -1076,7 +1076,7 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.ts, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN>` (and --dry-run on a
  * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
  * fails is one line, never the tick's failure.
  */
@@ -1085,13 +1085,7 @@ export function jobStep(
   drain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [
-    join(HERE, "dispatch", "job.mjs"),
-    "tick",
-    "--drain",
-    drain,
-    ...(dryRun ? ["--dry-run"] : []),
-  ];
+  const args = [join(HERE, "dispatch", "job.ts"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

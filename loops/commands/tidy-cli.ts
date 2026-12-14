@@ -24,7 +24,7 @@
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (the configured trunk), RISA_SESSIONS_DIR,
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
-// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (dispatch/job.mjs jobsDir), RISA_JOB_KEEP_DAYS
+// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (dispatch/job.ts jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; dispatch/job-tick.ts oldJobs). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
@@ -74,9 +74,9 @@ import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
-import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
+import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.ts";
 import { oldJobFiles } from "../dispatch/job-tick.ts";
-import { workAlive } from "../dispatch/job-agent.mjs";
+import { workAlive } from "../dispatch/job-agent.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";

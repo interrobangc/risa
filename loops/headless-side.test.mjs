@@ -73,7 +73,7 @@ const SESSION = {
   RISA_JOB_ID: "x-1",
 };
 const resultHook = (/** @type {any} */ entry) =>
-  entry.hooks.some((/** @type {any} */ h) => /job-agent\.mjs" stop-hook/.test(h.command));
+  entry.hooks.some((/** @type {any} */ h) => /job-agent\.ts" stop-hook/.test(h.command));
 
 describe("settingsFor a side", () => {
   it("keeps the prd base's hooks and status line, adds the job result Stop hook beside the base's", () => {
@@ -87,7 +87,7 @@ describe("settingsFor a side", () => {
     const added = s.hooks.Stop.at(-1);
     expect(resultHook(added)).toBe(true);
     expect(added.hooks[0].command).toBe(
-      `node ${JSON.stringify(join(HERE, "dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      `node ${JSON.stringify(join(HERE, "dispatch/job-agent.ts"))} stop-hook 2>/dev/null || true`,
     );
     expect(s.env).toMatchObject({
       RISA_JOB_ID: "x-1",

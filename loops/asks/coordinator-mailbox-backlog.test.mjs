@@ -17,7 +17,7 @@ import { entries, outboxDir } from "./outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { tell } from "../dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "../dispatch/job.mjs";
+import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";

@@ -1,5 +1,5 @@
 // Waits (RISA-1708): a job that checks a condition until it is met, then tells a role.
-// A wait is a job record (job.mjs) with a `watch` field; its command is this module's
+// A wait is a job record (job.ts) with a `watch` field; its command is this module's
 // `poll`, its follow-up this module's `tell`, and it is re-armed by the job tick
 // (job-tick.ts) whenever its runner is found gone. All pure but `poll`'s loop, the
 // condition readers and `tell`'s write.
@@ -47,7 +47,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../fleet/home.mjs";
-import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
+import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.ts";
 import {
   RESULT_PREFIX,
   live,
@@ -328,7 +328,7 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
 
 /**
  * Whether the main backlog session is live in MAIN's records (coordinator-live.ts
- * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.ts: a copy of
+ * backlogLiveIn). Loaded when first used, as job-agent.ts loads sessions.ts: a copy of
  * the job modules without it has none, so the wake goes to the project mailbox.
  */
 const backlogLive = (main: string) => {

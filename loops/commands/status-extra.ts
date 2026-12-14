@@ -63,7 +63,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { liveState, readRecords, recordLive } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
-import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
+import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
 import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.ts";
@@ -569,7 +569,7 @@ export function sessionRows(sessionsDir: string, { now = Date.now() }: { now?: n
 
 /**
  * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
- * reads one's state, dispatch/job.mjs jobState): id, condition, role, age, and "restarting" on
+ * reads one's state, dispatch/job.ts jobState): id, condition, role, age, and "restarting" on
  * one reading `lost` (the tick is about to re-arm it). "" when none is live.
  */
 export function watchesPart({
