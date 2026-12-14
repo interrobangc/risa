@@ -153,6 +153,22 @@ describe("shipHeld", () => {
     writeFileSync(join(dir, ".lock"), "");
     expect(shipHeld(dir)).not.toBeNull();
   });
+
+  // RISA-3861: takeLock refuses while a dead ship's hook lives, so that lock is held too.
+  it("holds a dead ship's lock while its hook lives; none once the hook is dead or absent", () => {
+    const dir = testTempDir("ship-held-hook-");
+    const dead = deadPid();
+    writeFileSync(join(dir, ".lock"), `${dead} 0.1.1 hook=${process.pid}\n`);
+    expect(shipHeld(dir)).toEqual({ version: "0.1.1", pid: process.pid });
+    writeFileSync(join(dir, ".lock"), `${dead} 0.1.1 hook=${deadPid()}\n`);
+    expect(shipHeld(dir)).toBeNull();
+    writeFileSync(join(dir, ".lock"), `${dead} 0.1.1 hook=0\n`);
+    expect(shipHeld(dir)).toBeNull();
+    writeFileSync(join(dir, ".lock"), `${dead} 0.1.1\n`);
+    expect(shipHeld(dir)).toBeNull();
+    writeFileSync(join(dir, ".lock"), `${process.pid} 0.1.1 hook=${deadPid()}\n`);
+    expect(shipHeld(dir)).toEqual({ version: "0.1.1", pid: process.pid });
+  });
 });
 
 describe("tagStep", () => {
@@ -169,6 +185,24 @@ describe("tagStep", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("0.1.1");
     rmSync(join(ships, ".lock"));
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
+  // RISA-3861: a dead ship's live hook still holds the lock (takeLock refuses).
+  it("files nothing while a dead ship's hook lives, and files once the hook is dead", () => {
+    const { p, g } = landed();
+    const ships = testTempDir("ships-hook-");
+    mkdirSync(ships, { recursive: true });
+    const dead = deadPid();
+    writeFileSync(join(ships, ".lock"), `${dead} 0.1.1 hook=${process.pid}\n`);
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: { RISA_SHIPS_DIR: ships }, out: (l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toBeUndefined();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("0.1.1");
+    writeFileSync(join(ships, ".lock"), `${dead} 0.1.1 hook=${deadPid()}\n`);
     tagStep(p, g(), opts);
     expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
   });
