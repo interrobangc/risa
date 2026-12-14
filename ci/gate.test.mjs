@@ -115,6 +115,24 @@ describe("decideGate", () => {
     expect(decide({ kind: "file" }, { blamed })).toMatchObject({ land: false, code: 5 });
   });
 
+  it("a test that passed on the trunk's one run refuses as unknown, saying one run can't clear it (RISA-1851)", () => {
+    const passed = { ...placed, passedOnTrunk: true };
+    const out = decide(
+      { kind: "file" },
+      { blamed: { code: 5, split: split({ unknown: [passed] }), ids: new Map() } },
+    );
+    expect(out).toMatchObject({ land: false, code: 5 });
+    expect(out.lines[0]).toContain("one clean trunk run can't clear a flake");
+    expect(out.lines[0]).toContain(retryCmd);
+    expect(out.lines).toContain("  a.test.ts: fails");
+    const job = { job: "unit", key: "j", brake: true };
+    const other = decide(
+      { kind: "brake" },
+      { blamed: { code: 5, split: split({ unknown: [job] }), ids: new Map() } },
+    );
+    expect(other.lines.join("\n")).not.toContain("one clean trunk run");
+  });
+
   it("blame's setup failure (exit 4) refuses as infra, naming the job, its step and its rerun (RISA-3685)", () => {
     const blamed = {
       code: 4,

@@ -39,6 +39,8 @@ const UNIT2 = "scripts/loops/b.test.mjs";
 const INT = "lib/x.int.test.ts";
 const test1 = { job: "unit", file: UNIT, name: "one" };
 const SPEC = tierData().browserCheckFile("sign-in");
+/** Every test file these tests fail in: what a world's branch changed unless it says. */
+const TOUCHED = [UNIT, UNIT2, INT, SPEC, "scripts/loops/fictional.test.mjs"].join("\n");
 /**
  * A verdict file the project's CI wrote (verdict.fixtures/): read as a file, as
  * `pnpm prd ci` reads one.
@@ -87,7 +89,7 @@ function world(
     dev = onDev(),
     absent = [],
     merges = [],
-    diff = "",
+    diff = /** @type {string | null} */ (null),
     diffOk = true,
     filed = null,
     notices = [],
@@ -152,7 +154,8 @@ function world(
         if (p) return { ok: true, out: merges[Number(p[1])].patch ?? "" };
         const m = /^m(\d+)\^1$/.exec(args[2] ?? "");
         if (m) return { ok: true, out: merges[Number(m[1])].files.join("\n") };
-        return { ok: diffOk, out: diff };
+        // No diff given: the branch touched every file its tests fail in (RISA-1851).
+        return { ok: diffOk, out: diff ?? TOUCHED };
       }
       return { ok: false, out: "" };
     },
@@ -503,6 +506,7 @@ describe("the split", () => {
         branchVerdict: verdict({ tests: [reaches] }),
         dev: onDev({}, [reaches.file]),
         merges,
+        diff: reaches.file,
       });
       await run(w, true);
       expect(JSON.parse(w.lines[0] ?? "").branchFailures[0]).toMatchObject({
@@ -976,6 +980,56 @@ describe("unknown is never green", () => {
   });
 });
 
+describe("one clean trunk run can't clear a test in a file the branch didn't touch (RISA-1851)", () => {
+  const failures = () => verdictFailures(verdict({ tests: [test1] }));
+
+  it("is unknown outside the touched files, the branch's inside them or with none given", () => {
+    const outside = splitFailures(failures(), onDev(), [], [], new Set([UNIT2]));
+    expect(outside).toMatchObject({
+      branch: [],
+      unknown: [{ file: UNIT, name: "one", passedOnTrunk: true }],
+    });
+    expect(blameExit(outside)).toBe(5);
+    const inside = splitFailures(failures(), onDev(), [], [], new Set([UNIT]));
+    expect(inside.branch).toMatchObject([{ file: UNIT, name: "one" }]);
+    expect(blameExit(inside)).toBe(2);
+    expect(splitFailures(failures(), onDev(), []).branch).toHaveLength(1);
+  });
+
+  it("a whole-file failure, a job failure and an absent file place as before", () => {
+    const none = new Set();
+    const file = splitFailures(
+      verdictFailures(verdict({ files: [UNIT], jobs: ["unit"] })),
+      onDev(),
+      [],
+      [],
+      none,
+    );
+    expect(file.branch).toMatchObject([{ file: UNIT, name: null }]);
+    const job = splitFailures(
+      { ...failures(), tests: [], files: [], jobs: ["static"] },
+      onDev(),
+      [],
+      [],
+      none,
+    );
+    expect(job.branch).toMatchObject([{ job: "static" }]);
+    const absent = splitFailures(failures(), onDev(), [UNIT], [], none);
+    expect(absent.branch).toMatchObject([{ file: UNIT, absent: true }]);
+  });
+
+  it("blame leaves it unknown and files nothing when the branch changed another file", async () => {
+    const w = world({ diff: "scripts/loops/x.mjs" });
+    expect(await run(w)).toBe(EXIT.unknown);
+    expect(w.calls).toContain(`git diff --name-only ${DEV}...${SHA}`);
+    expect(w.filings).toEqual([]);
+  });
+
+  it("a failed read of what the branch changed places as before", async () => {
+    expect(await run(world({ diff: "scripts/loops/x.mjs", diffOk: false }))).toBe(2);
+  });
+});
+
 describe("blame never clears a failure it didn't compare", () => {
   // The verdicts below are the project CI's own (verdict.fixtures/): a narrowed
   // dev run is on commit NARROWED for target DEV, the branch's on SHA.
@@ -1283,7 +1337,7 @@ describe("ci file", () => {
   const flakes = (/** @type {any[]} */ list) => verdict({ kind: "flake", flaky: list, jobs: ["unit"] });
 
   it("files and quarantines a flake in an untouched file, with a push", () => {
-    const w = world({ branchVerdict: flakes([flaky()]) });
+    const w = world({ branchVerdict: flakes([flaky()]), diff: "" });
     expect(file(w)).toBe(0);
     expect(w.filings).toHaveLength(1);
     expect(w.filings[0].push).toBe(true);
@@ -1294,14 +1348,14 @@ describe("ci file", () => {
   });
 
   it("files a brake-list flake with no entry and no push", () => {
-    const w = world({ branchVerdict: flakes([flaky({ brake: true })]) });
+    const w = world({ branchVerdict: flakes([flaky({ brake: true })]), diff: "" });
     expect(file(w)).toBe(0);
     expect(w.filings[0]).toMatchObject({ push: false });
     expect(w.filings[0].findings[0].quarantine).toBeNull();
   });
 
   it("files a whole-file flake with no entry", () => {
-    const w = world({ branchVerdict: flakes([flaky({ name: null })]) });
+    const w = world({ branchVerdict: flakes([flaky({ name: null })]), diff: "" });
     expect(file(w)).toBe(0);
     expect(w.filings[0].findings[0].quarantine).toBeNull();
   });
@@ -1327,8 +1381,10 @@ describe("ci file", () => {
   });
 
   it("a failed push or write isn't green", () => {
-    expect(file(world({ branchVerdict: flakes([flaky()]), filed: { pushed: false } }))).toBe(EXIT.unknown);
-    expect(file(world({ branchVerdict: flakes([flaky()]), filed: false }))).toBe(EXIT.unknown);
+    expect(file(world({ branchVerdict: flakes([flaky()]), diff: "", filed: { pushed: false } }))).toBe(
+      EXIT.unknown,
+    );
+    expect(file(world({ branchVerdict: flakes([flaky()]), diff: "", filed: false }))).toBe(EXIT.unknown);
   });
 
   it("files one finding for a flake two jobs saw", () => {
@@ -1350,7 +1406,7 @@ describe("the flake topic (RISA-1875)", () => {
   });
 
   it("ci file files in the io's topic", () => {
-    const w = world({ branchVerdict: verdict({ kind: "flake", flaky: [test1], jobs: ["unit"] }) });
+    const w = world({ branchVerdict: verdict({ kind: "flake", flaky: [test1], jobs: ["unit"] }), diff: "" });
     w.io.flakeTopic = () => "fixes-test";
     fileFlakes({ branch: "slice/t/5", sha: SHA }, w.io);
     expect(w.filings[0].findings[0].prd).toBe("fixes-test");

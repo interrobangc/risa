@@ -278,7 +278,11 @@ export async function splitAgainstDev(
     if (!devResultUsable(dev, readAt, plan, devCauses)) dev = null;
   }
 
-  const split = splitFailures(failures, dev, absent, devCauses);
+  // What the branch changed: a test passing on the trunk's one run in a file outside
+  // it is unknown, not the branch's (RISA-1851). A failed read places as before.
+  const diff = dev ? io.git(["diff", "--name-only", `${devSha}...${verdict.commit}`]) : null;
+  const touched = diff?.ok ? new Set(diff.out ? diff.out.split("\n") : []) : undefined;
+  const split = splitFailures(failures, dev, absent, devCauses, touched);
   const from = { branch, trunk, ...(run?.url ? { url: run.url } : {}) };
   const ids = fileDevFailures(io, split, from);
   if (ran) clearFixedNotices(io, ran, trunk);

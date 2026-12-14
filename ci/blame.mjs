@@ -38,7 +38,8 @@ export const MAX_NOTE = 1500;
 
 /**
  * @typedef {{ job?: string, file?: string, name?: string | null, message?: string, diff?: string, unhandled?: boolean }} Failure
- * @typedef {Failure & { key: string, brake: boolean, absent?: boolean }} Placed
+ * @typedef {Failure & { key: string, brake: boolean, absent?: boolean, passedOnTrunk?: boolean }} Placed
+ *   `passedOnTrunk`: a named test that passed on the trunk's run in a file the branch didn't touch, left unknown
  * @typedef {{ dev: Placed[], branch: Placed[], unknown: Placed[] }} Split
  */
 
@@ -180,9 +181,12 @@ export function devVerdictCovers(dev, devSha, run, causes = []) {
  * @param {any} dev null when dev didn't run or can't be read
  * @param {string[]} absent test files dev doesn't have
  * @param {import("./job-causes.mjs").JobCause[]} [devCauses] the dev verdict's unnamed jobs' causes
+ * @param {Set<string>} [touched] the files the branch changed against the trunk: a named test
+ *   that passes on the trunk's one run, in a file outside them, is unknown, not the branch's
+ *   (one clean run can't clear a flake, RISA-1851). Absent, every such test is the branch's.
  * @returns {Split}
  */
-export function splitFailures(failures, dev, absent, devCauses = []) {
+export function splitFailures(failures, dev, absent, devCauses = [], touched) {
   /** @type {Split} */ const split = { dev: [], branch: [], unknown: [] };
   const devFails = dev ? verdictFailures(dev, devCauses) : null;
   const braked = (/** @type {Failure} */ f) =>
@@ -233,6 +237,8 @@ export function splitFailures(failures, dev, absent, devCauses = []) {
       (devFails?.jobs.includes(f.job) ? split.dev : split.branch).push({ ...f, key, brake: braked(f) });
     else if (failsOnDev(f)) split.dev.push({ ...f, key, brake: braked(f) });
     else if (flakyOnDev(f) || notCompared(f)) split.unknown.push({ ...f, key, brake: false });
+    else if (touched && f.file && f.name && !touched.has(f.file))
+      split.unknown.push({ ...f, key, brake: false, passedOnTrunk: true });
     else split.branch.push({ ...f, key, brake: false });
   };
   for (const t of failures.tests)
