@@ -26,7 +26,7 @@
 # (stopped through claude, never signalled) has none to end.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
-# the caller's own) is never signalled: `headless.mjs stop <name>` stops it
+# the caller's own) is never signalled: `headless.ts stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
 # its end. A dead one isn't running.
 #
@@ -102,7 +102,7 @@ stop_headless() {
   }
   # Say it first: stopping the caller's own session may take this output with it.
   echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.mjs" stop "$1" || exit 1
+  node "$bin/sessions/headless.ts" stop "$1" || exit 1
   drop_mailbox "$1"
   exit 0
 }

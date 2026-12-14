@@ -3,7 +3,7 @@
 // as the orchestrator and the reply lands in the orchestrator's own mailbox. Refused: the
 // tool's command word (any path ending in it) followed by `message`, a send or a `--reply`;
 // a read (`--sent`, `--thread`, `--help`) and `messages` pass. Heredoc bodies and quoted
-// text are data (kill-guard.ts's parser). The context hook (context.mjs runHook) runs it
+// text are data (kill-guard.ts's parser). The context hook (context.ts runHook) runs it
 // as its own process on a PreToolUse Bash call that carries `agent_id`, after the kill guard.
 //
 //   node subagent-message-guard.ts [<tool>]   the refusal for the command on stdin, or nothing

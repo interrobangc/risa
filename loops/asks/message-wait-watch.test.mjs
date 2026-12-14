@@ -25,7 +25,7 @@ import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
-const CONTEXT = join(HERE, "..", "sessions", "context.mjs");
+const CONTEXT = join(HERE, "..", "sessions", "context.ts");
 
 /** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
 const INTERVAL_MS = 60_000;

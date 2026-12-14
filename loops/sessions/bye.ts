@@ -29,7 +29,8 @@
 //     worktree's, or one under the session's claude;
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
-//     context.mjs, which restart under a new pid on each tool call; nor the
+//     context.ts (an older release's context.mjs), which restart under a new pid
+//     on each tool call; nor the
 //     harness's own git wrapper: its helpers and fsmonitor daemon; nor the
 //     session's own watcher, `risa tend --watch` or `risa asks --watch`, its
 //     long-running listener rather than unfinished work);
@@ -80,12 +81,13 @@ import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
- * (loops/context-settings.json: context-link.sh, context.mjs), or one whose command opens
- * with the settings' guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older
- * release's `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
+ * (loops/context-settings.json: context-link.sh, context.ts; an older release's context.mjs,
+ * still running in a session started on it), or one whose command opens with the settings'
+ * guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older release's
+ * `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
  */
 const CONTEXT_HOOK =
-  /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
+  /(?:^|[\s/"'])(?:context-link\.sh|context\.(?:mjs|ts))(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
 
 /**
  * A shell running the Claude Code harness's own git: its wrapper (`sh -c 'exec 3<&0; "$@" &

@@ -47,7 +47,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks/asks.mjs";
-import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.mjs";
+import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import {
   codeHash,
@@ -542,7 +542,7 @@ function gatherWorkerInput(
 
 /**
  * The live recorded sessions as data (`status --json`, RISA-2904), from liveSizes
- * (context.mjs): name, kind, topic (or null), slice (the number of a `slice-<topic>-<n>`
+ * (context.ts): name, kind, topic (or null), slice (the number of a `slice-<topic>-<n>`
  * record of kind `slice`, else null), pid, model and the context size and limits.
  * A subagent slice has no record of its own, so it is never listed here: it shows only
  * among the workers (a slice worktree's agent).

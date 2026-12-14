@@ -59,7 +59,7 @@
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
-//   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
+//   node headless.ts launch <name> <kind> --display <d> -- <claude args…>
 //       makes the launch's UUID (launchId), writes its settings file (a slice's and a
 //       side's from the host layer's prd settings; with what its role drops, host.ts dropsFor)
 //       and auto memory off when the main checkout of the folder it runs in retired it,
@@ -75,19 +75,19 @@
 //       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577;
 //       settingsFile). On failure it stops any session it saw start and exits 1
 //       with one line on stderr.
-//   node headless.mjs launch <name> --resume -- "<prompt>"
+//   node headless.ts launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
 //       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
 //       printed, else that sessionId; prints the new pid and started, the row's
 //       sessionId and bgId (the record's when the row has none) and the record's
 //       launchId, configDir, settingsFile, kept. Exit 1 as above, and for a live
 //       record or one that isn't headless.
-//   node headless.mjs stop <name>
+//   node headless.ts stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
 //       the daemon dropped, RISA-3458), SIGTERM to it and its descendants first
 //       (exit 1 when that fails)
-//   node headless.mjs attach-line <name>
+//   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
 import { spawnSync } from "node:child_process";
@@ -127,10 +127,10 @@ import {
   writeRecord,
 } from "./sessions.mjs";
 
+import type { AgentRow, Want } from "./sessions.mjs";
+
 // The daemon's row read lives in sessions.mjs (liveState's, RISA-3329); importers keep this path.
 export { daemonPid, isHeadless, rowFor };
-/** @typedef {import("./sessions.mjs").AgentRow} AgentRow */
-/** @typedef {import("./sessions.mjs").Want} Want */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -138,14 +138,14 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * The kinds that may run headless: planners, orchestrators, slices, side agents (agent jobs) and
  * hotfixes (an agent's, when iTerm2 won't open its tab: RISA-2298).
  */
-export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side", "hotfix"]);
+export const HEADLESS_KINDS = ["plan", "prd", "slice", "side", "hotfix"] as const;
 
 /**
  * A headless session NAME's settings file (launch): in `.headless/` under DIR, the records'
  * folder, not beside the records, which every *.json there is taken for. Written before
  * `claude --bg`, its env block carrying the launch's id (RISA_SESSION_ID, the record's launchId).
  */
-export const headlessSettingsFile = (/** @type {string} */ dir, /** @type {string} */ name) => {
+export const headlessSettingsFile = (dir: string, name: string): string => {
   if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, ".headless", `${name}.settings.json`);
 };
@@ -156,24 +156,26 @@ export const headlessSettingsFile = (/** @type {string} */ dir, /** @type {strin
  * the agents row). True while a live wrapper holds NAME's start claim (sessions.mjs pendingPid)
  * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's. No
  * settings file is no launch; one that can't be read or parsed is said on WARN and read as none.
- * @param {string} dir @param {string} name @param {string} launchId
- * @param {{ warn?: (line: string) => void, procOf?: typeof processOf, now?: number }} [opts]
  */
 export function launchInFlight(
-  dir,
-  name,
-  launchId,
-  { warn = (l) => console.error(l), procOf = processOf, now = Date.now() } = {},
-) {
+  dir: string,
+  name: string,
+  launchId: string,
+  {
+    warn = (l: string) => console.error(l),
+    procOf = processOf,
+    now = Date.now(),
+  }: { warn?: (line: string) => void; procOf?: typeof processOf; now?: number } = {},
+): boolean {
   if (!launchId || pendingPid(dir, name, procOf, now) === null) return false;
   const file = headlessSettingsFile(dir, name);
-  let text;
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e)?.code === "ENOENT") return false;
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return false;
     warn(
-      `headless: can't read ${file}: ${/** @type {Error} */ (e)?.message ?? e}; no launch of ${name} taken as in flight`,
+      `headless: can't read ${file}: ${(e as Error)?.message ?? e}; no launch of ${name} taken as in flight`,
     );
     return false;
   }
@@ -181,22 +183,21 @@ export function launchInFlight(
     return JSON.parse(text)?.env?.RISA_SESSION_ID === launchId;
   } catch (e) {
     warn(
-      `headless: ${file} isn't JSON (${/** @type {Error} */ (e)?.message ?? e}); no launch of ${name} taken as in flight`,
+      `headless: ${file} isn't JSON (${(e as Error)?.message ?? e}); no launch of ${name} taken as in flight`,
     );
     return false;
   }
 }
 
 /** The kinds as words: `plan, prd, slice, side and hotfix`. */
-export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
+export const kindsWords = (kinds: readonly string[] = HEADLESS_KINDS): string =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 
 /** The host layer's kind whose settings file a headless KIND starts from: a slice and a side take the orchestrator's. */
-export const baseKindOf = (/** @type {string} */ kind) =>
-  kind === "slice" || kind === "side" ? "prd" : kind;
+export const baseKindOf = (kind: string): string => (kind === "slice" || kind === "side" ? "prd" : kind);
 
 /** A Stop hook running `node <loops>/<script> <args…>`, which never fails the hook. */
-const stopHook = (/** @type {string} */ script, /** @type {string[]} */ args = []) => ({
+const stopHook = (script: string, args: string[] = []) => ({
   hooks: [
     {
       type: "command",
@@ -207,7 +208,7 @@ const stopHook = (/** @type {string} */ script, /** @type {string[]} */ args = [
 });
 
 /** A kind's own Stop hook: a slice's hand-off writer (RISA-912), a side's job result writer (RISA-1202). */
-const ownStopHook = (/** @type {string} */ kind) =>
+const ownStopHook = (kind: string) =>
   kind === "slice"
     ? stopHook("slice-handoff.ts")
     : kind === "side"
@@ -218,15 +219,15 @@ const ownStopHook = (/** @type {string} */ kind) =>
  * The settings a headless session of KIND runs with: BASE's (hooks, status line)
  * plus the env block its hooks read, since the daemon's environment wins over the
  * launcher's. Pure.
- * @param {string} kind
- * @param {Record<string, unknown> | null} base
- * @param {Record<string, string | undefined>} env
  */
-export function settingsFor(kind, base, env) {
-  if (!HEADLESS_KINDS.includes(/** @type {any} */ (kind)))
+export function settingsFor(
+  kind: string,
+  base: Record<string, unknown> | null,
+  env: Record<string, string | undefined>,
+): Record<string, unknown> {
+  if (!(HEADLESS_KINDS as readonly string[]).includes(kind))
     throw new Error(`only ${kindsWords()} sessions run headless, not ${kind || "none"}`);
-  /** @type {Record<string, string>} */
-  const block = {};
+  const block: Record<string, string> = {};
   for (const [k, v] of Object.entries(env))
     if ((k.startsWith("RISA_") || k === "PATH") && typeof v === "string") block[k] = v;
   for (const k of ["RISA_SESSION_NAME", "RISA_SESSIONS_DIR", "RISA_CONTEXT_HOOK", "RISA_SESSION_ID"])
@@ -240,9 +241,10 @@ export function settingsFor(kind, base, env) {
   const own = ownStopHook(kind);
   if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
   if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts"); // session.sh preloads ts-hook.mjs
-  const hooks = /** @type {Record<string, unknown[]>} */ (
-    base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
-  );
+  const hooks = (base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}) as Record<
+    string,
+    unknown[]
+  >;
   const stop = Array.isArray(hooks.Stop) ? hooks.Stop : [];
   return {
     ...(base ?? {}),
@@ -252,18 +254,15 @@ export function settingsFor(kind, base, env) {
 }
 
 /** The background id in `claude --bg`'s output (`backgrounded · <id> · <name>`), or null. Pure. */
-export function parseBg(/** @type {string} */ text) {
+export function parseBg(text: string): string | null {
   const m = /^\s*backgrounded\s+·\s+([0-9a-f]{4,})(?:\s+·|\s*$)/m.exec(text ?? "");
-  return m ? m[1] : null;
+  return m ? (m[1] as string) : null;
 }
 
 /**
  * The record's fields from a row, its pid's start (epoch ms) and the config folder. Pure.
- * @param {AgentRow} row
- * @param {number} startedMs
- * @param {string} configDir
  */
-export function recordFields(row, startedMs, configDir) {
+export function recordFields(row: AgentRow, startedMs: number, configDir: string) {
   return {
     pid: row.pid,
     started: new Date(startedMs).toISOString(),
@@ -274,31 +273,29 @@ export function recordFields(row, startedMs, configDir) {
 }
 
 /** A headless slice's restart command: `<tool> slice <topic> <n> --restart`. Pure. */
-export const restartLine = (
-  /** @type {string} */ topic,
-  /** @type {string | number} */ n,
-  /** @type {string} */ tool = toolCmd.prd,
-) => `${tool} slice ${topic} ${n} --restart`;
+export const restartLine = (topic: string, n: string | number, tool: string = toolCmd.prd): string =>
+  `${tool} slice ${topic} ${n} --restart`;
 
 /** claude ARGS under ENV: { code, out } (stdout and stderr together). */
-function claude(/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) {
+function claude(args: string[], env: NodeJS.ProcessEnv): { code: number; out: string } {
   const r = spawnSync(claudeBin(env), args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.error) return { code: 127, out: r.error.message };
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
 /** The config folder a claude with ENV uses. */
-const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || defaultHome(env);
+const configDirOf = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.CLAUDE_CONFIG_DIR || defaultHome(env);
 
 /** The first line of OUT that says something. */
-const firstLine = (/** @type {string} */ out) =>
+const firstLine = (out: string): string =>
   out
     .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l && !/^Starting background service/.test(l)) ?? "";
+    .map((l: string) => l.trim())
+    .find((l: string) => l && !/^Starting background service/.test(l)) ?? "";
 
 /** `agents --json`'s rows, or [] when it fails or doesn't parse. */
-function agents(/** @type {NodeJS.ProcessEnv} */ env) {
+function agents(env: NodeJS.ProcessEnv): AgentRow[] {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
@@ -307,13 +304,13 @@ function agents(/** @type {NodeJS.ProcessEnv} */ env) {
   try {
     return r.status === 0 ? JSON.parse(r.stdout) : [];
   } catch (e) {
-    console.error(`headless: can't parse the agents --json rows: ${/** @type {Error} */ (e)?.message ?? e}`);
+    console.error(`headless: can't parse the agents --json rows: ${(e as Error)?.message ?? e}`);
     return [];
   }
 }
 
 /** PID's start in epoch ms (`ps -o lstart=`), or null. */
-function startOf(/** @type {number} */ pid) {
+function startOf(pid: number): number | null {
   const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C", TZ: process.env.TZ },
@@ -325,18 +322,18 @@ function startOf(/** @type {number} */ pid) {
 }
 
 /** A word safe in a shell line as is, else single-quoted. */
-const shWord = (/** @type {string} */ s) =>
+const shWord = (s: string): string =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
-const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
-function waitRow(/** @type {Want} */ want, /** @type {NodeJS.ProcessEnv} */ env) {
+function waitRow(want: Want, env: NodeJS.ProcessEnv): AgentRow | null {
   const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
   const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
   for (;;) {
     const row = rowFor(agents(env), want);
-    if (row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0) return row;
+    if (row && Number.isInteger(row.pid) && (row.pid as number) > 0) return row;
     if (Date.now() >= deadline) return null;
     sleep(1000);
   }
@@ -348,15 +345,10 @@ class Refusal extends Error {}
  * Runs the `--bg` ARGS under ENV, waits for the row WANT names and returns its
  * fields with the pid's start; on failure stops what it saw start and throws.
  */
-function start(
-  /** @type {string} */ name,
-  /** @type {string[]} */ args,
-  /** @type {Want} */ want,
-  /** @type {NodeJS.ProcessEnv} */ env,
-) {
+function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv) {
   const bg = claude(args, env);
   const bgId = parseBg(bg.out);
-  const stopIt = (/** @type {string | null | undefined} */ id) => {
+  const stopIt = (id: string | null | undefined) => {
     if (id) claude(["stop", id], env);
   };
   if (bg.code !== 0) {
@@ -371,7 +363,7 @@ function start(
     stopIt(bgId ?? want.sessionId?.slice(0, 8));
     throw new Refusal(`${name} didn't start headless: no agents --json row for it; stopped`);
   }
-  const startedMs = startOf(/** @type {number} */ (row.pid));
+  const startedMs = startOf(row.pid as number);
   if (startedMs === null) {
     stopIt(row.id ?? bgId);
     throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
@@ -379,8 +371,8 @@ function start(
   return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
 }
 
-/** A path with its symlinks resolved, or null when it doesn't resolve. @param {string} p */
-const realOrNull = (p) => {
+/** A path with its symlinks resolved, or null when it doesn't resolve. */
+const realOrNull = (p: string): string | null => {
   try {
     return realpathSync(p);
   } catch {
@@ -394,9 +386,8 @@ const realOrNull = (p) => {
  * resolves to HERE's release (HERE/../bin/risa), else "" (a pin, a dev checkout, no
  * `risa`). The hooks run the release that link resolves to when they run
  * (context-link.sh), so a relink moves a running session's hook.
- * @param {string} here @param {string | undefined} path
  */
-export function contextLink(here, path) {
+export function contextLink(here: string, path: string | undefined): string {
   const own = realOrNull(join(here, "..", "bin", "risa"));
   if (!own) return "";
   for (const dir of (path ?? "").split(":")) {
@@ -408,12 +399,7 @@ export function contextLink(here, path) {
 }
 
 /** A fresh headless session: the settings file, `--bg` and the row. */
-function launch(
-  /** @type {string} */ name,
-  /** @type {string} */ kind,
-  /** @type {string} */ display,
-  /** @type {string[]} */ rest,
-) {
+function launch(name: string, kind: string, display: string, rest: string[]) {
   const dir = defaultDir();
   // The launch's own id (launchId), the env's RISA_SESSION_ID; --bg picks the session's (RISA-3012).
   const launchId = randomUUID();
@@ -421,7 +407,7 @@ function launch(
     ...process.env,
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
-    RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
+    RISA_CONTEXT_HOOK: join(HERE, "context.ts"),
     RISA_CONTEXT_LINK: contextLink(join(HERE, ".."), process.env.PATH),
     RISA_SESSION_ID: launchId,
   };
@@ -461,9 +447,9 @@ function launch(
 }
 
 /** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
-function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
+function resume(name: string, rest: string[]) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
-  const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
+  const record = readRecord(defaultDir(), name) as Record<string, any> | null;
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
   // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
   const now = liveState(record);
@@ -471,7 +457,7 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
   const env = claudeEnv(process.env, choiceOf(record.configDir));
   const fields = start(
     name,
-    ["--bg", "--resume", record.sessionId, /** @type {string} */ (rest[0])],
+    ["--bg", "--resume", record.sessionId, rest[0] as string],
     {
       sessionId: record.sessionId,
     },
@@ -493,35 +479,36 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
 /**
  * SIGTERM to PID and its descendants, from one process table walked down the ppid chain,
  * never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
- * @param {number} pid @param {() => Map<number, { ppid: number }>} [table]
  */
-export function terminateTree(pid, table = processTable) {
+export function terminateTree(
+  pid: number,
+  table: () => Map<number, { ppid: number }> = processTable,
+): string | null {
   let rows;
   try {
     rows = table();
   } catch (e) {
-    return `reading the process table failed: ${/** @type {Error} */ (e)?.message ?? e}`;
+    return `reading the process table failed: ${(e as Error)?.message ?? e}`;
   }
-  /** @type {Map<number, number[]>} */
-  const children = new Map();
+  const children = new Map<number, number[]>();
   for (const [p, { ppid }] of rows) children.set(ppid, [...(children.get(ppid) ?? []), p]);
   const tree = [pid];
   for (let i = 0; i < tree.length; i++)
-    for (const c of children.get(tree[i]) ?? []) if (!tree.includes(c)) tree.push(c);
+    for (const c of children.get(tree[i] as number) ?? []) if (!tree.includes(c)) tree.push(c);
   for (const p of tree)
     try {
       process.kill(p, "SIGTERM");
     } catch (e) {
       // A process gone meanwhile is stopped; any other failure is said.
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH")
-        return `signalling pid ${p} failed: ${/** @type {Error} */ (e).message}`;
+      if ((e as NodeJS.ErrnoException).code !== "ESRCH")
+        return `signalling pid ${p} failed: ${(e as Error).message}`;
     }
   return null;
 }
 
 /** The record of a headless session NAME, or a refusal. */
-function headlessRecord(/** @type {string} */ name) {
-  const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
+function headlessRecord(name: string): Record<string, any> {
+  const record = readRecord(defaultDir(), name) as Record<string, any> | null;
   if (!record?.headless || !record.bgId) throw new Refusal(`${name} has no headless record`);
   return record;
 }
@@ -529,7 +516,7 @@ function headlessRecord(/** @type {string} */ name) {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.mjs launch <name> <kind> --display <d> -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {

@@ -47,7 +47,7 @@
 //                                        make NAME current (no name: the other account with
 //                                        the lowest reading, swapTarget); the sessions still
 //                                        on the old one are told to hand off by the context
-//                                        hook (context.mjs, handOffLine), and a rotation or a
+//                                        hook (context.ts, handOffLine), and a rotation or a
 //                                        new start opens on the new one
 import {
   existsSync,
@@ -565,9 +565,9 @@ export function autoSwapState(state: AccountState | null, decision: SwapDecision
  * how a session of KIND hands off; null for a kind with no hand-off here (a loop, a
  * hand-opened session). Pure but for the configured names. KIND: the session record's (prd,
  * plan, backlog or inbox); TOPIC: a prd's or planner's topic; INBOX: the inbox session's own
- * rotate command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
+ * rotate command (context.ts inboxRotate), else plain `rotate --self`; LANE: the session's own
  * record account moved (laneAccountStep), not the machine's; STORE: a planner's topic is a
- * store topic (context.mjs storeTopic), saved with `plans save`, not committed.
+ * store topic (context.ts storeTopic), saved with `plans save`, not committed.
  */
 export function handOffLine(
   kind: string,

@@ -50,7 +50,7 @@
 #    session, never --continue. session.sh clears rotating as it starts.
 #
 # A headless orchestrator (RISA-438: its record marked headless, at that pid)
-# rotates into a headless one, with no tab of its own. Step 2 is `headless.mjs
+# rotates into a headless one, with no tab of its own. Step 2 is `headless.ts
 # stop <name>` (claude stop <bgId> under the record's config folder; it writes
 # ended), then a wait of up to RISA_ROTATE_WAIT seconds for the old pid to go
 # (KILL after it). Step 3 runs `session.sh <name> --headless` with the same
@@ -163,7 +163,7 @@ role=""
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
 [[ $rec_managed == true ]] && managed=1
-# A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
+# A headless orchestrator's record at that pid: its end is headless.ts stop's, not a signal's.
 # Its pid is the record's, or the one the daemon moved it to (sessions.mjs live resolves it).
 headless=""
 [[ ($kind == prd || $kind == slice || $kind == plan) && $rec_headless == true ]] &&
@@ -219,7 +219,7 @@ esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
-  node "$bin/sessions/headless.mjs" stop "$name" ||
+  node "$bin/sessions/headless.ts" stop "$name" ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
   kill -TERM "$old" 2>/dev/null || true

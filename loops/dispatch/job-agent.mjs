@@ -40,8 +40,8 @@
 // it in the caller's folder); then every RISA_JOB_POLL_MS it looks for the result file
 // and at the session's record (sessions.mjs isLive). The result: its text appended to
 // the log, the session ended (`end-session.sh`, which stops a headless record through
-// headless.mjs), state done, exit 0, or failed, exit 1, when its second line is a
-// failedLine (the context watch's past its hard limit, context.mjs: a side never rotates,
+// headless.ts), state done, exit 0, or failed, exit 1, when its second line is a
+// failedLine (the context watch's past its hard limit, context.ts: a side never rotates,
 // RISA-1928). The session ending first, or a failed launch: one line, state failed, exit 1.
 //
 // The start (RISA-2171): once the opener returns 0 the side session counts alive while a
@@ -331,7 +331,7 @@ export function workAlive(env, cwd) {
 }
 
 /**
- * `end-session.sh <session>` for an agent record (a headless one's through headless.mjs
+ * `end-session.sh <session>` for an agent record (a headless one's through headless.ts
  * stop); returns its last line.
  * @param {any} record @param {Record<string, string | undefined>} env
  */

@@ -416,8 +416,8 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
   return p.state === "running" ? p.proc : null;
 }
 
-// Claude Code's daemon (RISA-3329): headless.mjs runs its other commands; the row read
-// lives here so liveState needs no import of headless.mjs (which imports this file).
+// Claude Code's daemon (RISA-3329): headless.ts runs its other commands; the row read
+// lives here so liveState needs no import of headless.ts (which imports this file).
 
 /**
  * @typedef {{ pid?: number, id?: string, sessionId?: string, name?: string, kind?: string,
@@ -574,8 +574,8 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
  * is live while its pid runs. A headless record with a bgId whose pid runs is dead when the
  * daemon has no row of it, on a second, fresh read too (RISA-3458): a session the daemon dropped
  * can leave its pid running under a child that outlived it; a failed read keeps the pid's answer.
- * A headless record (headless.mjs isHeadless) whose pid is gone
- * asks Claude Code's daemon (headless.mjs daemonPid): a daemon restart resumes its sessions
+ * A headless record (headless.ts isHeadless) whose pid is gone
+ * asks Claude Code's daemon (headless.ts daemonPid): a daemon restart resumes its sessions
  * under new pids, so a running pid in the daemon's row keeps it live, returned with that
  * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
  * read: the daemon's rows are kept a moment (daemonPid), and a session it moved twice within

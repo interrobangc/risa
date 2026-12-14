@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A headless slice's hand-off writer (RISA-912): its Stop hook (headless.mjs settingsFor
+// A headless slice's hand-off writer (RISA-912): its Stop hook (headless.ts settingsFor
 // adds it for kind `slice`). At the end of each turn it writes the turn's last message to
 // the slice's hand-off file, which the orchestrator's watch wakes on:
 //

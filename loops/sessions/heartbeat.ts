@@ -1,5 +1,5 @@
 // The heartbeat: what each agent of a recorded session is doing, from the
-// context hook (the session settings file runs `context.mjs hook` on PreToolUse,
+// context hook (the session settings file runs `context.ts hook` on PreToolUse,
 // PostToolUse, PostToolUseFailure, SubagentStop, Stop, UserPromptSubmit and
 // Notification). Each
 // tool call records its start and end, so a started, unfinished call is a running
@@ -83,7 +83,7 @@
 // subagent's call tags nothing; a failed append leaves the record, so the next retries.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { updateRecord } from "./context.mjs";
+import { updateRecord } from "./context.ts";
 import { claudeInput } from "../config/host.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
 import { writeRecord } from "./sessions.mjs";

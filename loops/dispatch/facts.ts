@@ -25,7 +25,7 @@ import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../config/host.ts";
-import { isHeadless } from "../sessions/headless.mjs";
+import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
@@ -139,7 +139,7 @@ export function supersededOf(
 /**
  * Before a launch of SESSION (a start, plan or reopen), ends the earlier sessions it
  * supersedes (supersededOf), so one topic never has two orchestrators: a headless one
- * through `headless.mjs stop`, any other with TERM, its record marked ended (only while it
+ * through `headless.ts stop`, any other with TERM, its record marked ended (only while it
  * still names that pid). Returns false, ending nothing, when one is running a call: the
  * launch waits a tick, as finish does.
  */

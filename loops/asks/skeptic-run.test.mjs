@@ -102,7 +102,7 @@ describe("risa skeptic run", () => {
       RISA_SESSION_PID: "4242",
       RISA_SESSION_ID: "launch-1",
       RISA_JOB_ID: "demo-1",
-      RISA_CONTEXT_HOOK: "/t/loops/sessions/context.mjs",
+      RISA_CONTEXT_HOOK: "/t/loops/sessions/context.ts",
     };
     const r = run([], parent);
     expect(r.status, r.stderr).toBe(0);

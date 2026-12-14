@@ -1,6 +1,6 @@
 // The dispatcher's headless starts and ends (RISA-438): the machine config's `headless`,
 // sessionLine's --headless, and ticks on dispatch-fixture.mjs's throwaway repo with a
-// stub session.sh and prompt.sh, the real headless.mjs and a stub claude that logs its
+// stub session.sh and prompt.sh, the real headless.ts and a stub claude that logs its
 // arguments (nothing real is started). All projects and machines are fictional.
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -57,7 +57,7 @@ describe("sessionLine's --headless", () => {
 describe("the tick starts and ends headless sessions", () => {
   useDispatchRepo();
 
-  // session.sh: logs its arguments; STUB_SESSION_FAIL fails as headless.mjs launch does.
+  // session.sh: logs its arguments; STUB_SESSION_FAIL fails as headless.ts launch does.
   const SESSION_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/session.calls"
 [[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: Workspace not trusted" >&2; exit 1; }
@@ -72,7 +72,7 @@ echo "started $1 headless"
 echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
-    copyFileSync(join(HERE, "..", "sessions", "headless.mjs"), scripts("sessions/headless.mjs"));
+    copyFileSync(join(HERE, "..", "sessions", "headless.ts"), scripts("sessions/headless.ts"));
     writeFileSync(scripts("sessions/session.sh"), SESSION_SH);
     writeFileSync(scripts("prompt.sh"), `#!/usr/bin/env bash\necho "the prompt"\n`);
     writeFileSync(join(root, "claude-log"), CLAUDE);

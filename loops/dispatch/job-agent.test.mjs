@@ -48,7 +48,7 @@ const SCRIPTS = {
   roots: [
     "loops/dispatch/job.mjs",
     "loops/dispatch/job-agent-prompt.ts",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
     "loops/config/account.ts",
     "loops/config/machine.ts",

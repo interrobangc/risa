@@ -227,7 +227,7 @@ import {
   passProbe,
 } from "../sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
-import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
+import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
@@ -1516,13 +1516,13 @@ export function namelessTest(name) {
  * a caller with a name but no record at that read is refused: the wait ends at once, so it
  * never adopts a same-named record made later (RISA-2824). Except a headless session's own
  * first wait, which may start before session.sh writes its record (RISA-3063): while its
- * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
+ * launch is in flight (headless.ts launchInFlight: the start claim live and the launch's
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
  * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
  * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
- * daemon's row for it (headless.mjs daemonPid) is asked, and a running pid there keeps the
+ * daemon's row for it (headless.ts daemonPid) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
  * once it goes (RISA-3321), all by the shared reader (sessions.mjs liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
@@ -1974,7 +1974,7 @@ const lineOf = (e) => (e instanceof Error ? e.message : String(e)).replace(/\s+/
  * and done (another reader may have taken one: only those this call stamped are printed);
  * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
  * message in it is printed even when done by now, as the session's hook marks done what it
- * finds stamped (context.mjs mailFor), printed or not.
+ * finds stamped (context.ts mailFor), printed or not.
  * @param {string} own @param {number} [now] @param {Map<string, any>} [unsure]
  */
 export function takeOwn(own, now = Date.now(), unsure = new Map()) {

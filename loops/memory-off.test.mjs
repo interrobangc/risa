@@ -1,7 +1,7 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
 // its store folder, backlog/memory-retired.mjs) gets `autoMemoryEnabled: false` in the
 // settings each seam hands its claude: session.sh's (host.ts sessionLines) and a headless
-// launch's settings file (headless.mjs). A temp bare repo is the store, a fixture project
+// launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub
 // claude records its arguments. Nothing reads ~/.claude, ~/.risa or a real store.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +18,7 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-t
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HOST = new URL("./config/host.ts", import.meta.url).pathname;
-const HEADLESS = new URL("./sessions/headless.mjs", import.meta.url).pathname;
+const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

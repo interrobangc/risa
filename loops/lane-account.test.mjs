@@ -1,7 +1,7 @@
 // The lane's account (fleet-placement, RISA-1194): a lane whose record account runs dry moves
 // to the best other (account.ts laneAccountStep), the dispatcher writes the move to its record
 // (dispatch.mjs laneAccountsTick), and the context hook tells it once per move to hand off
-// (context.mjs swapNotice). Every machine config, state file, session record and account here
+// (context.ts swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./config/account.ts";
-import { hookDecision, swapNotice } from "./sessions/context.mjs";
+import { hookDecision, swapNotice } from "./sessions/context.ts";
 import { claudeChoiceFor } from "./config/host.ts";
 import { processOf } from "./sessions/sessions.mjs";
 import { childEnv } from "./test-support/test-env.mjs";

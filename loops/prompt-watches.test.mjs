@@ -1,11 +1,11 @@
 // A session hears of its waits (RISA-1708): the prompts list the live waits that will
 // tell their session (prompt.sh's exit path, shared.sh watches_line), and the context
-// hook notes a local wait's message under its own line (context.mjs sessionNote,
+// hook notes a local wait's message under its own line (context.ts sessionNote,
 // messagesNote). On a throwaway sample repo, its jobs folder a temp one (RISA_JOBS_DIR).
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { messagesNote, sessionNote } from "./sessions/context.mjs";
+import { messagesNote, sessionNote } from "./sessions/context.ts";
 import { flavorLine } from "./prompts/flavor-line.ts";
 import { writeRecord } from "./dispatch/job.mjs";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
@@ -23,7 +23,7 @@ makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
 // The backlog/ modules the watch module reaches (home.mjs's store).
-copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/sessions/context.mjs"] });
+copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/sessions/context.ts"] });
 const jobs = join(root, "jobs");
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 
@@ -158,7 +158,7 @@ describe("a wait's message in the hook's note", () => {
     );
     const transcript = join(root, "t.jsonl");
     writeFileSync(transcript, "");
-    const r = runGroup("node", [join(main, "loops/sessions/context.mjs"), "hook"], {
+    const r = runGroup("node", [join(main, "loops/sessions/context.ts"), "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
       env: childEnv({

@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
@@ -32,7 +32,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
     "loops/sessions/sessions.mjs",
-    "loops/sessions/headless.mjs",
+    "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.ts",
@@ -68,7 +68,7 @@ const SESSION = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "slice-T-2",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
 };
 const handoffHook = (/** @type {any} */ entry) =>
@@ -95,7 +95,7 @@ describe("settingsFor a slice", () => {
   it("gives a prd neither, and still refuses a backlog", () => {
     const s = settingsFor("prd", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.mjs");
+    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.ts");
     expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });

@@ -172,7 +172,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const absPath = (v: unknown): boolean => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
-/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.mjs HEADLESS_KINDS). */
+/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.ts HEADLESS_KINDS). */
 const HEADLESS_KINDS = ["plan", "prd", "slice", "side"] as const;
 
 /** The highest machine-wide lane cap `lanes` may set. */

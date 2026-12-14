@@ -197,7 +197,7 @@ export const SHAPE: [string, string][] = [
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
-  // A role's context limits in tokens (orchestrator, planner, backlog, inbox, tender; context.mjs limitsFor).
+  // A role's context limits in tokens (orchestrator, planner, backlog, inbox, tender; context.ts limitsFor).
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],

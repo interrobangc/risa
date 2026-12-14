@@ -115,7 +115,7 @@ describe("session.sh tender", () => {
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 2)).toEqual(["--settings", SETTINGS]);
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.ts"));
     expect(seen.RISA_SESSION_NAME).toBe("tender");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });
