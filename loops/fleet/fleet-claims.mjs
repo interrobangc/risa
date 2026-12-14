@@ -333,8 +333,8 @@ export function claimsNow({ store, ...opts }) {
 // can't run (the load gate busy, or the machine's set lane cap full) becomes the offer
 // when its plan file is on origin's trunk, the offer's `at` kept while the topic stays the
 // same, and kept while the store gives no answer (the claim throws, or writes no claim:
-// a dead hub or its quiet period), so its age doesn't restart on an outage. laneStep (the store's edits injected) renews each live lane's claim due for it,
-// marks a gone lane's claim landed when its prd/ branch is merged into origin's trunk and
+// a dead hub or its quiet period), so its age doesn't restart on an outage. laneStep (the
+// store's edits injected) renews each live lane's claim due for it, marks a gone lane's claim landed when its prd/ branch is merged into origin's trunk and
 // drops it otherwise, and drops a landed claim once the home's own row reads done.
 
 /** A live lane's claim is renewed this often. */
