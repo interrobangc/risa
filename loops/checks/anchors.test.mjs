@@ -284,6 +284,21 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("counts a loose name that is a file's stem as found, never a directory's (RISA-1750)", () => {
+    const b = {
+      ...fakeBase({
+        "packages/data/src/services/todoLeaver.int.test.ts": "describe('leaver', () => {});\n",
+        "packages/data/src/oldHelpers/index.ts": "export {};\n",
+      }),
+      grep: () => false,
+    };
+    const body = "Fix `todoLeaver` in the services; drop `oldHelpers` and `goneHelper()`.";
+    expect(checkAnchors({ planText: plan(body), base: b }).warnings).toEqual([
+      { slice: 1, text: "`oldHelpers` is found nowhere in the tree: removed or renamed?" },
+      { slice: 1, text: "`goneHelper()` is found nowhere in the tree: removed or renamed?" },
+    ]);
+  });
+
   it("resolves a module-relative path against the nearest repo path before it, never the repo root (RISA-2161)", () => {
     const files = {
       "loops/backlog/x.mjs": "export const x = 1;\n",
