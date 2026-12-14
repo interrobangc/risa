@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { base, commandWords, parse, shellText } from "./kill-guard.ts";
+import { splitJoined } from "./stdin-guard.ts";
 
 /** Why a print of the machine file is refused, and the safe way to see the settings. */
 export const MACHINE_REFUSAL =
@@ -104,7 +105,9 @@ function grepPrintsHub(args: string[], env: Env): boolean {
 function refusal(command: string, env: Env, depth: number): string | null {
   if (depth > 8) return null;
   for (const pipeline of parse(command)) {
-    for (const stage of pipeline) {
+    for (const parsed of pipeline) {
+      // a redirect joined to a word (`cat<file`) split off first, as stdin-guard reads it
+      const stage = { ...parsed, words: splitJoined(parsed), cuts: undefined };
       const names = commandWords(stage);
       const name = names.at(-1) ?? "";
       const at = stage.words.findIndex((w) => base(w) === name);

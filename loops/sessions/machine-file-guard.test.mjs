@@ -36,6 +36,8 @@ describe("bashRefusal", () => {
       "less /Users/sample/.risa/machine.json",
       "head -50 ~/.risa/machine.json | cat",
       "cat < ~/.risa/machine.json",
+      "cat<~/.risa/machine.json",
+      "cat <~/.risa/machine.json",
       "sudo cat ~/.risa/machine.json",
       "ls && echo $(cat ~/.risa/machine.json)",
       "sh -c 'cat ~/.risa/machine.json'",
