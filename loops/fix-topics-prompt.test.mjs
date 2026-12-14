@@ -56,7 +56,7 @@ const POINTER =
  * project's, with backlog additions holding ADDITIONS when OWN (or none at all).
  * @param {{ own: boolean, additions?: string }} opts
  */
-function project({ own, additions = ADDITIONS }) {
+function project({ own, additions = ADDITIONS, env = {} }) {
   const root = realpathSync(testTempDir("fix-topics-prompt-"));
   const config = join(root, "project");
   cpSync(FIXTURE_DIR, config, { recursive: true });
@@ -90,7 +90,7 @@ function project({ own, additions = ADDITIONS }) {
     const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
       cwd: main,
       encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: join(config, "risa.json") },
+      env: { ...process.env, RISA_CONFIG: join(config, "risa.json"), ...env },
     });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -125,6 +125,34 @@ describe("the fix-topic lines", () => {
         expect(out).not.toContain("_Fix topics_");
         expect(out).not.toContain('doc backlog "Fix topics"');
       }
+    }
+  });
+});
+
+// The PRD table's readers that decide on it (RISA-2080): a plain `prd list` reads the
+// store clone's last fetched copy, which a planning session's can be far behind.
+/** The command words of every backticked `prd list` in OUT. */
+const prdLists = (out) =>
+  [...out.matchAll(/`([^`]*\bprd list\b[^`]*)`/g)].map((m) => m[1].trim().split(/\s+/));
+
+describe("the prd list a planner, a slice cutter or a skeptic decides on", () => {
+  it("fetches the store first", () => {
+    const root = realpathSync(testTempDir("fix-topics-machine-"));
+    const machine = join(root, "machine.json");
+    // A Codex skeptic chooses the skeptic-run section, whose evidence file pastes the table.
+    writeFileSync(machine, JSON.stringify({ repos: [], agents: { skeptic: { cli: "codex", model: "m" } } }));
+    const prompt = project({ own: false, env: { RISA_MACHINE_CONFIG: machine } });
+    const outs = {
+      plan: prompt("plan", "T"),
+      orchestrator: prompt("orchestrator", "T"),
+      fixes: prompt("orchestrator", "fixes-x"),
+    };
+    const lists = Object.values(outs).flatMap(prdLists);
+    // The plan's two, the evidence file in each, and the fixes topic's wave line.
+    expect(prdLists(outs.plan).length).toBeGreaterThanOrEqual(3);
+    expect(prdLists(outs.fixes).length).toBeGreaterThan(prdLists(outs.orchestrator).length);
+    for (const words of lists) {
+      expect(words, words.join(" ")).toContain("--fetch");
     }
   });
 });
