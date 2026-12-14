@@ -13,6 +13,9 @@
 //   out-of-credits  the head isn't reviewed and Codex's latest word on the PR
 //             is its "reached your Codex usage limits" comment: no review is
 //             coming until credits are added (landing/review.sh doesn't wait for one)
+//   no-environment  the head isn't reviewed and Codex's latest word on the PR
+//             is its "create an environment for this repo" comment: no review
+//             is coming until one is set up at Codex's settings (RISA-2279)
 //
 // A clean verdict on an older head carries forward to the head (carried,
 // below; it needs the repository, so only with --repo and --trunk) when all
@@ -87,6 +90,7 @@ export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
 const STATE_LINE = /<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->/s;
 const BADGE = /!\[P(\d)\s+Badge\]/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
+const NO_ENVIRONMENT = /create an environment for this repo/i;
 
 /** Is this login Codex's (with or without the "[bot]" suffix)? */
 export function isCodex(login) {
@@ -204,22 +208,40 @@ function running(pr, summary) {
  * really starts updates the summary ("running"), which counts.
  */
 export function outOfCreditsAt(pr) {
+  return latestCodexWord(pr, OUT_OF_CREDITS);
+}
+
+/**
+ * When Codex last said the repo has no environment ("create an environment for
+ * this repo"), if that is its latest word on the PR, else null: read as
+ * outOfCreditsAt is (RISA-2279).
+ */
+export function noEnvironmentAt(pr) {
+  return latestCodexWord(pr, NO_ENVIRONMENT);
+}
+
+/**
+ * When Codex's latest comment matching pattern was posted, if nothing of its
+ * own came after it (another comment, a summary update that isn't "failed", a
+ * review), else null. Its 👀 doesn't count (outOfCreditsAt says why).
+ */
+function latestCodexWord(pr, pattern) {
   const codexComments = nodes(pr.comments).filter((c) => isCodex(c.author?.login));
   const at = (c) => String(c.updatedAt ?? c.createdAt ?? "");
-  const limit = codexComments
-    .filter((c) => OUT_OF_CREDITS.test(c.body ?? ""))
+  const said = codexComments
+    .filter((c) => pattern.test(c.body ?? ""))
     .map(at)
     .toSorted()
     .at(-1);
-  if (!limit) return null;
-  const counts = (c) => !OUT_OF_CREDITS.test(c.body ?? "") && stateIn(c.body)?.status !== "failed";
+  if (!said) return null;
+  const counts = (c) => !pattern.test(c.body ?? "") && stateIn(c.body)?.status !== "failed";
   const other = [
     ...codexComments.filter(counts).map(at),
     ...nodes(pr.reviews)
       .filter((r) => isCodex(r.author?.login))
       .map((r) => String(r.submittedAt ?? "")),
   ];
-  return other.some((t) => t > limit) ? null : limit;
+  return other.some((t) => t > said) ? null : said;
 }
 
 const ASK = /^\s*@codex\s+review\b/i;
@@ -298,7 +320,9 @@ export function openFindings(pr) {
  * findings are listed for "findings", "stale" and "out-of-credits" (still open
  * from the older review); for "clean" and "waiting" they're empty. A head
  * Codex hasn't reviewed is "out-of-credits" instead of waiting or stale when
- * its usage-limit comment is its latest word (outOfCreditsAt). A clean one
+ * its usage-limit comment is its latest word (outOfCreditsAt), and
+ * "no-environment" when its "create an environment" comment is (noEnvironmentAt;
+ * findings kept as for out-of-credits). A clean one
  * is "too-long" (unread names why) when the state isn't read whole. A head that would
  * be clean is "waiting" instead (reviewingSha the head, askedAt the ask) while a later
  * `@codex review` has no answer from Codex yet (unansweredAskAt): the old clean is no
@@ -325,6 +349,9 @@ export function verdict(json) {
   const limitAt = headReviewed ? null : outOfCreditsAt(pr);
   if (limitAt)
     return { state: "out-of-credits", findings: openFindings(pr), outOfCreditsAt: limitAt, ...base };
+  const noEnvAt = headReviewed ? null : noEnvironmentAt(pr);
+  if (noEnvAt)
+    return { state: "no-environment", findings: openFindings(pr), noEnvironmentAt: noEnvAt, ...base };
   if (isRunning || !reviewedSha) return { state: "waiting", findings: [], ...base };
   const findings = openFindings(pr);
   if (reviewedSha !== headSha) return { state: "stale", findings, ...base };
@@ -904,6 +931,8 @@ export function verdictLine(v) {
       return `codex: not clean on ${short(v.headSha)}: the review is too long to read whole (${v.unread}); read the PR on GitHub, then land with --no-review`;
     case "out-of-credits":
       return `codex: out of credits, no review of ${short(v.headSha)} is coming (last reviewed ${short(v.reviewedSha)}); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again`;
+    case "no-environment":
+      return `codex: no environment for this repo at Codex, no review of ${short(v.headSha)} is coming; set one up at Codex's settings, then ask again with --again, or land with --no-review on a code skeptic's go for the tip`;
     case "stale":
       return `codex: stale (last reviewed ${short(v.reviewedSha)}, head ${short(v.headSha)}${v.notCarried ? `; not carried: ${v.notCarried}` : ""}): review --wait asks again itself (or --again)`;
     default:
