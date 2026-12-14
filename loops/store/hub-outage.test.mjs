@@ -79,6 +79,33 @@ describe("check", () => {
     expect(line({ env, now: T0 + 7 * 45 * S })).toBeNull();
   });
 
+  it("a probe error that is neither HubDown nor an answer keeps the count and the notice", () => {
+    const { env, seen } = setup();
+    const crash = () => {
+      throw new Error("the hub child crashed");
+    };
+    const run = (i, probe) => check({ env, now: T0 + i * 45 * S, probe });
+    // No prior failure: nothing raised, the count stays empty.
+    expect(run(0, crash)).toMatchObject({ raised: false, cleared: false, state: { failures: 0 } });
+    // One failure, then a crash: the count stays at 1, and the next HubDown raises.
+    expect(run(1, down).state.failures).toBe(1);
+    const c = run(2, crash);
+    expect(c).toMatchObject({ raised: false, cleared: false, state: { failures: 1 } });
+    expect(c.state.lastCheck).toBe(new Date(T0 + 90 * S).toISOString().replace(/\.\d+Z$/, "Z"));
+    const p = counted(down);
+    expect(check({ env, now: T0 + 90 * S + 44 * S, probe: p }).raised).toBe(false);
+    expect(p.calls).toBe(0);
+    expect(run(3, down)).toMatchObject({ raised: true, state: { failures: 2 } });
+    // Raised: a crash neither clears the notice nor drops the marks.
+    expect(gateLine({ env, now: T0 + 3 * 45 * S, session: "prd-bakery" })).toContain("HUB DOWN");
+    expect(existsSync(seen)).toBe(true);
+    expect(run(4, crash)).toMatchObject({ cleared: false, state: { failures: 2 } });
+    expect(line({ env, now: T0 + 4 * 45 * S })).toContain("HUB DOWN");
+    expect(existsSync(seen)).toBe(true);
+    expect(run(5, up).cleared).toBe(true);
+    expect(line({ env, now: T0 + 5 * 45 * S })).toBeNull();
+  });
+
   it("the default probe counts a dead hub as a failure", () => {
     const { env } = setup();
     expect(check({ env, now: T0 }).state).toMatchObject({ failures: 1 });

@@ -255,7 +255,7 @@ export function decideGate({ verdict, tier, branch, touched, blamed = null, fixe
     ]);
   if (blamed.code !== 0 || !split.dev.length)
     return refuse(CODE.unknown, [
-      `${verdict.kind}: blame can't say whose these are, so they aren't dev's. Retry: ${retry}`,
+      `${verdict.kind}: blame can't say whose these are, so they aren't dev's${split.unknown.some((f) => f.passedOnTrunk) ? "; one clean trunk run can't clear a flake" : ""}. Retry: ${retry}`,
       ...names(split.unknown),
     ]);
   const unfiled = split.dev.filter((f) => !ids.get(f.key));
