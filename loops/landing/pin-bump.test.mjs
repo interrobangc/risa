@@ -22,6 +22,7 @@ import {
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HOUR = 3600_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");
@@ -188,152 +189,185 @@ console.log("opened");
     );
   };
 
-  it("opens the newest safe version's hotfix once, files no session request and writes the mark", async () => {
-    const marks = hub();
-    const releases = () => [rel("0.2.0"), rel("0.1.0"), rel("0.3.0", "risa", false), rel("9.0.0", "pantry")];
-    await tickWith(releases, marks);
-    expect(hotfixes()).toEqual([opening("0.2.0")]);
-    expect(existsSync(join(loops, ".requests"))).toBe(false);
-    expect([...marks.rows]).toEqual([
-      ["fixture@0.2.0", expect.objectContaining({ version: "0.2.0", from: "0.1.0", machine: "mac-a" })],
-    ]);
+  it(
+    "opens the newest safe version's hotfix once, files no session request and writes the mark",
+    async () => {
+      const marks = hub();
+      const releases = () => [
+        rel("0.2.0"),
+        rel("0.1.0"),
+        rel("0.3.0", "risa", false),
+        rel("9.0.0", "pantry"),
+      ];
+      await tickWith(releases, marks);
+      expect(hotfixes()).toEqual([opening("0.2.0")]);
+      expect(existsSync(join(loops, ".requests"))).toBe(false);
+      expect([...marks.rows]).toEqual([
+        ["fixture@0.2.0", expect.objectContaining({ version: "0.2.0", from: "0.1.0", machine: "mac-a" })],
+      ]);
 
-    // The next tick: marked, so nothing more.
-    await tickWith(releases, marks);
-    expect(hotfixes()).toHaveLength(1);
-  }, 60_000);
+      // The next tick: marked, so nothing more.
+      await tickWith(releases, marks);
+      expect(hotfixes()).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a failed opening writes no mark and tells the coordinator once; a later tick tries again", async () => {
-    const marks = hub();
-    /** @type {string[]} */
-    const told = [];
-    const opts = { tell: (/** @type {string} */ t) => told.push(t) };
-    writeFileSync(join(state, "fail"), "");
-    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
-    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
-    expect(hotfixes()).toEqual([opening("0.2.0"), opening("0.2.0")]);
-    expect(marks.rows.size).toBe(0);
-    expect(told).toHaveLength(1);
+  it(
+    "a failed opening writes no mark and tells the coordinator once; a later tick tries again",
+    async () => {
+      const marks = hub();
+      /** @type {string[]} */
+      const told = [];
+      const opts = { tell: (/** @type {string} */ t) => told.push(t) };
+      writeFileSync(join(state, "fail"), "");
+      await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+      await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+      expect(hotfixes()).toEqual([opening("0.2.0"), opening("0.2.0")]);
+      expect(marks.rows.size).toBe(0);
+      expect(told).toHaveLength(1);
 
-    rmSync(join(state, "fail"));
-    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
-    expect(hotfixes()).toHaveLength(3);
-    expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
+      rmSync(join(state, "fail"));
+      await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+      expect(hotfixes()).toHaveLength(3);
+      expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
 
-    // Another version's failure is another message.
-    writeFileSync(join(state, "fail"), "");
-    await tickWith(() => [rel("0.3.0")], marks, {}, opts);
-    expect(told).toHaveLength(2);
-  }, 60_000);
+      // Another version's failure is another message.
+      writeFileSync(join(state, "fail"), "");
+      await tickWith(() => [rel("0.3.0")], marks, {}, opts);
+      expect(told).toHaveLength(2);
+    },
+    scaledWait(60_000),
+  );
 
-  it("opens and marks nothing while a gate holds; once it lifts, only the newer release opens", async () => {
-    const marks = hub();
-    const held = async (/** @type {Record<string, string>} */ extra = {}, opts = {}) => {
-      const lines = await tickWith(() => [rel("0.2.0")], marks, extra, opts);
+  it(
+    "opens and marks nothing while a gate holds; once it lifts, only the newer release opens",
+    async () => {
+      const marks = hub();
+      const held = async (/** @type {Record<string, string>} */ extra = {}, opts = {}) => {
+        const lines = await tickWith(() => [rel("0.2.0")], marks, extra, opts);
+        expect(hotfixes()).toEqual([]);
+        expect(marks.rows.size).toBe(0);
+        return lines;
+      };
+      const home = {
+        homeTick: () => ({ lines: [], blocked: "mac-b holds the home", inboxWhy: null, state: {} }),
+      };
+      await held({}, { home });
+      const machine = join(root, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
+      expect(await held({ RISA_MACHINE_CONFIG: machine })).toContain("pin bump to v0.2.0 not opened:");
+      const load = join(root, "pin-load");
+      writeFileSync(load, "99 99 99");
+      expect(await held({ RISA_LOAD_FILE: load })).toContain("pin bump to v0.2.0 not opened:");
+      const usage = join(root, "pin-usage");
+      mkdirSync(usage, { recursive: true });
+      const at = new Date(T0 * 1000).toISOString();
+      const fiveHour = { percent: 99, at, resetsAt: new Date((T0 + 3600) * 1000).toISOString() };
+      writeFileSync(join(usage, "reader.json"), JSON.stringify({ session: "reader", windows: { fiveHour } }));
+      expect(await held({ RISA_USAGE_WATCH: "", RISA_USAGE_DIR: usage })).toContain(
+        "pin bump to v0.2.0 not opened: usage is",
+      );
+      const file = join(loops, ".dispatch.json");
+      const was = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...was, paused: { at, by: "user" } }));
+      expect(await held()).toContain("pin bump to v0.2.0 not opened:");
+
+      writeFileSync(file, JSON.stringify(was));
+      await tickWith(() => [rel("0.2.0"), rel("0.3.0")], marks);
+      expect(hotfixes()).toEqual([opening("0.3.0")]);
+      expect([...marks.rows.keys()]).toEqual(["fixture@0.3.0"]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "opens none for a newer release while a pin hotfix is live or its worktree holds unlanded work",
+    async () => {
+      const marks = hub();
+      const releases = () => [rel("0.2.0"), rel("0.3.0")];
+      worktree("hotfix-pin-v0-2-0", "hotfix/pin-v0-2-0");
+      const record = join(sessions, "hotfix-pin-v0-2-0.json");
+      mkdirSync(sessions, { recursive: true });
+      const started = new Date().toISOString();
+      writeFileSync(record, JSON.stringify({ kind: "hotfix", pid: process.pid, started }));
+      expect(await tickWith(releases, marks)).toContain("not opened: hotfix-pin-v0-2-0 is live");
+
+      rmSync(record);
+      const fix = join(loops, "hotfix-pin-v0-2-0", "pin.txt");
+      writeFileSync(fix, "0.2.0\n");
+      const unlanded = "not opened: hotfix-pin-v0-2-0's worktree holds unlanded work";
+      expect(await tickWith(releases, marks)).toContain(unlanded);
+      const git = (/** @type {string[]} */ ...args) =>
+        runGroup("git", ["-C", join(loops, "hotfix-pin-v0-2-0"), ...args]);
+      git("add", "pin.txt");
+      git("commit", "-q", "-m", "build: pin 0.2.0");
+      expect(await tickWith(releases, marks)).toContain(unlanded);
       expect(hotfixes()).toEqual([]);
       expect(marks.rows.size).toBe(0);
-      return lines;
-    };
-    const home = {
-      homeTick: () => ({ lines: [], blocked: "mac-b holds the home", inboxWhy: null, state: {} }),
-    };
-    await held({}, { home });
-    const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
-    expect(await held({ RISA_MACHINE_CONFIG: machine })).toContain("pin bump to v0.2.0 not opened:");
-    const load = join(root, "pin-load");
-    writeFileSync(load, "99 99 99");
-    expect(await held({ RISA_LOAD_FILE: load })).toContain("pin bump to v0.2.0 not opened:");
-    const usage = join(root, "pin-usage");
-    mkdirSync(usage, { recursive: true });
-    const at = new Date(T0 * 1000).toISOString();
-    const fiveHour = { percent: 99, at, resetsAt: new Date((T0 + 3600) * 1000).toISOString() };
-    writeFileSync(join(usage, "reader.json"), JSON.stringify({ session: "reader", windows: { fiveHour } }));
-    expect(await held({ RISA_USAGE_WATCH: "", RISA_USAGE_DIR: usage })).toContain(
-      "pin bump to v0.2.0 not opened: usage is",
-    );
-    const file = join(loops, ".dispatch.json");
-    const was = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...was, paused: { at, by: "user" } }));
-    expect(await held()).toContain("pin bump to v0.2.0 not opened:");
 
-    writeFileSync(file, JSON.stringify(was));
-    await tickWith(() => [rel("0.2.0"), rel("0.3.0")], marks);
-    expect(hotfixes()).toEqual([opening("0.3.0")]);
-    expect([...marks.rows.keys()]).toEqual(["fixture@0.3.0"]);
-  }, 60_000);
+      git("reset", "-q", "--hard", "dev");
+      await tickWith(releases, marks);
+      expect(hotfixes()).toEqual([opening("0.3.0")]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("opens none for a newer release while a pin hotfix is live or its worktree holds unlanded work", async () => {
-    const marks = hub();
-    const releases = () => [rel("0.2.0"), rel("0.3.0")];
-    worktree("hotfix-pin-v0-2-0", "hotfix/pin-v0-2-0");
-    const record = join(sessions, "hotfix-pin-v0-2-0.json");
-    mkdirSync(sessions, { recursive: true });
-    const started = new Date().toISOString();
-    writeFileSync(record, JSON.stringify({ kind: "hotfix", pid: process.pid, started }));
-    expect(await tickWith(releases, marks)).toContain("not opened: hotfix-pin-v0-2-0 is live");
+  it(
+    "answers pending release notices with one pin bump to the newest, setting every notice aside",
+    async () => {
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.20.10" }, null, 2)}\n`);
+      const box = ownMailbox(main, env);
+      const post = (/** @type {string} */ text, session = "ship") =>
+        createMessage(box, { from: { project: "risa", machine: "mac-a", session }, to: "fixture", text });
+      const notice = (/** @type {string} */ v) =>
+        post(`risa v${v} carries RISA-7 (a fix), which you wait on or reported`);
+      // After an outage, three notices wait, oldest first, beside a peer's message.
+      for (const v of ["0.21.0", "0.21.1", "0.22.0"]) notice(v);
+      const peer = post("risa v0.22.0 carries news, which you wait on or reported", "backlog");
+      const marks = hub();
+      const releases = () => ["0.20.10", "0.21.0", "0.21.1", "0.22.0"].map((v) => rel(v));
+      await tickWith(releases, marks);
+      expect(hotfixes()).toEqual([
+        ["hotfix", pinName("0.22.0"), "--by", "coordinator", "--open", pinBumpBrief("0.22.0", "0.20.10")],
+      ]);
+      expect(existsSync(join(loops, ".requests"))).toBe(false);
+      expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
 
-    rmSync(record);
-    const fix = join(loops, "hotfix-pin-v0-2-0", "pin.txt");
-    writeFileSync(fix, "0.2.0\n");
-    const unlanded = "not opened: hotfix-pin-v0-2-0's worktree holds unlanded work";
-    expect(await tickWith(releases, marks)).toContain(unlanded);
-    const git = (/** @type {string[]} */ ...args) =>
-      runGroup("git", ["-C", join(loops, "hotfix-pin-v0-2-0"), ...args]);
-    git("add", "pin.txt");
-    git("commit", "-q", "-m", "build: pin 0.2.0");
-    expect(await tickWith(releases, marks)).toContain(unlanded);
-    expect(hotfixes()).toEqual([]);
-    expect(marks.rows.size).toBe(0);
+      // One notice for a release at or below the pin opens nothing, and is set aside too.
+      writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.22.0" }, null, 2)}\n`);
+      notice("0.21.1");
+      await tickWith(releases, marks);
+      expect(hotfixes()).toHaveLength(1);
+      expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
+    },
+    scaledWait(60_000),
+  );
 
-    git("reset", "-q", "--hard", "dev");
-    await tickWith(releases, marks);
-    expect(hotfixes()).toEqual([opening("0.3.0")]);
-  }, 60_000);
+  it(
+    "opens nothing for a pin at the newest release",
+    async () => {
+      const marks = hub();
+      expect(await tickWith(() => [rel("0.1.0")], marks)).not.toContain("pin bump");
+      expect(hotfixes()).toEqual([]);
+      expect(marks.rows.size).toBe(0);
+    },
+    scaledWait(60_000),
+  );
 
-  it("answers pending release notices with one pin bump to the newest, setting every notice aside", async () => {
-    const raw = JSON.parse(readFileSync(config, "utf8"));
-    writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.20.10" }, null, 2)}\n`);
-    const box = ownMailbox(main, env);
-    const post = (/** @type {string} */ text, session = "ship") =>
-      createMessage(box, { from: { project: "risa", machine: "mac-a", session }, to: "fixture", text });
-    const notice = (/** @type {string} */ v) =>
-      post(`risa v${v} carries RISA-7 (a fix), which you wait on or reported`);
-    // After an outage, three notices wait, oldest first, beside a peer's message.
-    for (const v of ["0.21.0", "0.21.1", "0.22.0"]) notice(v);
-    const peer = post("risa v0.22.0 carries news, which you wait on or reported", "backlog");
-    const marks = hub();
-    const releases = () => ["0.20.10", "0.21.0", "0.21.1", "0.22.0"].map((v) => rel(v));
-    await tickWith(releases, marks);
-    expect(hotfixes()).toEqual([
-      ["hotfix", pinName("0.22.0"), "--by", "coordinator", "--open", pinBumpBrief("0.22.0", "0.20.10")],
-    ]);
-    expect(existsSync(join(loops, ".requests"))).toBe(false);
-    expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
-
-    // One notice for a release at or below the pin opens nothing, and is set aside too.
-    writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.22.0" }, null, 2)}\n`);
-    notice("0.21.1");
-    await tickWith(releases, marks);
-    expect(hotfixes()).toHaveLength(1);
-    expect(listMessages(box).map((m) => m.id)).toEqual([peer?.id]);
-  }, 60_000);
-
-  it("opens nothing for a pin at the newest release", async () => {
-    const marks = hub();
-    expect(await tickWith(() => [rel("0.1.0")], marks)).not.toContain("pin bump");
-    expect(hotfixes()).toEqual([]);
-    expect(marks.rows.size).toBe(0);
-  }, 60_000);
-
-  it("skips the step with one line when the hub is down", async () => {
-    const marks = hub();
-    const lines = await tickWith(() => {
-      throw new HubDown("the hub can't serve the releases");
-    }, marks);
-    expect(lines.split("\n").filter((l) => l.startsWith("pin bump"))).toEqual([
-      "pin bump skipped: couldn't read the hub (the hub can't serve the releases)",
-    ]);
-    expect(hotfixes()).toEqual([]);
-  }, 60_000);
+  it(
+    "skips the step with one line when the hub is down",
+    async () => {
+      const marks = hub();
+      const lines = await tickWith(() => {
+        throw new HubDown("the hub can't serve the releases");
+      }, marks);
+      expect(lines.split("\n").filter((l) => l.startsWith("pin bump"))).toEqual([
+        "pin bump skipped: couldn't read the hub (the hub can't serve the releases)",
+      ]);
+      expect(hotfixes()).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 });

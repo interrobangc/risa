@@ -320,7 +320,7 @@ export function useDispatchRepo() {
       STUB_STATE: state,
       STUB_ROWS: rowsFile,
     };
-  }, 60_000);
+  });
   afterAll(() => removeTemp(root));
   beforeEach(() => {
     for (const d of [

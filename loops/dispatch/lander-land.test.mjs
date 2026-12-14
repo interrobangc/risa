@@ -14,6 +14,7 @@ import { doJob, stepWave } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", "..")).join(" ");
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -283,65 +284,81 @@ const landJobs = (/** @type {ReturnType<typeof fixture>} */ f) =>
   f.started.filter((j) => f.cmdOf(j).startsWith("risa land "));
 
 describe("the PR and Codex's verdict", () => {
-  it("opens the PR, then the review job; 0 lands without --no-review, 1 raises review-finding and lands nothing", async () => {
-    for (const [exit, want] of /** @type {const} */ ([
-      [0, "land"],
-      [1, "review-finding"],
-    ])) {
+  it(
+    "opens the PR, then the review job; 0 lands without --no-review, 1 raises review-finding and lands nothing",
+    async () => {
+      for (const [exit, want] of /** @type {const} */ ([
+        [0, "land"],
+        [1, "review-finding"],
+      ])) {
+        const f = fixture();
+        await f.throughPr();
+        expect(f.read().landing.pr).toBe(true);
+        expect(f.runs.some((a) => a.join(" ") === "pr crust -m fix(crust): wave 1 (BAKE-1, BAKE-2)")).toBe(
+          true,
+        );
+        expect(f.cmdOf(f.last())).toBe("risa review crust --wait");
+        f.end(f.last().id, exit);
+        await stepWave("crust", f.deps);
+        if (want === "land") {
+          expect(f.cmdOf(f.last())).toBe("risa land crust -m fix(crust): wave 1 (BAKE-1, BAKE-2)");
+          expect(openCases(f.read())).toEqual([]);
+        } else {
+          expect(openCases(f.read())).toEqual(["review-finding"]);
+          expect(landJobs(f)).toEqual([]);
+        }
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a Markdown-only wave runs no review job and lands",
+    async () => {
+      const f = fixture({ ext: ".md" });
+      await f.throughPr();
+      expect(f.started.some((j) => f.cmdOf(j).startsWith("risa review"))).toBe(false);
+      expect(landJobs(f)).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "out of credits (4): each merged slice with no pass is reviewed first, then it lands with --no-review",
+    async () => {
+      const f = fixture();
+      const w = f.read();
+      f.reviews[1] = { head: w.slices[0].head, verdict: "pass", at: iso(T0) };
+      await f.throughPr();
+      f.end(f.last().id, 4);
+      await stepWave("crust", f.deps);
+      expect(f.read().landing.noReview).toBe(true);
+      expect(f.read().slices.map((/** @type {any} */ s) => s.reviewAgent?.id ?? null)).toEqual([null, "rv2"]);
+      expect(landJobs(f)).toEqual([]);
+      f.reviews[2] = { head: w.slices[1].head, verdict: "pass", at: iso(T0) };
+      await stepWave("crust", f.deps);
+      expect(landJobs(f).map((j) => f.cmdOf(j))).toEqual([
+        "risa land crust -m fix(crust): wave 1 (BAKE-1, BAKE-2) --no-review",
+      ]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "Codex with no verdict (75) three times raises unrecognised, with no fourth job",
+    async () => {
       const f = fixture();
       await f.throughPr();
-      expect(f.read().landing.pr).toBe(true);
-      expect(f.runs.some((a) => a.join(" ") === "pr crust -m fix(crust): wave 1 (BAKE-1, BAKE-2)")).toBe(
-        true,
-      );
-      expect(f.cmdOf(f.last())).toBe("risa review crust --wait");
-      f.end(f.last().id, exit);
-      await stepWave("crust", f.deps);
-      if (want === "land") {
-        expect(f.cmdOf(f.last())).toBe("risa land crust -m fix(crust): wave 1 (BAKE-1, BAKE-2)");
-        expect(openCases(f.read())).toEqual([]);
-      } else {
-        expect(openCases(f.read())).toEqual(["review-finding"]);
-        expect(landJobs(f)).toEqual([]);
+      for (let i = 0; i < 3; i++) {
+        f.end(f.last().id, 75);
+        await stepWave("crust", f.deps);
       }
-    }
-  }, 60_000);
-
-  it("a Markdown-only wave runs no review job and lands", async () => {
-    const f = fixture({ ext: ".md" });
-    await f.throughPr();
-    expect(f.started.some((j) => f.cmdOf(j).startsWith("risa review"))).toBe(false);
-    expect(landJobs(f)).toHaveLength(1);
-  }, 60_000);
-
-  it("out of credits (4): each merged slice with no pass is reviewed first, then it lands with --no-review", async () => {
-    const f = fixture();
-    const w = f.read();
-    f.reviews[1] = { head: w.slices[0].head, verdict: "pass", at: iso(T0) };
-    await f.throughPr();
-    f.end(f.last().id, 4);
-    await stepWave("crust", f.deps);
-    expect(f.read().landing.noReview).toBe(true);
-    expect(f.read().slices.map((/** @type {any} */ s) => s.reviewAgent?.id ?? null)).toEqual([null, "rv2"]);
-    expect(landJobs(f)).toEqual([]);
-    f.reviews[2] = { head: w.slices[1].head, verdict: "pass", at: iso(T0) };
-    await stepWave("crust", f.deps);
-    expect(landJobs(f).map((j) => f.cmdOf(j))).toEqual([
-      "risa land crust -m fix(crust): wave 1 (BAKE-1, BAKE-2) --no-review",
-    ]);
-  }, 60_000);
-
-  it("Codex with no verdict (75) three times raises unrecognised, with no fourth job", async () => {
-    const f = fixture();
-    await f.throughPr();
-    for (let i = 0; i < 3; i++) {
-      f.end(f.last().id, 75);
-      await stepWave("crust", f.deps);
-    }
-    expect(f.started.filter((j) => f.cmdOf(j).startsWith("risa review"))).toHaveLength(3);
-    expect(openCases(f.read())).toEqual(["unrecognised"]);
-    expect(landJobs(f)).toEqual([]);
-  }, 60_000);
+      expect(f.started.filter((j) => f.cmdOf(j).startsWith("risa review"))).toHaveLength(3);
+      expect(openCases(f.read())).toEqual(["unrecognised"]);
+      expect(landJobs(f)).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("a review-finding retry pushes the topic branch first (RISA-2233)", () => {
@@ -381,44 +398,52 @@ describe("a review-finding retry pushes the topic branch first (RISA-2233)", () 
     return { f, bare, retry, originHead, commit, prJobs };
   }
 
-  it("a branch one commit ahead of origin is pushed before Codex's wait runs again, which sees the new head", async () => {
-    const { f, retry, originHead, commit, prJobs } = await toFinding();
-    const fix = commit(f.topicDir, "fix.txt");
-    retry();
-    await stepWave("crust", f.deps);
-    expect(f.cmdOf(f.last())).toBe("risa lander do crust pr");
-    expect(originHead()).not.toBe(fix);
-    expect(await doJob("crust", "pr", f.deps)).toBe(0);
-    f.end(f.last().id, 0);
-    await stepWave("crust", f.deps);
-    expect(f.cmdOf(f.last())).toBe("risa review crust --wait");
-    expect(originHead()).toBe(fix);
-    expect(prJobs()).toBe(2);
-  }, 60_000);
+  it(
+    "a branch one commit ahead of origin is pushed before Codex's wait runs again, which sees the new head",
+    async () => {
+      const { f, retry, originHead, commit, prJobs } = await toFinding();
+      const fix = commit(f.topicDir, "fix.txt");
+      retry();
+      await stepWave("crust", f.deps);
+      expect(f.cmdOf(f.last())).toBe("risa lander do crust pr");
+      expect(originHead()).not.toBe(fix);
+      expect(await doJob("crust", "pr", f.deps)).toBe(0);
+      f.end(f.last().id, 0);
+      await stepWave("crust", f.deps);
+      expect(f.cmdOf(f.last())).toBe("risa review crust --wait");
+      expect(originHead()).toBe(fix);
+      expect(prJobs()).toBe(2);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a branch level with origin pushes nothing; a diverged one raises naming both heads and pushes nothing", async () => {
-    const level = await toFinding();
-    level.retry();
-    await stepWave("crust", level.f.deps);
-    expect(level.f.cmdOf(level.f.last())).toBe("risa review crust --wait");
-    expect(level.prJobs()).toBe(1);
+  it(
+    "a branch level with origin pushes nothing; a diverged one raises naming both heads and pushes nothing",
+    async () => {
+      const level = await toFinding();
+      level.retry();
+      await stepWave("crust", level.f.deps);
+      expect(level.f.cmdOf(level.f.last())).toBe("risa review crust --wait");
+      expect(level.prJobs()).toBe(1);
 
-    const { f, bare, retry, originHead, commit, prJobs } = await toFinding();
-    const other = join(testTempDir("lander-clone-"), "clone");
-    git(f.main, ["clone", "-q", "-b", "prd/crust", bare, other]);
-    const theirs = commit(other, "theirs.txt");
-    git(other, ["push", "-q", "origin", "prd/crust"]);
-    const ours = commit(f.topicDir, "ours.txt");
-    retry();
-    await stepWave("crust", f.deps);
-    const ex = f.read().exceptions.find((/** @type {any} */ e) => e.state === "open");
-    expect(ex.case).toBe("unrecognised");
-    expect(String(ex.evidence)).toContain(ours.slice(0, 7));
-    expect(String(ex.evidence)).toContain(theirs.slice(0, 7));
-    expect(originHead()).toBe(theirs);
-    expect(prJobs()).toBe(1);
-    expect(f.started.filter((j) => f.cmdOf(j).startsWith("risa review"))).toHaveLength(1);
-  }, 60_000);
+      const { f, bare, retry, originHead, commit, prJobs } = await toFinding();
+      const other = join(testTempDir("lander-clone-"), "clone");
+      git(f.main, ["clone", "-q", "-b", "prd/crust", bare, other]);
+      const theirs = commit(other, "theirs.txt");
+      git(other, ["push", "-q", "origin", "prd/crust"]);
+      const ours = commit(f.topicDir, "ours.txt");
+      retry();
+      await stepWave("crust", f.deps);
+      const ex = f.read().exceptions.find((/** @type {any} */ e) => e.state === "open");
+      expect(ex.case).toBe("unrecognised");
+      expect(String(ex.evidence)).toContain(ours.slice(0, 7));
+      expect(String(ex.evidence)).toContain(theirs.slice(0, 7));
+      expect(originHead()).toBe(theirs);
+      expect(prJobs()).toBe(1);
+      expect(f.started.filter((j) => f.cmdOf(j).startsWith("risa review"))).toHaveLength(1);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the landing's refusals", () => {
@@ -432,41 +457,53 @@ describe("the landing's refusals", () => {
     return f;
   }
 
-  it("stale-head runs it once more with no exception; a second raises land-refused with the cause and line", async () => {
-    const f = await toLanding();
-    f.landEnd({ exit: 1, cause: "stale-head", why: "the head moved under the gate" });
-    f.end(f.last().id, 1);
-    await stepWave("crust", f.deps);
-    expect(landJobs(f)).toHaveLength(2);
-    expect(openCases(f.read())).toEqual([]);
-    f.landEnd({ exit: 1, cause: "stale-head", why: "the head moved again" });
-    f.end(f.last().id, 1);
-    await stepWave("crust", f.deps);
-    expect(landJobs(f)).toHaveLength(2);
-    const ex = f.read().exceptions.find((/** @type {any} */ e) => e.state === "open");
-    expect(ex.case).toBe("land-refused");
-    expect(ex.evidence).toMatchObject({ cause: "stale-head", why: "the head moved again" });
-  }, 60_000);
-
-  it("skeptic raises at once", async () => {
-    const f = await toLanding();
-    f.landEnd({ exit: 1, cause: "skeptic", why: "the skeptic said no" });
-    f.end(f.last().id, 1);
-    await stepWave("crust", f.deps);
-    expect(landJobs(f)).toHaveLength(1);
-    expect(f.read().exceptions[0]).toMatchObject({ case: "land-refused", evidence: { cause: "skeptic" } });
-  }, 60_000);
-
-  it("exit 75 runs it again three times, then raises", async () => {
-    const f = await toLanding();
-    for (let i = 0; i < 4; i++) {
-      f.landEnd({ exit: 75, cause: "queue", why: "the queue couldn't answer" });
-      f.end(f.last().id, 75);
+  it(
+    "stale-head runs it once more with no exception; a second raises land-refused with the cause and line",
+    async () => {
+      const f = await toLanding();
+      f.landEnd({ exit: 1, cause: "stale-head", why: "the head moved under the gate" });
+      f.end(f.last().id, 1);
       await stepWave("crust", f.deps);
-    }
-    expect(landJobs(f)).toHaveLength(4);
-    expect(openCases(f.read())).toEqual(["land-refused"]);
-  }, 60_000);
+      expect(landJobs(f)).toHaveLength(2);
+      expect(openCases(f.read())).toEqual([]);
+      f.landEnd({ exit: 1, cause: "stale-head", why: "the head moved again" });
+      f.end(f.last().id, 1);
+      await stepWave("crust", f.deps);
+      expect(landJobs(f)).toHaveLength(2);
+      const ex = f.read().exceptions.find((/** @type {any} */ e) => e.state === "open");
+      expect(ex.case).toBe("land-refused");
+      expect(ex.evidence).toMatchObject({ cause: "stale-head", why: "the head moved again" });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "skeptic raises at once",
+    async () => {
+      const f = await toLanding();
+      f.landEnd({ exit: 1, cause: "skeptic", why: "the skeptic said no" });
+      f.end(f.last().id, 1);
+      await stepWave("crust", f.deps);
+      expect(landJobs(f)).toHaveLength(1);
+      expect(f.read().exceptions[0]).toMatchObject({ case: "land-refused", evidence: { cause: "skeptic" } });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "exit 75 runs it again three times, then raises",
+    async () => {
+      const f = await toLanding();
+      for (let i = 0; i < 4; i++) {
+        f.landEnd({ exit: 75, cause: "queue", why: "the queue couldn't answer" });
+        f.end(f.last().id, 75);
+        await stepWave("crust", f.deps);
+      }
+      expect(landJobs(f)).toHaveLength(4);
+      expect(openCases(f.read())).toEqual(["land-refused"]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("after the landing", () => {
@@ -505,57 +542,81 @@ describe("after the landing", () => {
     expect(typeof ev[0].seconds).toBe("number");
   }
 
-  it("files one report, removes the slice worktrees, saves Status, appends one event, and the record is landed", async () => {
-    const { f, sha } = await landed();
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    await finished(f, sha);
-  }, 60_000);
+  it(
+    "files one report, removes the slice worktrees, saves Status, appends one event, and the record is landed",
+    async () => {
+      const { f, sha } = await landed();
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      await finished(f, sha);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a crash after the report is filed, before its line: the rerun finds it among the asks and files no second", async () => {
-    const { f, sha } = await landed();
-    f.inject.crash = "report";
-    expect(await doJob("crust", "after-land", f.deps)).toBe(1);
-    expect(f.asks).toHaveLength(1);
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    await finished(f, sha);
-  }, 60_000);
+  it(
+    "a crash after the report is filed, before its line: the rerun finds it among the asks and files no second",
+    async () => {
+      const { f, sha } = await landed();
+      f.inject.crash = "report";
+      expect(await doJob("crust", "after-land", f.deps)).toBe(1);
+      expect(f.asks).toHaveLength(1);
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      await finished(f, sha);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a crash after the event's append: the rerun adds no second lander event", async () => {
-    const { f, sha } = await landed();
-    f.inject.crash = "event";
-    expect(await doJob("crust", "after-land", f.deps)).toBe(1);
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    await finished(f, sha);
-  }, 60_000);
+  it(
+    "a crash after the event's append: the rerun adds no second lander event",
+    async () => {
+      const { f, sha } = await landed();
+      f.inject.crash = "event";
+      expect(await doJob("crust", "after-land", f.deps)).toBe(1);
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      await finished(f, sha);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a store topic's plan is saved with risa backlog plans save, not committed (RISA-2066)", async () => {
-    const { f } = await landed({ store: true });
-    const before = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    const saves = f.runs
-      .filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")
-      .map((a) => a.slice(3));
-    expect(saves).toEqual([
-      ["crust", "-m", "docs(crust): wave 1 landed (BAKE-1, BAKE-2)", "--dir", f.topicDir],
-    ]);
-    expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(before);
-  }, 60_000);
+  it(
+    "a store topic's plan is saved with risa backlog plans save, not committed (RISA-2066)",
+    async () => {
+      const { f } = await landed({ store: true });
+      const before = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      const saves = f.runs
+        .filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")
+        .map((a) => a.slice(3));
+      expect(saves).toEqual([
+        ["crust", "-m", "docs(crust): wave 1 landed (BAKE-1, BAKE-2)", "--dir", f.topicDir],
+      ]);
+      expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(before);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a status of no plan (a repo plan not yet committed) commits the plan; a failed status fails the part (RISA-3911)", async () => {
-    const { f, sha } = await landed({ store: "none" });
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    expect(f.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
-    await finished(f, sha);
-    const g = (await landed({ store: "fail" })).f;
-    expect(await doJob("crust", "after-land", g.deps)).toBe(1);
-    expect(g.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
-  }, 60_000);
+  it(
+    "a status of no plan (a repo plan not yet committed) commits the plan; a failed status fails the part (RISA-3911)",
+    async () => {
+      const { f, sha } = await landed({ store: "none" });
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      expect(f.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
+      await finished(f, sha);
+      const g = (await landed({ store: "fail" })).f;
+      expect(await doJob("crust", "after-land", g.deps)).toBe(1);
+      expect(g.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("reads the trunk and the plans folder from the config RISA_CONFIG names (RISA-2062)", async () => {
-    const { f, sha } = await landed({ trunk: "bake", plans: "notes/plans" });
-    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    await finished(f, sha);
-  }, 60_000);
+  it(
+    "reads the trunk and the plans folder from the config RISA_CONFIG names (RISA-2062)",
+    async () => {
+      const { f, sha } = await landed({ trunk: "bake", plans: "notes/plans" });
+      expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+      await finished(f, sha);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("a Codex job's reviewed head (RISA-2264)", () => {
@@ -581,20 +642,28 @@ describe("a Codex job's reviewed head (RISA-2264)", () => {
     return { head, got: out.jobs.jc.head };
   }
 
-  it("with only an earlier event (deduplicated by landing/review.sh), takes its head when it is the branch's current head", () => {
-    const r = codexHead((head) => [{ at: T0, head }]);
-    expect(r.got).toBe(r.head);
-  }, 60_000);
+  it(
+    "with only an earlier event (deduplicated by landing/review.sh), takes its head when it is the branch's current head",
+    () => {
+      const r = codexHead((head) => [{ at: T0, head }]);
+      expect(r.got).toBe(r.head);
+    },
+    scaledWait(60_000),
+  );
 
-  it("an earlier event on another head or PR leaves no head; an event after the start is preferred", () => {
-    expect(codexHead(() => [{ at: T0, head: "0".repeat(40) }]).got).toBe(null);
-    expect(codexHead((head) => [{ at: T0, head, pr: 8 }]).got).toBe(null);
-    const later = "1".repeat(40);
-    expect(
-      codexHead((head) => [
-        { at: T0, head },
-        { at: T0 + 700_000, head: later },
-      ]).got,
-    ).toBe(later);
-  }, 60_000);
+  it(
+    "an earlier event on another head or PR leaves no head; an event after the start is preferred",
+    () => {
+      expect(codexHead(() => [{ at: T0, head: "0".repeat(40) }]).got).toBe(null);
+      expect(codexHead((head) => [{ at: T0, head, pr: 8 }]).got).toBe(null);
+      const later = "1".repeat(40);
+      expect(
+        codexHead((head) => [
+          { at: T0, head },
+          { at: T0 + 700_000, head: later },
+        ]).got,
+      ).toBe(later);
+    },
+    scaledWait(60_000),
+  );
 });

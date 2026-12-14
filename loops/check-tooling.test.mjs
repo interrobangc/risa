@@ -19,6 +19,7 @@ import {
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.ts";
 import { cappedImporters, movesOf } from "./importer-tests.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { LEASE_SH } from "./checks/lease.ts";
 
 const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
@@ -914,13 +915,21 @@ exec sleep 300
     return toolingStep({ root, projects: ["t:unit"], vitest, load: () => null });
   };
 
-  it("passes a run whose report lands after the grace but within the longer bound", async () => {
-    expect(await late("2")).toBe(0);
-  }, 30_000);
+  it(
+    "passes a run whose report lands after the grace but within the longer bound",
+    async () => {
+      expect(await late("2")).toBe(0);
+    },
+    scaledWait(30_000),
+  );
 
-  it("fails a run that never writes its report", async () => {
-    expect(await late("")).toBe(1);
-  }, 30_000);
+  it(
+    "fails a run that never writes its report",
+    async () => {
+      expect(await late("")).toBe(1);
+    },
+    scaledWait(30_000),
+  );
 });
 
 // A slice check whose selection is the whole tooling tests (RISA-3664): its own tests run

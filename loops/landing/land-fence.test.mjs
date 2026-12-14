@@ -37,6 +37,7 @@ import {
 } from "../test-support/land-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";
@@ -218,7 +219,7 @@ describe("land.sh's landing check", () => {
   afterAll(() => dropHub());
   beforeAll(async () => {
     ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
-  }, 60_000);
+  });
 
   /** Sets the hub's claims to CLAIMS (every row replaced). */
   const hubClaims = async (...claims) => {
@@ -289,46 +290,54 @@ describe("land.sh's landing check", () => {
     branch({ "README.md": "plain" });
   });
 
-  it("refuses another machine's running claim, passes this machine's, and --force --by-user skips it into the report", async () => {
-    await hubClaims(claim("throwaway-x", "galley"));
-    let r = land();
-    expect(r.status, out(r)).toBe(0);
-    expect(passed(r)).toBe(true);
+  it(
+    "refuses another machine's running claim, passes this machine's, and --force --by-user skips it into the report",
+    async () => {
+      await hubClaims(claim("throwaway-x", "galley"));
+      let r = land();
+      expect(r.status, out(r)).toBe(0);
+      expect(passed(r)).toBe(true);
 
-    await hubClaims(claim("throwaway-x", "pantry", { fence: 1 }));
-    r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub (fence ");
-    expect(r.stderr).toContain("`risa fleet claims drop fixture/throwaway-x`");
-    expect(passed(r)).toBe(false);
+      await hubClaims(claim("throwaway-x", "pantry", { fence: 1 }));
+      r = land();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub (fence ");
+      expect(r.stderr).toContain("`risa fleet claims drop fixture/throwaway-x`");
+      expect(passed(r)).toBe(false);
 
-    // A code file, so the landing writes its report (a Markdown-only one has none).
-    git("checkout", "-q", "prd/throwaway-x");
-    commit({ "web/b.ts": "2" }, "code");
-    git("checkout", "-q", "dev");
-    r = land(["--force", "--no-review", "--by-user"], { RISA_PR_THROWAWAY: "" });
-    expect(r.status, out(r)).toBe(0);
-    const skipped =
-      "the landing check was skipped (--force --by-user): land: pantry holds fixture/throwaway-x's claim";
-    expect(r.stdout).toContain(skipped);
-    expect(r.stdout.split(skipped)).toHaveLength(2);
-    expect(report()).toContain(skipped);
-  }, 60_000);
+      // A code file, so the landing writes its report (a Markdown-only one has none).
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "web/b.ts": "2" }, "code");
+      git("checkout", "-q", "dev");
+      r = land(["--force", "--no-review", "--by-user"], { RISA_PR_THROWAWAY: "" });
+      expect(r.status, out(r)).toBe(0);
+      const skipped =
+        "the landing check was skipped (--force --by-user): land: pantry holds fixture/throwaway-x's claim";
+      expect(r.stdout).toContain(skipped);
+      expect(r.stdout.split(skipped)).toHaveLength(2);
+      expect(report()).toContain(skipped);
+    },
+    scaledWait(60_000),
+  );
 
-  it("refuses at the second call when the claim moves after the first, leaving no journal to resume", async () => {
-    await hubClaims(claim("throwaway-x", "galley"));
-    const moved = JSON.stringify({ op: "claims.import", args: listOf(claim("throwaway-x", "pantry")) });
-    let r = land([], { MOVE_CLAIM: moved });
-    // The first call passed: land read the PR (where the claim moved) before refusing.
-    expect(r.stdout).toContain("codex: ");
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
-    expect(passed(r)).toBe(false);
-    expect(journals()).toEqual([]);
+  it(
+    "refuses at the second call when the claim moves after the first, leaving no journal to resume",
+    async () => {
+      await hubClaims(claim("throwaway-x", "galley"));
+      const moved = JSON.stringify({ op: "claims.import", args: listOf(claim("throwaway-x", "pantry")) });
+      let r = land([], { MOVE_CLAIM: moved });
+      // The first call passed: land read the PR (where the claim moved) before refusing.
+      expect(r.stdout).toContain("codex: ");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
+      expect(passed(r)).toBe(false);
+      expect(journals()).toEqual([]);
 
-    r = land();
-    expect(r.status).toBe(1);
-    expect(out(r)).not.toContain("--resume");
-    expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
-  }, 60_000);
+      r = land();
+      expect(r.status).toBe(1);
+      expect(out(r)).not.toContain("--resume");
+      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
+    },
+    scaledWait(60_000),
+  );
 });
