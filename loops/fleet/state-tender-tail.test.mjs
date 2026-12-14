@@ -53,7 +53,7 @@ it("reads an unchanged transcript once, and a grown one again", () => {
   const rows = [{ name: "backlog", transcript: file }];
   const cache = new Map();
   let reads = 0;
-  const read = (f) => {
+  const read = () => {
     reads++;
     return [{ role: "user", text: `read ${reads}`, at: null }];
   };
