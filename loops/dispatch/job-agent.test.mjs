@@ -498,7 +498,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       jobs: c.jobs,
       machine: c.env.RISA_MACHINE_CONFIG,
     });
-    expect(call.hook).toMatch(/context\.mjs$/);
+    expect(call.hook).toMatch(/context\.ts$/);
     expect(call.args).not.toContain("--bg");
     expect(call.args.at(-3)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
