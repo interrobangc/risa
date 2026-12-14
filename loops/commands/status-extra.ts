@@ -61,7 +61,7 @@ import {
 } from "../dispatch.mjs";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
-import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
+import { liveState, readRecords, recordLive } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { live as liveWait } from "../dispatch/job-watch.ts";

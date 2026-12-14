@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.ts";
-import { claimPending, processOf } from "./sessions/sessions.mjs";
+import { claimPending, processOf } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {

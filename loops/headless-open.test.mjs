@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
-import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
+import { isLive, processOf, writeRecord } from "./sessions/sessions.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -148,7 +148,7 @@ cat > /dev/null
 const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
-    "loops/sessions/sessions.mjs",
+    "loops/sessions/sessions.ts",
     "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",

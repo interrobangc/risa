@@ -217,7 +217,7 @@ function finishCase(context) {
     STUB_STATE: state,
     // session.sh's pidfile (mktemp in $TMPDIR) goes in the case's dir, removed with it
     // although the case's end kills session.sh before its EXIT trap can remove the file.
-    // The dir itself, so the records' folder is still in the temp dir (sessions.mjs's guard).
+    // The dir itself, so the records' folder is still in the temp dir (sessions.ts's guard).
     TMPDIR: root,
     SAMPLE_STACK_STATE: join(root, "stack-state"),
   };

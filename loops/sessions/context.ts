@@ -105,8 +105,8 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
-import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
-import type { SessionRecord } from "./sessions.mjs";
+import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age, tenderLive } from "../asks/asks.mjs";
 import {

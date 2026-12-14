@@ -38,15 +38,15 @@
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the record's
 // configDir (so a runner the tick re-armed under the dispatcher's environment still opens
 // it in the caller's folder); then every RISA_JOB_POLL_MS it looks for the result file
-// and at the session's record (sessions.mjs isLive). The result: its text appended to
+// and at the session's record (sessions.ts isLive). The result: its text appended to
 // the log, the session ended (`end-session.sh`, which stops a headless record through
 // headless.ts), state done, exit 0, or failed, exit 1, when its second line is a
 // failedLine (the context watch's past its hard limit, context.ts: a side never rotates,
 // RISA-1928). The session ending first, or a failed launch: one line, state failed, exit 1.
 //
 // The start (RISA-2171): once the opener returns 0 the side session counts alive while a
-// live wrapper holds its start claim (sessions.mjs pendingPid: session.sh's steps are each
-// bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else sessions.mjs's
+// live wrapper holds its start claim (sessions.ts pendingPid: session.sh's steps are each
+// bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else sessions.ts's
 // START_CONFIRM_MS) with no record yet; past it, no live record and no result is "ended with
 // no result". Every end (RISA-2178: no result, a launcher failure, SIGTERM, a spawn error,
 // the result itself) stops the side session whatever its stage (stopSide); a TERM while the
@@ -89,14 +89,14 @@ import {
   writeRecord,
 } from "./job.mjs";
 
-// machine.ts and sessions.mjs (and what they import) load only when a function here
+// machine.ts and sessions.ts (and what they import) load only when a function here
 // needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
 /** @returns {typeof import("../config/machine.ts")} */
 const machineMod = () => require("../config/machine.ts");
-/** @returns {typeof import("../sessions/sessions.mjs")} */
-const sessionsMod = () => require("../sessions/sessions.mjs");
+/** @returns {typeof import("../sessions/sessions.ts")} */
+const sessionsMod = () => require("../sessions/sessions.ts");
 /** @returns {typeof import("../config/host.ts")} */
 const hostMod = () => require("../config/host.ts");
 /**

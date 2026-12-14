@@ -46,7 +46,7 @@
 //       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
 //       failed: <why>; spawn its agent as usual` and exits 1. While another session holds the
-//       slice (live, starting, or a rotation under way within the grace; sessions.mjs
+//       slice (live, starting, or a rotation under way within the grace; sessions.ts
 //       startHolder) it starts nothing, prints `nothing started: <which>; spawn no agent for
 //       this slice` and exits 3 (RISA-3511): asked as it begins, again after the prompt (which
 //       waits for a slice slot, minutes), and under the start claim (session.sh --alone).
@@ -61,7 +61,7 @@
 //       then `start --continue`. A rotation under way, or a live session other than ID (what
 //       `holder` printed as the command began, empty: none), is left alone as start does, exit 3
 //   node slice-session.ts holder <topic> <n>
-//       the id of the slice's live session (sessions.mjs sessionIdOf), or an empty line
+//       the id of the slice's live session (sessions.ts sessionIdOf), or an empty line
 //   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
@@ -112,7 +112,7 @@ import {
   sessionIdOf,
   startHolder,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 import { handoffPath } from "./slice-handoff.ts";
 import {
   codeBlockerBrief,

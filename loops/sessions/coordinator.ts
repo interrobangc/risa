@@ -32,11 +32,11 @@ import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
-import { readRecords, recordLive } from "./sessions.mjs";
-import type { SessionRecord } from "./sessions.mjs";
+import { readRecords, recordLive } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.ts";
 
-// The live test lives in coordinator-live.ts (sessions.mjs alone), for the hook to load.
+// The live test lives in coordinator-live.ts (sessions.ts alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
 /**

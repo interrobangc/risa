@@ -1,6 +1,6 @@
 // Session activity (`risa activity`): what each live recorded session is doing now,
 // for the console's agent list and chat page, cheap enough to poll every few seconds.
-// It reads, and never writes: the session records (sessions.mjs), each session's own
+// It reads, and never writes: the session records (sessions.ts), each session's own
 // heartbeat record (heartbeat.ts, `.heartbeat/<name>/session.json`, written by the
 // context hook) and the session's own `risa job` records (dispatch/job.mjs).
 //
@@ -22,7 +22,7 @@
 //     size record of its pid's), transcript (its own heartbeat record's transcript file,
 //     or null). A heartbeat record under another pid is an earlier session's: none.
 //
-// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_JOBS_DIR as
+// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_JOBS_DIR as
 // dispatch/job.mjs):
 //   node activity.ts [--json] [--session <name>]
 //     --json: the rows as a JSON array (--session: that session's row alone, [] when
@@ -33,7 +33,7 @@ import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.ts";
 import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
-import { defaultDir, readRecords, recordLive } from "./sessions.mjs";
+import { defaultDir, readRecords, recordLive } from "./sessions.ts";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
 

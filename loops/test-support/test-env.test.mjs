@@ -22,7 +22,7 @@ import {
 import { GIT_IDENTITY, gitInit } from "./git-init.mjs";
 import { runGroup, runShort, tempDir, testTempDir } from "./test-temp.mjs";
 
-const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.mjs", import.meta.url));
+const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.ts", import.meta.url));
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {

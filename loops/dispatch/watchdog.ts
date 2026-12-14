@@ -68,7 +68,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.mjs";
 import type { Drain } from "./drain-core.mjs";
 import type { Notice } from "../cost/usage-notice.ts";
-import type { SessionRecord } from "../sessions/sessions.mjs";
+import type { SessionRecord } from "../sessions/sessions.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
 const MIN_MS = 60_000;
@@ -449,7 +449,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { collectFacts } = await import("../commands/inventory-facts.ts");
-  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks!.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);

@@ -6,7 +6,7 @@
 // else would tell anyone (one sat 8 hours).
 //
 //   - waitingSessions(sessionsDir, { now, proc, daemon, live }): each live recorded session
-//     (sessions.mjs liveState: a headless one the daemon moved too, RISA-3340) whose own
+//     (sessions.ts liveState: a headless one the daemon moved too, RISA-3340) whose own
 //     heartbeat record holds a waitingAt: { session, since }, oldest first; none from an
 //     unreadable sessions folder. A heartbeat is the session's under the record's pid or the
 //     pid liveState found it live under (a moved headless session's new one, RISA-3357), never
@@ -21,7 +21,7 @@
 //     new waitingAt is a new key.
 import { COORDINATOR } from "./coordinator-live.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
-import { liveState, processOf, readRecords } from "./sessions.mjs";
+import { liveState, processOf, readRecords } from "./sessions.ts";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
 export const WAIT_MIN = 5;

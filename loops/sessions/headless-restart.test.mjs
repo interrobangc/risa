@@ -1,5 +1,5 @@
 // A headless session after a Claude Code daemon restart (RISA-3329): its record names a pid
-// long gone while the daemon runs it under a new one. The shared reader (sessions.mjs
+// long gone while the daemon runs it under a new one. The shared reader (sessions.ts
 // recordLive), which status and `message --to` use, asks the daemon's row before reading it dead.
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +15,7 @@ import {
   readRecords,
   recordLive,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */
@@ -200,11 +200,11 @@ describe("a headless record whose pid the daemon replaced", () => {
       expect(liveState(daemonOf([gonePid(), "fail"]).record).state).toBe("unknown");
     });
 
-    it("shows the moved session live in `sessions.mjs list`", () => {
+    it("shows the moved session live in `sessions.ts list`", () => {
       const { dir, record } = daemonOf([process.pid]);
       const sessions = join(dir, ".loops", ".sessions");
       writeRecord(sessions, "slice-demo-1", record);
-      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.mjs");
+      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.ts");
       const r = runGroup(process.execPath, [cli, "list", "--json"], {
         limit: 30,
         encoding: "utf8",
@@ -214,11 +214,11 @@ describe("a headless record whose pid the daemon replaced", () => {
       expect(JSON.parse(String(r.stdout))).toMatchObject([{ name: "slice-demo-1", live: true }]);
     });
 
-    it("prints the daemon's live pid, not the record's, in `sessions.mjs live`", () => {
+    it("prints the daemon's live pid, not the record's, in `sessions.ts live`", () => {
       const { dir, record } = daemonOf([process.pid]);
       const sessions = join(dir, ".loops", ".sessions");
       writeRecord(sessions, "slice-demo-1", record);
-      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.mjs");
+      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.ts");
       const r = runGroup(process.execPath, [cli, "live", "slice-demo-1"], {
         limit: 30,
         encoding: "utf8",

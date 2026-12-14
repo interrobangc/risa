@@ -146,7 +146,7 @@ function gitConfigIn(home, identity) {
  * ~/.risa; without it, an inherited value is dropped. An inherited RISA_MAIN is dropped too;
  * with `main`, RISA_MAIN is that folder, or with `main: true` MAIN_IN_HOME under `home` (a
  * test home, else the OS temp folder): never a real checkout, so a test that unsets
- * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.mjs defaultDir), not the
+ * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.ts defaultDir), not the
  * real main checkout's through `git worktree list` (RISA-3656). The core's test setup arms it
  * (RISA-3665): a fixture that copies loops/ into a temp repo names its own main in its child's
  * env. With `home`, git reads no machine config: GIT_CONFIG_GLOBAL is GIT_CONFIG_IN_HOME under

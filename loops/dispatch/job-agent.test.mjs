@@ -269,7 +269,7 @@ describe("risa job agent", () => {
     mkdirSync(join(root, "fake"));
     writeFileSync(join(root, "fake/session.sh"), '"$FAKE_CLAUDE" & wait\n');
     // A fake wrapper that writes its claude's record, and records its end 2 s after it exits
-    // (session.sh's end write, slow under load). Whole each time, as sessions.mjs writes it
+    // (session.sh's end write, slow under load). Whole each time, as sessions.ts writes it
     // (a temp file, then mv): the cases poll it, and a write in place reads empty (RISA-3875).
     mkdirSync(join(root, "fake-slow"));
     writeFileSync(

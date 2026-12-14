@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../prompts/flavor.ts";
 import { MIN_CLAUDE, skepticAgents } from "../asks/skeptic-agents.ts";
-import { processOf, writeRecord } from "./sessions.mjs";
+import { processOf, writeRecord } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -731,7 +731,7 @@ describe("session.sh with a stand-in claude and a real checkout's records folder
       `#!/usr/bin/env bash\nif [[ $1 == --version ]]; then echo "${MIN_CLAUDE} (Claude Code)"; exit 0; fi\n${STUB.split("\n").slice(1).join("\n")}`,
     );
     chmodSync(join(bin, "claude"), 0o755);
-    // VITEST dropped too: sessions.mjs's own Vitest-only guard would refuse the record otherwise.
+    // VITEST dropped too: sessions.ts's own Vitest-only guard would refuse the record otherwise.
     const r = start({ PATH: `${bin}:${env.PATH}` }, ["RISA_CLAUDE_BIN", "VITEST"]);
     expect(r.stderr).not.toMatch(/RISA-2310/);
     expect(r.status).toBe(0);

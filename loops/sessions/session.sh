@@ -6,7 +6,7 @@
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
-# (with plain true, which `end` reads: sessions.mjs endTarget), the trace, the temp folder and
+# (with plain true, which `end` reads: sessions.ts endTarget), the trace, the temp folder and
 # the exec as the recorded pid are the same; it adds no flag, reads none of the command's
 # args (no model, conversation id or Remote Control name), asks no version, permission mode or
 # skeptic agents, and skips the host's claude-session (so the account and settings are left as
@@ -15,11 +15,11 @@
 #
 # --alone (a slice's launcher, RISA-3511; the opener's tender and coordinator, RISA-2123): exit 3, starting nothing, while the name has a live
 # session, another start or (but for the rotation's own start) a rotation under way, whenever
-# it began: asked once the start claim is held (sessions.mjs claim --alone).
+# it began: asked once the start claim is held (sessions.ts claim --alone).
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
-# .loops/.sessions/<name>.json (sessions.mjs): at start pid, kind, topic,
+# .loops/.sessions/<name>.json (sessions.ts): at start pid, kind, topic,
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.ts), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
@@ -35,12 +35,12 @@
 # branches a session handed off) on a fresh start, not a continued one (claude's
 # --continue or --resume, or --headless --resume), whose hand-off still stands
 # (RISA-1635); when it exits, ended and exit, but
-# only while the record's pid is still this session's (sessions.mjs set
+# only while the record's pid is still this session's (sessions.ts set
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
 # record stays until commands/rm.sh removes the worktree. A second start under the name
 # while the first is still starting (its wrapper live, its record not yet
-# written) exits at once, before claude: the start claim (sessions.mjs claim,
+# written) exits at once, before claude: the start claim (sessions.ts claim,
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
 # --headless (RISA-438; plan, prd, slice, side and hotfix only, RISA-912, RISA-1202, RISA-2298): the same steps up
@@ -386,10 +386,10 @@ host_kind=$kind
 [[ $kind != coordinator ]] || host_kind=backlog
 
 # The start claim and every read-only answer, in one Node start (RISA-3588). The claim
-# (sessions.mjs claim, RISA-1961) comes first, before every slow step: from here to the
+# (sessions.ts claim, RISA-1961) comes first, before every slow step: from here to the
 # record's write just before the exec the wrapper can stall for minutes, and the record
 # alone shows no session, so the opener's tab retry and the keep-alive read the claim
-# (sessions.mjs pending) as a session starting. A second wrapper for the name, while another
+# (sessions.ts pending) as a session starting. A second wrapper for the name, while another
 # live one holds the claim or has started its session since this one began, exits here,
 # before it reaches claude (--alone: exit 3, also for any live session or rotation, RISA-3511).
 # The claim goes as the record is written (the child below, or the headless record), else
@@ -464,7 +464,7 @@ if [[ -n $ans_node_code ]]; then start_node=$ans_node_out; else start_node=$(nod
 [[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) || old_node_stop "$start_node"
 unset start_node
 
-release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
+release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.ts" release "$name" "$1" 2> /dev/null || true; }
 wrapper_pid=$$
 # A start that exits before claude says so in the trace, with its exit (RISA-2308).
 start_stopped() { ((!$1)) || start_line "stopped (exit $1) before claude"; }
@@ -780,7 +780,7 @@ if $headless; then
   start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
-  node "$bin/sessions/sessions.mjs" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
+  node "$bin/sessions/sessions.ts" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
     dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= plain= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
@@ -816,14 +816,14 @@ RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 18 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
   echo "session.sh: $name never started; its record is left as it is" >&2
 else
   rc=0
-  node "$bin/sessions/sessions.mjs" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?
+  node "$bin/sessions/sessions.ts" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?
   if ((rc == 3)); then
     echo "session.sh: $name's record belongs to a newer session now; its end (pid $pid) isn't recorded" >&2
   elif ((rc)); then

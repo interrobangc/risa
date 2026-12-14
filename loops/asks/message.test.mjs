@@ -23,7 +23,7 @@ import {
   sessionMailbox,
 } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { processOf } from "../sessions/sessions.mjs";
+import { processOf } from "../sessions/sessions.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

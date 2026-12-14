@@ -283,7 +283,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     copyLoops(main, {
       roots: [
         "loops/commands/cli.ts",
-        "loops/sessions/sessions.mjs",
+        "loops/sessions/sessions.ts",
         "loops/config/machine.ts",
         "loops/config/config.ts",
       ],

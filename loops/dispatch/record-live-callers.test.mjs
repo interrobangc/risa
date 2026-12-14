@@ -1,6 +1,6 @@
 // The dispatcher's and the tender's liveness reads after a Claude Code daemon restart
 // (RISA-3340): a headless record names a pid long gone while the daemon runs it under a new
-// one. Dispatch's facts and the tender's waiting check read it through sessions.mjs's shared
+// one. Dispatch's facts and the tender's waiting check read it through sessions.ts's shared
 // reader, so it is live with the daemon's row, dead without one; a non-headless record with a
 // gone pid stays dead. On a throwaway git repo with a stand-in claude. All fictional.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { gather } from "./facts.ts";
 import { pathsOf } from "./state.ts";
 import { heartbeatDirOf } from "../sessions/heartbeat.ts";
-import { processOf, writeRecord } from "../sessions/sessions.mjs";
+import { processOf, writeRecord } from "../sessions/sessions.ts";
 import { waitingSessions } from "../sessions/tend-waiting.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

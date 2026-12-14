@@ -43,7 +43,7 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.mjs";
+import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../asks/message.mjs";

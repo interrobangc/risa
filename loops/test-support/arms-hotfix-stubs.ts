@@ -72,10 +72,10 @@ if (cmd === "show") {
 }
 `;
 
-/** sessions.mjs: run, get and set on STUB_SESSIONS's JSON (get of no record fails), pending and live fail (no start claim, no live record); imported, the real one. */
+/** sessions.ts: run, get and set on STUB_SESSIONS's JSON (get of no record fails), pending and live fail (no start claim, no live record); imported, the real one. */
 const SESSIONS_STUB = `import * as fs from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-export * from "./sessions-real.mjs";
+export * from "./sessions-real.ts";
 if (isMain(import.meta.url)) {
   ${NODE_LINES}
   const file = env.STUB_SESSIONS;
@@ -95,9 +95,9 @@ if (isMain(import.meta.url)) {
 }
 `;
 
-/** The stubs over TOOL: the real sessions module kept as sessions-real.mjs, under the stub's re-export. */
+/** The stubs over TOOL: the real sessions module kept as sessions-real.ts, under the stub's re-export. */
 export function stubTool(tool: string): void {
-  renameSync(join(tool, "loops/sessions/sessions.mjs"), join(tool, "loops/sessions/sessions-real.mjs"));
+  renameSync(join(tool, "loops/sessions/sessions.ts"), join(tool, "loops/sessions/sessions-real.ts"));
   const stub = (rel: string, text: string) => {
     mkdirSync(dirname(join(tool, rel)), { recursive: true });
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
@@ -107,6 +107,6 @@ export function stubTool(tool: string): void {
   stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/dispatch/run.ts", RUN_TS);
-  stub("loops/sessions/sessions.mjs", SESSIONS_STUB);
+  stub("loops/sessions/sessions.ts", SESSIONS_STUB);
   stub("backlog/backlog.mjs", BACKLOG_STUB);
 }

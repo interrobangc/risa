@@ -709,7 +709,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     const set = runGroup(
       process.execPath,
       [
-        join(tool, "loops/sessions/sessions.mjs"),
+        join(tool, "loops/sessions/sessions.ts"),
         "set",
         "side-bg",
         "kind=side",

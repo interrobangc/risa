@@ -106,7 +106,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../asks/messages.mjs";
-import { liveState, readRecords, passProbe } from "./sessions.mjs";
+import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.ts";
@@ -441,7 +441,7 @@ const mailbox = mailTeller();
 async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
-  let sessions = [];
+  let sessions: { name: string; kind?: string; live: boolean }[] = [];
   let liveRecords: LiveRecord[] = [];
   try {
     const read = readRecords(p.sessions);

@@ -136,7 +136,7 @@ fi
 
 [[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
-sessions() { node "$bin/sessions/sessions.mjs" "$@"; }
+sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
 # The record, its live pid, run-through, the brief's check and a planner's model, read in one
 # node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>, live_pid, plan_auto,
@@ -164,7 +164,7 @@ role=""
 managed=""
 [[ $rec_managed == true ]] && managed=1
 # A headless orchestrator's record at that pid: its end is headless.ts stop's, not a signal's.
-# Its pid is the record's, or the one the daemon moved it to (sessions.mjs live resolves it).
+# Its pid is the record's, or the one the daemon moved it to (sessions.ts live resolves it).
 headless=""
 [[ ($kind == prd || $kind == slice || $kind == plan) && $rec_headless == true ]] &&
   [[ $rec_pid == "$old" || $live_pid == "$old" ]] && headless=1

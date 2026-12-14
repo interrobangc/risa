@@ -38,8 +38,8 @@ import {
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { Persona } from "../prompts/flavor.ts";
-import type { SessionRecord } from "./sessions.mjs";
-import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.ts";
+import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([

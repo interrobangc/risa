@@ -1,5 +1,5 @@
 // RISA-3372: finish's session list and ship's headlessPush read a headless session that
-// moved to another pid (Claude Code's daemon resumed it) as live, by sessions.mjs recordLive.
+// moved to another pid (Claude Code's daemon resumed it) as live, by sessions.ts recordLive.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

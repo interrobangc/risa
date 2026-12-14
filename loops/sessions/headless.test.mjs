@@ -20,7 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
 import { sessionPidFor } from "./heartbeat.ts";
-import { isLive, processOf, writeRecord } from "./sessions.mjs";
+import { isLive, processOf, writeRecord } from "./sessions.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -32,7 +32,7 @@ const HERE = new URL("..", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config/config.ts",
-    "loops/sessions/sessions.mjs",
+    "loops/sessions/sessions.ts",
     "loops/sessions/headless.ts",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",

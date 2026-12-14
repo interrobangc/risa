@@ -76,7 +76,7 @@ import {
   readRecords,
   recordLive,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 
 /**

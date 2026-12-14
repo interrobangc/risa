@@ -1,6 +1,6 @@
 // Message, tidy and fleet liveness reads after a Claude Code daemon restart (RISA-3355): a
 // headless record names a pid long gone while the daemon runs it under a new one. Each reader
-// goes through sessions.mjs's shared reader, so the record is live with the daemon's row and
+// goes through sessions.ts's shared reader, so the record is live with the daemon's row and
 // dead without one; a non-headless record with a gone pid stays dead. On temp folders with a
 // stand-in claude. All fictional.
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectSessionTmp } from "../commands/tidy-cli.ts";
 import { runningLanes } from "../fleet/fleet-machine.mjs";
 import { liveSessions } from "../asks/message-pickup.mjs";
-import { processOf, writeRecord } from "./sessions.mjs";
+import { processOf, writeRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 afterEach(() => vi.unstubAllEnvs());

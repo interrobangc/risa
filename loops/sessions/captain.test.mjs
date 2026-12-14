@@ -17,7 +17,7 @@ import {
 } from "./captain.ts";
 import { namesOf, personaFor } from "../prompts/flavor.ts";
 import { startName } from "./session-names.ts";
-import { processOf, readRecord, writeRecord } from "./sessions.mjs";
+import { processOf, readRecord, writeRecord } from "./sessions.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -171,7 +171,7 @@ describe("names held on the machine (RISA-1063)", () => {
   const sessionsOf = (/** @type {string} */ repo) => join(repo, ".loops", ".sessions");
   const machine = { path: join(machineRoot, "machine.json"), repos: [{ path: repoA }, { path: repoB }] };
   writeFileSync(join(root, "machine-two.json"), JSON.stringify({ repos: machine.repos }));
-  // A record live for sessions.mjs's isLive: this process, at its start.
+  // A record live for sessions.ts's isLive: this process, at its start.
   const self = processOf(process.pid);
   const live = { pid: process.pid, started: new Date(self?.startedMs ?? Date.now()).toISOString() };
   const saved = process.env.RISA_MACHINE_CONFIG;

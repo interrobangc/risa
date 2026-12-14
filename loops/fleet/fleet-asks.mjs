@@ -32,7 +32,7 @@ import { roleOfKind } from "../config/host.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
 import { readDisplayName } from "../sessions/session-names.ts";
-import { defaultDir, isSessionName, readRecord } from "../sessions/sessions.mjs";
+import { defaultDir, isSessionName, readRecord } from "../sessions/sessions.ts";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
