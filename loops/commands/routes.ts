@@ -11,7 +11,7 @@
 // loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../asks/card-section.mjs";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../asks/card-section.ts";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";
@@ -121,7 +121,7 @@ const def = (name: string, dir: string): Default => ({ name, dir });
 const asksDir = def("RISA_ASKS_DIR", ".asks");
 const usageDir = def("RISA_USAGE_DIR", ".usage");
 const sessionsDir = def("RISA_SESSIONS_DIR", ".sessions");
-/** skepticDir's folder, from its one source (card-section.mjs, RISA-3128). */
+/** skepticDir's folder, from its one source (card-section.ts, RISA-3128). */
 const skepticDir = def(SKEPTIC_DIR_VAR, SKEPTIC_FOLDER);
 
 /** Every command, bin/risa's chain first, then prd.sh's case in its order. */

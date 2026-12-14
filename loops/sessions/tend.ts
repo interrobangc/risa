@@ -80,7 +80,7 @@ import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks/asks.mjs";
 import { asksWaiter } from "../asks/asks-listen.ts";
-import { asksProjectOf, storeFor } from "../asks/asks-store.mjs";
+import { asksProjectOf, storeFor } from "../asks/asks-store.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { coordinatorLive } from "./coordinator-live.ts";

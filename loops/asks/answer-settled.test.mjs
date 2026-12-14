@@ -3,8 +3,8 @@
 // needs-you mark (a card, a question that won't default). Fictional data.
 import { describe, expect, it } from "vitest";
 import { AskError, answerAsk, createAsk, getAsk, markRelayed } from "./asks.mjs";
-import { storeFor } from "./asks-store.mjs";
-import { isGo } from "./card-gate.mjs";
+import { storeFor } from "./asks-store.ts";
+import { isGo } from "./card-gate.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ASK = new URL("./ask.ts", import.meta.url).pathname;

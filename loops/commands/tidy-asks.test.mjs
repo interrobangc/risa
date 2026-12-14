@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveAsks } from "../asks/asks-import.ts";
-import { IMPORTING, ON_HUB, updateMarker } from "../asks/asks-store.mjs";
+import { IMPORTING, ON_HUB, updateMarker } from "../asks/asks-store.ts";
 import { createAsk } from "../asks/asks.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";

@@ -119,7 +119,7 @@
 // what prd.sh passes as --here-session) and the topic defaults to --here-topic.
 //
 // Filing one prints its id. On a folder on the hub with the hub down (fleet-state-3-2,
-// asks-queue.mjs) the ask is queued on this machine instead, but never a question from one
+// asks-queue.ts) the ask is queued on this machine instead, but never a question from one
 // of the dispatcher's own sessions (DISPATCHER_SESSIONS): it prints its q<n> id, a line that
 // it is queued, and for a question the wait line; nothing is pushed or notified. `ask --wait
 // q<n>` files it once the hub is back and waits on. `ask`, `asks` and `answer` end a down or
@@ -215,8 +215,8 @@ import {
 } from "./asks.mjs";
 import type { AskFacts, SessionFact } from "./asks.mjs";
 import type { MoveResult } from "./asks-import.ts";
-import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
-import { prdRows, secondCard } from "./card-gate.mjs";
+import { entries as queueEntries, hubOut } from "./asks-queue.ts";
+import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
@@ -235,7 +235,7 @@ import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
 
-/** What `ask` prints under a queued ask's id (asks-queue.mjs). */
+/** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
   "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
 
@@ -452,7 +452,7 @@ async function ask(argv: string[]) {
       fail(
         `${id} is a plan record: its \`your call\` finding is a plain question, not a card: \`${toolCmd.prd} ask --waits --topic ${input.topic} --skeptic ${id} …\` (drop --card); nothing was filed`,
       );
-    // One card per topic: a reopened planner plans to its answered card (card-gate.mjs).
+    // One card per topic: a reopened planner plans to its answered card (card-gate.ts).
     const rows = () => {
       try {
         return prdRows(process.cwd());
@@ -467,7 +467,7 @@ async function ask(argv: string[]) {
       try {
         why = secondCard(dir, input.topic, { rows });
       } catch (e) {
-        // A hub out of reach: createAsk queues the card here (asks-store.mjs). Only HubDown
+        // A hub out of reach: createAsk queues the card here (asks-store.ts). Only HubDown
         // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
         // spent, so it fails here, the record unspent (RISA-2268).
         if ((e as any)?.name !== "HubDown") {
@@ -515,7 +515,7 @@ async function ask(argv: string[]) {
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
-    // A down hub queues it here (asks-queue.mjs), but never a dispatcher's question: it is
+    // A down hub queues it here (asks-queue.ts), but never a dispatcher's question: it is
     // asked again on a later tick, and the dispatcher reads only a<n> ids.
     queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
     now: nowOf(),

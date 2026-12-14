@@ -1,4 +1,4 @@
-// The card gate's quote check (card-gate.mjs verifyCard) against a PRD as the save formats it:
+// The card gate's quote check (card-gate.ts verifyCard) against a PRD as the save formats it:
 // Prettier rewrites `land-*, pr-*` in the quote as `land-_, pr-_` (RISA-3160). stampCard's
 // late cards: those listed before its stamp (RISA-2132).
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -7,15 +7,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatted } from "../../backlog/plan-copy.mjs";
 import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.mjs";
-import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.mjs";
+import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.ts";
 import { cardFormatPath } from "../landing/plan-finish.ts";
-import { cardSection } from "./card-section.mjs";
+import { cardSection } from "./card-section.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 // A hook run once a change to its card id has written it with `planned`: the gap between
 // stampCard's stamp and its dismiss loop, made real (RISA-2132).
 const gap = vi.hoisted(() => ({ /** @type {{ id: string, run: () => void } | null} */ after: null }));
-vi.mock("./asks-store.mjs", async (orig) => {
+vi.mock("./asks-store.ts", async (orig) => {
   const real = /** @type {any} */ (await orig());
   return {
     ...real,

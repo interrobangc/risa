@@ -22,7 +22,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
-import { skepticDir } from "../asks/card-section.mjs";
+import { skepticDir } from "../asks/card-section.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";

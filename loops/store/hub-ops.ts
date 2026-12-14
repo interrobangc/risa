@@ -102,7 +102,7 @@
 // - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
 //   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
 //   it, rev 1, MACHINE the filer, kind, asked_at and done_at from its kind, askedAt and
-//   doneAt; returns { id }. With KEY (asks-queue.mjs: a queued ask's key, kept as the
+//   doneAt; returns { id }. With KEY (asks-queue.ts: a queued ask's key, kept as the
 //   document's queueKey), once that row is locked and before a number is taken, a row of
 //   PROJECT whose document's queueKey is KEY returns its id and nothing is created.
 // - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
