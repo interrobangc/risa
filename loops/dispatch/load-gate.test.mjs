@@ -202,7 +202,7 @@ describe("readLoadGate and the words", () => {
       "load gate: 5-minute load 3.25 against 20 (twice 10 cores): not busy",
     );
     expect(sayGate(loadGate({ load: 31, cores: 10, env: { RISA_LOAD_BUSY: "30" } }), {})).toBe(
-      "load gate: 5-minute load 31 over 30 (RISA_LOAD_BUSY): BUSY, checks and slice starts wait up to 600s",
+      "load gate: 5-minute load 31 over 30 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts up to 150s",
     );
     expect(sayGate(loadGate({ load: 1, cores: 2, env: { RISA_LOAD_GATE: "off" } }))).toMatch(/off/);
     expect(sayGate(loadGate({ load: null, cores: 2 }))).toMatch(/can't read the load; not busy/);
@@ -307,6 +307,7 @@ describe("the scripts that wait or warn", () => {
       RISA_LOAD_BUSY: "4",
       RISA_LOAD_POLL: "0.2",
       RISA_LOAD_WAIT: "",
+      RISA_LOAD_TREND: "",
       RISA_LOAD_GATE: "",
       RISA_LEASES: "",
       RISA_LEASE_ROOT: join(root, "leases"),
@@ -354,7 +355,7 @@ describe("the scripts that wait or warn", () => {
       const r = await s.done;
       expect(r.status, r.out).toBe(0);
       expect(r.out).toMatch(
-        /machine is busy \(5-minute load 9, over 4\): waiting up to 600s before slice t-1/,
+        /machine is busy \(5-minute load 9, over 4\): waiting up to 150s before slice t-1/,
       );
       expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting slice t-1/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
@@ -365,11 +366,34 @@ describe("the scripts that wait or warn", () => {
     }
   });
 
-  it("a slice start goes ahead after the bounded wait and says so", async () => {
+  // RISA-3314: a falling load opened one trend window after another, up to RISA_LOAD_WAIT.
+  it("a slice start on a falling load goes ahead after one trend window", async () => {
+    let load = 90;
+    const fall = () => setLoad(`${load - 5} ${(load -= 0.1)} 9\n`);
+    fall();
+    const falling = setInterval(fall, 100);
+    try {
+      const r = await run("commands/new.sh", ["slice", "t", "1"], {
+        RISA_LOAD_WAIT: "8",
+        RISA_LOAD_TREND: "2",
+      });
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/waiting up to 2s before slice t-1/);
+      expect(r.out).toMatch(/Gave up waiting for the load after \d+s .*: starting slice t-1 anyway/);
+      expect(existsSync(join(loops, "t-1"))).toBe(true);
+    } finally {
+      clearInterval(falling);
+      quiet();
+      fresh("t-1");
+    }
+  });
+
+  it("a slice start goes ahead at a RISA_LOAD_WAIT under the trend window and says so", async () => {
     busy();
     try {
       const r = await run("commands/new.sh", ["slice", "t", "1"], { RISA_LOAD_WAIT: "0" });
       expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/waiting up to 0s before slice t-1/);
       expect(r.out).toMatch(
         /Gave up waiting for the load after \d+s \(still 9, over 4\): starting slice t-1 anyway/,
       );
@@ -574,7 +598,7 @@ describe("the scripts that wait or warn", () => {
     busy();
     let r = await run("commands/cli.ts", ["status"]);
     expect(r.out).toContain(
-      "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks and slice starts wait up to 600s",
+      "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts up to 150s",
     );
     quiet();
     r = await run("commands/cli.ts", ["status"]);

@@ -209,6 +209,67 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     });
   });
 
+  describe("the picked tests fitted to the load (RISA-3535)", () => {
+    // Passing slice runs of ten files in 100 s at a load of 10, and a hard limit of 80 s: the six
+    // picked fit at that load, and four of them at twice it.
+    const PICKED = `src/c.test.mjs,${LIST}`;
+    const loaded = (/** @type {{ load: string, samples?: number }} */ { load, samples = 5 }) => {
+      const log = join(root, "check-log");
+      const line =
+        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:60\n";
+      writeFileSync(log, line.repeat(samples));
+      return {
+        STUB_LIST: PICKED,
+        RISA_CHECK_LOG: log,
+        RISA_CHECK_LIMIT: "80",
+        RISA_CHECK_BUDGET_LOAD: load,
+        RISA_CHECK_CAPPED: join(root, "capped"),
+      };
+    };
+    const run = (/** @type {Record<string, string>} */ extra) => {
+      rmSync(join(root, "capped"), { force: true });
+      const r = on("part/t/3", ["slice", base, "0"], extra);
+      expect(r.status, r.err).toBe(0);
+      return { ...r, capped: existsSync(join(root, "capped")) };
+    };
+
+    it("keeps the Check file, the changed test and the nearest at a high load, naming the rest as left to CI", () => {
+      const counts = join(root, "counts");
+      const r = run({ ...loaded({ load: "20" }), RISA_CHECK_FILES: "6", RISA_CHECK_COUNTS: counts });
+      expect(r.affected).toEqual([
+        "src/c.test.mjs",
+        "src/new.test.mjs",
+        "src/hub.test.mjs",
+        "src/user.test.mjs",
+      ]);
+      expect(r.capped).toBe(true);
+      expect(leaves(readFileSync(join(state, "notes"), "utf8"), PICKED)).toEqual([
+        "src/far.test.mjs",
+        "src/z.test.mjs",
+      ]);
+      // --files counted six at a quieter load: the log gets what ran.
+      expect(readFileSync(counts, "utf8")).toBe("4\n");
+    });
+
+    it("runs the Check file and the changed test whatever the load", () => {
+      const r = run({ ...loaded({ load: "30" }), RISA_CHECK_LIMIT: "10" });
+      expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+    });
+
+    it.each([
+      ["at a quiet load", { load: "10" }],
+      ["with too few samples", { load: "20", samples: 4 }],
+    ])("runs the full list as now %s", (_what, at) => {
+      const r = run(loaded(at));
+      expect(r.affected).toEqual(["src/c.test.mjs", ...FULL]);
+      expect(r.capped).toBe(false);
+    });
+
+    it("--files counts the tests that fit", () => {
+      expect(on("part/t/3", ["--files", "slice", base, "0"], loaded({ load: "20" })).count).toBe(4);
+    });
+  });
+
   it("adds the Check files over the cap", () => {
     const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
     expect(capped("part/t/3", "3")).toEqual({ affected: files, capped: true });

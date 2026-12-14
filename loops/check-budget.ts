@@ -25,6 +25,10 @@
 // file isn't held to the budget of slices that ran ten. Still within the hard
 // limit. No count, or no sample that logged one: as above.
 //
+// The files that fit (RISA-3535): the scale and the rate above also say how many
+// test files a check can run within the hard limit at this load (filesThatFit, the
+// CLI's --fit), which no budget can stretch; check-hook.sh leaves the rest to CI.
+//
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
 // The silence limit is RISA_CHECK_SILENCE (480 s) scaled the same way.
@@ -100,7 +104,7 @@ export type BudgetQuery = Partial<Settings> & {
   files?: number | null;
 };
 
-/** `rate`: the samples' median seconds a test file. */
+/** `rate`: the samples' median seconds a test file; `rated`: how many samples logged their files. */
 export type Budget = {
   budget: number;
   silence: number;
@@ -111,6 +115,7 @@ export type Budget = {
   steps: string[] | null;
   files: number | null;
   rate: number | null;
+  rated: number;
   from: "history" | "hard limit";
 };
 
@@ -133,14 +138,41 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
   const slowestSeconds = secs.length ? Math.max(...secs) : null;
   const steps = want ? want.split(",") : null;
   const files = typeof o.files === "number" && Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
-  const rate = median(samples.filter(ranFiles).map((r) => r.seconds / r.filesRun));
-  const base = { samples: secs.length, medianSeconds, slowestSeconds, scale, silence, steps, files, rate };
+  const rates = samples.filter(ranFiles).map((r) => r.seconds / r.filesRun);
+  const [rate, rated] = [median(rates), rates.length];
+  const base = {
+    samples: secs.length,
+    medianSeconds,
+    slowestSeconds,
+    scale,
+    silence,
+    steps,
+    files,
+    rate,
+    rated,
+  };
   if (medianSeconds === null || slowestSeconds === null || secs.length < o.minSamples)
     return { ...base, budget: o.ceiling, from: "hard limit" };
   const forFiles = files !== null && rate !== null ? 2 * rate * files : 0;
   const usual = Math.max(2 * medianSeconds, 1.2 * slowestSeconds, forFiles) * scale;
   const budget = Math.round(Math.min(o.ceiling, Math.max(Math.min(o.floor, o.ceiling), usual)));
   return { ...base, budget, from: "history" };
+}
+
+/**
+ * How many test files a check can run within the hard limit (the query's ceiling) at the
+ * samples' seconds a test file times the load scale (RISA-3535: 78 files at a load of 64
+ * were stopped at the limit, and passed in 9 minutes at 29); at least one. Null, so nothing
+ * shrinks, with too few samples that logged their files or a load that couldn't be read.
+ */
+export function filesThatFit(
+  runs: Run[],
+  query: BudgetQuery,
+): { files: number; rate: number; scale: number } | null {
+  if (!query.load || query.load <= 0) return null;
+  const { rate, rated, scale } = checkBudget(runs, query);
+  if (!rate || rated < (query.minSamples ?? DEFAULTS.minSamples)) return null;
+  return { files: Math.max(1, Math.floor(query.ceiling / (rate * scale))), rate, scale };
 }
 
 /**
@@ -241,8 +273,10 @@ export function budgetBasis(b: Budget): string {
 
 if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
-  //   [--expect 1 --worktree W]
+  //   [--expect 1 --worktree W] [--fit 1]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
+  //   --fit: print only "<files> <seconds a file> <load scale> <hard limit>", the test files
+  //   that fit the hard limit (filesThatFit), or an empty line.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -273,7 +307,7 @@ if (isMain(import.meta.url)) {
     console.log(e ?? "");
     process.exit(0);
   }
-  const b = checkBudget(runs, {
+  const query: BudgetQuery = {
     mode,
     branch: opt.branch ?? "",
     steps: (opt.steps ?? "").split(",").filter(Boolean),
@@ -282,7 +316,13 @@ if (isMain(import.meta.url)) {
     ceiling,
     floor: num(env.RISA_CHECK_BUDGET_FLOOR, DEFAULTS.floor),
     silence: num(env.RISA_CHECK_SILENCE, DEFAULTS.silence),
-  });
+  };
+  if (opt.fit) {
+    const f = filesThatFit(runs, query);
+    console.log(f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${ceiling}` : "");
+    process.exit(0);
+  }
+  const b = checkBudget(runs, query);
   console.log(`${b.budget} ${b.silence}`);
   console.log(describeBudget(b, { mode, branch: opt.branch ?? "" }));
   console.log(budgetBasis(b));

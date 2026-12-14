@@ -5,7 +5,8 @@
 // RISA_LOAD_GATE=off is never busy, and a load that can't be read isn't
 // busy either. A check (check-run.sh, inside its lease) and a slice worktree's
 // creation (commands/new.sh) wait while it's busy, for at most RISA_LOAD_WAIT
-// seconds (load_gate_wait in lib.sh); `start` only warns; the
+// seconds (load_gate_wait in lib.sh), a slice's creation at most one
+// RISA_LOAD_TREND window; `start` only warns; the
 // dispatcher starts nothing new; `status` prints it.
 //
 // A small check never waits (RISA-2714): with RISA_LOAD_CHECK_LIST naming the
@@ -431,13 +432,14 @@ export function sayGate(g, env = {}) {
   if (g.off) return "load gate: off (RISA_LOAD_GATE=off)";
   if (g.load === null) return `load gate: can't read the load; not busy (threshold ${against})`;
   const wait = positive(env.RISA_LOAD_WAIT) ?? 600;
+  const start = Math.min(wait, positive(env.RISA_LOAD_TREND) || 150);
   const waiting = g.setting
-    ? "checks and slice starts wait"
+    ? "checks wait"
     : `full checks wait (quick checks and slices above ${fmt(LIGHT_BUSY_PER_CORE * g.cores)})`;
   if (g.small && g.load !== null && g.load > g.threshold)
     return `load gate: 5-minute load ${fmt(g.load)} over ${against}, but ${g.estimate === null ? `the check takes about ${fmt(g.expect)}s` : `the check's tests take about ${fmt(g.estimate)}s`}: no wait`;
   return g.busy
-    ? `load gate: 5-minute load ${fmt(g.load)} over ${against}: BUSY, ${waiting} up to ${wait}s`
+    ? `load gate: 5-minute load ${fmt(g.load)} over ${against}: BUSY, ${waiting} up to ${wait}s, slice starts up to ${start}s`
     : `load gate: 5-minute load ${fmt(g.load)} against ${against}: not busy`;
 }
 
