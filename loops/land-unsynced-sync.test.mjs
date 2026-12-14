@@ -36,6 +36,53 @@ describe("landing/land.sh on an unsynced tip", () => {
     expect(steps()).toEqual([]);
   });
 
+  // RISA-1975: the stop names the trunk commits that touched the conflicted files.
+  const clashOf = (r) => r.stderr.slice(r.stderr.indexOf("land's sync stopped"));
+  it("names the dev commit that clashed, and not one on another file", () => {
+    started({ "web/a.ts": "mine", [OWN]: "own" });
+    const sha = commit({ "web/a.ts": "theirs" }, "feat(other): a change to a");
+    toDev({ "web/b.ts": "unrelated" });
+    const r = go();
+    expect(r.status).toBe(1);
+    const said = clashOf(r);
+    expect(said).toContain(`${git("rev-parse", "--short", sha)} feat(other): a change to a`);
+    expect(said).not.toContain("(hotfix)");
+    expect(said).not.toContain("dev work");
+  });
+
+  it("marks a merged hotfix branch's commit as a hotfix", () => {
+    started({ "web/a.ts": "mine", [OWN]: "own" });
+    git("checkout", "-qb", "hotfix/a-fix");
+    commit({ "web/a.ts": "theirs" }, "feat(other): a change to a");
+    git("checkout", "-q", "dev");
+    git("merge", "-q", "--no-ff", "-m", "Merge branch 'hotfix/a-fix' into dev", "hotfix/a-fix");
+    git("push", "-q", "origin", "dev");
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(clashOf(r)).toContain(
+      `${git("rev-parse", "--short", "dev")} Merge branch 'hotfix/a-fix' into dev (hotfix)`,
+    );
+  });
+
+  it("refuses as before when the conflicted files can't be read", () => {
+    started({ "web/a.ts": "mine", [OWN]: "own" });
+    toDev({ "web/a.ts": "theirs" });
+    const realGit = process.env.PATH.split(delimiter)
+      .map((d) => join(d, "git"))
+      .find((f) => existsSync(f));
+    const bin = join(root, "git-blind");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "git"),
+      `#!/usr/bin/env bash\n[[ " $* " != *" --diff-filter=U "* ]] || exit 0\nexec ${JSON.stringify(realGit)} "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const r = go({ PATH: [bin, join(root, "bin"), process.env.PATH].join(delimiter) });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("land's sync stopped: finish the merge in");
+    expect(r.stderr).not.toContain("the clash:");
+  });
+
   describe("the fetch of origin/dev under another fetch's lock", () => {
     const realGit = process.env.PATH.split(delimiter)
       .map((d) => join(d, "git"))
