@@ -18,7 +18,10 @@
 //   the repo's .loops/.sessions, .loops/.jobs and .loops/.context, its limits under the repo's
 //   own config); a missing reading is null. fleet_read.console_activity carries `fact` whole.
 //   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default);
-//   its config failing to load logs it and publishes that repo's limits null.
+//   its config failing to load logs it and publishes that repo's limits null. Then one `tail`
+//   fact per row with a transcript (tailFacts), keyed `<project>/<name>`: { project, session,
+//   turns } (sessions/transcript-tail.ts transcriptTail, at its own limits), CACHE
+//   keeping each file's turns by size and mtime so an unchanged transcript isn't reread.
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
@@ -68,6 +71,7 @@ import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
+import { transcriptTail } from "../sessions/transcript-tail.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
 
 /** Seconds between scans. */
@@ -235,51 +239,94 @@ const contextFact = (c: any) => {
   return { size: of("size"), limit: of("limit"), hard: of("hard"), over: of("over"), note: of("note") };
 };
 
-/**
- * One `activity` fact per row of each repo's ACTIVITY scan, keyed `<project>/<name>`; a
- * repo whose scan throws gives none, LOG told why.
- */
-function activityFacts(
+/** Each repo's ACTIVITY rows; a repo whose scan throws gives none, LOG told why. */
+function repoRows(
   repos: Map<string, string>,
   now: number,
   activity: (repo: RepoScan) => any[],
   log: (line: string) => void,
-): Fact[] {
-  const facts: Fact[] = [];
+): [string, any[]][] {
+  const out: [string, any[]][] = [];
   for (const [project, path] of repos) {
-    let rows;
     try {
-      rows = activity({ project, path, now, log });
+      out.push([project, activity({ project, path, now, log })]);
     } catch (e) {
       log(`activity scan of ${project} (${path}) failed, its sessions left out: ${message(e)}`);
-      continue;
-    }
-    for (const r of rows) {
-      const { name, label, state, since, userAt, commands, subagents, jobs, context } = r;
-      facts.push({
-        kind: "activity",
-        key: `${project}/${name}`,
-        fact: {
-          project,
-          session: name,
-          label: label ?? null,
-          state,
-          since,
-          userAt: userAt ?? null,
-          commands,
-          subagents,
-          jobs,
-          context: contextFact(context),
-        },
-      });
     }
   }
+  return out;
+}
+
+/** One `activity` fact per row of PROJECT's ROWS, keyed `<project>/<name>`. */
+function activityFacts(rows: any[], project: string): Fact[] {
+  return rows.map((r) => {
+    const { name, label, state, since, userAt, commands, subagents, jobs, context } = r;
+    return {
+      kind: "activity",
+      key: `${project}/${name}`,
+      fact: {
+        project,
+        session: name,
+        label: label ?? null,
+        state,
+        since,
+        userAt: userAt ?? null,
+        commands,
+        subagents,
+        jobs,
+        context: contextFact(context),
+      },
+    };
+  });
+}
+
+/** CACHE's key for PROJECT's FILE: its own prefix, so no other scan's entry is met. */
+const tailKey = (project: string, file: string) => `tail\u0000${project}\u0000${file}`;
+
+/**
+ * One `tail` fact per row of PROJECT's ROWS with a transcript, keyed `<project>/<name>`:
+ * { project, session, turns }. CACHE keeps each file's turns by its size and mtime, so an
+ * unchanged file isn't reread (READ, transcriptTail); the project's entries for files no row
+ * names are dropped. A file that can't be stat'ed is read anyway (READ gives [] and logs).
+ */
+export function tailFacts(
+  rows: any[],
+  project: string,
+  cache: Map<string, any>,
+  log: (line: string) => void,
+  read: typeof transcriptTail = transcriptTail,
+): Fact[] {
+  const facts: Fact[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (typeof r?.transcript !== "string" || !r.transcript) continue;
+    const key = tailKey(project, r.transcript);
+    seen.add(key);
+    let stamp: { size: number; mtimeMs: number } | null = null;
+    try {
+      const { size, mtimeMs } = statSync(r.transcript);
+      stamp = { size, mtimeMs };
+    } catch {
+      // fallback: no stat, no cache: the read says why (a missing file is no turns)
+    }
+    const hit = cache.get(key);
+    let turns;
+    if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs) turns = hit.turns;
+    else {
+      turns = read(r.transcript, { log });
+      if (stamp) cache.set(key, { ...stamp, turns });
+      else cache.delete(key);
+    }
+    facts.push({ kind: "tail", key: `${project}/${r.name}`, fact: { project, session: r.name, turns } });
+  }
+  const prefix = tailKey(project, "");
+  for (const key of [...cache.keys()]) if (key.startsWith(prefix) && !seen.has(key)) cache.delete(key);
   return facts;
 }
 
 /**
  * This machine's facts: the tender's, then one per session, then one per account, then
- * one per live recorded session's activity.
+ * one per live recorded session's activity, then one per live session's transcript tail.
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
  *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
  */
@@ -313,12 +360,14 @@ export function tenderFacts({
   const repos = reposOf(machine, env);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
+  const scanned = repoRows(repos, now, activity, log);
   return withHubFacts(
     [
       { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
       ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
       ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
-      ...activityFacts(repos, now, activity, log),
+      ...scanned.flatMap(([project, rows]) => activityFacts(rows, project)),
+      ...scanned.flatMap(([project, rows]) => tailFacts(rows, project, cache, log)),
     ],
     { hubNext, hubNow },
   );

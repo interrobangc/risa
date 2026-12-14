@@ -10,7 +10,7 @@ One Postgres the machines share. No hub, no marker: all on git.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
 - **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); a taken row stays 90 days; `risa message --thread <id>`: its reply chain.
-- **Mailboxes**, one set per project and machine: files in `.loops/.messages`, `.messages-to/<name>`, or, once moved (`.on-hub`), hub rows (number, shown, done) the watcher's pickup files; pruned 90 days after done. A release older than that prunes every project's rows 90 days after taken, open or not, until every project on the hub has moved its pin. `.waiting.json`, the pickup's note, says who has mail; 90 s old, a hook starts a pickup.
+- **Mailboxes**, one set per project and machine: files in `.loops/.messages`, `.messages-to/<name>`, or, once moved (`.on-hub`), hub rows (number, shown, done) the watcher's pickup files; pruned 90 days after done. A release older than that prunes every project's rows 90 days after taken, open or not, until every project on the hub has moved its pin. `.waiting.json` says who has mail; at 90 s old a hook starts a pickup.
 - **Their move** (`mailbox-move.ts`): `risa messages --move [--dry-run]`, once per checkout. Refused, exit 1: no hub, down or old; no inbox store; the watcher, a wait or a live session on another release (named). Moved files become `m<N>.json.moved`; done ones stay. Files left: exit 1, rerun.
 - **The watcher** listens on `messages`, `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
@@ -35,7 +35,7 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, pu
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
 - **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
-- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; after a day tidy deletes the sent ones the hub holds, naming any written since; `archive/` stays. Rerun: sends strays. Restart the waits and watchdog it names.
+- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; after a day tidy deletes the sent ones the hub holds, naming any written since; `archive/` stays. Rerun: sends strays. Restart what it names.
 - **The dispatcher** moves nothing: it says once that asks are still in files, and names each stray file.
 - **Waits** wake on `asks` notifications (60 s check); on files they poll.
 
@@ -101,7 +101,7 @@ A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 co
 
 `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host <hub URL's db> fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
-The views: `db/migrations/007-read-views.sql` (`sessions`, `accounts`: unexpired; JSON as text bar `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean)); `016-asks-needs-user.sql` (`asks_needs_user`); `console_sends` (the console's messages filed in a moved checkout: sent, shown, done).
+The views: `db/migrations/007-read-views.sql` (`sessions`, `accounts`: unexpired; JSON as text bar `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean)); `016-asks-needs-user.sql` (`asks_needs_user`); `console_sends` (the console's messages filed in a moved checkout: sent, shown, done); `019` (`session_tails`: live sessions' turns).
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view. The inside of `record`, `fact`, `applied` isn't promised.
 
