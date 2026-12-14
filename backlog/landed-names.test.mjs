@@ -1,16 +1,19 @@
 // landedNames: the commits on main whose subjects name an item, as a whole token (RISA-1734).
-import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../loops/test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { landedNames } from "./landed-names.ts";
 
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
+const git = (cwd, ...a) => {
+  const r = runShort("git", ["-C", cwd, ...a], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
 
 /** A throwaway repo on BRANCH with one empty commit per message. */
 function repo(branch, ...messages) {
   const dir = join(testTempDir("landed-names-"), "repo");
-  execFileSync("git", ["init", "-q", "-b", branch, dir]);
+  git(".", "init", "-q", "-b", branch, dir);
   git(dir, "config", "user.email", "test@example.com");
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "commit.gpgsign", "false");
