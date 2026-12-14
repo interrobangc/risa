@@ -2,13 +2,14 @@ import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,
   peakLoad,
   scaledWait,
+  SPEED_KEPT_MS,
   STEEP,
   testLimits,
   testLoad,
@@ -16,6 +17,14 @@ import {
   testWorkers,
 } from "./test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
+
+// The machine's own CPU speed never reaches these cases: each sets its own.
+vi.mock("node:child_process", async (original) => {
+  const real = /** @type {typeof import("node:child_process")} */ (await original());
+  return { ...real, spawnSync: vi.fn(real.spawnSync) };
+});
+beforeEach(() => vi.stubEnv("RISA_TEST_SPEED", "100"));
+afterEach(() => vi.unstubAllEnvs());
 
 const CONFIG = new URL("../../vitest.config.mjs", import.meta.url).href;
 const root = tempDir("risa-test-limits-");
@@ -155,6 +164,70 @@ describe("scaledWait", () => {
   });
 });
 
+// RISA-3885: a Mac held to 70% of its speed took 120-296 s over cases of 10-50 s, at loads of 6-19.
+describe("a throttled CPU", () => {
+  const platform = process.platform;
+  const SLOW = 1 + STEEP.slope * (100 / 70 - 1);
+  const therm = (/** @type {number} */ limit) =>
+    `2026-12-14 06:10:00 -0500 CPU Power notify\n\tCPU_Scheduler_Limit \t= 100\n\tCPU_Available_CPUs \t= 16\n\tCPU_Speed_Limit \t= ${limit}\n`;
+
+  /** A fresh copy of the module on a machine whose pmset answers STDOUT with STATUS, at a low load. */
+  const machine = async (/** @type {string} */ stdout, { status = 0, os = "darwin" } = {}) => {
+    vi.stubEnv("RISA_TEST_SPEED", undefined);
+    vi.stubEnv("RISA_TEST_LOAD", "4");
+    Object.defineProperty(process, "platform", { value: os });
+    vi.resetModules();
+    const fresh = await import("./test-limits.mjs");
+    const run = vi.mocked((await import("node:child_process")).spawnSync);
+    run.mockReset().mockReturnValue(/** @type {any} */ ({ status, stdout, stderr: "" }));
+    const limits = () => fresh.testLimits({ load: fresh.testLoad(), speed: fresh.testSpeed() });
+    return { limits, wait: () => fresh.scaledWait(10_000), run };
+  };
+  afterEach(async () => {
+    Object.defineProperty(process, "platform", { value: platform });
+    const real = /** @type {typeof import("node:child_process")} */ (
+      await vi.importActual("node:child_process")
+    );
+    vi.mocked(spawnSync).mockReset().mockImplementation(real.spawnSync);
+    vi.restoreAllMocks();
+  });
+
+  it("lengthens the test, hook and wait limits at a low load", async () => {
+    const { limits, wait } = await machine(therm(70));
+    expect(limits()).toEqual(at(SLOW));
+    expect(wait()).toBe(Math.round(10_000 * SLOW));
+  });
+
+  it.each([
+    ["full speed", therm(100), {}],
+    ["no speed line", "Note: No thermal warning level has been recorded\n", {}],
+    ["a limit of 0", therm(0), {}],
+    ["a failed command", therm(70), { status: 1 }],
+    ["another OS", therm(70), { os: "linux" }],
+  ])("leaves them as they are at %s", async (_, stdout, more) => {
+    const { limits, wait } = await machine(stdout, more);
+    expect(limits()).toEqual(at(1));
+    expect(wait()).toBe(10_000);
+  });
+
+  it("multiplies the load's scale, within the same cap", () => {
+    expect(testScale(22.5, 70)).toBeCloseTo((1 + STEEP.slope / 2) * SLOW);
+    expect(testScale(4, 10)).toBe(STEEP.max);
+    expect(testScale(30, 50)).toBe(STEEP.max);
+  });
+
+  it("starts the command once for repeated waits, and again once the reading is old", async () => {
+    const { wait, run } = await machine(therm(70));
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    for (let i = 0; i < 5; i++) wait();
+    expect(run).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(1_000 + SPEED_KEPT_MS);
+    run.mockReturnValue(/** @type {any} */ ({ status: 0, stdout: therm(100), stderr: "" }));
+    expect(wait()).toBe(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("vitest.config.mjs", () => {
   // In its own node, as vitest loads it: the config computes its limits once, on load.
   const config = (load, more = {}) => {
@@ -185,6 +258,7 @@ describe("vitest.config.mjs", () => {
       ]);
     expect(limits("4")).toEqual(projects(1));
     expect(limits("30")).toEqual(projects(DOUBLED));
+    expect(limits("4", { RISA_TEST_SPEED: "50" })).toEqual(projects(DOUBLED));
   });
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.

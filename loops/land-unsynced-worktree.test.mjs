@@ -1,207 +1,227 @@
 // landing/land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
-import { spawn } from "node:child_process";
+// The cases run concurrently, each on its own copy of the prepared repo (RISA-3881).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 
-import { sharedNames } from "./config/config.mjs";
+import { loadConfig, sharedNames } from "./config/config.mjs";
+import { spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { root, repo, git, commit, landWith, branch } from "./test-support/land-fixture.mjs";
-import {
-  OWN,
-  wt,
-  inWt,
-  steps,
-  env,
-  go,
-  toDev,
-  started,
-  atTip,
-  leftover,
-  syncIt,
-  useUnsyncedRepo,
-} from "./test-support/land-unsynced-fixture.mjs";
+import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 
-useUnsyncedRepo();
+const unsynced = useUnsyncedCases();
+const LAND = ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"];
+const wt = (c) => join(c.repo, ".loops", "throwaway-x");
+const gitDir = (c) => c.inWt("rev-parse", "--absolute-git-dir");
+// The landing's merge marker, named from the case's own config: this process's config is
+// the checkout's, whose marker no case ever writes.
+const markerOf = (c) =>
+  join(gitDir(c), sharedNames(loadConfig({ path: c.env().RISA_CONFIG }).config).unsyncedMerge);
+// A merge a killed landing left: its marker names a pid that isn't running.
+const leftover = (c) => {
+  const tip = c.inWt("rev-parse", "HEAD");
+  const dev = c.git("rev-parse", "dev");
+  c.inWt("merge", "--no-commit", "--no-ff", "-q", dev);
+  writeFileSync(markerOf(c), `${tip} ${dev} 999999\nnever\n`);
+};
 
-describe("landing/land.sh on an unsynced tip", () => {
+describe.concurrent("landing/land.sh on an unsynced tip", () => {
   // RISA-1200: with the branch's worktree gone, the refusal names what to run from
   // the main checkout, never a command in the missing folder.
   describe("with no worktree, --local", () => {
-    const refused = () => {
-      const r = landWith({ ...env(), RISA_UNSYNCED: "off" }, "--local");
+    const branch = (c) => {
+      c.git("checkout", "-qb", "prd/throwaway-x");
+      c.commit({ [OWN]: "own" }, "work");
+      c.git("checkout", "-q", "dev");
+    };
+    const refused = async (expect, c) => {
+      const r = await c.run("bash", [...LAND, "--local"], { env: c.env({ RISA_UNSYNCED: "off" }) });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain(
         "has moved since prd/throwaway-x last synced (RISA_UNSYNCED=off), and its worktree is gone",
       );
       expect(r.stderr).not.toContain(".loops/throwaway-x");
-      expect(existsSync(wt())).toBe(false);
+      expect(existsSync(wt(c))).toBe(false);
       return r.stderr;
     };
 
-    it("names the main-checkout command that puts it back", () => {
-      branch({ [OWN]: "own" });
-      toDev({ "web/dev.ts": "d" });
-      expect(refused()).toMatch(
-        new RegExp(`from the main checkout, run \`cd ${repo} && .+ start throwaway-x\` to put it back`),
+    it("names the main-checkout command that puts it back", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      branch(c);
+      c.toDev({ "web/dev.ts": "d" });
+      expect(await refused(expect, c)).toMatch(
+        new RegExp(`from the main checkout, run \`cd ${c.repo} && .+ start throwaway-x\` to put it back`),
       );
     });
 
-    it("points a Markdown tail past the last landing at rm", () => {
-      branch({ [OWN]: "own" });
-      git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): land", "prd/throwaway-x");
-      git("checkout", "-q", "prd/throwaway-x");
-      commit({ "docs/after.md": "status" }, "docs(throwaway-x): after");
-      git("checkout", "-q", "dev");
-      toDev({ "web/dev.ts": "d" });
-      expect(refused()).toMatch(
+    it("points a Markdown tail past the last landing at rm", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      branch(c);
+      c.git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): land", "prd/throwaway-x");
+      c.git("checkout", "-q", "prd/throwaway-x");
+      c.commit({ "docs/after.md": "status" }, "docs(throwaway-x): after");
+      c.git("checkout", "-q", "dev");
+      c.toDev({ "web/dev.ts": "d" });
+      expect(await refused(expect, c)).toMatch(
         new RegExp(
-          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${repo} && [^&\`]+ rm throwaway-x\``,
+          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${c.repo} && [^&\`]+ rm throwaway-x\``,
         ),
       );
     });
   });
 
-  it("refuses a merge that conflicts and restores the worktree", () => {
+  it("refuses a merge that conflicts and restores the worktree", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
     // No path is on both sides, so only the merge can see it: a directory on
     // one side and a file on the other.
-    started({ "loops/thing/one.sh": "1" });
-    toDev({ "loops/thing": "a file" });
-    const r = go();
+    c.started({ "loops/thing/one.sh": "1" });
+    c.toDev({ "loops/thing": "a file" });
+    const r = await c.go();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("conflicts");
-    expect(steps()).toEqual([]);
-    atTip();
+    expect(c.steps()).toEqual([]);
+    c.atTip(expect);
   });
 
-  it("lands nothing on a failing typecheck with no CI tier, and restores the worktree", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const r = go({ PNPM_FAIL: "1" });
+  it("lands nothing on a failing typecheck with no CI tier, and restores the worktree", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const r = await c.go({ PNPM_FAIL: "1" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("doesn't typecheck");
     expect(r.stderr).toContain("pnpm prd sync");
     expect(r.stdout).not.toContain("It would push");
-    atTip();
+    c.atTip(expect);
   });
 
-  it("restores the worktree after an interrupt", async () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const hung = join(root, "hung");
-    const child = spawn(
-      "bash",
-      ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
-      {
-        cwd: repo,
-        stdio: "ignore",
-        env: {
-          ...process.env,
-          ...env(),
-          PATH: `${join(root, "bin")}:${process.env.PATH}`,
-          RISA_PR_THROWAWAY: "1",
-          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
-          PNPM_HANG: hung,
-        },
-      },
-    );
+  it("restores the worktree after an interrupt", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const hung = join(c.root, "hung");
+    const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
+      cwd: c.repo,
+      stdio: "ignore",
+      env: c.env({ PNPM_HANG: hung }),
+      onFinished: context.onTestFinished,
+    });
     const gone = new Promise((done) => child.on("exit", done));
-    await expect.poll(() => existsSync(hung), { timeout: scaledWait(15_000) }).toBe(true);
+    await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
+    const marker = markerOf(c);
+    expect(existsSync(marker)).toBe(true);
     child.kill("SIGTERM");
     await gone;
-    await expect
-      .poll(() => existsSync(join(inWt("rev-parse", "--absolute-git-dir"), sharedNames().unsyncedMerge)), {
-        timeout: scaledWait(5_000),
-      })
-      .toBe(false);
-    atTip();
+    await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
+    c.atTip(expect);
   });
 
   // RISA-1513: the restore after the typecheck reset the worktree hard, wiping
   // edits made there while it ran.
-  it("keeps an edit made in the worktree during the typecheck, and undoes the merge", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const r = go({ PNPM_FAIL: "1", PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(), OWN))}` });
+  it("keeps an edit made in the worktree during the typecheck, and undoes the merge", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const r = await c.go({
+      PNPM_FAIL: "1",
+      PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(c), OWN))}`,
+    });
     expect(r.status).not.toBe(0);
-    expect(readFileSync(join(wt(), OWN), "utf8")).toBe("edited\n");
-    expect(inWt("diff", "--name-only")).toBe(OWN);
-    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
-    expect(existsSync(join(wt(), "web/dev.ts"))).toBe(false);
-    expect(existsSync(join(inWt("rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))).toBe(false);
+    expect(readFileSync(join(wt(c), OWN), "utf8")).toBe("edited\n");
+    expect(c.inWt("diff", "--name-only")).toBe(OWN);
+    expect(c.inWt("rev-parse", "HEAD")).toBe(c.git("rev-parse", "prd/throwaway-x"));
+    expect(existsSync(join(wt(c), "web/dev.ts"))).toBe(false);
+    expect(existsSync(join(gitDir(c), "MERGE_HEAD"))).toBe(false);
   });
 
-  it("saves and names an edit to a file the merge brought, when it can't be put back", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const r = go({
+  it("saves and names an edit to a file the merge brought, when it can't be put back", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const r = await c.go({
       PNPM_FAIL: "1",
-      PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(), "web/dev.ts"))}`,
+      PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(c), "web/dev.ts"))}`,
     });
     expect(r.status).not.toBe(0);
     const said = /couldn't be put back \(web\/dev\.ts\): saved in (\S+\.patch)/.exec(r.stderr);
     expect(said, r.stderr).not.toBeNull();
     expect(readFileSync(said?.[1] ?? "", "utf8")).toContain("+edited");
-    atTip();
+    c.atTip(expect);
   });
 
-  it("aborts a leftover marked merge at the next land", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    leftover();
-    const r = go();
+  it("aborts a leftover marked merge at the next land", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    leftover(c);
+    const r = await c.go();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("aborted a temporary merge");
-    atTip();
+    c.atTip(expect);
   });
 
-  it("aborts a leftover marked merge at the next sync", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    leftover();
-    const r = syncIt("--force");
+  it("aborts a leftover marked merge at the next sync", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    leftover(c);
+    const r = await c.syncIt("--force");
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("aborted a temporary merge");
     expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
   });
 
-  it("leaves a merge that isn't the marked one alone", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    leftover();
-    const marker = join(inWt("rev-parse", "--absolute-git-dir"), sharedNames().unsyncedMerge);
-    writeFileSync(marker, `${"0".repeat(40)} ${"1".repeat(40)} 999999\nnever\n`);
-    const r = go();
+  it("leaves a merge that isn't the marked one alone", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    leftover(c);
+    writeFileSync(markerOf(c), `${"0".repeat(40)} ${"1".repeat(40)} 999999\nnever\n`);
+    const r = await c.go();
     expect(r.stderr).toContain("isn't the landing's temporary one");
     expect(r.status).not.toBe(0);
-    expect(existsSync(join(inWt("rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))).toBe(true);
+    expect(existsSync(join(gitDir(c), "MERGE_HEAD"))).toBe(true);
   });
 
-  it("refuses a worktree holding a browser lease", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const lease = join(root, "leases", "browser", "1");
+  it("refuses a worktree holding a browser lease", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const lease = join(c.root, "leases", "browser", "1");
     mkdirSync(lease, { recursive: true });
     writeFileSync(
       join(lease, "name"),
       `kind=browser\nworktree=throwaway-x\ncheck=x\npid=${process.pid}\ncmd=\nstarted=${Math.floor(Date.now() / 1000)}\n`,
     );
-    const r = go();
+    const r = await c.go();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("holds a check or browser lease");
-    expect(steps()).toEqual([]);
-    atTip();
+    expect(c.steps()).toEqual([]);
+    c.atTip(expect);
   });
 
-  it("refuses a dirty worktree and one that's missing", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    writeFileSync(join(wt(), "stray.txt"), "x");
-    expect(go().stderr).toContain("uncommitted changes");
-    rmSync(join(wt(), "stray.txt"));
-    git("worktree", "remove", "--force", wt());
-    const r = go();
+  it("refuses a dirty worktree and one that's missing", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    writeFileSync(join(wt(c), "stray.txt"), "x");
+    expect((await c.go()).stderr).toContain("uncommitted changes");
+    rmSync(join(wt(c), "stray.txt"));
+    c.git("worktree", "remove", "--force", wt(c));
+    const r = await c.go();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("no worktree");
   });

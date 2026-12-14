@@ -352,8 +352,16 @@ describe("the dispatcher's home gate", () => {
     expect(offTick("idle").lines.join("\n")).not.toContain("would claim");
     expect(homes().idle).toBeUndefined();
     expect(homes().spare).toBeUndefined();
-    // Work on: the first tick claims as before.
-    expect(dispatch("spare", "mac-d", ["--once"], "none", on)).toContain("home: claimed spare for mac-d");
+    // Work on: the first tick claims as before. homeTick's, in process: that the dispatcher's
+    // own tick claims is the keeper's case above.
+    const onTick = homeTick({
+      main: repos.spare,
+      now: T0 * 1000,
+      env: { ...machine("mac-d"), ...on },
+      config: JSON.parse(readFileSync(join(repos.spare, "risa.json"), "utf8")),
+      report: () => false,
+    });
+    expect(onTick.lines.join("\n")).toContain("home: claimed spare for mac-d");
     expect(homes().spare.machine).toBe("mac-d");
     // A take by the work-on machine finds no claim in the way.
     const took = spawnSync("node", [join(tool, "loops/fleet/home.mjs"), "take", "idle"], {
