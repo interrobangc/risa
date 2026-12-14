@@ -42,7 +42,7 @@ let dropHub = async () => {};
 afterAll(() => dropHub());
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
-}, 60_000);
+});
 
 /** A fictional project's digest at NOW. */
 const digestFor = (/** @type {string} */ project, release = "0.9.1") =>

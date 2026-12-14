@@ -21,6 +21,7 @@ import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
@@ -66,7 +67,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   vi.stubEnv("RISA_SESSIONS_DIR", "");
   vi.stubEnv("RISA_INBOX_STORE", join(root, "clones"));
-}, 120_000);
+}, scaledWait(120_000));
 afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();

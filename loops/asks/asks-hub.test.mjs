@@ -66,7 +66,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_MACHINE_NAME", "galley");
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   // A new PGlite folder takes about 2 s, far more under a loaded check.
-}, 60_000);
+});
 afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();

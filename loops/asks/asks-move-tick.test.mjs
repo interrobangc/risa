@@ -38,6 +38,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { outageFile } from "../store/hub-outage.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -54,7 +55,7 @@ let dropHub = async () => {};
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
-}, 120_000);
+}, scaledWait(120_000));
 afterAll(() => dropHub());
 afterAll(() => removeTemp(root));
 

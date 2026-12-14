@@ -341,60 +341,64 @@ describe("the CLI", () => {
     expect(r.stderr).toContain("inbox to-repo");
   });
 
-  it("--wait, started before a message is filed, exits with it and marks it delivered; --done hides it", async () => {
-    // The peer's own mailbox is its main checkout's (no RISA_MESSAGES_DIR); the pickup files
-    // mail there, as these do.
-    const asPeer = {
-      RISA_CONFIG: join(peer, "risa.json"),
-      RISA_MESSAGES_DIR: "",
-      RISA_MESSAGES_POLL_MS: "50",
-    };
-    const file = (/** @type {string} */ text) =>
-      createMessage(mailboxDir(peer), {
-        from: { project: "sender", machine: "mac-a", session: "backlog" },
-        to: "plain",
-        text,
+  it(
+    "--wait, started before a message is filed, exits with it and marks it delivered; --done hides it",
+    async () => {
+      // The peer's own mailbox is its main checkout's (no RISA_MESSAGES_DIR); the pickup files
+      // mail there, as these do.
+      const asPeer = {
+        RISA_CONFIG: join(peer, "risa.json"),
+        RISA_MESSAGES_DIR: "",
+        RISA_MESSAGES_POLL_MS: "50",
+      };
+      const file = (/** @type {string} */ text) =>
+        createMessage(mailboxDir(peer), {
+          from: { project: "sender", machine: "mac-a", session: "backlog" },
+          to: "plain",
+          text,
+        });
+      // The waiter is plain's backlog session, live (this test's process): a wait whose
+      // session's record is ended stops (RISA-2744, RISA-2788). The ended record comes back after.
+      const record = join(peer, ".loops", ".sessions", "backlog.json");
+      const ended = readFileSync(record, "utf8");
+      const started = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
+      writeFileSync(record, JSON.stringify({ pid: process.pid, kind: "backlog", started }));
+      onTestFinished(() => writeFileSync(record, ended));
+      // What is waiting already: a first --wait takes it at once.
+      file("the fixture api moved to v2");
+      const first = run(peer, ["messages", "--wait"], asPeer);
+      expect(first.status).toBe(0);
+      expect(first.stdout).toContain("m1  sender@mac-a");
+
+      const waiter = spawnGroup("node", [CLI, "messages", "--wait", "--main", peer], {
+        env: { ...env, ...asPeer },
+        limit: LIMIT,
       });
-    // The waiter is plain's backlog session, live (this test's process): a wait whose
-    // session's record is ended stops (RISA-2744, RISA-2788). The ended record comes back after.
-    const record = join(peer, ".loops", ".sessions", "backlog.json");
-    const ended = readFileSync(record, "utf8");
-    const started = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
-    writeFileSync(record, JSON.stringify({ pid: process.pid, kind: "backlog", started }));
-    onTestFinished(() => writeFileSync(record, ended));
-    // What is waiting already: a first --wait takes it at once.
-    file("the fixture api moved to v2");
-    const first = run(peer, ["messages", "--wait"], asPeer);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toContain("m1  sender@mac-a");
+      let out = "";
+      waiter.stdout.on("data", (d) => (out += d));
+      const exited = new Promise((res) => waiter.on("exit", res));
+      await new Promise((res) => setTimeout(res, 300));
+      expect(out).toBe("");
+      expect(file("answer when you can").id).toBe("m2");
+      const timeout = new Promise((res) => setTimeout(() => res("timed out"), scaledWait(15_000)));
+      const code = await Promise.race([exited, timeout]);
+      if (code === "timed out") waiter.stopGroup();
+      expect(code).toBe(0);
+      expect(out).toContain("m2  sender@mac-a");
+      expect(out).toContain("answer when you can");
+      expect(out).not.toContain("m1 ");
+      const m2 = listMessages(mailboxDir(peer)).find((m) => m.id === "m2");
+      expect(m2?.deliveredAt).toBeTruthy();
 
-    const waiter = spawnGroup("node", [CLI, "messages", "--wait", "--main", peer], {
-      env: { ...env, ...asPeer },
-      limit: LIMIT,
-    });
-    let out = "";
-    waiter.stdout.on("data", (d) => (out += d));
-    const exited = new Promise((res) => waiter.on("exit", res));
-    await new Promise((res) => setTimeout(res, 300));
-    expect(out).toBe("");
-    expect(file("answer when you can").id).toBe("m2");
-    const timeout = new Promise((res) => setTimeout(() => res("timed out"), scaledWait(15_000)));
-    const code = await Promise.race([exited, timeout]);
-    if (code === "timed out") waiter.stopGroup();
-    expect(code).toBe(0);
-    expect(out).toContain("m2  sender@mac-a");
-    expect(out).toContain("answer when you can");
-    expect(out).not.toContain("m1 ");
-    const m2 = listMessages(mailboxDir(peer)).find((m) => m.id === "m2");
-    expect(m2?.deliveredAt).toBeTruthy();
-
-    const done = run(peer, ["messages", "--done", "m2"], asPeer);
-    expect(done.stdout.trim()).toBe("m2 done");
-    const list = run(peer, ["messages", "--json"], asPeer);
-    expect(JSON.parse(list.stdout).map((m) => m.id)).toEqual(["m1"]);
-    expect(run(peer, ["messages"], asPeer).stdout).not.toContain("m2");
-    expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
-  }, 60_000);
+      const done = run(peer, ["messages", "--done", "m2"], asPeer);
+      expect(done.stdout.trim()).toBe("m2 done");
+      const list = run(peer, ["messages", "--json"], asPeer);
+      expect(JSON.parse(list.stdout).map((m) => m.id)).toEqual(["m1"]);
+      expect(run(peer, ["messages"], asPeer).stdout).not.toContain("m2");
+      expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
+    },
+    scaledWait(60_000),
+  );
 });
 
 // RISA-1670: m262, risa's two-part message to caretook, reached its reader as part 2 only.

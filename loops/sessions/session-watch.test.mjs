@@ -18,6 +18,7 @@ import {
 } from "./session-requests.ts";
 import { watchStep } from "../dispatch/steps.ts";
 import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T = Date.parse("2026-11-22T12:00:00Z");
@@ -159,40 +160,48 @@ describe("applyWatch and session wait", () => {
     expect(stored(a.id).state).toBe("opened");
   });
 
-  it("session wait waits through a retry and exits on the retried session's confirmation", async () => {
-    const now = Date.now();
-    const r = openNow("tides", now);
-    const w = spawnGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "30"], {
-      env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
-      limit: 40,
-    });
-    let stdout = "";
-    w.stdout.on("data", (b) => (stdout += b));
-    const exit = new Promise((res) => w.on("exit", (code) => res(code)));
-    const pause = () => new Promise((res) => setTimeout(res, 1500));
-    // Its session died at 30 seconds, non-zero: a miss, retried.
-    writeFileSync(
-      join(sessions, "backlog-tides.json"),
-      JSON.stringify({ pid: 1, started: sec(now), ended: sec(now + 30_000), exit: 1 }),
-    );
-    await pause();
-    const died = rec("tides", now, { ended: sec(now + 30_000), exit: 1 });
-    applyWatch(dir, watchDecision({ requests: readRequests(dir), sessions: [died], now: now + 31_000 }), now);
-    expect(stored(r.id)).toMatchObject({ state: "pending", retried: 1 });
-    await pause();
-    stampRequest(dir, r.id, now + 60_000);
-    settleRequest(dir, r.id, { state: "opened", now: now + 60_000 });
-    await pause();
-    const reopened = stored(r.id);
-    const live = rec("tides", now + 61_000, {}, true);
-    applyWatch(
-      dir,
-      watchDecision({ requests: [reopened], sessions: [live], now: now + 3 * MIN }),
-      now + 3 * MIN,
-    );
-    expect(await exit).toBe(0);
-    expect(stdout.trim()).toBe("confirmed");
-  }, 30_000);
+  it(
+    "session wait waits through a retry and exits on the retried session's confirmation",
+    async () => {
+      const now = Date.now();
+      const r = openNow("tides", now);
+      const w = spawnGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "30"], {
+        env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
+        limit: 40,
+      });
+      let stdout = "";
+      w.stdout.on("data", (b) => (stdout += b));
+      const exit = new Promise((res) => w.on("exit", (code) => res(code)));
+      const pause = () => new Promise((res) => setTimeout(res, 1500));
+      // Its session died at 30 seconds, non-zero: a miss, retried.
+      writeFileSync(
+        join(sessions, "backlog-tides.json"),
+        JSON.stringify({ pid: 1, started: sec(now), ended: sec(now + 30_000), exit: 1 }),
+      );
+      await pause();
+      const died = rec("tides", now, { ended: sec(now + 30_000), exit: 1 });
+      applyWatch(
+        dir,
+        watchDecision({ requests: readRequests(dir), sessions: [died], now: now + 31_000 }),
+        now,
+      );
+      expect(stored(r.id)).toMatchObject({ state: "pending", retried: 1 });
+      await pause();
+      stampRequest(dir, r.id, now + 60_000);
+      settleRequest(dir, r.id, { state: "opened", now: now + 60_000 });
+      await pause();
+      const reopened = stored(r.id);
+      const live = rec("tides", now + 61_000, {}, true);
+      applyWatch(
+        dir,
+        watchDecision({ requests: [reopened], sessions: [live], now: now + 3 * MIN }),
+        now + 3 * MIN,
+      );
+      expect(await exit).toBe(0);
+      expect(stdout.trim()).toBe("confirmed");
+    },
+    scaledWait(30_000),
+  );
 });
 
 describe("the tick's watch step", () => {
