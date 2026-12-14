@@ -34,7 +34,7 @@ import {
   undoneMinOf,
   verifyConsole,
 } from "./messages.mjs";
-import { age } from "./asks.mjs";
+import { age } from "./asks.ts";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

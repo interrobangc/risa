@@ -19,7 +19,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
-import { listAsks } from "../asks/asks.mjs";
+import { listAsks } from "../asks/asks.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

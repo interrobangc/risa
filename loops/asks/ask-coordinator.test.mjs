@@ -1,7 +1,7 @@
 // Questions held for a live coordinator (agent-roles-tender slice 1): the tender hands a
-// stall question on (`asks --to-coordinator`, asks.mjs handToCoordinator), and heldFor keeps
+// stall question on (`asks --to-coordinator`, asks.ts handToCoordinator), and heldFor keeps
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
-// `handedAt`, then it reaches the user by itself. Pure checks against asks.mjs; command
+// `handedAt`, then it reaches the user by itself. Pure checks against asks.ts; command
 // checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import {
   heldFor,
   markAskerPush,
   relayOverdue,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { listMessages } from "./messages.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

@@ -1,5 +1,5 @@
 // The asks store's storage (fleet-state-3): the only code that reads or writes an ask's
-// storage. `asks.mjs` keeps every rule and calls `storeFor(dir)` for each read and write.
+// storage. `asks.ts` keeps every rule and calls `storeFor(dir)` for each read and write.
 //
 // The files form: one JSON file per ask in the asks folder (`<dir>/<id>.json`), an archived
 // ask in `<dir>/archive/<id>.json` (one rename, so a reader sees it in one folder or the

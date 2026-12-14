@@ -1,10 +1,10 @@
-// The watchdog retires reports the state has moved past (RISA-1502): asks.mjs
+// The watchdog retires reports the state has moved past (RISA-1502): asks.ts
 // supersededLanding, and dispatch/watchdog.ts retireReports (the asks tidy with the trunk check)
 // over a temp asks folder and a fixture git repo. Fictional topics and commits.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, getAsk, supersededLanding } from "./asks.mjs";
+import { createAsk, getAsk, supersededLanding } from "./asks.ts";
 import { retireReports } from "../dispatch/watchdog.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.mjs";
+import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
@@ -201,7 +201,7 @@ export function endSuperseded(
 const PUSH_PREFIX = "Now send a PushNotification: ";
 /**
  * The push line `risa ask` printed for the dispatcher's own question, or null when it
- * printed none: a live go-between relays it (asks.mjs RELAY_LINE), so no helper starts.
+ * printed none: a live go-between relays it (asks.ts RELAY_LINE), so no helper starts.
  */
 export const pushLineOf = (printed: string) =>
   printed
@@ -210,7 +210,7 @@ export const pushLineOf = (printed: string) =>
     ?.slice(PUSH_PREFIX.length) ?? null;
 /**
  * Why no helper starts for a filed question that printed no push line: one `risa ask`
- * addressed to a live tender (asks.mjs TENDER_LINE, `for: tender`) is held for it; any
+ * addressed to a live tender (asks.ts TENDER_LINE, `for: tender`) is held for it; any
  * other the backlog session relays.
  */
 export const noPushWhy = (printed: string) =>
@@ -273,7 +273,7 @@ export function withItemsLanded(
 }
 
 /**
- * The done topics the tidy retires reports on (asks.mjs doneTopicsOf): ROWS (the tick's
+ * The done topics the tidy retires reports on (asks.ts doneTopicsOf): ROWS (the tick's
  * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
  * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
  */

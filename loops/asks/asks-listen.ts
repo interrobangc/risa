@@ -48,7 +48,7 @@ import {
   relayOverdue,
   settleAsk,
   span,
-} from "./asks.mjs";
+} from "./asks.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;

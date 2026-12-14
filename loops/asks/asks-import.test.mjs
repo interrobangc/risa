@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker } from "./asks-store.ts";
-import { createAsk, getAsk, listAsks } from "./asks.mjs";
+import { createAsk, getAsk, listAsks } from "./asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -23,7 +23,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;
+const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
 const STORE_MODULE = new URL("./asks-store.ts", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

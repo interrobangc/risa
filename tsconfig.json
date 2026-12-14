@@ -65,7 +65,6 @@
     "ci/ci-runs.mjs",
     "ci/release-gate.mjs",
     "loops/asks/notices.mjs",
-    "loops/asks/asks.mjs",
     "loops/fleet/fleet-asks.mjs",
     "loops/fleet/fleet-claims.mjs",
     "loops/fleet/fleet.mjs",

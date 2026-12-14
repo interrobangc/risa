@@ -1,4 +1,4 @@
-// Settled questions (asks.mjs): a triager's answer, refused on a marked question, listed as
+// Settled questions (asks.ts): a triager's answer, refused on a marked question, listed as
 // decided for you until dismissed. Fictional data.
 import { describe, expect, it } from "vitest";
 import {
@@ -15,7 +15,7 @@ import {
   isListed,
   settleAsk,
   markRelayed,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { asksPart } from "../commands/status-extra.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

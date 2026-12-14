@@ -32,7 +32,7 @@
   "loops/asks/asks-import.ts": 2,
   "loops/asks/asks-listen.ts": 2,
   "loops/asks/asks-store.ts": 2,
-  "loops/asks/asks.mjs": 3,
+  "loops/asks/asks.ts": 3,
   "loops/asks/envelope.mjs": 2,
   "loops/asks/message-pickup.ts": 10,
   "loops/asks/message.mjs": 5,

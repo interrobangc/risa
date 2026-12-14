@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "./asks-queue.ts";
 import { ON_HUB } from "./asks-store.ts";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.ts";
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";

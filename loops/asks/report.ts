@@ -4,7 +4,7 @@
 // peer messaging (message.mjs `send`): the project's own, or with --risa Risa's own,
 // named by the machine config's repo whose config sets `tool.self` (the own one when
 // this project is it; refused, saying why, when no such repo is set up). --upstream
-// also files an ask report (asks.mjs `createAsk`, kind `report`) under the topic
+// also files an ask report (asks.ts `createAsk`, kind `report`) under the topic
 // `upstream`, so the user hears it through the digest; it is never pushed.
 //
 //   risa report "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
@@ -29,7 +29,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { AskError, age, createAsk } from "./asks.mjs";
+import { AskError, age, createAsk } from "./asks.ts";
 import {
   CONFIG_NAME,
   ConfigError,

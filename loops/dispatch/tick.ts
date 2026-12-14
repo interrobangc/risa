@@ -12,7 +12,8 @@ import {
   listAsks,
   settleDue,
   tidyAsks,
-} from "../asks/asks.mjs";
+} from "../asks/asks.ts";
+import type { Ask } from "../asks/asks.ts";
 import { onHub as asksOnHub } from "../asks/asks-store.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
 import {
@@ -308,7 +309,7 @@ function tickOnce(
       holdStep(p, g, { env, out, list: releases, ...(hub ? { hub } : {}) });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
-    let settled = [];
+    let settled: Ask[] = [];
     try {
       settled = settleDue(p.asks, { now });
     } catch (e) {
@@ -375,7 +376,7 @@ function tickOnce(
       }
       if (a && !a.answeredAt && !a.doneAt) continue;
       const what = a?.answeredAt ? answerAction(a.answer) : null;
-      if (what === "hold") {
+      if (what === "hold" && a) {
         const row = facts.rows.find((r) => r.topic === topic);
         const flags = [...new Set([...(row?.flags ?? []), "hold"])];
         const r = backlog(p.main, ["prd", "set", topic, "flags+=hold"]);
@@ -394,7 +395,8 @@ function tickOnce(
           continue;
         }
         if (row) row.flags = flags;
-      } else if (what === "reset") out(`ask ${id} answered "${a.answer}": ${session} may be reopened again`);
+      } else if (what === "reset" && a)
+        out(`ask ${id} answered "${a.answer}": ${session} may be reopened again`);
       else
         out(
           a

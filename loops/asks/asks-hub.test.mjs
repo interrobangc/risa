@@ -21,7 +21,7 @@ import {
   settleDue,
   tidyAsks,
   toPush,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -43,7 +43,7 @@ vi.mock("../store/live-backend.ts", async (importOriginal) => {
   };
 });
 
-const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;
+const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");

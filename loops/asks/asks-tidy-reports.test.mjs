@@ -1,10 +1,10 @@
-// Tidy's newer report supersedes the older (RISA-2112): asks.mjs supersededTidy through
+// Tidy's newer report supersedes the older (RISA-2112): asks.ts supersededTidy through
 // expireReports and movedPastWhy, and `ask --report --unless-same` over a temp asks folder.
 // Fictional machines, topics and texts.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, expireReports, getAsk, listAsks, movedPastWhy } from "./asks.mjs";
+import { createAsk, dismissAsk, expireReports, getAsk, listAsks, movedPastWhy } from "./asks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

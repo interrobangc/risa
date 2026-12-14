@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { age } from "./asks.mjs";
+import { age } from "./asks.ts";
 
 /** The default life, in minutes, and the longest a notice may live. */
 export const DEFAULT_MINUTES = 60;

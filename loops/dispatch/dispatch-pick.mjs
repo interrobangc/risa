@@ -116,7 +116,7 @@
 // other, as plain text (`loops/sessions/session` and
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
-import { fromHere, holdsTopic, isLateCard } from "../asks/asks.mjs";
+import { fromHere, holdsTopic, isLateCard } from "../asks/asks.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
@@ -177,7 +177,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
  *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
- *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
+ *   machine: this machine's name: only its asks are the dispatcher's own (asks.ts fromHere, RISA-1798);
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
  *   selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
@@ -335,7 +335,7 @@ export function spentRow(row, worktrees = []) {
 
 /**
  * The asks that hold a topic (the pick's questionOf; landing/land-idle.ts's too): questions that
- * await an answer (a defaulted one has its answer), less a card filed unwaited (asks.mjs
+ * await an answer (a defaulted one has its answer), less a card filed unwaited (asks.ts
  * holdsTopic) and the keep-alive's own.
  * @template {{ kind?: string, session?: string }} A @param {A[]} asks @returns {A[]}
  */
@@ -630,7 +630,7 @@ export function pick(facts) {
 
   // An open question is one that awaits an answer: a defaulted one has its answer.
   const asks = openQuestions(facts.asks ?? []);
-  // A late card (asks.mjs isLateCard) holds its row from starting until a replan or a dismissal.
+  // A late card (asks.ts isLateCard) holds its row from starting until a replan or a dismissal.
   const lateOf = (/** @type {string} */ topic) =>
     (facts.asks ?? []).find((a) => a.topic === topic && isLateCard(/** @type {any} */ (a)));
   const questionOf = (/** @type {string} */ topic) => asks.find((a) => a.topic === topic);

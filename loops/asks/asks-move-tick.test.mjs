@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks, strayAsks } from "./asks-import.ts";
 import { ON_HUB, readMarker } from "./asks-store.ts";
-import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
+import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.ts";
 import { openAsksOf } from "../sessions/bye.ts";
 import { toolCmd } from "../config/config.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.mjs";
