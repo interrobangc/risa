@@ -5,7 +5,10 @@
 // takeRotateLock({ env, now }) → { release() }, or null while a live run holds it. The lock
 // is the directory LOCK_DIR under the home (env.HOME, else homedir()), made with mkdirSync
 // (EEXIST: held), holding HOLDER_FILE: { pid, token }. A lock whose pid is gone (kill(pid, 0)
-// throws ESRCH) or whose directory is older than STALE_MS is taken over. release() removes
+// throws ESRCH) or whose directory is older than STALE_MS is taken over, only while holding
+// the takeover directory (`<lock>.takeover`, made the same way, itself taken over past
+// TAKEOVER_STALE_MS) and after judging it again there: two takers seeing one stale lock never
+// both hold, the loser's removal can't delete the winner's fresh lock. release() removes
 // the directory while it is still this handle's (its token), and is safe to call twice.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -20,6 +23,9 @@ export const HOLDER_FILE = "holder.json";
 
 /** A lock older than this is taken over: past one rotation's longest wait (120 minutes). */
 export const STALE_MS = 3 * 60 * 60 * 1000;
+
+/** A takeover directory older than this is a dead taker's: a takeover takes milliseconds. */
+export const TAKEOVER_STALE_MS = 60_000;
 
 /** Whether PID names a live process (EPERM: alive, someone else's). */
 function alive(pid: number) {
@@ -55,6 +61,42 @@ function takeable(dir: string, now: number) {
   return Number.isInteger(pid) && (pid as number) > 0 && !alive(pid as number);
 }
 
+/** Whether mkdir made DIR (false: EEXIST). */
+function made(dir: string) {
+  try {
+    mkdirSync(dir);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    return false;
+  }
+}
+
+/**
+ * Replaces DIR's dead or stale lock with a fresh one, holding the takeover directory and
+ * judging DIR again under it; false when another taker holds the takeover or got there first.
+ */
+function takeOver(dir: string, now: () => number) {
+  const guard = `${dir}.takeover`;
+  if (!made(guard)) {
+    try {
+      if (now() - statSync(guard).mtimeMs <= TAKEOVER_STALE_MS) return false;
+    } catch {
+      // fallback: the other taker finished and removed it; the lock is its now
+      return false;
+    }
+    rmSync(guard, { recursive: true, force: true });
+    if (!made(guard)) return false;
+  }
+  try {
+    if (!takeable(dir, now())) return false;
+    rmSync(dir, { recursive: true, force: true });
+    return made(dir);
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
+}
+
 /** Takes the rotation lock; null while a live run holds it. */
 export function takeRotateLock({
   env = process.env,
@@ -63,15 +105,8 @@ export function takeRotateLock({
   const dir = join(env.HOME || homedir(), LOCK_DIR);
   mkdirSync(join(dir, ".."), { recursive: true });
   const token = randomBytes(8).toString("hex");
-  for (let tries = 0; ; tries++) {
-    try {
-      mkdirSync(dir);
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      if (tries > 0 || !takeable(dir, now())) return null;
-      rmSync(dir, { recursive: true, force: true });
-    }
+  if (!made(dir)) {
+    if (!takeable(dir, now()) || !takeOver(dir, now)) return null;
   }
   writeFileSync(join(dir, HOLDER_FILE), `${JSON.stringify({ pid: process.pid, token })}\n`);
   let held = true;
