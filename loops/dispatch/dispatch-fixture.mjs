@@ -147,9 +147,9 @@ export const calls = (f) => {
   return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
 };
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
-/** A dispatch run's hard limit: one that never exits (a dropped --once) fails its test, not the whole run. */
-export const DISPATCH_TIMEOUT_MS = 60_000;
-export const dispatch = (args = ["--once"], extra = {}, timeout = DISPATCH_TIMEOUT_MS) =>
+/** A dispatch run's hard limit, scaled for the load: one that never exits (a dropped --once) fails its test, not the whole run. */
+const dispatchLimit = () => scaledWait(60_000);
+export const dispatch = (args = ["--once"], extra = {}, timeout = dispatchLimit()) =>
   spawnSync("node", [scripts("dispatch.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
@@ -158,10 +158,11 @@ export const dispatch = (args = ["--once"], extra = {}, timeout = DISPATCH_TIMEO
     killSignal: "SIGKILL",
   });
 export const ok = (args, extra) => {
-  const r = dispatch(args, extra);
+  const limit = dispatchLimit(); // read once: the limit applied is the one the error names
+  const r = dispatch(args, extra, limit);
   if (r.error || r.signal)
     throw new Error(
-      `dispatch ${(args ?? ["--once"]).join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${DISPATCH_TIMEOUT_MS / 1000} s)`.replace(
+      `dispatch ${(args ?? ["--once"]).join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${limit / 1000} s)`.replace(
         /\s+/g,
         " ",
       ),

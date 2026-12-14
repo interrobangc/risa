@@ -48,7 +48,7 @@ echo "rm $?" >> "$STUB_STATE/log"
 
 ### B-3 · bug · A follow-up
 
-- status: triaged
+- status: inbox
 - prd: inl
 `;
   /** prd/<topic>, merged into dev, with the store's plan files beside its plan, excluded from git. */

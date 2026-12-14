@@ -231,4 +231,31 @@ describe("the command", () => {
     expect(lines.join("\n")).toContain("loops/a1.mjs");
     expect(lines.some((l) => / crossing import/.test(l))).toBe(false);
   });
+
+  /** FILES' mapped modules plus a routes.ts naming ROUTE_CONTEXT, in a map with a `commands` context. @param {string} routeContext */
+  const withRoute = (routeContext, { routesFile = true, pairs = undefined } = {}) => {
+    const map = mapOf({
+      ...Object.fromEntries(MAP.contexts.map((c) => [c.name, c.modules])),
+      commands: routesFile ? ["loops/commands/routes.ts"] : [],
+    });
+    const { "loops/new.mjs": _, ...files } = FILES;
+    const routes = `export const routes = [{ name: "frob", context: ${JSON.stringify(routeContext)} }];`;
+    return run(repoWith(map, routesFile ? { ...files, "loops/commands/routes.ts": routes } : files, pairs));
+  };
+
+  it("exits 1 naming a route whose context the map doesn't define, 0 once it does or with no routes.ts (RISA-2460)", () => {
+    const bad = withRoute("gone");
+    expect(bad.code).toBe(1);
+    expect(afterTotal(bad.lines).join("\n")).toMatch(/frob.*"gone"/);
+    expect(withRoute("b").code).toBe(0);
+    expect(withRoute("gone", { routesFile: false }).code).toBe(0);
+  });
+
+  it("names a route's undefined context beside an unlisted pair (RISA-2460)", () => {
+    const { code, lines } = withRoute("gone", { pairs: { "a -> store": 1, "shared -> b": 1 } });
+    expect(code).toBe(1);
+    const tail = afterTotal(lines).join("\n");
+    expect(tail).toMatch(/frob.*"gone"/);
+    expect(tail).toContain("unlisted pair a -> b");
+  });
 });

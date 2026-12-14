@@ -2,7 +2,7 @@
 // queue after the refusals that test nothing, syncs and tests only at the head, asks the
 // queue's go before the merge, pushes a local landing itself, and leaves as soon as its
 // merge has gone in. On test-support/land-fixture.mjs's throwaway repo with the queue on a file
-// (useLandRepo({ queue: true }): RISA_LAND_QUEUE_FILE). The stub gh here answers for two
+// (usePreparedLandRepo: RISA_LAND_QUEUE_FILE). The stub gh here answers for two
 // PRs (#7 prd/throwaway-x, #8 prd/throwaway-y), a merge pushing the branch to origin's
 // dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
 // Landings that run together go through one runGroup'd driver script.
@@ -46,10 +46,12 @@ usePreparedLandRepo(
 );
 // Each test runs one to three landings (each dozens of node and git starts), some side
 // by side: four times the base (land-unsynced.test.mjs, one landing a test, takes twice).
-vi.setConfig({
-  testTimeout: scaledWait(4 * BASE.testTimeout),
-  hookTimeout: scaledWait(BASE.hookTimeout),
-});
+const TEST_MS = scaledWait(4 * BASE.testTimeout);
+vi.setConfig({ testTimeout: TEST_MS, hookTimeout: scaledWait(BASE.hookTimeout) });
+/** A landing's or a driver's own limit in seconds, as scaled as its test's and under it. */
+const LIMIT = Math.floor((0.9 * TEST_MS) / 1000);
+/** Tries every EVERY ms that last MS, scaled: a script's wait on another landing. */
+const tries = (ms, every) => Math.ceil(scaledWait(ms) / every);
 
 const GH = `#!/usr/bin/env bash
 branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
@@ -102,8 +104,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 const args = process.argv.slice(2);
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const { CI_HOLD, GATE_HOLD, GH_MERGE_LOG } = process.env;
-for (let i = 0; GATE_HOLD && !existsSync(GATE_HOLD) && i < 600; i++) pause(100);
-for (let i = 0; CI_HOLD && existsSync(GH_MERGE_LOG) && !existsSync(CI_HOLD) && i < 600; i++) pause(100);
+for (let i = 0; GATE_HOLD && !existsSync(GATE_HOLD) && i < ${tries(60_000, 100)}; i++) pause(100);
+for (let i = 0; CI_HOLD && existsSync(GH_MERGE_LOG) && !existsSync(CI_HOLD) && i < ${tries(60_000, 100)}; i++) pause(100);
 const read = args[0] === "run" && args[1] === "download" && args[2] === "902";
 if (read && process.env.QUEUE_DROP) {
   const file = process.env.RISA_LAND_QUEUE_FILE;
@@ -119,11 +121,11 @@ process.exit(r.status ?? 1);
 `;
 
 // The install stub: it copies the queue file as the install starts, then waits (at most
-// 30 s) for the second landing to say it is the head, and writes CI_HOLD.
+// 30 s, scaled) for the second landing to say it is the head, and writes CI_HOLD.
 const PNPM = `#!/usr/bin/env bash
 if [[ $1 == install && -n \${HOLD_DIR:-} ]]; then
   cp "$RISA_LAND_QUEUE_FILE" "$HOLD_DIR/at-install.json"
-  for _ in $(seq 1 300); do
+  for _ in $(seq 1 ${tries(30_000, 100)}); do
     if grep -q "prd/throwaway-y is the head" "$HOLD_DIR/y.out" 2>/dev/null; then touch "$HOLD_DIR/y-head-seen"; break; fi
     sleep 0.1
   done
@@ -187,7 +189,7 @@ const land = (args, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env(extra),
-    limit: 90,
+    limit: LIMIT,
   });
 /** A driver script run from the repo, R its root: landings side by side. An earlier
  * drive's outputs go first, so a wait on $R/x.out reads this one's landing (RISA-3748). */
@@ -196,14 +198,14 @@ const drive = (script, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env({ R: root, ...extra }),
-    limit: 120,
+    limit: LIMIT,
   });
 const prd = (topic) =>
   `bash loops/landing/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
-const until = (cond) => `for _ in $(seq 1 600); do ${cond} && break; sleep 0.05; done`;
+const until = (cond) => `for _ in $(seq 1 ${tries(30_000, 50)}); do ${cond} && break; sleep 0.05; done`;
 
 /** A prd/ branch with FILES, its worktree at .loops/<topic>, pushed (its PR's head). */
 const prdBranch = (topic, files) => {

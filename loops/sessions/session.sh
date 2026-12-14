@@ -747,9 +747,19 @@ fi
 # through its settings headless (headless.mjs); this script's own steps keep the
 # inherited TMPDIR. Made 0700, as Claude Code asks of its folder; one that can't be
 # made leaves claude the inherited ones and says so.
+# Node's compile cache moves with it (RISA-3915): a default inherited from whoever started
+# this one (bin/risa's, under the inherited TMPDIR, the user's cache folder or any session's
+# temp folder), or none, becomes this session's own; a folder set on purpose is kept.
 session_tmp=${RISA_TMP_ROOT:-$HOME/.risa/tmp}/$name
 if mkdir -p "$session_tmp" 2> /dev/null && chmod 700 "$session_tmp" 2> /dev/null; then
   export RISA_SESSION_TMP=$session_tmp
+  cache_of=${NODE_COMPILE_CACHE:-}
+  cache_of=${cache_of%/node-compile-cache}
+  if [[ -z $cache_of || ${NODE_COMPILE_CACHE:-} == "${TMPDIR:-}/node-compile-cache" ||
+    ${NODE_COMPILE_CACHE:-} == "${XDG_CACHE_HOME:-$HOME/.cache}/risa/node-compile-cache" ]] ||
+    [[ $cache_of != "$NODE_COMPILE_CACHE" && ${cache_of%/*} == "${session_tmp%/*}" ]]; then
+    export NODE_COMPILE_CACHE=$session_tmp/node-compile-cache
+  fi
 else
   unset RISA_SESSION_TMP
   echo "session.sh: couldn't make $session_tmp; $name keeps the inherited temp folder" >&2

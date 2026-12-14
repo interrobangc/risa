@@ -340,6 +340,14 @@ export function fixesPlan(config, topic) {
 }
 
 /**
+ * The line `pull` and `status` both print for a topic in neither the store nor the repo
+ * (RISA-1643, RISA-2355): one text, so the two name the same next step.
+ * @param {string} topic
+ */
+const noPlan = (topic) =>
+  `no plan for ${topic} in the store or the repo: plans pull ${topic} --new starts a store topic`;
+
+/**
  * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
  * with their bases recorded. Refuses over a local copy that differs from its base. With
  * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
@@ -356,13 +364,7 @@ export function pull(config, topic, dir, { env = process.env, fresh = false, kee
     if (!planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
     // In neither the store nor the repo: no plan anywhere, so not a pull (RISA-1643).
-    if (!fresh)
-      return {
-        code: 1,
-        lines: [
-          `no plan for ${topic} in the store or the repo: plans pull ${topic} --new starts a store topic`,
-        ],
-      };
+    if (!fresh) return { code: 1, lines: [noPlan(topic)] };
     refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null }, env);
     exclude(config, dir, topic);
     writeBase(dir, topic, {});
@@ -462,7 +464,8 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 }
 
 /**
- * `saved`, `unsaved: <kinds>` (exit 1), `in the repo` (no recorded base, a repo topic) or
+ * `saved`, `unsaved: <kinds>` (exit 1), `in the repo` (no recorded base, a repo topic),
+ * pull's `no plan for …` (exit 1: no base, in neither the store nor the repo) or
  * `new store topic, no files yet: …` (an all-"-" base, no local copy, nothing in the store).
  * An unsaved copy whose base is behind the store's current copy adds a second line, the
  * safe step (save refuses it: behindAdvice), which `rm` prints.
@@ -474,7 +477,11 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
  */
 export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
   const base = readBase(dir, topic);
-  if (!base && planHome(config, topic, { env, fetch }) === "repo") return { code: 0, lines: ["in the repo"] };
+  if (!base && planHome(config, topic, { env, fetch }) === "repo") {
+    if (!planningStore(config) || inRepo(config, dir, topic)) return { code: 0, lines: ["in the repo"] };
+    // In neither the store nor the repo: pull's test and line, so the two agree (RISA-2355).
+    return { code: 1, lines: [noPlan(topic)] };
+  }
   // A new store topic (`pull --new`) with nothing written yet: no file anywhere, so not saved (RISA-1643).
   if (
     base &&
@@ -496,6 +503,22 @@ export function status(config, topic, dir, { env = process.env, fetch = true } =
       ...(behind.length ? [behindAdvice(topic, behind.join(", "))] : []),
     ],
   };
+}
+
+/**
+ * Where `status`'s output TEXT puts the plan: "store" (`saved`, `unsaved: …`, `new store topic,
+ * no files yet: …`: `plans save` saves it), "repo" (`in the repo` or the no-plan line: a commit
+ * saves it) or null (anything else, a failed status among them: no save may guess; the lander's
+ * saves, RISA-3911).
+ * @param {string} text
+ * @returns {"store" | "repo" | null}
+ */
+export function planAnswer(text) {
+  const [first] = `${text ?? ""}`.trim().split("\n");
+  if (first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet"))
+    return "store";
+  if (first === "in the repo" || /^no plan for \S+ in the store or the repo:/.test(first)) return "repo";
+  return null;
 }
 
 /**

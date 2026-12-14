@@ -3,7 +3,6 @@
 // copied in and a stub claude (RISA_CLAUDE_BIN). The stub is named
 // claude-stub, never claude, so no walk up from a test can find the real
 // claude session the tests may be running under.
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -17,7 +16,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
@@ -63,7 +61,7 @@ import { landSlots } from "../test-support/land-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -75,7 +73,14 @@ const shown = (name, kind, remote) => displayName({ name, kind, remote, project:
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (cwd, ...a) => {
+  const r = runShort("git", ["-C", cwd, ...a], {
+    encoding: "utf8",
+    limit: Math.ceil(scaledWait(30_000) / 1000),
+  });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed (${r.status ?? r.signal}): ${r.stderr}`);
+  return String(r.stdout).trim();
+};
 
 describe("the pure part", () => {
   it("parses ps's elapsed times", () => {
@@ -261,7 +266,7 @@ describe("the pure part", () => {
   it("set --if-pid exits 3 and leaves the record on a stale pid, and writes on the matching one", () => {
     const dir = testTempDir("sessions-unit-");
     const node = (...a) =>
-      spawnSync("node", [join(HERE, "sessions.mjs"), "set", ...a], {
+      runShort("node", [join(HERE, "sessions.mjs"), "set", ...a], {
         encoding: "utf8",
         env: { ...process.env, RISA_SESSIONS_DIR: dir },
       });
@@ -278,7 +283,7 @@ describe("the pure part", () => {
   // B-871: a test that inherits the session's records' folder (the real one)
   // fails instead of writing into it.
   it("refuses a write to the real checkout's .loops/.sessions under Vitest, and allows a temp one", () => {
-    const main = execFileSync("git", ["-C", HERE, "worktree", "list", "--porcelain"], { encoding: "utf8" })
+    const main = git(HERE, "worktree", "list", "--porcelain")
       .split("\n")[0]
       .replace(/^worktree /, "");
     // A checkout that is itself in the temp dir (the standalone run's copy) stands
@@ -429,6 +434,16 @@ esac
 
 /** The fixture's backlog: empty, for an agent's hotfix to file its item in (RISA-2156). */
 const BACKLOG_MD = "# Backlog\n\n## Items\n";
+/** Whether no process is left in group PGID, a zombie not yet reaped among them. */
+const groupGone = (/** @type {number | undefined} */ pgid) => {
+  if (!pgid) return true;
+  try {
+    process.kill(-pgid, 0);
+    return false;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH";
+  }
+};
 const until = async (what, ms = 10_000) => {
   const end = Date.now() + scaledWait(ms);
   while (!what()) {
@@ -449,7 +464,7 @@ beforeAll(() => {
   const stub = join(bin, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  git(template, "init", "-q", "-b", "dev", main);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
@@ -503,24 +518,51 @@ afterAll(() => removeTemp(template));
  * One case's own copy of the template and its helpers (RISA-3869): the cases below spend
  * most of their time waiting on child processes, so they run concurrently, and each reads
  * only its own root. Sessions of one name in two cases never meet: `prd end` takes a
- * claude for a record's only in the record's folder. The case's processes and its copy go
- * when it finishes.
- * @param {{ onTestFinished: (fn: () => void) => void }} context
+ * claude for a record's only in the record's folder. When the case finishes its processes
+ * are killed, and its copy goes once they are gone; a killed worker's end at their limit
+ * (RISA-3891).
+ * @param {{ onTestFinished: (fn: () => Promise<void>) => void }} context
  */
 async function setup({ onTestFinished }) {
   const root = realpathSync(tempDir("sessions-test-"));
+  /** @type {ReturnType<typeof spawnGroup>[]} */
   const children = [];
-  onTestFinished(() => {
-    for (const c of children)
-      try {
-        process.kill(-(/** @type {number} */ (c.pid)), "SIGKILL");
-      } catch {
-        /* gone */
-      }
+  let finished = false;
+  onTestFinished(async () => {
+    finished = true;
+    for (const c of children) c.stopGroup();
+    await until(() => children.every((c) => groupGone(c.pid)));
     removeTemp(root);
   });
+  /**
+   * Starts a command in a process group of its own; done resolves {status, signal, stdout,
+   * stderr} when it exits. The limit outlasts every case's own.
+   */
+  const launch = (cmd, args, opts = {}) => {
+    // A timed-out case's body runs on: what it starts now, nothing would stop.
+    if (finished) throw new Error(`the case has finished: not starting ${cmd}`);
+    const child = spawnGroup(cmd, args, {
+      ...opts,
+      stdio: ["ignore", "pipe", "pipe"],
+      limit: Math.ceil(scaledWait(120_000) / 1000),
+      // The hook above stops it: the copy's removal waits for every group.
+      onFinished: () => {},
+    });
+    children.push(child);
+    let stdout = "",
+      stderr = "";
+    child.stdout?.setEncoding("utf8").on("data", (d) => (stdout += d));
+    child.stderr?.setEncoding("utf8").on("data", (d) => (stderr += d));
+    const done = new Promise((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr }));
+    });
+    return { child, done };
+  };
   // cp, not cpSync, which would hold up the cases beside this one.
-  await promisify(execFile)("cp", ["-R", `${template}/.`, root]);
+  const copy = await launch("cp", ["-R", `${template}/.`, root]).done;
+  if (copy.status !== 0)
+    throw new Error(`copying the fixture failed (${copy.status ?? copy.signal}): ${copy.stderr}`);
   const main = join(root, "repo");
   const loops = join(main, ".loops");
   const sessions = join(loops, ".sessions");
@@ -548,28 +590,12 @@ async function setup({ onTestFinished }) {
     NODE: process.execPath,
   };
   /**
-   * Starts a command in the background, in a process group of its own; done resolves
-   * {status, signal, stdout, stderr} when it exits. A waiting stub lives STUB_TICKS
+   * Launches a command in the background on this copy. A waiting stub lives STUB_TICKS
    * tenths of a second: 10 s, scaled, so a slow `prd end` under load still finds it running.
    */
   const start = (cmd, args, extra = {}, cwd = main) => {
     const ticks = String(Math.round(scaledWait(10_000) / 100));
-    const child = spawn(cmd, args, {
-      cwd,
-      env: { ...env, STUB_TICKS: ticks, ...extra },
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
-    children.push(child);
-    let stdout = "",
-      stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
-    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
-    const done = new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr }));
-    });
-    return { child, done };
+    return launch(cmd, args, { cwd, env: { ...env, STUB_TICKS: ticks, ...extra } });
   };
   return {
     root,
@@ -1043,7 +1069,7 @@ describe.concurrent("pnpm prd end", () => {
 
   it("refuses a record whose live pid isn't the session's claude, and leaves that process alone (B-810)", async (context) => {
     const { root, main, sessions, stub, run, start } = await setup(context);
-    const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+    const sleeper = start("sleep", ["30"]).child;
     const stray = start(stub, [], { STUB_MODE: "wait", STUB_STATE: join(root, "stray") }, root);
     try {
       await until(() => existsSync(join(root, "stray", "ready")));
@@ -1066,7 +1092,7 @@ describe.concurrent("pnpm prd end", () => {
 
   it("ends the live reopened session when the record names an older pid, and records its end (B-810)", async (context) => {
     const { sessions, state, scripts, record, stubPid, run, start } = await setup(context);
-    const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+    const sleeper = start("sleep", ["30"]).child;
     try {
       const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
       await until(() => existsSync(join(state, "ready")));
@@ -1398,7 +1424,7 @@ describe.concurrent("the inbox session", () => {
       inboxRecord: c.record("inbox"),
     };
   });
-  afterAll(() => finished.forEach((fn) => fn()));
+  afterAll(() => Promise.all(finished.map((fn) => fn())));
 
   it("starts in its own directory outside the repository, creating it, on Sonnet at low effort", async () => {
     const { r, dir } = first;

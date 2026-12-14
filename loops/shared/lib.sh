@@ -1460,10 +1460,19 @@ load_gate() {
 # 5-minute load must be under its reading at the window's start and the
 # 1-minute load (load_gate_1m) under the 5-minute one. Either not, it goes
 # ahead at once and says the load isn't falling; both, a new window starts.
+#
+# A load plainly rising doesn't wait the window out (RISA-2714): LOAD_RISING_POLLS busy
+# readings in a row with the 1-minute load over the 5-minute one, and the 5-minute one
+# not under the reading before, end the wait, said in one line and load_gated "trend"
+# too. One reading that isn't so starts the count again; with no 1-minute load, the
+# window alone judges. Four: over 40 sampled minutes (2026-12-14) it ended 18 of the 23
+# simulated waits the window ended, 58 s sooner on average, and 1 of 55 whose load
+# dropped; five ended 3 of the 23, three cut 2 of the 55.
+LOAD_RISING_POLLS=4
 load_waited=0 load_gated=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
-  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now
+  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 pl=""
   load_waited=0 load_gated=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
@@ -1483,10 +1492,21 @@ load_gate_wait() {
       return 0
     fi
     if [[ $state == busy ]]; then
+      m1=$(load_gate_1m)
+      if [[ -n $m1 ]] && load_lt "$l" "$m1" && { [[ -z $pl ]] || ! load_lt "$l" "$pl"; }; then
+        rising=$((rising + 1))
+      else
+        rising=0
+      fi
+      pl=$l
+      if ((rising >= LOAD_RISING_POLLS)); then
+        echo "The load is rising (5-minute load $l, 1-minute $m1, on $rising polls in a row; over $thr) after ${load_waited}s: starting $what now."
+        load_gated=trend
+        return 0
+      fi
       if [[ -z $w0 ]]; then
         w0=$now wl=$l
       elif ((now - w0 >= trend)); then
-        m1=$(load_gate_1m)
         if ! load_lt "$l" "$wl" || { [[ -n $m1 ]] && ! load_lt "$m1" "$l"; }; then
           echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND)."
           load_gated=trend

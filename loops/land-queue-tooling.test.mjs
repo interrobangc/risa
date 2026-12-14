@@ -7,7 +7,7 @@
 // queue file, exiting $TOOLING_RC. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it. Every child the test starts
 // (git, landing/land.sh) runs through runGroup.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -222,10 +222,19 @@ describe("landing/land.sh's tooling gate at tier none", () => {
   });
 
   // RISA-2444: the context map is docs to the tiers and the tooling tests; its context
-  // check (here a stub on dev, exiting $CONTEXT_RC) runs in their place.
-  const contextStub = () => {
+  // check (here a stub on dev, exiting $CONTEXT_RC) runs in their place, then its format
+  // check (RISA-2449; a stub exiting $FORMAT_RC, or none when FORMAT is false).
+  const contextStub = ({ format = true } = {}) => {
     git("checkout", "-q", "dev");
     mkdirSync(join(repo, "loops"), { recursive: true });
+    const formatCheck = join(repo, "loops", "checks", "format-check.ts");
+    if (format)
+      writeFileSync(
+        formatCheck,
+        'console.log("format: stub " + process.argv.slice(2).join(" "));\n' +
+          "process.exit(Number(process.env.FORMAT_RC ?? 0));\n",
+      );
+    else rmSync(formatCheck);
     writeFileSync(
       join(repo, "loops", "context-map.ts"),
       "export const hotPrefixes = (hot) => hot;\n" +
@@ -247,12 +256,38 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(out(r)).toContain("tier: tier none");
-    expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub)`);
+    expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub); format ok`);
     expect(ran()).toEqual([]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("not live, a context-map change still runs the context check: it is run_gate's, at every tier (RISA-2444)", () => {
+  // RISA-2449: nothing else at tier none runs Prettier on the map.
+  const UNFORMATTED_MAP = { "docs/context-map.json": '{"contexts":[\n\n]}' };
+  it.each([
+    ["live", false],
+    ["not live", true],
+  ])("%s, an unformatted map refuses on the format check: nothing merged (RISA-2449)", (_, unset) => {
+    if (unset) delete process.env.RISA_LAND_QUEUE_FILE;
+    contextStub();
+    const tip = prdBranch(UNFORMATTED_MAP);
+    const r = land({ FORMAT_RC: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toContain("format: stub --check docs/context-map.json");
+    expect(r.stderr).toContain(`docs/context-map.json fails the format check on ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual([]);
+  });
+
+  it("a tip with no format check lands on the context check alone (RISA-2449)", () => {
+    contextStub({ format: false });
+    const tip = prdBranch(UNFORMATTED_MAP);
+    const r = land({ FORMAT_RC: "1" });
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub)\n`);
+    expect(out(r)).not.toContain("format ok");
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("not live, a context-map change still runs the context check: it is run_gate's, at tier none (RISA-2444)", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     contextStub();
     const tip = prdBranch(MAP);

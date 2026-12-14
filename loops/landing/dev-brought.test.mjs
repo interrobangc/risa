@@ -157,6 +157,25 @@ describe("devBrought", () => {
     });
   });
 
+  it("treats the context map both sides changed as shared docs, code beside it still shared (RISA-2460)", () => {
+    on("branch");
+    commit("docs/context-map.json", "shared.ts");
+    on("dev");
+    commit("docs/context-map.json", "shared.ts");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      shared: ["shared.ts"],
+      sharedMarkdown: ["docs/context-map.json"],
+    });
+    on("branch");
+    git("reset", "-q", "--hard", "HEAD~1");
+    commit("docs/context-map.json");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      shared: [],
+      sharedMarkdown: ["docs/context-map.json"],
+      refusal: null,
+    });
+  });
+
   it("still names code shared beside a shared plan", () => {
     on("branch");
     commit("plans/topic-plan.md", "shared.ts");

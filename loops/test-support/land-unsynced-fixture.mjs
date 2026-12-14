@@ -157,7 +157,7 @@ const caseSlots = (size = Math.max(2, Math.min(5, Math.floor(availableParallelis
  * once (beforeAll), and the returned function gives a case its own copy, removed when the
  * case finishes. A case slot is taken in beforeEach, so its wait counts against the hook's
  * limit, not the case's.
- * @returns {(context: { onTestFinished: (fn: () => void) => void }) => ReturnType<typeof unsyncedCase>}
+ * @returns {(context: { onTestFinished: (fn: () => void) => void, task: { timeout: number } }) => ReturnType<typeof unsyncedCase>}
  */
 export function useUnsyncedCases() {
   // Three times the base, as land-gate-fixture.mjs's concurrent landings: a case shares the
@@ -187,12 +187,14 @@ export function useUnsyncedCases() {
   return (context) => {
     const root = copyFixture(prepared, "land-", ["repo"]);
     context.onTestFinished(() => removeTemp(root));
-    return unsyncedCase(root, context.onTestFinished);
+    return unsyncedCase(root, context.onTestFinished, context.task.timeout);
   };
 }
 
-// One case's repo and the helpers above over it, with go and syncIt async.
-function unsyncedCase(root, onFinished) {
+// One case's repo and the helpers above over it, with go and syncIt async. LIMITMS is the
+// case's own limit, already scaled: a run gets what is left of 90% of it, as land-fixture.mjs's.
+function unsyncedCase(root, onFinished, limitMs) {
+  const runsEnd = performance.now() + 0.9 * limitMs;
   const repo = join(root, "repo");
   const git = (...a) => gitIn(repo, ...a);
   const commit = (files, msg) => {
@@ -249,7 +251,7 @@ function unsyncedCase(root, onFinished) {
         cwd: opts.cwd ?? repo,
         env: opts.env ?? env({}),
         stdio: ["ignore", "pipe", "pipe"],
-        limit: 300,
+        limit: Math.max(1, Math.floor((runsEnd - performance.now()) / 1000)),
         onFinished,
       });
       let stdout = "";

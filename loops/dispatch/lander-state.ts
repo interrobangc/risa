@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "../checks/check-digest.ts";
 import { configPath, loadConfig } from "../config/config.ts";
+import { statusWord } from "./lander-plan.ts";
 import { readBack, readWave } from "./lander-store.ts";
 import { dispatcherRunning, gatherFacts } from "./lander.ts";
 
@@ -66,6 +67,14 @@ function waitsOn(wave: any, s: any, facts: any) {
   return "its next step (a tick)";
 }
 
+/**
+ * Slice S's state as the digest shows it: on a final wave the plan's _Status_ word (a slice
+ * still `working` on a back wave is handed back), its stored state otherwise (RISA-2373).
+ */
+function shownState(wave: any, s: any) {
+  return FINAL.includes(wave.state) ? statusWord(wave, s) : s.state;
+}
+
 /** Slice S's line. */
 function sliceLine(wave: any, s: any, facts: any) {
   const item = [s.id, s.title ? `"${s.title}"` : null].filter(Boolean).join(" ") || "no item";
@@ -74,7 +83,7 @@ function sliceLine(wave: any, s: any, facts: any) {
   const v = lastVerdict(wave, s.n);
   const review = v ? `, review ${v.verdict} at ${short(v.head)}${v.why ? ` (${text(v.why)})` : ""}` : "";
   return clip(
-    `slice ${s.n} ${item}: ${s.state}${limited}, head ${short(head)}, merge ${short(s.mergeSha)}, waits on ${waitsOn(wave, s, facts)}${review}`,
+    `slice ${s.n} ${item}: ${shownState(wave, s)}${limited}, head ${short(head)}, merge ${short(s.mergeSha)}, waits on ${waitsOn(wave, s, facts)}${review}`,
   );
 }
 
@@ -222,7 +231,7 @@ export function digestJson(
       n: s.n,
       id: s.id ?? null,
       title: s.title ?? null,
-      state: s.state,
+      state: shownState(wave, s),
       head: s.head ?? facts.slices?.[s.n]?.handoff?.head ?? null,
       mergeSha: s.mergeSha ?? null,
       limited: Boolean(s.limited),

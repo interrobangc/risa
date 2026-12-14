@@ -557,8 +557,19 @@ export function filingRefusal(rows, archived, topic) {
         ? `, or bring it back first (${toolCmd.backlog} prd add ${topic})`
         : ""
     }`;
-  if (!row)
-    return `${topic} has no PRD row, so nothing would pick the item up: ${where}, or add its row first (${toolCmd.backlog} prd add ${topic})`;
+  if (!row) {
+    // A fix topic this project has no row for names the project's own live fix topics, so
+    // the item is refiled into one of them, not a guess (RISA-2362).
+    const fixes = rows
+      .filter((r) => r.topic.startsWith("fixes-") && !r.flags.includes("done"))
+      .map((r) => r.topic);
+    const own = !topic.startsWith("fixes-")
+      ? ""
+      : fixes.length
+        ? `; this project's fix topics: ${fixes.join(", ")}`
+        : "; this project has no fix topic";
+    return `${topic} has no PRD row, so nothing would pick the item up: ${where}${own}, or add its row first (${toolCmd.backlog} prd add ${topic})`;
+  }
   return null;
 }
 

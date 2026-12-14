@@ -33,6 +33,7 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, runShort, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
@@ -442,6 +443,13 @@ function untty(s: string): string {
   }
 }
 
+/**
+ * A run's limit in seconds, scaled for the load and a throttled CPU (on a slowed one a check
+ * outran a fixed 60 s, RISA-3882). Read once, as the tests' own limits are; at most 140, under the 150 s fixed limit
+ * of commands/arms-plan.test.mjs.
+ */
+const RUN_LIMIT = Math.min(140, Math.ceil(scaledWait(60_000) / 1000));
+
 /** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/commands/cli.ts): code, stdout, stderr, the log. */
 function runDoor(f: Project, c: Case, door: string): Promise<Run> {
   const log = join(f.root, "stub.log");
@@ -466,7 +474,7 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
       cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
-      limit: 60,
+      limit: RUN_LIMIT,
     });
     let out = "";
     let err = "";

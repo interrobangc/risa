@@ -321,7 +321,8 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
       item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || items_read=""
       [[ -n $items_read ]] || item_json=""
       if ! items=$(node "$(dirname "$0")/../landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
-        # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+        # Only blocked or triaged items left (RISA-1268, RISA-2504): the topic closes, its worktree freed,
+        # but isn't marked done; triaged follow-ups keep their prd= for the backlog session to rehome.
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
         if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/../landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
           echo "Not marking $topic done: $items blocked"

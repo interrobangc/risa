@@ -191,9 +191,14 @@ describe("codex-review verdict", () => {
       outOfCreditsAt: "2026-11-22T05:04:50Z",
     });
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
-    expect(verdictLine(v)).toBe(
-      "codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again",
-    );
+    // RISA-2450: the line says how to get the code skeptic's go --no-review needs.
+    const line = verdictLine(v);
+    expect(line).toContain("codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e)");
+    expect(line).toContain("prompt skeptic code");
+    expect(line).toContain("skeptic record --kind code");
+    expect(line).toContain("--no-review");
+    expect(line).toContain("--again");
+    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
   });
 
   // RISA-1580: Codex's 👀 on a push or an `@codex review` comes before its limit
@@ -253,6 +258,12 @@ describe("codex-review verdict", () => {
     });
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
     expect(outOfCreditsAt(pr)).toBeNull();
+    // RISA-2450: as out of credits, the line names how to get the code skeptic's go.
+    const line = verdictLine(v);
+    expect(line).toContain("prompt skeptic code");
+    expect(line).toContain("skeptic record --kind code");
+    expect(line).toContain("--again");
+    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
 
     const back = fixture("no-environment");
     const summary = back.comments.nodes.find((c) => c.body.includes("codex-review-state:v1"));
