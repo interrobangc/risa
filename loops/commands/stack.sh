@@ -98,6 +98,12 @@ case $cmd in
     proj=$(fact project "$facts")
     [[ -n $proj ]] || die "stack reset: $name has no stack"
     leased_by "$name" || die "stack reset: $name holds no slot lease, so the stack isn't its own"
+    # The slot the stack's facts name must be the one this worktree leases, not
+    # another lane's (a worktree with a lease of its own could name another's slot).
+    st_slot=$(fact slot "$facts")
+    if [[ -n $st_slot && $(cat "$leases/$st_slot/name" 2>/dev/null) != "$name" ]]; then
+      die "stack reset: $name's stack names slot $st_slot, whose lease isn't $name's"
+    fi
     host=$(fact host "$facts")
     case ${host:-localhost} in
       localhost | 127.0.0.1 | ::1) ;;
