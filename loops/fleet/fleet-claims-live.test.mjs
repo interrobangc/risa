@@ -19,7 +19,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -176,7 +176,7 @@ describe("releaseClaim on a hub", () => {
   beforeAll(async () => {
     ({ url, drop: dropHub } = await freshHub(join(base, "hub")));
     const remote = join(base, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const clones = join(base, "clones");
     storeFor(remote, { env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: clones } }).write(
       MARKER_FILE,
