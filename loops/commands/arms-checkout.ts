@@ -30,6 +30,7 @@ import { CI_LIST_KEYS, getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
+import { GitFailed, staleImports } from "./sync-renamed.ts";
 
 /**
  * The library runner's options: whether the function sits in landing/unsynced.sh too, and whether the
@@ -594,6 +595,21 @@ function syncIn(args: string[], h: Here, env: Env): number {
       say(
         `Merged ${trunk} into ${branch}. If seeds or migrations changed: ${configText(h, "commands.datastoreReset")}. Then: ${configText(h, "tool.prd")} check`,
       );
+    // A clean merge can leave an import pointing at a file the trunk renamed or removed (RISA-3944).
+    let stale: string[];
+    try {
+      stale = staleImports(dir, before, trunk, env);
+    } catch (e) {
+      if (e instanceof GitFailed)
+        die(`sync: the merge is committed, but its imports couldn't be read: ${e.message}`);
+      throw e;
+    }
+    if (stale.length) {
+      say(
+        `The merge is committed, but these imports now point at a file ${trunk} renamed or removed: fix them before ${configText(h, "tool.prd")} check`,
+      );
+      for (const line of stale) say(`  ${line}`);
+    }
   }
   return relink();
 }

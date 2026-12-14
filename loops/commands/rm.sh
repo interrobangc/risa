@@ -380,8 +380,13 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     work_left="" held_free=$topic
   fi
   # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
-  [[ -z $work_left || -n $force || -n $replan ]] ||
-    die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
+  # From inside its own session --force is refused too (below), so that refusal names no
+  # --force (RISA-2655).
+  if [[ -n $work_left && -z $force && -z $replan ]]; then
+    [[ -n $end_self ]] ||
+      die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
+    die "rm: $topic isn't done ($work_left), and this is its own session inside $name, so nothing was removed: finish or move what is left (its follow-ups to another topic, or \`$(tool_command backlog) move\`), then \`$(tool_command prd) rm $name\`"
+  fi
   # From inside, its own session ends with the worktree (end_self, above), the lines rm
   # prints unread; a topic left undone (work left under --force, or a code tail) then reads
   # planned to the dispatcher, which starts it again on its kept branch (RISA-2505). So from

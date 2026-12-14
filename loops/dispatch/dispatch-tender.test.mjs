@@ -1,15 +1,31 @@
 // The tender's keep-alive (queue-tender): dispatch/keep-alive.mjs keptKinds and the decision for
 // the `tender` kind, and dispatch.mjs's tick on dispatch-fixture.mjs's throwaway repo:
 // the open through the stub opener, RISA_TENDER=off, and a stall question held for a
-// live tender.
+// live tender; and the tender's own wait on the user (tender-wait-step.ts, RISA-2530), alone
+// and in the tick.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_SESSION } from "./dispatch-stuck.ts";
 import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.mjs";
-import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { KEEP_SESSION } from "./dispatch-pick.mjs";
+import { pathsOf, readState } from "./state.ts";
+import { tenderWaitStep } from "./tender-wait-step.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import {
+  loops,
+  sessions,
+  asks,
+  env,
+  main,
+  openCalls,
+  ok,
+  T0,
+  askFile,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 
@@ -143,5 +159,138 @@ describe("a stall question while a tender is live", () => {
       .map((f) => askFile(f.replace(/\.json$/, "")))
       .filter((x) => x.session === STUCK_SESSION);
     expect(a).toMatchObject({ kind: "question", for: "tender", push: "go-between" });
+  });
+});
+
+/** A live record for SESSION in DIR: this test's own process, started when it did. */
+const liveRecord = (/** @type {string} */ dir, session = "tender", extra = {}) => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${session}.json`),
+    JSON.stringify({
+      kind: session,
+      pid: process.pid,
+      started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      ...extra,
+    }),
+  );
+};
+/** SESSION's heartbeat beside sessions folder DIR, waiting since WAITINGAT (null: not waiting). */
+const heartbeat = (/** @type {string} */ dir, /** @type {string | null} */ waitingAt, session = "tender") => {
+  const hb = join(dir, "..", ".heartbeat", session);
+  mkdirSync(hb, { recursive: true });
+  writeFileSync(
+    join(hb, "session.json"),
+    JSON.stringify({ session, pid: process.pid, agent: null, running: {}, waitingAt }),
+  );
+};
+/** The report asks filed in folder DIR. */
+const reports = (/** @type {string} */ dir) =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")))
+        .filter((a) => a.session === KEEP_SESSION)
+    : [];
+
+describe("tenderWaitStep", () => {
+  const at = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
+  /** Paths in a fresh folder of its own: sessions, heartbeats, state and asks. */
+  const fresh = () => {
+    const d = testTempDir("tender-wait-");
+    return {
+      ...pathsOf(main, env),
+      sessions: join(d, ".sessions"),
+      state: join(d, "state.json"),
+      asks: join(d, ".asks"),
+    };
+  };
+  const step = (/** @type {any} */ p, dryRun = false) => {
+    /** @type {string[]} */
+    const lines = [];
+    const filed = tenderWaitStep(p, { dryRun, env, out: (l) => lines.push(l), now: NOW });
+    return { filed, lines };
+  };
+
+  it("reports a tender waiting 6 minutes once, and again for a new waitingAt", () => {
+    const p = fresh();
+    liveRecord(p.sessions);
+    heartbeat(p.sessions, at(6));
+    expect(step(p).filed).toBe(true);
+    const [r] = reports(p.asks);
+    expect(reports(p.asks)).toHaveLength(1);
+    expect(r.text).toContain("tender");
+    expect(r.text).toContain("11:54 UTC");
+    expect(readState(p.state).tenderWaitReported).toBe(at(6));
+    expect(step(p).filed).toBe(false);
+    expect(reports(p.asks)).toHaveLength(1);
+    heartbeat(p.sessions, at(5.5));
+    expect(step(p).filed).toBe(true);
+    expect(reports(p.asks)).toHaveLength(2);
+    expect(readState(p.state).tenderWaitReported).toBe(at(5.5));
+  });
+
+  it("files nothing under WAIT_MIN, and clears the record once the wait or the tender is gone", () => {
+    const p = fresh();
+    liveRecord(p.sessions);
+    heartbeat(p.sessions, at(2));
+    expect(step(p).filed).toBe(false);
+    heartbeat(p.sessions, at(6));
+    expect(step(p).filed).toBe(true);
+    heartbeat(p.sessions, null);
+    expect(step(p).filed).toBe(false);
+    expect(readState(p.state).tenderWaitReported).toBeUndefined();
+    heartbeat(p.sessions, at(6));
+    expect(step(p).filed).toBe(true);
+    liveRecord(p.sessions, "tender", { ended: true });
+    expect(step(p).filed).toBe(false);
+    expect(readState(p.state).tenderWaitReported).toBeUndefined();
+    expect(reports(p.asks)).toHaveLength(2);
+  });
+
+  it("leaves another session's wait to the tender's own tend", () => {
+    const p = fresh();
+    liveRecord(p.sessions, "prd-x");
+    heartbeat(p.sessions, at(30), "prd-x");
+    expect(step(p).filed).toBe(false);
+    expect(reports(p.asks)).toEqual([]);
+  });
+
+  it("a dry run files and writes nothing; a failed filing writes no record, so the next files", () => {
+    const p = fresh();
+    liveRecord(p.sessions);
+    heartbeat(p.sessions, at(6));
+    expect(step(p, true)).toMatchObject({ filed: false, lines: [expect.stringContaining("would report")] });
+    expect(existsSync(p.state)).toBe(false);
+    expect(reports(p.asks)).toEqual([]);
+    // The asks folder a file: the ask tool exits non-zero.
+    writeFileSync(join(p.asks, "..", "not-a-folder"), "");
+    const failed = step({ ...p, asks: join(p.asks, "..", "not-a-folder", "asks") });
+    expect(failed.filed).toBe(false);
+    expect(failed.lines).toHaveLength(1);
+    expect(readState(p.state).tenderWaitReported).toBeUndefined();
+    expect(step(p).filed).toBe(true);
+    expect(reports(p.asks)).toHaveLength(1);
+  });
+});
+
+describe("the tick with a waiting tender", () => {
+  afterEach(() => rmSync(join(loops, ".heartbeat"), { recursive: true, force: true }));
+  const waiting = () => {
+    liveRecord(sessions);
+    heartbeat(sessions, new Date((T0 - 6 * 60) * 1000).toISOString());
+  };
+
+  it("reports it once across two ticks", () => {
+    waiting();
+    expect(ok()).toContain("keep-alive tender: reported its wait");
+    ok();
+    expect(reports(asks)).toHaveLength(1);
+  });
+
+  it("reports nothing under RISA_TENDER=off", () => {
+    waiting();
+    ok(["--once"], { RISA_TENDER: "off" });
+    expect(reports(asks)).toEqual([]);
   });
 });

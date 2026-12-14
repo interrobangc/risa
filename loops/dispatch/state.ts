@@ -206,6 +206,8 @@ export type DispatchState = {
   drain?: { state?: string; unknownReported?: boolean; reported?: string[]; allow?: string | null };
   swap?: { at?: string | number | null; reported?: string[] };
   inboxReported?: boolean;
+  // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
+  tenderWaitReported?: string;
   home?: HomeState;
   fleet?: DigestState;
   // Whether the last home step held the project's home: the digest is built there alone (RISA-3734).

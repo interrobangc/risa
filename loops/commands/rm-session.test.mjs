@@ -116,6 +116,27 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(existsSync(dir)).toBe(true);
     expect(flagsOf("inl")).not.toContain("done");
   });
+
+  // RISA-2655: from inside, the refusal without --force named a --force that is refused too.
+  it("with an item not landed, the refusal names --force only from the main checkout", () => {
+    const dir = join(loops, "inl");
+    if (!existsSync(dir)) landed("inl");
+    const r = rmFromInside("inl");
+    expect(r.log).toMatch(/^rm [1-9]/m);
+    expect(r.log).not.toContain("ended");
+    expect(r.stderr).toMatch(/nothing was removed/);
+    expect(r.stderr).not.toContain("--force");
+    expect(existsSync(dir)).toBe(true);
+    const out = runGroup("bash", [join(main, "loops/commands/rm.sh"), "inl"], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toContain("--force");
+    expect(existsSync(dir)).toBe(true);
+    expect(flagsOf("inl")).not.toContain("done");
+  });
 });
 
 // RISA-2110: a headless slice idles after its hand-off; removing its worktree ends its live session.

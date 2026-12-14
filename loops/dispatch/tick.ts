@@ -56,6 +56,7 @@ import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-s
 import { readReadings } from "../cost/usage.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
+import { tenderWaitStep } from "./tender-wait-step.ts";
 import {
   HELPER_SESSION,
   OWN_ROOT,
@@ -915,6 +916,13 @@ function tickOnce(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // The tender's own permission prompt or dialog: it can't raise its own (RISA-2530).
+  if (env.RISA_TENDER !== "off")
+    try {
+      if (tenderWaitStep(p, { dryRun, env, out, now })) watched = true;
+    } catch (e) {
+      out(`keep-alive tender: ${e instanceof Error ? e.message : String(e)}`);
+    }
   const keepDecisions = keepAliveDecision({
     kinds: keptKinds(env, { hub: hubConfigured(env) }),
     unready,

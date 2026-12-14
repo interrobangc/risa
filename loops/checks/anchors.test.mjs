@@ -352,6 +352,28 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("tries a relative path against every earlier repo path's folder, newest first, when the nearest misses (RISA-2641)", () => {
+    const files = {
+      "loops/landing/land.ts": "export function land() {}\n",
+      "loops/landing/merge.ts": "export function mergeAll() {}\n",
+      "loops/store/hub-kinds.ts": "export const hubKinds = [];\n",
+    };
+    // `./merge.ts` means the landing folder: the nearest base gives a missing `loops/store/merge.ts`
+    const body =
+      "Read `loops/landing/land.ts`, then `loops/store/hub-kinds.ts`, then `./merge.ts` `mergeAll`.";
+    expect(checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses).toEqual([]);
+    // the symbol is checked in the file the alt names, not the nearest resolution
+    const gone = { ...files, "loops/landing/merge.ts": "export {};\n" };
+    expect(checkAnchors({ planText: plan(body), base: fakeBase(gone) }).misses).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/landing/merge.ts", symbol: "mergeAll" },
+    ]);
+    // a real typo still misses, naming the nearest resolution
+    const { "loops/landing/merge.ts": _, ...without } = files;
+    expect(checkAnchors({ planText: plan(body), base: fakeBase(without) }).misses).toEqual([
+      { slice: 1, kind: "path", path: "loops/store/merge.ts" },
+    ]);
+  });
+
   it("reads a tsconfig key beside a module path as no symbol of the module, but still misses a real one (RISA-2161)", () => {
     const files = {
       "loops/db-dump.mjs": "export function dumpDb() {}\n",
