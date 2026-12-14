@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { useCompileCache } from "./compile-cache.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
@@ -180,6 +181,10 @@ else if (sub === "list") {
 // A `pglite:` hub (landing/land-fence.test.mjs) makes the landing queue live, and PGlite's folder
 // belongs to one process while the landing, its holder and each queue call are separate
 // ones: on such a hub the queue goes on a file in the test's root (RISA_LAND_QUEUE_FILE).
+// Synchronous, so a test's own limit can't cut it short: Vitest only compares the time once
+// it returns. Its limit here alone bounds a hung landing: 80 s, scaled for the load (400 s at
+// most), under the longest limit of a test that calls it (lease-priority.test.mjs's 90 s,
+// scaled alike), so past it no test could have passed (RISA-3928).
 export const landWith = (extra, ...args) => {
   const env = {
     ...process.env,
@@ -194,7 +199,7 @@ export const landWith = (extra, ...args) => {
     cwd: repo,
     encoding: "utf8",
     env,
-    limit: 300,
+    limit: Math.ceil(scaledWait(80_000) / 1000),
   });
 };
 export const land = (...args) => landWith({}, ...args);
@@ -246,7 +251,7 @@ export function usePreparedLandRepo(prepare, { queue = false } = {}) {
  * root/repo or process.env, and its landings run async (spawnGroup), so cases overlap;
  * at most landSlots() cases hold a copy at once. The file's cases share a compile cache.
  * @param {(c: LandCase) => void} prepare
- * @returns {(context: { onTestFinished: (fn: () => void) => void }) => LandCase}
+ * @returns {(context: { onTestFinished: (fn: () => void) => void, task?: { timeout: number } }) => LandCase}
  */
 export function useLandCases(prepare) {
   let prepared;
@@ -265,7 +270,10 @@ export function useLandCases(prepare) {
   return (context) => {
     const dir = copyFixture(prepared, "land-", ["repo"]);
     context.onTestFinished(() => removeTemp(dir));
-    return landCase(dir, context.onTestFinished, compileCache(dir));
+    return landCase(dir, context.onTestFinished, {
+      cache: compileCache(dir),
+      limitMs: context.task?.timeout,
+    });
   };
 }
 
@@ -297,7 +305,11 @@ export function landSlots(size = Math.max(2, Math.min(5, Math.floor(availablePar
 // One case's throwaway repo under ROOT and its helpers, each reading only ROOT: what
 // useRepoFrom puts in process.env per test is here each script's own env. CACHE is the
 // case's compile cache env (useCompileCache), none for the prepared copy: cases copy it.
-function landCase(root, onFinished, cache = {}) {
+// LIMITMS is the case's own limit, already scaled (a hook's for a copy made in one).
+function landCase(root, onFinished, { cache = {}, limitMs = scaledWait(BASE.hookTimeout) } = {}) {
+  // A run gets what is left of 90% of the case's limit, so a stuck one, the case's second
+  // too, ends with its output in the case's hands before Vitest times the case out (RISA-3928).
+  const runsEnd = performance.now() + 0.9 * limitMs;
   const repo = join(root, "repo");
   const config = join(root, "config", "risa.json");
   const git = (...a) => exec("git", ["-C", repo, ...a]).trim();
@@ -341,7 +353,7 @@ function landCase(root, onFinished, cache = {}) {
         cwd: opts.cwd ?? repo,
         env: opts.env ?? env(),
         stdio: ["ignore", "pipe", "pipe"],
-        limit: 300,
+        limit: Math.max(1, Math.floor((runsEnd - performance.now()) / 1000)),
         onFinished,
       });
       let stdout = "";
