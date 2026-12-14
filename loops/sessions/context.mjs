@@ -1388,8 +1388,10 @@ function wakeStateTender(/** @type {NodeJS.ProcessEnv} */ env) {
   try {
     // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
     if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
-    /** @type {typeof import("../fleet/tender-wake.ts")} */
-    const { wakeTender } = require(fileURLToPath(new URL("../fleet/tender-wake.ts", import.meta.url)));
+    /** @type {{ wakeTender: (env: NodeJS.ProcessEnv) => boolean }} */
+    const { wakeTender } = require(
+      fileURLToPath(new URL("../fleet/tender-wake.ts", import.meta.url)), // hooked above: ts-hook.mjs
+    );
     wakeTender(env);
   } catch {
     // fallback: no wake (a copy of the scripts without it); the tender scans at its own time
