@@ -1,7 +1,7 @@
 // The tag proposal (tag-proposal.ts): the version, the breaking rule, when it is due, and the
 // step against a throwaway git repo, a temp asks folder and fictional items.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "../asks/asks.mjs";
@@ -15,6 +15,7 @@ import {
   nextVersion,
   proposalDue,
   shipBriefFile,
+  shipHeld,
   tagStep,
 } from "./tag-proposal.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -135,7 +136,50 @@ function landed() {
   return r;
 }
 
+/** A pid no process holds: a child that ran and exited. */
+const deadPid = () =>
+  Number(execFileSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]));
+
+describe("shipHeld", () => {
+  it("is none with no lock or a dead pid's; names the version for a live pid's or an unparsable lock", () => {
+    const dir = testTempDir("ship-held-");
+    expect(shipHeld(dir)).toBeNull();
+    writeFileSync(join(dir, ".lock"), `${deadPid()} 0.1.1\n`);
+    expect(shipHeld(dir)).toBeNull();
+    writeFileSync(join(dir, ".lock"), `${process.pid} 0.1.1 hook=0\n`);
+    expect(shipHeld(dir)).toEqual({ version: "0.1.1", pid: process.pid });
+    writeFileSync(join(dir, ".lock"), "garbled 0.1.2\n");
+    expect(shipHeld(dir)?.version).toBe("0.1.2");
+    writeFileSync(join(dir, ".lock"), "");
+    expect(shipHeld(dir)).not.toBeNull();
+  });
+});
+
 describe("tagStep", () => {
+  // RISA-2035: a ship run by hand, outside the dispatcher's state, holds the lock.
+  it("files nothing while a ship holds the lock, and files once it is released", () => {
+    const { p, g } = landed();
+    const ships = testTempDir("ships-");
+    mkdirSync(ships, { recursive: true });
+    writeFileSync(join(ships, ".lock"), `${process.pid} 0.1.1\n`);
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: { RISA_SHIPS_DIR: ships }, out: (l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toBeUndefined();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("0.1.1");
+    rmSync(join(ships, ".lock"));
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
+  it("an origin that can't be read doesn't stop a due proposal", () => {
+    const { p, g, git, origin } = landed();
+    git(T0, ["remote", "set-url", "origin", join(origin, "..", "missing.git")]);
+    tagStep(p, g(), { env: {}, out: () => {}, config, items, sessions: [] });
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
   it("files one question listing the fixes, then nothing while it is open", () => {
     const { p, g } = landed();
     const lines = /** @type {string[]} */ ([]);
@@ -484,6 +528,38 @@ describe("answerStep", () => {
     expect(r.g().state.tagProposal.ask).toBe(r.id);
     tick(r, T0);
     expect(readRequests(r.p.requests)).toHaveLength(1);
+  });
+
+  // RISA-2035: ship tags and pushes from its release branch, which reaches main later.
+  it("after a tagged ship main doesn't hold yet, no proposal; once main holds it, the next fix proposes", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    r.git(T0, ["checkout", "-q", "-b", "release/v0.1.1"]);
+    r.commit(T0, "chore(release): v0.1.1");
+    r.git(T0, ["tag", "v0.1.1"]);
+    r.git(T0, ["push", "-q", "--no-verify", "origin", "v0.1.1"]);
+    r.git(T0, ["checkout", "-q", "main"]);
+    tick(r, T0 + HOUR);
+    expect(r.g().state.tagProposal).toBeUndefined();
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: {}, out: (/** @type {string} */ l) => lines.push(l), config, items, sessions: [] };
+    tagStep(r.p, r.g(T0 + 2 * HOUR), opts);
+    expect(r.g().state.tagProposal).toBeUndefined();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("v0.1.1");
+    r.git(T0 + HOUR, [
+      "merge",
+      "-q",
+      "--no-ff",
+      "--no-verify",
+      "-m",
+      "chore: merge release v0.1.1",
+      "release/v0.1.1",
+    ]);
+    r.commit(T0 + 2 * HOUR, "fix(doses): the times hold (ACME-1)");
+    tagStep(r.p, r.g(T0 + 4 * HOUR), opts);
+    expect(r.g().state.tagProposal).toMatchObject({ version: "0.1.2", ids: ["ACME-1"] });
   });
 
   it("an open proposal a hand-cut tag passed is dismissed and cleared", () => {
