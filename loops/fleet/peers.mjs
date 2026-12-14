@@ -112,7 +112,7 @@ function machinePeers(main, env, warn) {
 /**
  * The machine config's peers alone (peersOf's with a checkout here, without their homes, with
  * their config's name: a send by it reaches the peer, RISA-2429):
- * no store read, so a send's facts (message.mjs gather) take them in no git call (RISA-2598).
+ * no store read, so a send's facts (message.ts gather) take them in no git call (RISA-2598).
  * @param {string} main @param {Record<string, string | undefined>} [env]
  * @param {(line: string) => void} [warn]
  */

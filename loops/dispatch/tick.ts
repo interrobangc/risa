@@ -12,8 +12,9 @@ import {
   listAsks,
   settleDue,
   tidyAsks,
-} from "../asks/asks.mjs";
-import { onHub as asksOnHub } from "../asks/asks-store.mjs";
+} from "../asks/asks.ts";
+import type { Ask } from "../asks/asks.ts";
+import { onHub as asksOnHub } from "../asks/asks-store.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
@@ -203,7 +204,7 @@ function tickOnce(
     outage = outageCheck as typeof outageCheck | null,
     backlogHub = backlogOnHubOf,
     toolRoot = OWN_ROOT,
-    // The coordinator's mailbox (RISA-2257): message.mjs's send to this project's own unless given.
+    // The coordinator's mailbox (RISA-2257): message.ts's send to this project's own unless given.
     tell = null as Tell | null,
   } = {},
 ) {
@@ -308,7 +309,7 @@ function tickOnce(
       holdStep(p, g, { env, out, list: releases, ...(hub ? { hub } : {}) });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
-    let settled = [];
+    let settled: Ask[] = [];
     try {
       settled = settleDue(p.asks, { now });
     } catch (e) {
@@ -375,7 +376,7 @@ function tickOnce(
       }
       if (a && !a.answeredAt && !a.doneAt) continue;
       const what = a?.answeredAt ? answerAction(a.answer) : null;
-      if (what === "hold") {
+      if (what === "hold" && a) {
         const row = facts.rows.find((r) => r.topic === topic);
         const flags = [...new Set([...(row?.flags ?? []), "hold"])];
         const r = backlog(p.main, ["prd", "set", topic, "flags+=hold"]);
@@ -394,7 +395,8 @@ function tickOnce(
           continue;
         }
         if (row) row.flags = flags;
-      } else if (what === "reset") out(`ask ${id} answered "${a.answer}": ${session} may be reopened again`);
+      } else if (what === "reset" && a)
+        out(`ask ${id} answered "${a.answer}": ${session} may be reopened again`);
       else
         out(
           a
@@ -468,7 +470,7 @@ function tickOnce(
   }
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
-  // The message watcher (message-pickup.mjs), after the home step and paused or not.
+  // The message watcher (message-pickup.ts), after the home step and paused or not.
   watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
   // The answers given on other machines (fleet-asks.mjs), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.

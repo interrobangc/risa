@@ -1,4 +1,4 @@
-// The needs-you mark (asks.mjs): set at filing, on a relay, on a push, on a hand to the user,
+// The needs-you mark (asks.ts): set at filing, on a relay, on a push, on a hand to the user,
 // and by the tidy for an overdue relay; never on a report or a decided question. Fictional data.
 import { describe, expect, it } from "vitest";
 import {
@@ -13,7 +13,7 @@ import {
   formatRelay,
   relayPlan,
   tidyAsks,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-01-05T10:00:00Z");

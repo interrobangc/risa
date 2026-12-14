@@ -2,7 +2,7 @@
 // importing sessions.ts alone, so the context hook (context.ts) loads it without the
 // hub's modules; coordinator.ts re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
-// (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
+// (the backlog folder's routing: message.ts send, dispatch/job-watch.ts tell; RISA-1761).
 import { readRecord, recordLive } from "./sessions.ts";
 
 /** The coordinator's record name and kind. */
@@ -10,7 +10,7 @@ export const COORDINATOR = "coordinator";
 
 /**
  * Whether a coordinator is live: a live session record named `coordinator`, kind
- * `coordinator` (asks.mjs tenderLive's test). Pure.
+ * `coordinator` (asks.ts tenderLive's test). Pure.
  */
 export const coordinatorLive = (
   facts: { sessions?: { name: string; kind?: string; live: boolean }[] } = {},
@@ -19,7 +19,7 @@ export const coordinatorLive = (
 /**
  * Whether a coordinator is live in the records folder DIR: coordinatorLive over its
  * `coordinator` record alone (one process lookup). The mailbox's one-reader test
- * (context.ts's message hook, message.mjs's `messages --wait`); unreadable: none.
+ * (context.ts's message hook, message.ts's `messages --wait`); unreadable: none.
  */
 export function coordinatorLiveIn(dir: string, now: number = Date.now()): boolean {
   try {

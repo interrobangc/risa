@@ -1,5 +1,5 @@
 // `risa message --thread` (direct-messaging-2 slice 9): the hub op messages.thread and
-// message.mjs threadLines on one hub (freshHub), rows filed through messages.sync. The
+// message.ts threadLines on one hub (freshHub), rows filed through messages.sync. The
 // projects (sample, other) and machines (alpha, beta) are fictional.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { threadLines } from "./message.mjs";
-import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
+import { threadLines } from "./message.ts";
+import { createMessage, listMessages, ownMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 const root = tempDir("message-thread-");
 const main = join(root, "sample");
 /** @type {any} */ let db;

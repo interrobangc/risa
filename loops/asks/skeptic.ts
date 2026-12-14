@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
-// checker are skeptics.mjs, the brief skeptic-briefs.ts).
+// checker are skeptics.ts, the brief skeptic-briefs.ts).
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
@@ -52,7 +52,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
-import { runningTopics } from "./card-gate.mjs";
+import { runningTopics } from "./card-gate.ts";
 import {
   DESIGN_RETIRED,
   SkepticError,
@@ -65,10 +65,10 @@ import {
   parseFindings,
   readRules,
   recordVerdict,
-} from "./skeptics.mjs";
+} from "./skeptics.ts";
 import { briefParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import { runSkeptic } from "./skeptic-run.ts";
-import type { Finding } from "./skeptics.mjs";
+import type { Finding } from "./skeptics.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -173,7 +173,7 @@ function record(argv: string[]) {
   if (opts.pass != null && opts.pass !== "1" && opts.pass !== "2")
     fail("a plan verdict's --pass is 1 or 2: there is no third pass");
   if (opts.kind === "code" && topic && opts.round != null && /^[0-9a-f]{40}$/.test(opts.tip ?? "")) {
-    const refused = codeRoundRefusal(dirOf(), topic, opts.tip, repoHere(), opts.round);
+    const refused = codeRoundRefusal(dirOf(), topic, opts.tip as string, repoHere(), opts.round);
     if (refused) fail(`${refused.message}; nothing recorded`);
   }
   const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;

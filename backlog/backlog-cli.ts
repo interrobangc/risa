@@ -299,7 +299,7 @@ export async function runBacklog(): Promise<void> {
   // --fetch, ingest, doctor): on a moved project they check the frozen files.
   const frozen =
     planning && ["prd", "ingest", "doctor"].includes(cmd ?? "")
-      ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.mjs")).send }
+      ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.ts")).send }
       : null;
   const loaded: Loaded = {
     store,
@@ -314,7 +314,7 @@ export async function runBacklog(): Promise<void> {
     // The message sender, to tell refused entries: loaded only when the queue holds an entry.
     send:
       loaded.queueing && loaded.queueing.hasEntries(run.QUEUE_DIR)
-        ? (await import("../loops/asks/message.mjs")).send
+        ? (await import("../loops/asks/message.ts")).send
         : null,
     // Only a claim reads main's log for commits naming its items (RISA-1734).
     landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,

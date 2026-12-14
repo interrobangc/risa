@@ -24,7 +24,7 @@ import {
   recordVerdict,
   skepticDir,
   useRecord,
-} from "./skeptics.mjs";
+} from "./skeptics.ts";
 import { briefParts } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

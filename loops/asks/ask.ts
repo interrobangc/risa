@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ask | asks | answer: the asks queue's command line (the store is asks.mjs).
+// ask | asks | answer: the asks queue's command line (the store is asks.ts).
 //
 //   ask --topic <t> --question <text> [--option <a>]… [--recommend <a|n> --defaults|--waits]
 //       [--blocks now|soon|no]        file a question: --blocks says how blocking it is (blocked
@@ -25,41 +25,41 @@
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
 //                                     It applies a due default (then says so on a second line).
 //                                     Exit 76: the go-between hasn't relayed it within
-//                                     RISA_ASK_RELAY_MIN (10) minutes (asks.mjs relayOverdue) and
+//                                     RISA_ASK_RELAY_MIN (10) minutes (asks.ts relayOverdue) and
 //                                     the asker's record isn't headless: it marks the ask
 //                                     `push: "asker"` and `pushedAt` (under the lock), prints
 //                                     "Now send a PushNotification: …" and "Then run --wait <id>
 //                                     again."; the next --wait waits on. A headless asker's never
 //                                     exits 76 (the dispatcher pushes for it)
-//   asks [--json]                     the open asks, ranked (asks.mjs rankAsks): questions by
+//   asks [--json]                     the open asks, ranked (asks.ts rankAsks): questions by
 //                                     urgency (its --blocks, raised to now when its asker is a
 //                                     live PRD session, runs ask --wait on it, or a registry row is
 //                                     after its topic), then by how many reasons raised it, then
 //                                     oldest first, each with its urgency and reasons (a
 //                                     defaulting one with its countdown); then reports; then the
 //                                     ones decided for you until dismissed. The facts come from
-//                                     the asks folder (asks.mjs factsPaths): the sessions folder,
+//                                     the asks folder (asks.ts factsPaths): the sessions folder,
 //                                     the process table and the main checkout's backlog registry,
 //                                     each optional. --json lists oldest first, each ask with
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
-//   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
+//   asks --tidy [--json]              the tidy (asks.ts tidyAsks), as the dispatcher's tick runs
 //                                     it: reports filed over RISA_ASK_REPORT_DAYS (2) days ago,
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
 //                                     `expired: true`), and so does an orchestrator's landing
-//                                     report once its wave is in the trunk (asks.mjs
+//                                     report once its wave is in the trunk (asks.ts
 //                                     isLandedReport: the commit it names is an ancestor of the
 //                                     trunk; naming none, over a day old on a done or idle
 //                                     topic; marked `landed: true`), and answered or
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id), and each question
 //                                     whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue is
-//                                     marked as needing the user (asks.mjs markOverdue). Prints one
+//                                     marked as needing the user (asks.ts markOverdue). Prints one
 //                                     line (--json: { expired, archived, marked } as id lists); exit 0
 //   asks --full                       the review (RISA-1703): the listed asks, ranked, each
 //                                     report's text in full, leaving out the reports the state
-//                                     has moved past (asks.mjs movedPastWhy: the tidy's isExpired,
+//                                     has moved past (asks.ts movedPastWhy: the tidy's isExpired,
 //                                     isLandedReport and supersededLanding, nothing written) and
 //                                     saying how many; grouped under NEEDS YOU (open questions,
 //                                     each option and the recommendation), TO TRY BY HAND (a
@@ -70,7 +70,7 @@
 //                                     past, the one line saying so)
 //   asks --archived [--cards] [--topic <t>] [--json]
 //                                     the archived asks, oldest first, one line each with its
-//                                     answer (asks.mjs formatArchived; RISA-2333): --cards only
+//                                     answer (asks.ts formatArchived; RISA-2333): --cards only
 //                                     cards, --topic only that topic's; --json in full
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   asks --done a1,a2,…               dismiss each (under its lock), one line per id: a missing or
@@ -80,7 +80,7 @@
 //                                     kind backlog) is live and, its heartbeat known, its
 //                                     `asks --watch` runs, else `none`: whether to file or ask
 //                                     in the tab
-//   asks --relay [--reports] [--json] the go-between's list (asks.mjs relayPlan): the awaiting
+//   asks --relay [--reports] [--json] the go-between's list (asks.ts relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
 //                                     urgency, reasons and push yes or no (yes: blocks now, a
 //                                     go-between took it, nobody pushed it, and the go-between's
@@ -92,12 +92,12 @@
 //                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
 //   asks --to-user <id>               the tender (or the coordinator) hands a question held for it
-//                                     to the user: drops its `for` under the lock (asks.mjs
+//                                     to the user: drops its `for` under the lock (asks.ts
 //                                     handToUser), so the next relay or fallback takes it at once
 //   asks --to-coordinator <id>        the tender hands a question held for it to a live
-//                                     coordinator (asks.mjs handToCoordinator: `for: "coordinator"`
+//                                     coordinator (asks.ts handToCoordinator: `for: "coordinator"`
 //                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
-//                                     minutes (asks.mjs heldFor), and puts one message in the
+//                                     minutes (asks.ts heldFor), and puts one message in the
 //                                     project's own mailbox opening "The tender: ": the id, its
 //                                     session and question, `answer <id> "<option>" --settled`, `asks
 //                                     --to-user <id>` and when it reaches the user by itself.
@@ -119,7 +119,7 @@
 // what prd.sh passes as --here-session) and the topic defaults to --here-topic.
 //
 // Filing one prints its id. On a folder on the hub with the hub down (fleet-state-3-2,
-// asks-queue.mjs) the ask is queued on this machine instead, but never a question from one
+// asks-queue.ts) the ask is queued on this machine instead, but never a question from one
 // of the dispatcher's own sessions (DISPATCHER_SESSIONS): it prints its q<n> id, a line that
 // it is queued, and for a question the wait line; nothing is pushed or notified. `ask --wait
 // q<n>` files it once the hub is back and waits on. `ask`, `asks` and `answer` end a down or
@@ -129,23 +129,23 @@
 // (`Captain Sisko · `, the full rank, session-names.ts; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line), save the watchdog's usage notice (asks.mjs, notice: true). A question from a headless session (RISA-438: the record of
+// and only this line), save the watchdog's usage notice (asks.ts, notice: true). A question from a headless session (RISA-438: the record of
 // RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
 // it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
-// sends it through its helper, asks.mjs toPush); a report or a decided one is as
-// for any session. While a go-between is live (asks.mjs goBetweenLive, over the
+// sends it through its helper, asks.ts toPush); a report or a decided one is as
+// for any session. While a go-between is live (asks.ts goBetweenLive, over the
 // sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
 // running in the background (goBetweenAttending: one without its watch counts as none,
 // RISA-2218), a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (asks.mjs fallbackPushes). While a tender is live (asks.mjs
+// the dispatcher's tick pushes (asks.ts fallbackPushes). While a tender is live (asks.ts
 // tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
-// line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.mjs heldForTender),
+// line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.ts heldForTender),
 // neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
 // The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
 // RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
@@ -212,11 +212,11 @@ import {
   tidyAsks,
   tidyFacts,
   validateAsk,
-} from "./asks.mjs";
-import type { AskFacts, SessionFact } from "./asks.mjs";
+} from "./asks.ts";
+import type { AskFacts, SessionFact } from "./asks.ts";
 import type { MoveResult } from "./asks-import.ts";
-import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
-import { prdRows, secondCard } from "./card-gate.mjs";
+import { entries as queueEntries, hubOut } from "./asks-queue.ts";
+import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
@@ -233,9 +233,10 @@ import {
 } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
-import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
+import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.ts";
+import type { Wanted } from "./skeptics.ts";
 
-/** What `ask` prints under a queued ask's id (asks-queue.mjs). */
+/** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
   "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
 
@@ -452,7 +453,7 @@ async function ask(argv: string[]) {
       fail(
         `${id} is a plan record: its \`your call\` finding is a plain question, not a card: \`${toolCmd.prd} ask --waits --topic ${input.topic} --skeptic ${id} …\` (drop --card); nothing was filed`,
       );
-    // One card per topic: a reopened planner plans to its answered card (card-gate.mjs).
+    // One card per topic: a reopened planner plans to its answered card (card-gate.ts).
     const rows = () => {
       try {
         return prdRows(process.cwd());
@@ -467,7 +468,7 @@ async function ask(argv: string[]) {
       try {
         why = secondCard(dir, input.topic, { rows });
       } catch (e) {
-        // A hub out of reach: createAsk queues the card here (asks-store.mjs). Only HubDown
+        // A hub out of reach: createAsk queues the card here (asks-store.ts). Only HubDown
         // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
         // spent, so it fails here, the record unspent (RISA-2268).
         if ((e as any)?.name !== "HubDown") {
@@ -497,9 +498,9 @@ async function ask(argv: string[]) {
   }
   const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
   // A live go-between takes every question first, a headless asker's too (the dispatcher
-  // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless
+  // pushes it once the relay is overdue: asks.ts fallbackPushes); with none, a headless
   // asker's goes to the dispatcher.
-  // A live tender takes the dispatcher's stall questions first (asks.mjs heldForTender),
+  // A live tender takes the dispatcher's stall questions first (asks.ts heldForTender),
   // filed for the go-between, live or not, for when it hands one over or its window ends.
   const open = kind === "question" && !opts.decided;
   // Only the go-between's and the tender's records decide the push: a pass over every record
@@ -515,7 +516,7 @@ async function ask(argv: string[]) {
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
-    // A down hub queues it here (asks-queue.mjs), but never a dispatcher's question: it is
+    // A down hub queues it here (asks-queue.ts), but never a dispatcher's question: it is
     // asked again on a later tick, and the dispatcher reads only a<n> ids.
     queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
     now: nowOf(),
@@ -565,7 +566,7 @@ function spendVerdict(
   const dir =
     process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
   const hash = questionHash(input.text, input.options);
-  const wanted = opts.decided
+  const wanted: Wanted = opts.decided
     ? {
         use: "decided",
         topic: input.topic,
@@ -632,7 +633,7 @@ function gatherSessions(dir: string, names?: string[]): SessionFact[] {
 }
 
 /**
- * Whether a go-between attends: live by its record (asks.mjs goBetweenLive) and, when its
+ * Whether a go-between attends: live by its record (asks.ts goBetweenLive) and, when its
  * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
  * command that runs `asks --watch` (RISA-2218). No heartbeat under its pid (a fresh
  * session, an earlier pid's, a fixture): live by its record alone.
@@ -844,7 +845,7 @@ async function asks(argv: string[]) {
 
 /**
  * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved
- * past (asks.mjs movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
+ * past (asks.ts movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
  * say how many; --full shows the rest grouped (formatReview) and records their ids for
  * `asks --done --shown`, --show prints the one ask in full.
  */
@@ -894,7 +895,7 @@ async function watch(dir: string) {
 
 /**
  * `asks --to-coordinator <id>`: with a coordinator live (coordinatorLiveIn on the sessions
- * folder), hands the question on (asks.mjs handToCoordinator) and, when handed, puts one
+ * folder), hands the question on (asks.ts handToCoordinator) and, when handed, puts one
  * message opening "The tender: " in the project's own mailbox, from the project and machine
  * names `message`'s send uses. One line either way; with none live, exit 1 naming
  * `asks --to-user`, nothing changed.
@@ -921,8 +922,8 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.mjs");
   const { machineName } = await import("../fleet/home.mjs");
-  const { MAX_TEXT, ownMailbox } = await import("./messages.mjs");
-  const { deliverLocal } = await import("./message.mjs");
+  const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
+  const { deliverLocal } = await import("./message.ts");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(
     ownMailbox(main),
@@ -940,7 +941,7 @@ async function toCoordinator(dir: string, id: string) {
 /**
  * The hand-over message: opens "The tender: ", names the ask, its session and question,
  * its options, both ways out and when it reaches the user by itself (UNTIL); the question
- * is cut so the whole fits MAX (messages.mjs MAX_TEXT).
+ * is cut so the whole fits MAX (messages.ts MAX_TEXT).
  */
 function handOverText(a: any, until: string, max: number) {
   const text = (question: string) =>
@@ -1006,7 +1007,7 @@ const callerRole = (name: string | undefined) =>
   name === COORDINATOR ? "coordinator" : name && /^backlog(-|$)/.test(name) ? "backlog" : null;
 
 /**
- * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.mjs answerAsk's
+ * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.ts answerAsk's
  * `settled`), refused on a question marked as needing the user.
  */
 function answer(argv: string[]) {

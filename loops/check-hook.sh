@@ -697,7 +697,7 @@ related_tests() {
 # The bound (RISA-2597): within the cap, a changed file whose direct importers' tests,
 # or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
 # its own tests and the cheapest of the rest by ci/test-times.json up to it
-# (importer-tests.ts --bound), under the cap too: a one-line change to loops/asks/asks.mjs ran
+# (importer-tests.ts --bound), under the cap too: a one-line change to loops/asks/asks.ts ran
 # its 33 importing tests (~590 s), loops/landing/land.sh its 39 (~1140 s). `bounded` names the
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #

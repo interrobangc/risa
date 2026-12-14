@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { createAsk, settleAsk } from "../asks/asks.mjs";
+import { createAsk, settleAsk } from "../asks/asks.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

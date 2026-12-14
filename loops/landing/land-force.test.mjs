@@ -10,7 +10,7 @@ import { describe, it } from "vitest";
 
 import { landDenials } from "./land-denials.ts";
 import { declinesSince, markLanded } from "./land-skeptic.ts";
-import { recordVerdict } from "../asks/skeptics.mjs";
+import { recordVerdict } from "../asks/skeptics.ts";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 

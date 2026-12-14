@@ -8,9 +8,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAsk, dismissAsk, getAsk } from "../asks/asks.mjs";
+import { createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import { writeRecord } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -442,7 +442,7 @@ beforeAll(() => {
     roots: [
       "loops/commands/cli.ts",
       "loops/sessions/bye.ts",
-      "loops/asks/message-pickup.mjs",
+      "loops/asks/message-pickup.ts",
       ...SESSION_SH.roots,
     ],
     extra: ["sessions/end-session.sh", ...SESSION_SH.extra],

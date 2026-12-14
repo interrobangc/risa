@@ -30,7 +30,7 @@
 //       Each action rereads its record first and acts only while the job is still in
 //       the state it was read in with its runner still gone (RISA-1282): a runner that
 //       wrote `done` or `failed` and exited in between leaves nothing to do.
-//       Signals (self-healing, signal.mjs, loaded only when one is due): a lost job's
+//       Signals (self-healing, signal.ts, loaded only when one is due): a lost job's
 //       report also sends `job-lost:<label>` unless it was last started (its
 //       `rearmedAt`, else `started`) before the machine's last boot (a reboot loses
 //       every job by design; a re-armed run that crashes after it still signals); a `failed` job whose command
@@ -39,9 +39,9 @@
 //       `job-failed:<label>` once (`reported`). The label is folded (foldLabel), else
 //       the command's first word; the evidence is the log's last lines.
 //
-// signal.mjs's module graph holds a top-level await, so neither this module nor a
+// signal.ts's module graph holds a top-level await, so neither this module nor a
 // require can load it: each signal runs it in a child (`node -e`, its import), which
-// calls signalReport in-process there and prints its outcome. A missing signal.mjs
+// calls signalReport in-process there and prints its outcome. A missing signal.ts
 // (the job modules alone, as dispatch-fixture.mjs copies them) reads `not sent`.
 //
 // `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
@@ -149,7 +149,7 @@ const labelOf = (record) =>
 
 /**
  * A job's signal key: `job-<what>:` and its label folded, else its command's first word.
- * FOLD is signal.mjs's foldLabel (passed in: this module can't import it).
+ * FOLD is signal.ts's foldLabel (passed in: this module can't import it).
  * @param {"lost" | "failed"} what @param {{ label?: string, cmd?: string[] }} record
  * @param {(text: string) => string} fold
  */
@@ -420,7 +420,7 @@ function logTail(dir, id) {
   }
 }
 
-/** The child that sends one job signal: argv signal.mjs's path, then the signal as JSON. */
+/** The child that sends one job signal: argv signal.ts's path, then the signal as JSON. */
 const SIGNAL_CHILD = `
 const [mod, json] = process.argv.slice(1);
 const { foldLabel, signalReport } = await import(mod);
@@ -431,14 +431,14 @@ process.stdout.write(outcome);
 `;
 
 /**
- * Sends a job's signal (signal.mjs, source `jobs`, in a child); returns its outcome, or
+ * Sends a job's signal (signal.ts, source `jobs`, in a child); returns its outcome, or
  * why it wasn't sent. Never throws.
  * @param {any} record @param {"lost" | "failed"} what @param {string} why @param {string} dir
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */
 function sendSignal(record, what, why, dir, env, cwd) {
-  const mod = join(HERE, "..", "asks", "signal.mjs");
-  if (!existsSync(mod)) return "not sent (no signal.mjs)";
+  const mod = join(HERE, "..", "asks", "signal.ts");
+  if (!existsSync(mod)) return "not sent (no signal.ts)";
   const tail = logTail(dir, record.id);
   const signal = {
     what,

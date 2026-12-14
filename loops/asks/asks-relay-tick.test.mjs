@@ -1,14 +1,14 @@
 // The go-between's fallback (asks-relay): a `push: "go-between"` question the backlog
 // session didn't relay in time, or whose backlog session has gone, from an asker that
 // can't push it (headless, ended, the dispatcher), is handed back to the dispatcher
-// (asks.mjs fallbackPushes, handToDispatcher) and its tick pushes it through the helper,
+// (asks.ts fallbackPushes, handToDispatcher) and its tick pushes it through the helper,
 // as self-recovery-4's push step does (headless-push.test.mjs). The dispatcher's own asks
 // start no helper when `risa ask` printed the relay line. The throwaway repo and stub
 // opener are dispatch/dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, fallbackPushes } from "./asks.mjs";
+import { createAsk, fallbackPushes } from "./asks.ts";
 import {
   T0,
   askFile,

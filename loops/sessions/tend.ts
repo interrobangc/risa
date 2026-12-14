@@ -26,17 +26,17 @@
 //                                     always fetches it
 //
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
-// found from the asks folder (RISA_ASKS_DIR, as asks.mjs factsPaths does): the dispatcher's
+// found from the asks folder (RISA_ASKS_DIR, as asks.ts factsPaths does): the dispatcher's
 // state (.dispatch.json: `stuck.sessions`, dispatch-stuck's StuckEntry, and `stopped`, its
 // stop mark), its lock (.dispatch.lock, commands/status-extra's lockPid; alive or not), the open asks
 // of the dispatcher's stall session (STUCK_SESSION), the session records (RISA_SESSIONS_DIR)
 // and the tender's own state (.loops/.tender.json: { marks: { <key>: { mark, at } },
 // restarts: [<ISO>…] }), whether a coordinator is live (the same records), the project's
-// name as `message` takes it (the config's store name, as report.mjs reportTarget finds it),
-// the report messages left to the tender (the project's own mailbox, messages.mjs
+// name as `message` takes it (the config's store name, as report.ts reportTarget finds it),
+// the report messages left to the tender (the project's own mailbox, messages.ts
 // ownMailbox: each undone message leftToTender holds with a coordinator live, under
 // REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past
-// UNDONE_MIN minutes with a coordinator live (messages.mjs staleUndone, RISA_UNDONE_MIN;
+// UNDONE_MIN minutes with a coordinator live (messages.ts staleUndone, RISA_UNDONE_MIN;
 // not one leftToTender holds) and the inbox lines an ingest would still file
 // (sessions/tend-inbox.ts inboxPending). It reads the dispatcher's files and never writes them.
 //
@@ -78,9 +78,10 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks/asks.mjs";
+import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks/asks.ts";
+import type { Ask } from "../asks/asks.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
-import { asksProjectOf, storeFor } from "../asks/asks-store.mjs";
+import { asksProjectOf, storeFor } from "../asks/asks-store.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { coordinatorLive } from "./coordinator-live.ts";
@@ -105,7 +106,7 @@ import {
   ownMailbox,
   staleUndone,
   undoneMinOf,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.mjs";
@@ -114,7 +115,7 @@ import { inboxPending } from "./tend-inbox.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
 
-/** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
+/** Whether a tender is live: asks.ts tenderLive, exported here for tend's readers. */
 export { tenderLive };
 
 /** Minutes after a nudge before a stall still open goes to the user (RISA_TENDER_NUDGE_MIN). */
@@ -459,7 +460,7 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   } catch (e) {
     console.error(`tend: can't list the sessions, so none count as live: ${(e as Error).message}`);
   }
-  let asks = [];
+  let asks: Ask[] = [];
   try {
     // This machine's dispatcher's only (RISA-1798): another's stall question is its own tender's.
     asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)));

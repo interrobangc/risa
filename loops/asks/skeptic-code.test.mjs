@@ -2,7 +2,7 @@
 // rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
 // repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic, and no
 // run reads the live registry: each gets the fixture config, no machine config and no hub, so
-// a brief's running topics (card-gate.mjs runningTopics) are the throwaway repo's own
+// a brief's running topics (card-gate.ts runningTopics) are the throwaway repo's own
 // plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import {
   listRecords,
   parseFindings,
   recordVerdict,
-} from "./skeptics.mjs";
+} from "./skeptics.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

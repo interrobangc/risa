@@ -3,7 +3,7 @@
 // the session requests, the untrusted inbox's report, and the job tick.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.mjs";
+import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.ts";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
@@ -26,7 +26,7 @@ import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import { claudeName } from "../config/host.ts";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
@@ -46,7 +46,7 @@ import {
 import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { send } from "../asks/message.mjs";
+import { send } from "../asks/message.ts";
 import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
@@ -305,7 +305,7 @@ function watchMarks(file: string) {
 
 /**
  * The push of a headless session's question (RISA-438): the oldest open ask with
- * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
+ * `push: "dispatcher"` and no `pushedAt` (asks.ts toPush) goes through the helper with
  * the line `ask` would have printed (the session's label, topic and text), one a tick;
  * it is marked `pushedAt` once the helper started, and a helper that didn't start is
  * tried again next tick. The tick never runs it while limited (the helper is a claude).
@@ -649,10 +649,10 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
   }
 }
 
-/** Sends TEXT to this project's own mailbox (message.mjs send), the one the coordinator reads. */
+/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads. */
 export type Tell = (text: string) => void;
 
-/** The default Tell: message.mjs's send to the own project, from the dispatcher, under P.main's config. */
+/** The default Tell: message.ts's send to the own project, from the dispatcher, under P.main's config. */
 export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
   return (text) => {
     const file = env.RISA_CONFIG || configIn(p.main);

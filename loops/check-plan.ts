@@ -111,7 +111,7 @@ import {
 } from "./prd-commands.ts";
 import type { PrdChange } from "./prd-commands.ts";
 import { importerTests, repoTexts } from "./importer-tests.ts";
-import { isStanding, runningTopics } from "./asks/card-gate.mjs";
+import { isStanding, runningTopics } from "./asks/card-gate.ts";
 import { hotPrefixes, loadMapOrNull } from "./context-map.ts";
 import type { ContextMap } from "./context-map.ts";
 

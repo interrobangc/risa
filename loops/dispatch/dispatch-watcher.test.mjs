@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WATCH_INBOX, WATCH_LOCK, realWatcher, watcherAction } from "../dispatch.mjs";
-import { SESSION_KEEP_MS, awayTake } from "../asks/message-pickup.mjs";
+import { SESSION_KEEP_MS, awayTake } from "../asks/message-pickup.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
@@ -103,7 +103,7 @@ describe("the tick keeps the watcher alive", () => {
   });
 
   /** A live holder of the lock: a sleeping process, its command line ending in ARGS (a watcher's). */
-  const liveWatcher = (args = ["/fictional/loops/message-pickup.mjs", "watch", "--main", main]) => {
+  const liveWatcher = (args = ["/fictional/loops/message-pickup.ts", "watch", "--main", main]) => {
     child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", ...args], { stdio: "ignore" });
     mkdirSync(loops, { recursive: true });
     writeFileSync(join(loops, WATCH_LOCK), `${child.pid}\n`);
@@ -148,6 +148,19 @@ describe("the tick keeps the watcher alive", () => {
     rmSync(join(loops, WATCH_LOCK));
     await tickWith({ home: homeOf(), watcher });
     expect(watcher.spawned).toEqual([main]);
+  });
+
+  // Releases before the asks folder's TypeScript run message-pickup.mjs: still the watcher.
+  it("takes a lock holder running message-pickup.ts or an older release's .mjs for the watcher", async () => {
+    const { pathsOf, stopWatcher } = await import(scripts("dispatch.mjs"));
+    for (const name of ["message-pickup.ts", "message-pickup.mjs"]) {
+      const pid = liveWatcher([`/fictional/releases/v0.1.0/loops/asks/${name}`, "watch", "--main", main]);
+      /** @type {number[]} */
+      const killed = [];
+      expect(stopWatcher(pathsOf(main, env), (/** @type {number} */ k) => void killed.push(k))).toBe(pid);
+      expect(killed).toEqual([pid]);
+      child?.kill("SIGKILL");
+    }
   });
 
   describe("a machine that isn't the home (console-direct)", () => {

@@ -13,7 +13,7 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync({ entries, imported?, check?, accepted? }): ENTRIES are outbox records (loops/asks/messages.mjs
+// - messages.sync({ entries, imported?, check?, accepted? }): ENTRIES are outbox records (loops/asks/messages.ts
 //   messages, each with its store id); in one transaction it inserts each the table lacks,
 //   keyed by its id, to_project its `to`, marked imported with IMPORTED (the cutover's copy
 //   from git), notifies the channel `messages` once with each project that gained a row
@@ -102,7 +102,7 @@
 // - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
 //   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
 //   it, rev 1, MACHINE the filer, kind, asked_at and done_at from its kind, askedAt and
-//   doneAt; returns { id }. With KEY (asks-queue.mjs: a queued ask's key, kept as the
+//   doneAt; returns { id }. With KEY (asks-queue.ts: a queued ask's key, kept as the
 //   document's queueKey), once that row is locked and before a number is taken, a row of
 //   PROJECT whose document's queueKey is KEY returns its id and nothing is created.
 // - asks.get({ project, id }): { ask, rev, machine, archived }, or null.

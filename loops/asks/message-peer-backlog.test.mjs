@@ -1,5 +1,5 @@
 // A CLI message to another project with no --to goes to its backlog session (RISA-2573):
-// message.mjs cliTo. Two fictional projects (sample, peer) on one machine config (alpha),
+// message.ts cliTo. Two fictional projects (sample, peer) on one machine config (alpha),
 // sharing an inbox store with `messages` on the hub and no hub reachable; the CLI runs as a
 // child process from sample's main checkout, and a send is the signed envelope in the
 // machine's outbox, its `session` the one it is addressed to (null: the project's mailbox).
@@ -10,12 +10,12 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {

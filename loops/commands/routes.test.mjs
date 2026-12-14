@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.ts";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../asks/card-section.mjs";
+import { skepticDir } from "../asks/card-section.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -210,13 +210,13 @@ describe("the lookup", () => {
     }
   });
 
-  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
+  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.ts spells the rule (RISA-3128)", () => {
     // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
     const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.mjs"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
@@ -241,7 +241,7 @@ describe("the lookup", () => {
     const files = String(ls.stdout)
       .split("\n")
       .filter(
-        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.mjs",
+        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.ts",
       );
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")
@@ -404,8 +404,8 @@ describe("bin/risa's start (RISA-2585)", () => {
         join(repo, rel),
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
-    stub("loops/asks/message.mjs");
-    stub("loops/asks/report.mjs");
+    stub("loops/asks/message.ts");
+    stub("loops/asks/report.ts");
     const bin = join(root, "stubs");
     mkdirSync(bin);
     const log = join(root, "node.log");
@@ -444,7 +444,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const pass = f.risa("message", "--sent", "x");
     expect(pass.stderr).toBe("");
     expect(JSON.parse(pass.stdout)).toEqual([
-      "loops/asks/message.mjs",
+      "loops/asks/message.ts",
       "message",
       "--sent",
       "x",
@@ -455,10 +455,10 @@ describe("bin/risa's start (RISA-2585)", () => {
     // itself, so the front door asks it its version once (commands/here.ts nodeDir); a real node
     // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
-    expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);
+    expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.ts"]);
     const front = f.risa("report", "a", "b");
-    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.mjs", "a", "b"]);
-    expect(front.starts).toEqual(["launch.ts", "report.mjs"]);
+    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.ts", "a", "b"]);
+    expect(front.starts).toEqual(["launch.ts", "report.ts"]);
     const help = f.risa("--help");
     expect(help.status).toBe(0);
     expect(help.starts).toEqual(["launch.ts", "cli.ts"]);
@@ -468,7 +468,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const f = startFixture();
     const r = f.risa("report", "a b\nc", "");
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a b\nc", ""]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {
@@ -476,7 +476,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     writeFileSync(join(f.repo, "loops/landing/pin.ts"), 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
     const r = f.risa("report", "a");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a"]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a"]);
     expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
   });
 });

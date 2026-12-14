@@ -15,9 +15,9 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
-import { ON_HUB } from "./asks-store.mjs";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
+import { entries as queueEntries, put as queuePut } from "./asks-queue.ts";
+import { ON_HUB } from "./asks-store.ts";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.ts";
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
@@ -25,7 +25,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { recordVerdict } from "./skeptics.mjs";
+import { recordVerdict } from "./skeptics.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 

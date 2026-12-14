@@ -76,7 +76,7 @@
 //                     without the ship's STRIP_ENV (which would file it in Risa's).
 //                     Prints notified=<name> (<their version>) each. Then each project
 //                     the message store knows with no checkout in the machine config
-//                     (message.mjs's gather; never this one) gets one message through
+//                     (message.ts's gather; never this one) gets one message through
 //                     its send: elsewhere=<name> each, elsewhere=none for no store or
 //                     none such. A failed report or send fails it, after the others.
 //                     A repo here whose config doesn't load is skipped (a line on
@@ -147,9 +147,9 @@ import {
 } from "../loops/landing/land-queue-wait.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
-import { gather, send } from "../loops/asks/message.mjs";
+import { gather, send } from "../loops/asks/message.ts";
 import { storeNameOf } from "../loops/fleet/peers.mjs";
-import { MessageError } from "../loops/asks/messages.mjs";
+import { MessageError } from "../loops/asks/messages.ts";
 import {
   binLink,
   compareVersions,
@@ -1476,7 +1476,7 @@ const sendError = (e: unknown) =>
 
 /**
  * Messages each project the store knows with no checkout in the machine config (nor
- * this one), through message.mjs's send; pushes each failure's name to FAILED. SKIPPED
+ * this one), through message.ts's send; pushes each failure's name to FAILED. SKIPPED
  * names the checkouts here whose config doesn't load (gather's peers leave them out):
  * their store projects have a checkout here too, so get no message (RISA-1111).
  */

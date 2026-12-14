@@ -1,4 +1,4 @@
-// The main backlog session's own folder (messages.mjs backlogMailbox) is always its wait's
+// The main backlog session's own folder (messages.ts backlogMailbox) is always its wait's
 // (RISA-2616): with a coordinator live its `messages --wait` keeps waiting past the project
 // mailbox's mail, wakes on a message filed `--to backlog` and leaves the project's unread;
 // with none it reads both. Its listing and `--done` read the own folder too. Each run is a
@@ -15,10 +15,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
-import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
+import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
+import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -27,8 +27,8 @@ import { idleWait } from "../test-support/idle-wait.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.mjs");
-const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
+const CLI = join(HERE, "message.ts");
+const MESSAGES = pathToFileURL(join(HERE, "messages.ts")).href;
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).

@@ -1,4 +1,4 @@
-// `risa messages` in a moved checkout (message.mjs, direct-messaging-3 slice 8): the project
+// `risa messages` in a moved checkout (message.ts, direct-messaging-3 slice 8): the project
 // mailbox holds `.on-hub`, so a wait goes by the note and asks the hub only for new mail. One
 // freshHub serves the file. The waits run in this process on a 20 ms poll, hubCall counted and
 // made to fail by the mock below; the test acts on a wait's Nth pass, from its `live` check.
@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSent, lastWords, reply, waitForMessages } from "./message.mjs";
-import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { formatSent, lastWords, reply, waitForMessages } from "./message.ts";
+import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.ts";
+import { entries, outboxDir } from "./outbox.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { processOf } from "../sessions/sessions.ts";
@@ -43,7 +43,7 @@ vi.mock("../store/hub.ts", async (original) => {
 });
 const { realCall } = /** @type {any} */ (await import("../store/hub.ts"));
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const CAN_T = /the hub is down.* mail can't be read/;

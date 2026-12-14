@@ -7,13 +7,13 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.mjs";
-import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.ts";
+import { createMessage, listMessages, sessionMailbox } from "./messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.mjs");
+const CLI = join(HERE, "message.ts");
 const NAME = "slice-harbor-3";
 const LAUNCH = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const BG = "5a6b7c8d";

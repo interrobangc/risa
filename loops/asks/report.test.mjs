@@ -1,4 +1,4 @@
-// The report command (report.mjs): reportMessage, reportTarget and isDuplicate, pure,
+// The report command (report.ts): reportMessage, reportTarget and isDuplicate, pure,
 // over made-up facts; then the CLI from a temp main checkout with fictional peers in a
 // temp machine config whose projects share an inbox store with `messages` on the hub and no
 // hub reachable, each test's own run log, outbox and asks folder: a report is the signed
@@ -7,17 +7,17 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { listAsks } from "./asks.mjs";
+import { listAsks } from "./asks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { entries, outboxDir } from "./outbox.mjs";
-import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
+import { entries, outboxDir } from "./outbox.ts";
+import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
-const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
+const CLI = join(new URL(".", import.meta.url).pathname, "report.ts");
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {

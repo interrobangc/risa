@@ -1,5 +1,5 @@
 // The backlog session's receiver rule (self-healing, prompts/backlog.md): a report
-// (prd report, report.mjs) is matched with `backlog similar`, noted on an open item,
+// (prd report, report.ts) is matched with `backlog similar`, noted on an open item,
 // reopened on a finished one (`backlog reopen`), else added and triaged. In a project
 // other than Risa a Risa fault goes up with `report --risa`, filed nothing; in Risa's
 // own repo (tool.self) it is filed locally. Rendered (prompts/prompt-render.ts) on the sample

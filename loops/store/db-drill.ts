@@ -21,7 +21,7 @@
 //     through laneStep as the dispatcher's re-claim does (hub-ops.ts OPS claims.edit); then
 //     every running claim of this machine in the live hub's claims.list whose topic
 //     runningHere names must be in the scratch list, this machine's and running.
-//   messages: the outbox's entries (outbox.mjs entries, read only) through messages.sync
+//   messages: the outbox's entries (outbox.ts entries, read only) through messages.sync
 //     into the scratch database; each id must be there.
 //   digests, machines (recordsStep): the live hub's records of the kind (digest, machine;
 //     hub-ops.ts records.list) imported into the scratch database (records.import, as the
@@ -58,7 +58,7 @@ import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, parseMarker } from "./live-backend.ts";
 import { configFor, loadMachineConfig } from "../config/machine.ts";
-import { entries, outboxDir } from "../asks/outbox.mjs";
+import { entries, outboxDir } from "../asks/outbox.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
 

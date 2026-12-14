@@ -1,10 +1,10 @@
-// The pickup and the watcher with `messages` on the hub (loops/asks/message-pickup.mjs,
+// The pickup and the watcher with `messages` on the hub (loops/asks/message-pickup.ts,
 // fleet-state-2 slice 5): a temp bare repo stands in for the inbox store (its marker
 // naming `messages`), one in-memory PGlite hub serves the whole file (a hub call here runs
 // OPS on it in this process, as the watcher's injectable hub call allows), and each test
 // has its own mailbox folder, clones folder and HOME, so viaHub's state file is the
 // test's, never ~/.risa. The projects (sample, other) and machines (mac-b, alpha, beta) are
-// fictional. Rows are signed (loops/asks/envelope.mjs) by keys made here, published on the PGlite.
+// fictional. Rows are signed (loops/asks/envelope.ts) by keys made here, published on the PGlite.
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import {
@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
@@ -33,8 +33,8 @@ import {
   hubWatchStep,
   pickup,
   watch,
-} from "./message-pickup.mjs";
-import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.mjs";
+} from "./message-pickup.ts";
+import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

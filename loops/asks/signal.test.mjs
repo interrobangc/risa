@@ -1,4 +1,4 @@
-// The signal reporter (signal.mjs): signalTag, signalKey, foldLabel and rescueDue, pure,
+// The signal reporter (signal.ts): signalTag, signalKey, foldLabel and rescueDue, pure,
 // over made-up facts; then signalReport in-process and its command line from a temp main
 // checkout with a fictional peer in a temp machine config (no inbox store), each test's
 // own run log and mailbox. Nothing reads ~/.risa or the real .loops.
@@ -6,12 +6,12 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
-import { readRunLog, reportHash } from "./report.mjs";
-import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.mjs";
+import { entries, outboxDir } from "./outbox.ts";
+import { readRunLog, reportHash } from "./report.ts";
+import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = join(new URL(".", import.meta.url).pathname, "signal.mjs");
+const CLI = join(new URL(".", import.meta.url).pathname, "signal.ts");
 const fixture = () => JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
 const DAY = 86_400_000;
 

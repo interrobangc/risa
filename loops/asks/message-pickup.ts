@@ -1,6 +1,6 @@
 // The message pickup: a machine moves a project's messages from the hub (fleet-state-2,
 // RISA-1329; direct-messaging-2: the hub is their only route, RISA-2397) into its local
-// mailboxes (messages.mjs). It reads the project's untaken rows (`messages.untaken`; the
+// mailboxes (messages.ts). It reads the project's untaken rows (`messages.untaken`; the
 // project's store name: its inbox file's stem), creates a mailbox file for each, then stamps
 // the ids it copied (`messages.taken`), so none is lost or delivered twice: a mailbox file
 // keeps its row's id (`storeId`), and a create with an id already there writes nothing (a
@@ -10,7 +10,7 @@
 //
 // The watcher (`watch`, this module's CLI) runs the pickup apart from the dispatcher's tick:
 // it holds one listening connection (loops/store/hub-db.ts listen on `messages`) and, as
-// hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.mjs) when a notification
+// hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.ts) when a notification
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
 // listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
 // each new listen, on a notification naming its store (`store.moved`, sent by any machine's
@@ -19,7 +19,7 @@
 // a timed fetch. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC.
 //
 // A session-addressed row (console-direct: `session` names a record other than `backlog`)
-// goes to that session's own mailbox (messages.mjs sessionMailbox), and only when this
+// goes to that session's own mailbox (messages.ts sessionMailbox), and only when this
 // machine's records hold that session live; otherwise it stays untaken for whichever machine
 // runs the session. The home drops one sent more than SESSION_KEEP_MS ago, with one line,
 // with no copy. A `backlog` row is always the home's, filed in the backlog session's own
@@ -29,7 +29,7 @@
 // none is dropped.
 //
 // Each row is checked first: an imported one (the cutover's copy
-// from git) is taken unsigned; any other must verify (loops/asks/envelope.mjs verifyEnvelope) under
+// from git) is taken unsigned; any other must verify (loops/asks/envelope.ts verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
 // sending (RISA-2435: a send queued before its key was published waits that long), is dropped
@@ -43,7 +43,7 @@
 //
 // Every row the hub's pickup drops (a bad check above, or entryStep's 24 h drop of a name no
 // machine took: both by `messages.drop`, with its reason) makes a drop notice to its sender
-// (messages.mjs dropNotice, direct-messaging slice 9): signed into the outbox (outbox.mjs
+// (messages.ts dropNotice, direct-messaging slice 9): signed into the outbox (outbox.ts
 // queueSigned) before its drop is made, so a failure between them loses no notice
 // (RISA-2474), then the outbox drained after the taken stamp. A repeat keeps the notice's id
 // (`<id>-dropped`), which the hub keeps once; a dropped notice only logs.
@@ -53,18 +53,18 @@
 // machine's live sessions, never a backlog-addressed one, drops none (stale ones are the
 // home's) and never drains the outbox (but a moved checkout's, below).
 //
-//   node message-pickup.mjs watch --main <main> [--away]
-//   node message-pickup.mjs pass --main <main>            one pickupPass (below)
+//   node message-pickup.ts watch --main <main> [--away]
+//   node message-pickup.ts pass --main <main>             one pickupPass (below)
 //
 // A row marked `keep` (a same-machine kind: a console message, a wait's wake-up, Risa's own
 // notices) is for a mailbox of the machine that sent it: that machine files it whether or not
 // its session is live or it is the home; any other leaves it, the home dropping it after 24 h.
 //
-// A moved checkout (direct-messaging-3; messages.mjs movedBox) has its mailboxes on the hub: the
+// A moved checkout (direct-messaging-3; messages.ts movedBox) has its mailboxes on the hub: the
 // rows to copy are filed there by one `mailbox.file`, which stamps them taken in the same
 // transaction, and no file is written. Before that it sweeps the open message files there (the
 // move's, mailbox-move.ts, or one an older process left) onto the hub (sweepFiles). After each pickup there the note is written from
-// `mailbox.summary` (messages.mjs writeNote; only here, so under the watcher's lock); with the
+// `mailbox.summary` (messages.ts writeNote; only here, so under the watcher's lock); with the
 // hub down the old note's boxes get a new time, as this pickup is what retries. Its outbox
 // drains with every pickup, the away watcher's and a pass's too, so what an outage queued waits
 // for no later send.
@@ -82,7 +82,7 @@
 // before the create) holds because only the lock's holder picks up.
 //
 // A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
-// runs, so `risa messages` and its `--wait` (message.mjs) run one pickup themselves while no
+// runs, so `risa messages` and its `--wait` (message.ts) run one pickup themselves while no
 // watcher is live: the pass takes the watcher's lock for its pickup and lets it go after, so
 // it and a watcher never pick up at once. It picks up as the watcher's mode would (home when
 // the homes file names this machine, else away) and drains the outbox first in a moved checkout,
@@ -105,9 +105,10 @@ import {
 import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
-import { verifyEnvelope } from "./envelope.mjs";
+import { verifyEnvelope } from "./envelope.ts";
 import { homeOf, machineName } from "../fleet/home.mjs";
 import { connect as connectHub, withRetry } from "../store/hub-db.ts";
+import type { RetryOpts } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
@@ -130,9 +131,16 @@ import {
   unsentReads,
   writeMarker,
   writeNote,
-} from "./messages.mjs";
-import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
+} from "./messages.ts";
+import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
+
+type Env = Record<string, string | undefined>;
+/** A hub call: an op and its args, its answer (or a promise of it). */
+type HubCall = (op: string, args?: any) => any;
+/** A hub call through viaHub: `{ down, result }`, or a promise of it. */
+type Via = (op: string, args: any) => any;
+type Out = (line: string) => void;
 
 /** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
 export const WATCH_SEC = 2;
@@ -146,9 +154,9 @@ export const PICKUP_DOWN_SEC = 15;
 /**
  * Seconds to a reader's next pass after one that answered RESULT: PICKUP_DOWN_SEC after a
  * `hubDown` pass, else PICKUP_SEC.
- * @param {{ hubDown?: boolean } | null | undefined} result
  */
-export const nextPassSec = (result) => (result?.hubDown ? PICKUP_DOWN_SEC : PICKUP_SEC);
+export const nextPassSec = (result: { hubDown?: boolean } | null | undefined) =>
+  result?.hubDown ? PICKUP_DOWN_SEC : PICKUP_SEC;
 /** On the hub: seconds between fetches of the store (its head check). */
 export const HEAD_SEC = 30;
 /** On the hub: with all of these in the marker, the store is fetched only when it moved. */
@@ -164,15 +172,16 @@ const ALWAYS = new Set(["backlog", "coordinator"]);
 
 /**
  * The poll interval in seconds: RISA_MESSAGES_WATCH_SEC (a number above 0, fractions
- * allowed), else WATCH_SEC. @param {Record<string, string | undefined>} [env]
+ * allowed), else WATCH_SEC.
  */
-export function watchSec(env = process.env) {
+export function watchSec(env: Env = process.env): number {
   const n = Number(env.RISA_MESSAGES_WATCH_SEC);
   return env.RISA_MESSAGES_WATCH_SEC && n > 0 ? n : WATCH_SEC;
 }
 
-/** A project's store name: its inbox file's stem, else its config's name. @param {Record<string, any>} config */
-export const storeName = (config) => (inboxStore(config)?.file ?? `${config.name}.md`).replace(/\.md$/, "");
+/** A project's store name: its inbox file's stem, else its config's name. */
+export const storeName = (config: Record<string, any>): string =>
+  (inboxStore(config)?.file ?? `${config.name}.md`).replace(/\.md$/, "");
 
 /**
  * One pickup of PROJECT's mail from the hub (pickupFromHub, its only route): no store is read
@@ -181,11 +190,6 @@ export const storeName = (config) => (inboxStore(config)?.file ?? `${config.name
  * NOW the time in ms, HOME whether this is the project's home (entryStep). HUB is the hub call
  * (default: hubCall with this machine's hub URL), STATEDIR viaHub's state folder (default
  * ~/.risa). A hub call that returns a promise makes the result one.
- * @param {{ main: string, project: string, dryRun?: boolean,
- *   out?: (line: string) => void, env?: Record<string, string | undefined>,
- *   hub?: (op: string, args?: any) => any, stateDir?: string, live?: Set<string>, now?: number,
- *   home?: boolean }} opts
- * @returns {PickupResult | Promise<PickupResult>}
  */
 export function pickup({
   main,
@@ -198,7 +202,18 @@ export function pickup({
   live,
   now,
   home = true,
-}) {
+}: {
+  main: string;
+  project: string;
+  dryRun?: boolean;
+  out?: Out;
+  env?: Env;
+  hub?: HubCall;
+  stateDir?: string;
+  live?: Set<string>;
+  now?: number;
+  home?: boolean;
+}): PickupResult | Promise<PickupResult> {
   return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home });
 }
 
@@ -206,23 +221,32 @@ export function pickup({
  * `removed`: the ids stamped taken, copied; `dropped`: those the hub dropped uncopied;
  * `hubDown`: the hub couldn't serve, so nothing was picked up (or, in a moved checkout, filed);
  * `commit`: always null.
- * @typedef {{ delivered: object[], already: string[], removed: string[], dropped: string[],
- *   commit: string | null, hubDown?: boolean }} PickupResult
  */
+export type PickupResult = {
+  delivered: object[];
+  already: string[];
+  removed: string[];
+  dropped: string[];
+  commit: string | null;
+  hubDown?: boolean;
+};
 
-/** Whether M is addressed to a recorded session other than the backlog. @param {any} m */
-export const forSession = (m) =>
+/** Whether M is addressed to a recorded session other than the backlog. */
+export const forSession = (m: any): boolean =>
   typeof m?.session === "string" && m.session !== "" && m.session !== "backlog";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
  * runs, started when the record says).
- * @param {string} main @param {number} [now]
  */
-export function liveSessions(main, now = Date.now()) {
+export function liveSessions(main: string, now: number = Date.now()): Set<string> {
   const records = readRecords(join(main, ".loops", ".sessions"));
   const probe = passProbe(records, now);
-  return new Set(records.filter(({ record }) => recordLive(record, { now, probe })).map(({ name }) => name));
+  return new Set(
+    records
+      .filter(({ record }: { record: any }) => recordLive(record, { now, probe }))
+      .map(({ name }: { name: string }) => name),
+  );
 }
 
 /**
@@ -233,27 +257,40 @@ export function liveSessions(main, now = Date.now()) {
  * one in a line. A row the mailbox refuses is named and stays untaken. With MOVED (the checkout's
  * mailboxes are on the hub) a copied entry of a moved mailbox writes nothing: `boxed` gives its
  * box, for mailbox.file.
- * @param {any[]} entries
- * @param {{ main: string, env: Record<string, string | undefined>, live?: Set<string>, now?: number,
- *   home: boolean, machine: string, moved: boolean, dryRun: boolean, out: (line: string) => void,
- *   verified: Map<string, boolean> }} opts
  */
 function sortEntries(
-  entries,
-  { main, env, live, now = Date.now(), home, machine, moved, dryRun, out, verified },
+  entries: any[],
+  {
+    main,
+    env,
+    live,
+    now = Date.now(),
+    home,
+    machine,
+    moved,
+    dryRun,
+    out,
+    verified,
+  }: {
+    main: string;
+    env: Env;
+    live?: Set<string>;
+    now?: number;
+    home: boolean;
+    machine: string;
+    moved: boolean;
+    dryRun: boolean;
+    out: Out;
+    verified: Map<string, boolean>;
+  },
 ) {
-  const here = live ?? (entries.some(forSession) ? liveSessions(main, now) : new Set());
+  const here = live ?? (entries.some(forSession) ? liveSessions(main, now) : new Set<string>());
   const steps = entryStep(entries, { live: here, now, home, machine });
-  /** @type {object[]} */
-  const delivered = [];
-  /** @type {{ id: string, box: string, verified: boolean }[]} */
-  const boxed = [];
-  /** @type {string[]} */
-  const already = [];
-  /** @type {string[]} */
-  const copied = [];
-  /** @type {string[]} */
-  const dropped = [];
+  const delivered: object[] = [];
+  const boxed: { id: string; box: string; verified: boolean }[] = [];
+  const already: string[] = [];
+  const copied: string[] = [];
+  const dropped: string[] = [];
   entries.forEach((m, i) => {
     const who = `${m.from.project} on ${m.from.machine}`;
     const step = steps[i];
@@ -310,15 +347,14 @@ function sortEntries(
   return { delivered, already, copied, dropped, boxed };
 }
 
-/** F applied to V, or to what V resolves to. @template T, U @param {T | Promise<T>} v @param {(t: T) => U} f */
-const after = (v, f) =>
-  typeof (/** @type {any} */ (v)?.then) === "function" ? Promise.resolve(v).then(f) : f(/** @type {T} */ (v));
+/** F applied to V, or to what V resolves to. */
+const after = <T, U>(v: T | Promise<T>, f: (t: T) => U): U | Promise<U> =>
+  typeof (v as any)?.then === "function" ? Promise.resolve(v).then(f) : f(v as T);
 
 /**
  * F's answer as { r }, or what it threw or rejected with as { e }; a promise when F gives one.
- * @param {() => any} f @returns {any}
  */
-const attempt = (f) => {
+const attempt = (f: () => any): any => {
   try {
     const v = f();
     return typeof v?.then === "function"
@@ -332,15 +368,15 @@ const attempt = (f) => {
   }
 };
 
-/** Whether R is a message record the mailbox can take. @param {any} r */
-const isRecord = (r) =>
+/** Whether R is a message record the mailbox can take. */
+const isRecord = (r: any): boolean =>
   typeof r?.id === "string" &&
   !!r.id &&
   typeof r.from?.project === "string" &&
   typeof r.from?.machine === "string";
 
-/** V through each of FS in turn (after: a promise makes the rest wait for it). @param {any} v @param {((x: any) => any)[]} fs */
-const chain = (v, ...fs) => fs.reduce((acc, f) => after(acc, f), v);
+/** V through each of FS in turn (after: a promise makes the rest wait for it). */
+const chain = (v: any, ...fs: ((x: any) => any)[]): any => fs.reduce((acc, f) => after(acc, f), v);
 
 /**
  * The check of hub ROWS before any is filed: "ok" (an imported one, IMPORTED holding its id,
@@ -348,12 +384,17 @@ const chain = (v, ...fs) => fs.reduce((acc, f) => after(acc, f), v);
  * published no key and it is under KEY_WAIT_MS old at NOW: RISA-2435), else the reason it is
  * dropped. Its age runs from its `sentAt`, or from FIRSTSEEN's time for its id (this
  * machine's first sight) when that is earlier, and from NOW for one dated ahead with none: a
- * sender's fast clock never drops it early (RISA-2477). Pure. @param {any[]} rows
- * @param {{ imported: Set<string>, keys: Record<string, string>, now: number,
- *   firstSeen?: Record<string, number> }} facts
- * @returns {string[]}
+ * sender's fast clock never drops it early (RISA-2477). Pure.
  */
-export function checkRows(rows, { imported, keys, now, firstSeen = {} }) {
+export function checkRows(
+  rows: any[],
+  {
+    imported,
+    keys,
+    now,
+    firstSeen = {},
+  }: { imported: Set<string>; keys: Record<string, string>; now: number; firstSeen?: Record<string, number> },
+): string[] {
   return rows.map((m) => {
     if (imported.has(m.id)) return "ok";
     if (typeof m.sig !== "string" || !m.sig) return "unsigned: the row carries no signature";
@@ -368,18 +409,17 @@ export function checkRows(rows, { imported, keys, now, firstSeen = {} }) {
   });
 }
 
-/** The folder of MAIN's session mailboxes (`.loops/.messages-to`). @param {string} main */
-const sessionFolders = (main) => join(main, ".loops", ".messages-to");
+/** The folder of MAIN's session mailboxes (`.loops/.messages-to`). */
+const sessionFolders = (main: string): string => join(main, ".loops", ".messages-to");
 
 /**
- * Removes session NAME's own mailbox folder under MAIN's `.loops/.messages-to` (messages.mjs
+ * Removes session NAME's own mailbox folder under MAIN's `.loops/.messages-to` (messages.ts
  * sessionMailbox) when it is empty (RISA-2726: ended sessions' folders piled up, and the
  * console reads each one); a folder holding anything stays, and so does the coordinator's (the
  * project mailbox). The caller says NAME's session has ended. Returns whether it removed one.
- * @param {string} main @param {string} name
  */
-export function dropEmptyMailbox(main, name) {
-  let dir;
+export function dropEmptyMailbox(main: string, name: string): boolean {
+  let dir: string;
   try {
     dir = sessionMailbox(main, name, {});
   } catch (e) {
@@ -391,7 +431,7 @@ export function dropEmptyMailbox(main, name) {
     rmdirSync(dir);
     return true;
   } catch (e) {
-    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTEMPTY" || code === "EEXIST" || code === "ENOTDIR") return false;
     throw e;
   }
@@ -402,19 +442,18 @@ export function dropEmptyMailbox(main, name) {
  * session isn't live (LIVE, asked only when an empty folder is found: it reads the records'
  * processes) is removed (dropEmptyMailbox) and left out; one holding a message, or a live
  * session's, stays.
- * @param {string} main @param {() => Set<string>} live
  */
-export function sweepMailboxes(main, live) {
+export function sweepMailboxes(main: string, live: () => Set<string>): string[] {
   const to = sessionFolders(main);
-  let names = [];
+  let names: string[] = [];
   try {
     names = readdirSync(to, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
+      .filter((d: { isDirectory: () => boolean }) => d.isDirectory())
+      .map((d: { name: string }) => d.name);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  /** @type {Set<string> | null} */ let held = null;
+  let held: Set<string> | null = null;
   return names.filter((n) => {
     if (readdirSync(join(to, n)).length) return true;
     held ??= live();
@@ -424,14 +463,11 @@ export function sweepMailboxes(main, live) {
 
 /**
  * The mailboxes of MAIN that hold hub-borne mail: the project's, and each session folder the
- * sweep keeps (sweepMailboxes). @param {string} main @param {Record<string, string | undefined>} env
+ * sweep keeps (sweepMailboxes).
  */
-function mailboxesOf(main, env) {
+function mailboxesOf(main: string, env: Env): string[] {
   const names = sweepMailboxes(main, () => liveSessions(main));
-  return [
-    ownMailbox(main, /** @type {NodeJS.ProcessEnv} */ (env)),
-    ...names.map((n) => join(sessionFolders(main), n)),
-  ];
+  return [ownMailbox(main, env as NodeJS.ProcessEnv), ...names.map((n) => join(sessionFolders(main), n))];
 }
 
 /**
@@ -449,17 +485,34 @@ function mailboxesOf(main, env) {
  *
  * In a moved checkout one mailbox.file files the rows sortEntries would have copied and stamps
  * them taken; messages.taken still runs, with no ids, for its prune; then the note is written
- * (keepNote), whether or not the hub served, and old cursor files go (messages.mjs sweepSeen).
- * @param {{ main: string, project: string, dryRun: boolean, out: (line: string) => void,
- *   env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any, stateDir?: string,
- *   live?: Set<string>, now?: number, home?: boolean }} opts
- * @returns {PickupResult | Promise<PickupResult>}
+ * (keepNote), whether or not the hub served, and old cursor files go (messages.ts sweepSeen).
  */
-export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home = true }) {
-  const call = hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env));
-  const dir = stateDir ?? cacheDir(/** @type {NodeJS.ProcessEnv} */ (env));
-  const via = (/** @type {string} */ op, /** @type {any} */ args) =>
-    viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
+export function pickupFromHub({
+  main,
+  project,
+  dryRun,
+  out,
+  env,
+  hub,
+  stateDir,
+  live,
+  now,
+  home = true,
+}: {
+  main: string;
+  project: string;
+  dryRun: boolean;
+  out: Out;
+  env: Env;
+  hub?: HubCall;
+  stateDir?: string;
+  live?: Set<string>;
+  now?: number;
+  home?: boolean;
+}): PickupResult | Promise<PickupResult> {
+  const call = hub ?? defaultHub(env as NodeJS.ProcessEnv);
+  const dir = stateDir ?? cacheDir(env as NodeJS.ProcessEnv);
+  const via: Via = (op, args) => viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   const moved = movedBox(mailboxDir(main));
   const pick = () => pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved });
   if (!moved || dryRun) return pick();
@@ -471,16 +524,22 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
   return chain(
     sweepFiles({ main, via, out }),
     // Not swept, the floors may not be up: a row filed now could take an old message's number.
-    (s) => (s.down ? { ...NONE, hubDown: true } : pick()),
-    (r) => after(keepNote(moved, via, now), () => r),
+    (s: SweepResult) => (s.down ? { ...NONE, hubDown: true } : pick()),
+    (r: PickupResult) => after(keepNote(moved, via, now), () => r),
   );
 }
 
-/** A pickup that took nothing. @type {PickupResult} */
-const NONE = { delivered: [], already: [], removed: [], dropped: [], commit: null };
+/** A pickup that took nothing. */
+const NONE: PickupResult = { delivered: [], already: [], removed: [], dropped: [], commit: null };
 
-/** The files sweepFiles has said it leaves, each once a process: every pickup finds them again. @type {Set<string>} */
-const saidLeft = new Set();
+/** The files sweepFiles has said it leaves, each once a process: every pickup finds them again. */
+const saidLeft = new Set<string>();
+
+export type SweepResult = {
+  moved: { box: string; id: string }[];
+  left: { box: string; id: string; why: string }[];
+  down?: true;
+};
 
 /**
  * The open message files of the moved checkout MAIN (mailboxesOf) put on the hub by one
@@ -495,12 +554,16 @@ const saidLeft = new Set();
  * refuses its text (half an emoji, RISA-3546): that fails the one call, so then the floors go up
  * alone and each file is sent by itself. A call that fails with no file in it is the hub's fault,
  * and thrown. DOWN: the hub can't serve, the files not in MOVED untouched. VIA as keepNote's.
- * @param {{ main: string, via: (op: string, args: any) => any, out?: (line: string) => void }} opts
- * @returns {SweepResult | Promise<SweepResult>}
- * @typedef {{ moved: { box: string, id: string }[], left: { box: string, id: string, why: string }[],
- *   down?: true }} SweepResult
  */
-export function sweepFiles({ main, via, out = () => {} }) {
+export function sweepFiles({
+  main,
+  via,
+  out = () => {},
+}: {
+  main: string;
+  via: Via;
+  out?: Out;
+}): SweepResult | Promise<SweepResult> {
   const at = movedBox(mailboxDir(main));
   if (!at) return { moved: [], left: [] };
   const boxes = mailboxesOf(main, {}).map((dir) => ({
@@ -508,9 +571,8 @@ export function sweepFiles({ main, via, out = () => {} }) {
     box: movedBox(dir)?.box ?? "",
     ...undoneFiles(dir),
   }));
-  /** @type {SweepResult["left"]} */
-  const left = [];
-  const leave = (/** @type {string} */ dir, /** @type {SweepResult["left"][number]} */ file) => {
+  const left: SweepResult["left"] = [];
+  const leave = (dir: string, file: SweepResult["left"][number]) => {
     left.push(file);
     const key = join(dir, file.id);
     if (!saidLeft.has(key)) out(`pickup: ${key} is not moved to the hub: ${file.why}`);
@@ -518,9 +580,9 @@ export function sweepFiles({ main, via, out = () => {} }) {
   };
   for (const { dir, box, bad } of boxes)
     for (const id of bad) leave(dir, { box, id, why: "it holds no message" });
-  const ids = new Set();
+  const ids = new Set<string>();
   const files = boxes.flatMap(({ dir, box, open }) =>
-    open.map((record) => {
+    open.map((record: any) => {
       const own = record.storeId || record.console?.id;
       let id = record.hubId != null ? String(record.hubId) : own && localId(at, own);
       // One id in two mailboxes is two messages: the second goes up under its own place's.
@@ -536,13 +598,12 @@ export function sweepFiles({ main, via, out = () => {} }) {
   if (!files.length && at.floors) return { moved: [], left };
   const floors = Object.fromEntries(boxes.filter((b) => b.last > 0).map((b) => [b.box, b.last]));
   const { project, machine } = at;
-  /** FILES' messages sent, with UP the floors too. @param {typeof files} some @param {boolean} up */
-  const send = (some, up) =>
+  /** FILES' messages sent, with UP the floors too. */
+  const send = (some: typeof files, up: boolean) =>
     via("mailbox.move", { project, machine, entries: some.map((f) => f.entry), ...(up ? { floors } : {}) });
-  /** @type {SweepResult["moved"]} */
-  const moved = [];
-  /** SOME renamed, or left when the hub's answer to them (R) says so. @param {typeof files} some @param {any} r */
-  const settle = (some, r) => {
+  const moved: SweepResult["moved"] = [];
+  /** SOME renamed, or left when the hub's answer to them (R) says so. */
+  const settle = (some: typeof files, r: any) => {
     const untaken = new Set(r.result.untaken);
     for (const { dir, entry } of some) {
       const { id: hubId, box, record } = entry;
@@ -558,22 +619,21 @@ export function sweepFiles({ main, via, out = () => {} }) {
   const floorsUp = () => {
     if (!at.floors) writeMarker(at.root, { ...at, floors: true });
   };
-  const done = (/** @type {boolean} */ down) => {
+  const done = (down: boolean): SweepResult => {
     if (moved.length) out(`pickup: moved ${moved.length} open message files to the hub`);
-    return { moved, left, ...(down ? { down: /** @type {true} */ (true) } : {}) };
+    return { moved, left, ...(down ? { down: true as const } : {}) };
   };
   /** FILES one at a time, after the call with all of them failed, the hub serving. */
   const oneByOne = () => {
     let down = false;
-    /** @type {{ file: typeof files[number], error: string }[]} */
-    const refused = [];
+    const refused: { file: (typeof files)[number]; error: string }[] = [];
     return chain(
       undefined,
       ...files.map((file) => () => {
         if (down) return undefined;
         return after(
           attempt(() => send([file], false)),
-          ({ r, e }) => {
+          ({ r, e }: { r?: any; e?: unknown }) => {
             if (e) refused.push({ file, error: e instanceof Error ? e.message : String(e) });
             else if (r.down) down = true;
             else settle([file], r);
@@ -594,7 +654,7 @@ export function sweepFiles({ main, via, out = () => {} }) {
   };
   return after(
     attempt(() => send(files, !at.floors)),
-    ({ r, e }) => {
+    ({ r, e }: { r?: any; e?: unknown }) => {
       if (e && !files.length) throw e;
       if (!e) {
         if (r.down) return done(true);
@@ -604,7 +664,7 @@ export function sweepFiles({ main, via, out = () => {} }) {
       }
       // The floors alone: up before any file's number is settled, and what fails here too is the
       // hub's fault, thrown as it is, never a file's.
-      return after(send([], true), (f) => {
+      return after(send([], true), (f: any) => {
         if (f.down) return done(true);
         floorsUp();
         return oneByOne();
@@ -614,14 +674,16 @@ export function sweepFiles({ main, via, out = () => {} }) {
 }
 
 /**
- * The note of the moved checkout AT, after a pickup (messages.mjs writeNote): mailbox.summary's
+ * The note of the moved checkout AT, after a pickup (messages.ts writeNote): mailbox.summary's
  * boxes; with a hub that can't serve the old note's under a new time, so no hook starts a pickup
  * this one's caller already retries. With no old note then, none: it would say nobody has mail.
- * @param {{ project: string, machine: string, root: string }} at
- * @param {(op: string, args: any) => any} via @param {number} [now]
  */
-export const keepNote = ({ project, machine, root }, via, now) =>
-  after(via("mailbox.summary", { project, machine }), (r) => {
+export const keepNote = (
+  { project, machine, root }: { project: string; machine: string; root: string },
+  via: Via,
+  now?: number,
+) =>
+  after(via("mailbox.summary", { project, machine }), (r: any) => {
     const boxes = r.down ? readNote(root)?.boxes : r.result;
     if (boxes) writeNote(root, boxes, now ?? Date.now());
   });
@@ -629,20 +691,41 @@ export const keepNote = ({ project, machine, root }, via, now) =>
 /**
  * pickupFromHub's pickup, but the note. CALL is the hub call, VIA it through viaHub, DIR the
  * shared hub state's folder, MOVED the checkout's project mailbox on the hub (movedBox) or null.
- * @param {{ main: string, project: string, dryRun: boolean, out: (line: string) => void,
- *   env: Record<string, string | undefined>, call: (op: string, args?: any) => any, dir: string,
- *   via: (op: string, args: any) => any, live?: Set<string>, now?: number, home: boolean,
- *   moved: ReturnType<typeof movedBox> }} opts
- * @returns {PickupResult | Promise<PickupResult>}
  */
-function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved }) {
+function pickRows({
+  main,
+  project,
+  dryRun,
+  out,
+  env,
+  call,
+  dir,
+  via,
+  live,
+  now,
+  home,
+  moved,
+}: {
+  main: string;
+  project: string;
+  dryRun: boolean;
+  out: Out;
+  env: Env;
+  call: HubCall;
+  dir: string;
+  via: Via;
+  live?: Set<string>;
+  now?: number;
+  home: boolean;
+  moved: ReturnType<typeof movedBox>;
+}): PickupResult | Promise<PickupResult> {
   const at = now ?? Date.now();
-  const machine = machineName(/** @type {NodeJS.ProcessEnv} */ (env));
-  return after(via("messages.untaken", { project }), (r) => {
+  const machine = machineName(env as NodeJS.ProcessEnv);
+  return after(via("messages.untaken", { project }), (r: any) => {
     if (r.down) return { ...NONE, hubDown: true };
-    const rows = Array.isArray(r.result?.records) ? r.result.records : [];
-    const imported = new Set(Array.isArray(r.result?.imported) ? r.result.imported : []);
-    const records = rows.filter((/** @type {any} */ m) => {
+    const rows: any[] = Array.isArray(r.result?.records) ? r.result.records : [];
+    const imported = new Set<string>(Array.isArray(r.result?.imported) ? r.result.imported : []);
+    const records = rows.filter((m: any) => {
       if (isRecord(m)) return true;
       out(`pickup: a row on the hub for ${project} is not a message, left untaken: ${JSON.stringify(m)}`);
       return false;
@@ -651,16 +734,13 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
       ...new Set(records.filter((m) => !imported.has(m.id)).map((m) => String(m.from.machine))),
     ];
     const keyed = machines.length ? via("keys.get", { machines }) : { down: false, result: { keys: {} } };
-    return after(keyed, (k) => {
+    return after(keyed, (k: any) => {
       if (k.down) return { ...NONE, hubDown: true };
       const firstSeen = firstSight(records, { imported, dir, now: at, dryRun, out });
       const checks = checkRows(records, { imported, keys: k.result?.keys ?? {}, now: at, firstSeen });
-      /** @type {Map<string, boolean>} */
-      const verified = new Map();
-      /** @type {any[]} */
-      const good = [];
-      /** @type {{ id: string, reason: string }[]} */
-      const refused = [];
+      const verified = new Map<string, boolean>();
+      const good: any[] = [];
+      const refused: { id: string; reason: string }[] = [];
       records.forEach((m, i) => {
         const who = `${m.from.project} on ${m.from.machine}`;
         if (checks[i] === "wait") {
@@ -685,10 +765,9 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
         out,
         verified,
       });
-      /** @type {PickupResult} */
-      const result = { ...NONE, delivered: s.delivered, already: s.already };
+      const result: PickupResult = { ...NONE, delivered: s.delivered, already: s.already };
       if (dryRun) return result;
-      const byId = new Map(good.map((m) => [m.id, m]));
+      const byId = new Map<string, any>(good.map((m) => [m.id, m]));
       /** Each drop: the row and its reason, the check's first, then entryStep's. */
       const dropping = [
         ...refused.map(({ id, reason }) => ({ m: records.find((x) => x.id === id), reason })),
@@ -701,8 +780,7 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
           return { m, reason: `no machine took it within 24 hours: ${why}` };
         }),
       ];
-      /** @type {string[]} */
-      const droppedIds = [];
+      const droppedIds: string[] = [];
       // Each notice queued before any drop is made (RISA-2474): a failure between them loses
       // none, and a repeat queues it again under its own id, which the hub keeps once.
       const notices = dropping
@@ -711,23 +789,22 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
       const drops = dropping.map(
         ({ m, reason }) =>
           () =>
-            after(via("messages.drop", { id: m.id, reason }), (d) => {
+            after(via("messages.drop", { id: m.id, reason }), (d: any) => {
               if (!d.down) droppedIds.push(m.id);
             }),
       );
       const gone = s.copied;
-      /** @type {string[]} */
-      let filed = [];
+      let filed: string[] = [];
       /** The rows for mailboxes on the hub, filed and stamped taken there. */
       const file = () => {
         if (!moved || !s.boxed.length) return undefined;
         const { project: owner, machine: on } = moved;
-        return after(via("mailbox.file", { project: owner, machine: on, entries: s.boxed }), (f) => {
+        return after(via("mailbox.file", { project: owner, machine: on, entries: s.boxed }), (f: any) => {
           if (f.down) {
             result.hubDown = true;
             return;
           }
-          const nums = new Map(f.result.filed.map((/** @type {any} */ x) => [x.id, x.num]));
+          const nums = new Map<string, unknown>(f.result.filed.map((x: any) => [x.id, x.num]));
           filed = [...nums.keys()];
           for (const { id, box, verified: checked } of s.boxed) {
             const { from, to, text, sentAt } = byId.get(id);
@@ -748,7 +825,7 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
         ...drops,
         file,
         () => (gone.length || moved ? via("messages.taken", { ids: gone }) : { down: true }),
-        (t) => {
+        (t: any) => {
           const taken = [...filed, ...(t.down ? [] : gone)];
           return chain(
             notices.length ? drainOutbox({ env, call, out, stateDir: dir, now: at }) : undefined,
@@ -766,24 +843,27 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
  * clock: DIR's FIRST_SEEN's, or NOW for one dated ahead of NOW and not held; the file rewritten
  * (but on a DRYRUN) with just those when they differ, so an id no longer untaken leaves it
  * (RISA-2477). A missing file is none; an unparsable one is none too, said on OUT.
- * @param {any[]} rows
- * @param {{ imported: Set<string>, dir: string, now: number, dryRun: boolean,
- *   out: (line: string) => void }} opts
- * @returns {Record<string, number>}
  */
-function firstSight(rows, { imported, dir, now, dryRun, out }) {
+function firstSight(
+  rows: any[],
+  {
+    imported,
+    dir,
+    now,
+    dryRun,
+    out,
+  }: { imported: Set<string>; dir: string; now: number; dryRun: boolean; out: Out },
+): Record<string, number> {
   const file = join(dir, FIRST_SEEN);
-  /** @type {Record<string, number>} */
-  let held = {};
+  let held: Record<string, number> = {};
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) held = parsed;
   } catch (e) {
     if (e instanceof SyntaxError) out(`pickup: ${file} is not JSON, its first sights reset: ${e.message}`);
-    else if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    else if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  /** @type {Record<string, number>} */
-  const seen = {};
+  const seen: Record<string, number> = {};
   for (const m of rows) {
     if (imported.has(m.id)) continue;
     if (typeof held[m.id] === "number") seen[m.id] = held[m.id];
@@ -798,16 +878,16 @@ function firstSight(rows, { imported, dir, now, dryRun, out }) {
 }
 
 /**
- * NOTICES (the pickup's drop notices) signed into this machine's outbox (outbox.mjs
+ * NOTICES (the pickup's drop notices) signed into this machine's outbox (outbox.ts
  * queueSigned; its folder `outbox` under STATEDIR), undrained. One that can't be queued (a
  * refused key) is a line, never a failed pickup: its drop stands.
- * @param {any[]} notices
- * @param {{ env: Record<string, string | undefined>, call: (op: string, args?: any) => any,
- *   out: (line: string) => void, stateDir: string, now: number }} opts
  */
-function queueNotices(notices, { env, call, out, stateDir, now }) {
+function queueNotices(
+  notices: any[],
+  { env, call, out, stateDir, now }: { env: Env; call: HubCall; out: Out; stateDir: string; now: number },
+) {
   if (!notices.length) return undefined;
-  const failed = (/** @type {unknown} */ e) => {
+  const failed = (e: unknown) => {
     if (!(e instanceof MessageError)) throw e;
     out(`pickup: ${notices.length} drop notices not sent: ${e.message}`);
     return null;
@@ -821,9 +901,7 @@ function queueNotices(notices, { env, call, out, stateDir, now }) {
       now,
       env,
     });
-    return typeof (/** @type {any} */ (queued)?.then) === "function"
-      ? Promise.resolve(queued).catch(failed)
-      : queued;
+    return typeof (queued as any)?.then === "function" ? Promise.resolve(queued).catch(failed) : queued;
   } catch (e) {
     return failed(e);
   }
@@ -832,17 +910,27 @@ function queueNotices(notices, { env, call, out, stateDir, now }) {
 /**
  * The outbox under STATEDIR drained by CALL: the drop notices queueNotices put there, and in a
  * moved checkout whatever an outage left.
- * @param {{ env: Record<string, string | undefined>, call: (op: string, args?: any) => any,
- *   out: (line: string) => void, stateDir: string, now: number }} opts
  */
-const drainOutbox = ({ env, call, out, stateDir, now }) =>
+const drainOutbox = ({
+  env,
+  call,
+  out,
+  stateDir,
+  now,
+}: {
+  env: Env;
+  call: HubCall;
+  out: Out;
+  stateDir: string;
+  now: number;
+}) =>
   drain({
     dir: join(stateDir, OUTBOX),
     stateDir,
     hub: call,
     log: out,
     now,
-    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    env: env as NodeJS.ProcessEnv,
   });
 
 /**
@@ -850,15 +938,22 @@ const drainOutbox = ({ env, call, out, stateDir, now }) =>
  * mailbox of this checkout), sent as one messages.read through VIA, then stamped `readSent`
  * (markReadSent); a hub that can't serve leaves them for the next pickup. Returns the hub ids
  * sent.
- * @param {{ main: string, env: Record<string, string | undefined>,
- *   via: (op: string, args: any) => any, now?: number }} opts
- * @returns {string[] | Promise<string[]>}
  */
-export function pushReads({ main, env, via, now = Date.now() }) {
-  const boxes = mailboxesOf(main, env).map((box) => ({ box, ids: unsentReads(box, now) }));
+export function pushReads({
+  main,
+  env,
+  via,
+  now = Date.now(),
+}: {
+  main: string;
+  env: Env;
+  via: Via;
+  now?: number;
+}): string[] | Promise<string[]> {
+  const boxes = mailboxesOf(main, env).map((box) => ({ box, ids: unsentReads(box, now) as string[] }));
   const ids = boxes.flatMap((b) => b.ids);
   if (!ids.length) return [];
-  return after(via("messages.read", { ids }), (r) => {
+  return after(via("messages.read", { ids }), (r: any) => {
     if (r.down) return [];
     for (const b of boxes) if (b.ids.length) markReadSent(b.box, b.ids, now);
     return ids;
@@ -876,11 +971,11 @@ export function pushReads({ main, env, via, now = Date.now() }) {
  * (HOME false) leaves it. But an entry marked `keep` is for a mailbox of its sender's machine:
  * copied when that is MACHINE (this one), live or not, home or not; else left, and dropped by
  * the home past SESSION_KEEP_MS, the project's and `backlog`'s too.
- * @param {any[]} entries
- * @param {{ live: Set<string>, now: number, home?: boolean, machine?: string }} facts
- * @returns {("copy" | "leave" | "drop")[]}
  */
-export function entryStep(entries, { live, now, home = true, machine }) {
+export function entryStep(
+  entries: any[],
+  { live, now, home = true, machine }: { live: Set<string>; now: number; home?: boolean; machine?: string },
+): ("copy" | "leave" | "drop")[] {
   return entries.map((m) => {
     if (m.keep === true) {
       if (m.from.machine === machine) return "copy";
@@ -897,19 +992,21 @@ export function entryStep(entries, { live, now, home = true, machine }) {
  * The away watcher's take of ENTRIES (a machine that isn't the project's home): only those
  * for a session live here (LIVE), and those MACHINE (this one) sent itself to keep (entryStep); a
  * backlog-addressed entry and a stale one are not its own.
- * @param {any[]} entries @param {{ live: Set<string>, now: number, machine?: string }} facts
  */
-export function awayTake(entries, { live, now, machine }) {
+export function awayTake(
+  entries: any[],
+  { live, now, machine }: { live: Set<string>; now: number; machine?: string },
+): any[] {
   const steps = entryStep(entries, { live, now, home: false, machine });
   return entries.filter((_, i) => steps[i] === "copy");
 }
 
 // ---- the watcher on the hub (pure) ----------------------------------------------
 
-/** @typedef {{ lastPickup?: number, lastHead?: number, failures?: number, retryAt?: number }} HubWatchState */
+export type HubWatchState = { lastPickup?: number; lastHead?: number; failures?: number; retryAt?: number };
 
 /** The wait after N failures in a row, in ms: EVERY, doubled per failure past the first, up to the cap. */
-const waitMs = (/** @type {number} */ failures, /** @type {number} */ every) =>
+const waitMs = (failures: number, every: number): number =>
   1000 * Math.min(every * 2 ** Math.max(0, failures - 1), Math.max(every, BACKOFF_MAX_SEC));
 
 /**
@@ -923,18 +1020,36 @@ const waitMs = (/** @type {number} */ failures, /** @type {number} */ every) =>
  * QUIET (the marker lists every QUIET_KINDS kind), HEAD_SEC after the last. Down, it asks for a connect when no wait is pending, each one counted a
  * failure until a "new" resets them, the wait doubling up to BACKOFF_MAX_SEC. WAIT is the ms
  * until the next thing is due.
- * @param {HubWatchState} state
- * @param {{ notified?: string[] | string | null, listening: "new" | "up" | "down", now: number,
- *   project: string, every?: number, moved?: boolean, quiet?: boolean }} facts
- * @returns {{ pickup: boolean, head: boolean, connect: boolean, wait: number, state: HubWatchState,
- *   line: string | null }}
  */
 export function hubWatchStep(
-  state,
-  { notified = [], listening, now, project, every = WATCH_SEC, moved = false, quiet = false },
-) {
+  state: HubWatchState,
+  {
+    notified = [],
+    listening,
+    now,
+    project,
+    every = WATCH_SEC,
+    moved = false,
+    quiet = false,
+  }: {
+    notified?: string[] | string | null;
+    listening: "new" | "up" | "down";
+    now: number;
+    project: string;
+    every?: number;
+    moved?: boolean;
+    quiet?: boolean;
+  },
+): {
+  pickup: boolean;
+  head: boolean;
+  connect: boolean;
+  wait: number;
+  state: HubWatchState;
+  line: string | null;
+} {
   const s = { ...state };
-  let line = null;
+  let line: string | null = null;
   let connect = false;
   if (listening === "new") {
     if (s.failures) line = "listening to the hub again";
@@ -960,8 +1075,8 @@ export function hubWatchStep(
     s.lastHead === undefined ||
     (!quiet && now - s.lastHead >= HEAD_SEC * 1000);
   if (head) s.lastHead = now;
-  const due = [/** @type {number} */ (s.lastPickup) + PICKUP_SEC * 1000];
-  if (!quiet) due.push(/** @type {number} */ (s.lastHead) + HEAD_SEC * 1000);
+  const due = [(s.lastPickup as number) + PICKUP_SEC * 1000];
+  if (!quiet) due.push((s.lastHead as number) + HEAD_SEC * 1000);
   if (listening === "down" && s.retryAt !== undefined) due.push(s.retryAt);
   return { pickup: pick, head, connect, wait: Math.max(0, Math.min(...due) - now), state: s, line };
 }
@@ -971,10 +1086,10 @@ export function hubWatchStep(
 /**
  * The kinds the store's last fetched marker lists (no fetch); none when it can't be read,
  * as liveBackend reads it.
- * @param {{ read: (file: string, opts?: { fetch?: boolean }) => string | null }} store
- * @returns {string[]}
  */
-const markerKinds = (store) => {
+const markerKinds = (store: {
+  read: (file: string, opts?: { fetch?: boolean }) => string | null;
+}): string[] => {
   try {
     return parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
   } catch {
@@ -982,19 +1097,19 @@ const markerKinds = (store) => {
   }
 };
 
-/** Whether a pid is a live process. @param {number} pid */
-const alive = (pid) => {
+/** Whether a pid is a live process. */
+const alive = (pid: number): boolean => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
-/** The live pid a lock file names, or null (missing, unreadable, dead). @param {string} file */
-export function liveHolder(file) {
+/** The live pid a lock file names, or null (missing, unreadable, dead). */
+export function liveHolder(file: string): number | null {
   try {
     const pid = Number(readFileSync(file, "utf8").trim());
     return alive(pid) ? pid : null;
@@ -1007,16 +1122,15 @@ export function liveHolder(file) {
  * Takes LOCK for this process: true, or false when a live process holds it. A dead
  * holder's lock is taken over under a guard directory (`<lock>.takeover`, made
  * atomically), re-read under it, so of two takers exactly one wins.
- * @param {string} lock
  */
-export function takeWatchLock(lock) {
+export function takeWatchLock(lock: string): boolean {
   const mine = `${process.pid}\n`;
   for (let tries = 0; tries < 50; tries++) {
     try {
       writeFileSync(lock, mine, { flag: "wx" });
       return true;
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     const holder = liveHolder(lock);
     if (holder && holder !== process.pid) return false;
@@ -1025,7 +1139,7 @@ export function takeWatchLock(lock) {
     try {
       mkdirSync(guard);
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         if (Date.now() - statSync(guard).mtimeMs > 10_000) rmdirSync(guard);
       } catch {
@@ -1052,7 +1166,7 @@ export function takeWatchLock(lock) {
   return false;
 }
 
-export const releaseWatchLock = (/** @type {string} */ lock) => {
+export const releaseWatchLock = (lock: string): void => {
   try {
     if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
   } catch {
@@ -1060,11 +1174,11 @@ export const releaseWatchLock = (/** @type {string} */ lock) => {
   }
 };
 
-/** MAIN's pickup watcher's lock file: its pid while it runs. @param {string} main */
-export const watchLockOf = (main) => join(main, ".loops", ".messages-watch.lock");
+/** MAIN's pickup watcher's lock file: its pid while it runs. */
+export const watchLockOf = (main: string): string => join(main, ".loops", ".messages-watch.lock");
 
-/** Whether MAIN's pickup watcher is live (its lock names a live pid). @param {string} main */
-export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
+/** Whether MAIN's pickup watcher is live (its lock names a live pid). */
+export const watcherLive = (main: string): boolean => liveHolder(watchLockOf(main)) !== null;
 
 /**
  * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
@@ -1076,9 +1190,6 @@ export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
  * returning the result, or null for a failure. HUB and STATEDIR as pickup's; each hub call is
  * tried again on a failed connect (RETRY: withRetry's options, for tests).
- * @param {{ main: string, env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
- *   stateDir?: string, err?: (line: string) => void, retry?: import("../store/hub-db.ts").RetryOpts }} opts
- * @returns {Promise<PickupResult | null>}
  */
 export async function pickupPass({
   main,
@@ -1087,7 +1198,14 @@ export async function pickupPass({
   stateDir,
   err = (l) => void process.stderr.write(`${l}\n`),
   retry,
-}) {
+}: {
+  main: string;
+  env?: Env;
+  hub?: HubCall;
+  stateDir?: string;
+  err?: Out;
+  retry?: RetryOpts;
+}): Promise<PickupResult | null> {
   if (env.RISA_MESSAGES_WATCH === "off" || watcherLive(main)) return null;
   const { RISA_MESSAGES_DIR: _own, ...penv } = env;
   let config;
@@ -1108,8 +1226,8 @@ export async function pickupPass({
   const project = storeName(config);
   try {
     const store = storeFor(where.repo, { env: penv });
-    const home = homeOf(store, project) === machineName(/** @type {NodeJS.ProcessEnv} */ (penv));
-    const call = withRetry(hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (penv)), {
+    const home = homeOf(store, project) === machineName(penv as NodeJS.ProcessEnv);
+    const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,
       what: "messages: the hub",
@@ -1118,7 +1236,7 @@ export async function pickupPass({
     });
     if (movedBox(mailboxDir(main)))
       try {
-        const dir = stateDir ?? cacheDir(/** @type {NodeJS.ProcessEnv} */ (penv));
+        const dir = stateDir ?? cacheDir(penv as NodeJS.ProcessEnv);
         await drainOutbox({ env: penv, call, out: err, stateDir: dir, now: Date.now() });
       } catch (e) {
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -1147,15 +1265,25 @@ export async function pickupPass({
  * on one in-process database. AWAY (a machine that isn't the project's home): its pickups
  * take only this machine's live sessions' entries (awayTake) and it drains the outbox only in a
  * moved checkout.
- * @param {{ main: string, env?: Record<string, string | undefined>,
- *   connect?: (url: string) => Promise<any>, hub?: (op: string, args?: any) => any, away?: boolean }} opts
  */
-export async function watch({ main, env = process.env, connect = connectHub, hub, away = false }) {
+export async function watch({
+  main,
+  env = process.env,
+  connect = connectHub,
+  hub,
+  away = false,
+}: {
+  main: string;
+  env?: Env;
+  connect?: (url: string) => Promise<any>;
+  hub?: HubCall;
+  away?: boolean;
+}): Promise<void> {
   if (env.RISA_MESSAGES_WATCH === "off") return;
   const loops = join(main, ".loops");
   mkdirSync(loops, { recursive: true });
   const logFile = join(loops, ".messages-watch.log");
-  const log = (/** @type {string} */ line) => {
+  const log = (line: string) => {
     try {
       appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
     } catch {
@@ -1180,7 +1308,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   const store = storeFor(where.repo, { env });
   const storeId = storeIdOf(where.repo);
   const every = watchSec(env);
-  const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
+  const procEnv = env as NodeJS.ProcessEnv;
   const call = hub ?? defaultHub(procEnv);
   const home = !away;
   log(
@@ -1188,23 +1316,21 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   );
 
   // The listening connection, on the hub.
-  /** @type {{ db: any, stop: (() => any) | null } | null} */
-  let listener = null;
-  /** @type {"new" | "up" | "down"} */
-  let listening = "down";
-  /** @type {string[]} */
-  let notified = [];
+  type Listener = { db: any; stop: (() => any) | null };
+  let listener: Listener | null = null;
+  type Listening = "new" | "up" | "down";
+  let listening = "down" as Listening;
+  let notified: string[] = [];
   let moved = false;
   let why = "";
-  /** @type {(() => void) | null} */
-  let wake = null;
+  let wake: (() => void) | null = null;
   const nudge = () => {
     const w = wake;
     wake = null;
     w?.();
   };
-  /** Sleep MS, or until a notification or a new listen nudges. @param {number} ms */
-  const rest = (ms) =>
+  /** Sleep MS, or until a notification or a new listen nudges. */
+  const rest = (ms: number) =>
     new Promise((resolve) => {
       const t = setTimeout(() => {
         wake = null;
@@ -1216,7 +1342,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
       };
     });
   const close = async () => {
-    const l = listener;
+    const l: Listener | null = listener;
     listener = null;
     listening = "down";
     if (!l) return;
@@ -1232,10 +1358,8 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
     }
   };
   const open = async () => {
-    /** @type {{ db: any, stop: (() => any) | null }} */
-    const l = { db: null, stop: null };
-    /** @type {(() => any)[]} */
-    const stops = [];
+    const l: Listener = { db: null, stop: null };
+    const stops: (() => any)[] = [];
     l.stop = async () => {
       for (const stop of stops.splice(0)) await stop();
     };
@@ -1250,7 +1374,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
       stops.push(
         await l.db.listen(
           "messages",
-          (/** @type {unknown} */ payload) => {
+          (payload: unknown) => {
             notified.push(String(payload));
             nudge();
           },
@@ -1260,7 +1384,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
       stops.push(
         await l.db.listen(
           "store",
-          (/** @type {unknown} */ payload) => {
+          (payload: unknown) => {
             if (String(payload) !== storeId) return;
             moved = true;
             nudge();
@@ -1278,8 +1402,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
     }
   };
 
-  /** @type {HubWatchState} */
-  let hubState = {};
+  let hubState: HubWatchState = {};
   try {
     for (;;) {
       if (!liveHolder(dispatchLock)) {
@@ -1325,7 +1448,9 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         await open();
         if (listener) continue;
       }
-      if (!notified.length && !moved && listening !== "new") await rest(Math.min(step.wait, every * 1000));
+      // The listen's callbacks set LISTENING while the step awaits.
+      if (!notified.length && !moved && (listening as Listening) !== "new")
+        await rest(Math.min(step.wait, every * 1000));
     }
   } finally {
     await close();
@@ -1335,7 +1460,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
 if (isMain(import.meta.url)) {
   const [verb, ...rest] = process.argv.slice(2);
   // A session's end (end-session.sh): its mailbox folder goes when empty.
-  //   node message-pickup.mjs drop-mailbox --main <main> <name>
+  //   node message-pickup.ts drop-mailbox --main <main> <name>
   if (verb === "drop-mailbox") {
     const [flag, at, name, ...more] = rest;
     if (flag !== "--main" || !at || !name || more.length) {
@@ -1356,7 +1481,7 @@ if (isMain(import.meta.url)) {
     process.exit(0);
   }
   const away = rest.includes("--away");
-  const args = rest.filter((a) => a !== "--away");
+  const args = rest.filter((a: string) => a !== "--away");
   const at = args.indexOf("--main");
   const main = at >= 0 ? args[at + 1] : undefined;
   if (verb !== "watch" || !main || args.length !== 2) {

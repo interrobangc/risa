@@ -9,7 +9,7 @@ One Postgres the machines share. No hub, no marker: all on git.
 - **The bridge:** sync callers use `hub.ts` `hubCall(op, args)` into `hub-ops.ts` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. Under `node_modules` with no type-stripping hook the child preloads `loops/commands/ts-hook.mjs` (`hubOpsArgs`, RISA-2854).
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.ts`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
-- **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); a taken row stays 90 days; `risa message --thread <id>`: its reply chain.
+- **Messages** (`outbox.ts`): a send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); a taken row stays 90 days; `risa message --thread <id>`: its reply chain.
 - **Mailboxes**, one set per project and machine: files in `.loops/.messages`, `.messages-to/<name>`, or, once moved (`.on-hub`), hub rows (number, shown, done) the watcher's pickup files; pruned 90 days after done. A release older than that prunes every project's rows 90 days after taken, open or not, until every project on the hub has moved its pin. `.waiting.json` says who has mail; at 90 s old a hook starts a pickup.
 - **Their move** (`mailbox-move.ts`): `risa messages --move [--dry-run]`, once per checkout. Refused, exit 1: no hub, down or old; no inbox store; the watcher, a wait or a live session on another release (named). Moved files become `m<N>.json.moved`; done ones stay. Files left: exit 1, rerun.
 - **The watcher** listens on `messages`, `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
@@ -34,7 +34,7 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or
 
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
-- **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
+- **The store** (`asks-store.ts`): `.on-hub` in the folder: on the hub.
 - **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; after a day tidy deletes the sent ones the hub holds, naming any written since; `archive/` stays. Rerun: sends strays. Restart what it names.
 - **The dispatcher** moves nothing: it says once that asks are still in files, and names each stray file.
 - **Waits** wake on `asks` notifications (60 s check); on files they poll.
@@ -77,7 +77,7 @@ With `claims` on the hub, every writer to `main` takes one lock (`landing/land-q
 
 **The outage tick** (asks moved) says so once, then tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup; no reopen.
 
-**The queue** (`asks-queue.mjs`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's).
+**The queue** (`asks-queue.ts`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's).
 
 ## The backlog
 

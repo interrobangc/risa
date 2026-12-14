@@ -14,7 +14,7 @@
 //       reading's rounding). None with no NOTICE, for a window it leaves out, or a window
 //       with no reset time (it can't be told once). Pure.
 //   tellUsage(due, { file, put })
-//       files each notice (FILE: the ask system's pushed notice, asks.mjs `notice`) and then
+//       files each notice (FILE: the ask system's pushed notice, asks.ts `notice`) and then
 //       marks it told (PUT: the hub's `usage-notice` record, loops/store/hub-kinds.ts putHubRecord).
 //       Throws what either throws (a down hub: HubDown); the rest of DUE waits for the next
 //       tick. Returns the notices told.

@@ -4,8 +4,7 @@
 // is filed lives here, behind a small interface:
 //
 //   - asksDir(env, cwd), isGo(ask), findCard(dir, topic, { id }), verifyCard and stampCard:
-//     card-gate.mjs's (a plan's finish, which Node starts, and `ask --card`, plain Node, reach
-//     them without a .ts file).
+//     card-gate.ts's (a plan's finish and `ask --card` reach them there).
 //   - cardSection(ask, { unwaited }): the section's text: a state line (`Ask a12 · answered:
 //     "<answer>"`, or `Ask a12 · not waited (no-card-wait)` with UNWAITED), then the ask's
 //     text word for word as a block quote.
@@ -34,8 +33,8 @@ import { join, relative, resolve } from "node:path";
 
 import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
-import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.mjs";
-import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
+import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
+import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import {
   HEADING,
@@ -45,16 +44,15 @@ import {
   readCard,
   sectionOf,
   withCard,
-} from "./card-section.mjs";
+} from "./card-section.ts";
 import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
 
-// The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
-// node_modules (the skeptic's brief) reaches it without a .ts file.
+// The section's text is card-section.ts's (the skeptic's brief reads it there too).
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
 export { asksDir, isGo, stampCard, verifyCard };
 
-/** The topic's card or ask ID (card-gate.mjs's findCard, which `ask --card` reads too). */
+/** The topic's card or ask ID (card-gate.ts's findCard, which `ask --card` reads too). */
 export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
   findAsk(dir, topic, opts);
 
@@ -96,7 +94,7 @@ export interface Ask {
   doneAt?: string | null;
   card?: boolean;
   unwaited?: boolean;
-  /** Stamped by a plan's finish on an unanswered card (card-gate.mjs stampCard). */
+  /** Stamped by a plan's finish on an unanswered card (card-gate.ts stampCard). */
   planned?: { at: string } | null;
   archived?: boolean;
 }
@@ -114,7 +112,7 @@ export interface Card {
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
 
-/** The registry's rows (card-gate.mjs prdRows, run in REPO); its failure is a refusal. */
+/** The registry's rows (card-gate.ts prdRows, run in REPO); its failure is a refusal. */
 const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
   try {
     return prdRows(repo);

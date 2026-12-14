@@ -14,7 +14,7 @@
 //
 // The notes are the hub's rows only (loops/store/hub-ops.ts notes.*, through loops/store/hub.ts
 // hubCall): no local file, no cache, no fallback. The project is the name this checkout's
-// messages are addressed by (loops/asks/message.mjs gather's `self`: peers.mjs storeNameOf). With
+// messages are addressed by (loops/asks/message.ts gather's `self`: peers.mjs storeNameOf). With
 // no hub URL (live-backend.ts hubEnv) the bare command prints its first line and `notes: no
 // hub configured`, and `note` and `done` exit 1 saying the coordinator needs the hub. A hub
 // that can't serve (HubDown, HubOld: one below the notes migration names the migrate
@@ -24,7 +24,7 @@
 // .loops/.sessions.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { span } from "../asks/asks.mjs";
+import { span } from "../asks/asks.ts";
 import { loadConfigOrExit, toolCmd } from "../config/config.ts";
 import { HubDown, HubOld, redact } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";

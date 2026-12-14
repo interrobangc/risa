@@ -1,4 +1,4 @@
-// Replies and the sender's view (direct-messaging slice 8): message.mjs reply and sentList,
+// Replies and the sender's view (direct-messaging slice 8): message.ts reply and sentList,
 // and the CLI's exit codes. A temp bare repo stands in for the inbox store; the hub is a
 // fake call (op, args) recording what reaches it, but for one case on a real hub (freshHub)
 // the CLI sends to and the pickup files from. The projects (sample, other) and machines
@@ -13,15 +13,15 @@ import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { reply, sentList } from "./message.mjs";
-import { pickup } from "./message-pickup.mjs";
-import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
-import { entries, outboxDir, put } from "./outbox.mjs";
+import { reply, sentList } from "./message.ts";
+import { pickup } from "./message-pickup.ts";
+import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
+import { entries, outboxDir, put } from "./outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",
@@ -83,7 +83,7 @@ function project(hub = true) {
   };
   const outbox = join(dir, "outbox");
   const opts = { main, env, hub: call, log: () => {}, outbox, stateDir: join(dir, "state") };
-  // The caller's mailbox: prd-sample's own folder (message.mjs readerOf).
+  // The caller's mailbox: prd-sample's own folder (message.ts readerOf).
   const box = sessionMailbox(main, "prd-sample", env);
   const cli = (/** @type {string[]} */ args, extra = {}) =>
     runGroup(process.execPath, [CLI, "message", ...args, "--main", main], {

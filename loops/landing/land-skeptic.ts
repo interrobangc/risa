@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What `land.sh` asks of the skeptic's records (skeptics.mjs): does a go cover
+// What `land.sh` asks of the skeptic's records (skeptics.ts): does a go cover
 // this forced or unreviewed landing, and which Codex declines has the topic
 // recorded since its last landing. A land verdict isn't spent, so a retry on the
 // same tip works.
@@ -36,7 +36,7 @@ import {
   codeNextRound,
   getRecord,
   listRecords,
-} from "../asks/skeptics.mjs";
+} from "../asks/skeptics.ts";
 
 const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 
@@ -188,7 +188,7 @@ export function codeGo(
     }
     // Any verdict carries: a newer blockers on an older tip stops the walk before an
     // older go could carry past it.
-    const seen = carryReport(repo, trunk, r.tip, tip, carries, { overlap: true, lists });
+    const seen = carryReport(repo, trunk, r.tip as string, tip, carries, { overlap: true, lists });
     if (!seen.why) {
       [found, carried, tookMap, tookLists, shifted] = [r, r.tip, seen.map, seen.lists, seen.context];
       tookPairs = seen.pairs;

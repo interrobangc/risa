@@ -315,7 +315,7 @@ const daysKnob = (v: string | undefined, fallback: number) => {
 };
 
 /**
- * Retire the reports the state has moved past (RISA-1502): the asks tidy (asks.mjs tidyAsks)
+ * Retire the reports the state has moved past (RISA-1502): the asks tidy (asks.ts tidyAsks)
  * on MAIN's asks folder with `risa asks --tidy`'s facts (tidyFacts: the trunk check, the done
  * and settled topics), so a landing report whose commit is on the trunk, or that a later
  * landing report on its topic supersedes, is dismissed. CONFIG (tests) else MAIN's. Returns
@@ -326,7 +326,7 @@ export async function retireReports(
   env: NodeJS.ProcessEnv = process.env,
   { config, now }: { config?: any; now?: number } = {},
 ) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks/asks.mjs");
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks/asks.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
@@ -344,7 +344,7 @@ export async function retireReports(
  * The usage notice (RISA-1503): with MACHINE's `usage.notice` set, read the usage readings
  * (MAIN's, as collect does) and the hub's `usage-notice` records, and tell each account and
  * window at or over its line not yet told (usage-notice.ts noticeDue, tellUsage): filed in
- * MAIN's asks as a pushed notice (asks.mjs `notice`, `push: "go-between"`: the relay, or the
+ * MAIN's asks as a pushed notice (asks.ts `notice`, `push: "go-between"`: the relay, or the
  * dispatcher's fallback, pushes it), then marked on the hub. Returns the notices told, or
  * null when the setting is off. Throws HubDown when the hub can't serve the records.
  * OPTS (tests): the machine config, the hub call and its cache folder, the filer, the clock.
@@ -383,7 +383,7 @@ export async function tellUsageNotices(
   const readings = accountReadings(readReadings(p.usage), { now, staleMs: staleMsOf(env), nameOf });
   const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
   const due = noticeDue(readings, notice, told);
-  const { createAsk } = await import("../asks/asks.mjs");
+  const { createAsk } = await import("../asks/asks.ts");
   const file =
     opts.file ??
     ((n: Notice) =>

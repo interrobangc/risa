@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { CLAUDE } from "../config/host.ts";
 import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
 import { agentFor, oneShot } from "../sessions/agent-cli.ts";
-import { SkepticError } from "./skeptics.mjs";
+import { SkepticError } from "./skeptics.ts";
 
 /** The brief's closing line: a read-only run can't reach the hub. */
 const NO_HUB =
@@ -23,7 +23,7 @@ const PARENT_SESSION = [
   "RISA_CONTEXT_HOOK",
 ];
 // The child also gets RISA_NO_SESSION=1: it runs in the parent's checkout, and without the
-// marker message.mjs callerSession would take it for the session whose record names that dir.
+// marker message.ts callerSession would take it for the session whose record names that dir.
 
 /**
  * The Claude Code session the parent runs in: a claude started with these takes itself for

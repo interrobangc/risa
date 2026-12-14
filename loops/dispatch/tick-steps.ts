@@ -4,11 +4,11 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
-import { createNotice } from "../asks/notices.mjs";
-import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.mjs";
+import { createNotice } from "../asks/notices.ts";
+import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.ts";
 import { moveNote } from "../asks/asks-import.ts";
-import { asksProjectOf, drainQueue } from "../asks/asks-store.mjs";
-import { entries as queueEntries } from "../asks/asks-queue.mjs";
+import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
+import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
@@ -229,7 +229,7 @@ export function outageStep(
 }
 
 /**
- * File a marked checkout's queued asks (asks-store.mjs drainQueue, through HUB or the store's
+ * File a marked checkout's queued asks (asks-store.ts drainQueue, through HUB or the store's
  * own hub), one line naming each q<n> and its a<n>, one per refusal. Nothing queued: no hub
  * call. A down or old hub: no line. A dry run files nothing and says what it would.
  */
@@ -389,7 +389,7 @@ export function homeStepOf(
 }
 
 /**
- * The message watcher (message-pickup.mjs), after the home step and paused or not: a
+ * The message watcher (message-pickup.ts), after the home step and paused or not: a
  * message is not work. Only the long-running loop passes a real one; a dry run prints.
  * Home mode where this machine holds the home, away mode where the home is elsewhere or
  * unknown. A live one whose project has no inbox any more (no home step) is stopped, and

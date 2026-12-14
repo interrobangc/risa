@@ -3,7 +3,7 @@
 // since its draft began (a go, or a send-back on a held row or one an ask used), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
 // has $ROW_FLAGS; each `prd set` is logged. Those landings run with the card gate off
-// (`planning.card: false`) but one; the gate itself (card-gate.mjs's verify and stamp) is
+// (`planning.card: false`) but one; the gate itself (card-gate.ts's verify and stamp) is
 // judged on finishPlan with its rows, PRD text and asks folder (a temp files store) injected.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,21 +11,13 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import {
-  AS_CARDED,
-  answerAsk,
-  archiveAsks,
-  createAsk,
-  getAsk,
-  isLateCard,
-  settleDue,
-} from "../asks/asks.mjs";
-import { storeHooks } from "../asks/asks-store.mjs";
-import { cardSection } from "../asks/card-section.mjs";
+import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks/asks.ts";
+import { storeHooks } from "../asks/asks-store.ts";
+import { cardSection } from "../asks/card-section.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
-import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
+import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const REAL_BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
