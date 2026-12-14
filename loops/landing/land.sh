@@ -1139,7 +1139,8 @@ trunk_needs_sync() {
 # CONTEXT_MAP) is docs to the tiers, the tooling tests and a carried CI verdict, so a
 # landing whose diff against the trunk changes it, in a repo whose tip holds its reader
 # (loops/context-map.ts: Risa's own), runs the context check in the branch's worktree
-# on its tip, once a tip: it is what catches a bad merge of the map. No worktree there,
+# on its tip, once a tip: it is what catches a bad merge of the map; then the map's
+# format check (RISA-2449). No worktree there,
 # at the tip and clean, refuses; red refuses as a red gate does (exit 5).
 context_map=docs/context-map.json
 context_checked=""
@@ -1179,8 +1180,21 @@ context_gate() {
     echo "$refuse_why" >&2
     exit 5
   }
+  # The context check reads the map's content, not its format, and nothing else at tier
+  # none runs Prettier on it (RISA-2449); a tip cut before the format check lacks it.
+  local fmt="" fout
+  if git -C "$main" cat-file -e "$tip:loops/checks/format-check.ts" 2> /dev/null; then
+    fout=$(cd "$dir" && node loops/checks/format-check.ts --check "$context_map" 2>&1) || {
+      refuse_cause=ci
+      echo "$fout" >&2
+      refuse_why="$branch's $context_map fails the format check on ${tip:0:7}: nothing landed"
+      echo "$refuse_why" >&2
+      exit 5
+    }
+    fmt="; format ok"
+  fi
   context_checked=$tip
-  checkline="context check passed on ${tip:0:7} ($out)"
+  checkline="context check passed on ${tip:0:7} ($out)$fmt"
   echo "check: $checkline"
 }
 # run_gate → the CI gate on the tip, just before the merge. A refusal exits with
