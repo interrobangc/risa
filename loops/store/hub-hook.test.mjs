@@ -44,7 +44,9 @@ describe("hubCall from a node_modules copy", () => {
     const call = join(tmp, "call.mjs");
     writeFileSync(
       call,
-      `import { hubCall } from ${JSON.stringify(pathToFileURL(join(copy, "loops/store/hub.mjs")).href)};
+      `// The caller hooks itself as a door does (hub.mjs reaches .ts); the child still has to.
+await import(${JSON.stringify(pathToFileURL(join(copy, "loops/commands/ts-hook.mjs")).href)});
+const { hubCall } = await import(${JSON.stringify(pathToFileURL(join(copy, "loops/store/hub.mjs")).href)});
 console.log(JSON.stringify(hubCall("cost.topics", { project: "bakery" })));`,
     );
     const hub = await freshHub(join(tmp, "hub"));
