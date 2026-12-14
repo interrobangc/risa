@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.mjs";
+import * as regFixture from "./test-registry-fixture.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const run = promisify(execFile);
@@ -1356,5 +1357,35 @@ describe("backlog CLI: hotfix-landed", () => {
 
     expect(done("RISA-1396", "--commit", "HEAD")).toBe(`RISA-1396 ready at ${second}`);
     expect(block("RISA-1396")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${second}\\n`));
+  });
+});
+
+describe("prd set lifting a hold at the user's word (RISA-1876)", () => {
+  let r;
+  beforeAll(() => {
+    r = regFixture.registryRepo(regFixture.BACKLOG.replace(regFixture.OLD_TABLE, regFixture.NEW_TABLE));
+  });
+  afterAll(() => removeTemp(r.root));
+  // Writes within minutes fold into one commit, each write's text a line of its body.
+  const lastWrite = () =>
+    regFixture
+      .git(r.main, "log", "-1", "--format=%s%n%b")
+      .split("\n")
+      .filter((l) => /^(chore\(backlog\): )?prd set fixes-x: /.test(l))
+      .at(-1)
+      ?.replace("chore(backlog): ", "");
+  const row = () =>
+    JSON.parse(regFixture.cli(r.prd, "prd", "list", "--json")).find((x) => x.topic === "fixes-x");
+
+  it("names the lift and its word in the commit; without why= the commit is the plain one", () => {
+    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags+=hold", "why=waits on the user");
+    expect(row().held).toMatchObject({ why: "waits on the user" });
+    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags-=hold", "why=user: go");
+    expect(lastWrite()).toBe("prd set fixes-x: hold lifted: user: go; flags-=hold, why=user: go");
+    expect(row().flags).not.toContain("hold");
+    expect(row().held).toBeUndefined();
+    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags+=hold");
+    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags-=hold");
+    expect(lastWrite()).toBe("prd set fixes-x: flags-=hold");
   });
 });

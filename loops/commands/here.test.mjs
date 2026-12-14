@@ -2,7 +2,7 @@
 // loops/, each fixture runs `source loops/shared/lib.sh` and here.ts in the same folder with the
 // same environment, and every fact (and every failure's stderr and exit code) must agree.
 // The parity test goes when lib.sh does.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -35,7 +35,7 @@ const BASH_FACT = {
   dir: "pwd",
   main: 'p "$main"',
   loops: 'p "$loops"',
-  env: 'for v in RISA_MAIN RISA_CONFIG RISA_CONFIG_FOUND RISA_GONE_CWD; do printenv "$v" >/dev/null && echo "$v=$(printenv "$v")"; done',
+  env: 'for v in RISA_MAIN RISA_CONFIG RISA_CONFIG_FOUND RISA_GONE_CWD RISA_SESSIONS_DIR; do printenv "$v" >/dev/null && echo "$v=$(printenv "$v")"; done',
   hereName: 'p "$(here_name)"',
   nodeDir: '_p=$PATH; use_node >/dev/null 2>&1; [[ $PATH == "$_p" ]] || echo "${PATH%%:*}"',
 };
@@ -181,6 +181,31 @@ describe("here.ts against lib.sh", () => {
     expect(same(join(loops, "topic-1"), { extra: { RISA_CONFIG: `${main}/risa.json` } })).toContain(
       `RISA_CONFIG=${main}/risa.json`,
     );
+  });
+
+  it("a RISA_SESSIONS_DIR from another project's session gives way; a pin and this repo's own stay", () => {
+    const other = join(root, "other");
+    mkdirSync(join(other, ".loops/.sessions"), { recursive: true });
+    writeFileSync(join(other, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    const sessions = (v, extra = {}) =>
+      same(join(loops, "topic-1"), { extra: { RISA_SESSIONS_DIR: v, ...extra } });
+    const otherSessions = join(other, ".loops/.sessions");
+    expect(sessions(otherSessions)).toContain(`RISA_SESSIONS_DIR=${loops}/.sessions\n`);
+    // A temp folder shaped like one, its owner no project: a pin.
+    const temp = join(root, "tmp/t1/.loops/.sessions");
+    mkdirSync(temp, { recursive: true });
+    expect(sessions(temp)).toContain(`RISA_SESSIONS_DIR=${temp}\n`);
+    const pin = join(root, "tmp/sessions");
+    expect(sessions(pin)).toContain(`RISA_SESSIONS_DIR=${pin}\n`);
+    // An unlisted repo (the tool's own repo stands in): nothing found from here, it stays.
+    expect(sessions(otherSessions, { RISA_MACHINE_CONFIG: "" })).toContain(
+      `RISA_SESSIONS_DIR=${otherSessions}\n`,
+    );
+    // This repo's own folder by another name (a symlink to the repo) is the same folder.
+    symlinkSync(main, join(root, "link"));
+    const own = join(root, "link/.loops/.sessions");
+    expect(sessions(own)).toContain(`RISA_SESSIONS_DIR=${own}\n`);
   });
 
   it("a RISA_MAIN inherited in a folder outside any repo", () => {

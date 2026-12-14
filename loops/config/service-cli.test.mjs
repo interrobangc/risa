@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ServiceCliError, runService } from "./service-cli.ts";
+import { ServiceCliError, runService, servicesHere } from "./service-cli.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./service-cli.ts", import.meta.url).pathname;
@@ -82,6 +82,15 @@ esac`,
     PATH: `${tools}:${process.env.PATH}`,
   };
   delete env.CLAUDECODE;
+});
+
+describe("servicesHere's config", () => {
+  it("a found RISA_CONFIG naming a removed worktree gives way to the cwd's; a pin stays", () => {
+    const gone = join(main, ".loops/gone/risa.json");
+    const found = servicesHere({ env: { ...env, RISA_CONFIG: gone, RISA_CONFIG_FOUND: gone }, cwd: main });
+    expect(found.services.map((s) => s.name)).toContain("web");
+    expect(() => servicesHere({ env: { ...env, RISA_CONFIG: gone }, cwd: main })).toThrow(ServiceCliError);
+  });
 });
 
 describe("risa service restart", () => {

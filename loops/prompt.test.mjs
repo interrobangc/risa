@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { roleDoc } from "./prompts/doc.mjs";
+import { CITATION, NOT_HANDBOOK, sectionHeadings } from "./checks/docs-headings.ts";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -861,18 +862,12 @@ describe("plan and backlog", () => {
   });
 
   it("plan: each handbook section the prompt names is a heading of planner.md (RISA-1435)", () => {
-    const headings = new Set(
-      readFileSync(join(HERE, "docs/planner.md"), "utf8")
-        .split("\n")
-        .filter((l) => l.startsWith("## "))
-        .map((l) => l.slice(3).trim()),
-    );
-    // Not the handbook's: the plan's own sections, AGENTS.md's index, and the
-    // shared _Bye_ rule (a bold item in a handbook, never a heading).
-    const notHandbook = new Set(["Status", "Decisions", "Hand-over", "Area index", "Bye"]);
+    // The rule is docs-headings.ts's (badCitations, RISA-1921): the same headings and names.
+    const headings = sectionHeadings(readFileSync(join(HERE, "docs/planner.md"), "utf8"));
+    const notHandbook = NOT_HANDBOOK;
     for (const args of [PLAN_ARGS, PLAN_AUTO_ARGS]) {
       const { out } = rendered(args);
-      const cited = [...out.matchAll(/(?<![\w`])_([A-Z][^_`\n]*)_(?![\w`])/g)].map((m) => m[1]);
+      const cited = [...out.matchAll(CITATION)].map((m) => m[1]);
       expect(cited.length).toBeGreaterThan(0);
       const missing = [...new Set(cited)].filter((s) => !notHandbook.has(s) && !headings.has(s));
       expect(missing).toEqual([]);

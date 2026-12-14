@@ -319,6 +319,18 @@ find_repo() {
       export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
     fi
   fi
+  # A project's sessions folder inherited from another project's session (RISA-1910): when
+  # the repo was found from here ($from: listed, installed or RISA_MAIN's), a
+  # RISA_SESSIONS_DIR <owner>/.loops/.sessions whose owner holds a project config and
+  # isn't this repo's folder (-ef) gives way to this repo's, or `risa status` and `risa
+  # open` read the other project's sessions. Any other one (a test's or a job's temp
+  # folder, the tool's own repo standing in) is a pin and stays.
+  local owner_dir=${RISA_SESSIONS_DIR:-}; owner_dir=${owner_dir%/.loops/.sessions}
+  if [[ -z ${1:-} && -n $from && -n $main && ${RISA_SESSIONS_DIR:-} == */.loops/.sessions ]] \
+    && [[ -f $owner_dir/risa.json || -f $owner_dir/.risa/config.json ]] \
+    && ! [[ $RISA_SESSIONS_DIR -ef $loops/.sessions ]]; then
+    export RISA_SESSIONS_DIR=$loops/.sessions
+  fi
   [[ -n $main ]]
 }
 find_repo || true

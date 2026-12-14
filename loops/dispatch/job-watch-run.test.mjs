@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./job.mjs";
 import { tick, tickActions } from "./job-tick.mjs";
-import { declare } from "./job-watch.ts";
+import { declare, parseCondition, poll } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../asks/messages.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -312,5 +312,21 @@ describe("job wait on a wait", () => {
     kill(readRecord(dir, id).runnerPid);
     await until(() => !runnerAlive(readRecord(dir, id)));
     expect(cli(["wait", id]).status).toBe(1);
+  });
+});
+
+describe("a check's deadline (RISA-1872)", () => {
+  it("hands its reader a deadline of now plus the limit", async () => {
+    const seen = [];
+    /** @type {any} */
+    const cmd = (_c, { deadline }) => (seen.push(deadline), "ok");
+    await poll(parseCondition("cmd", ["x"]), {
+      readers: { cmd },
+      now: () => 5000,
+      limitMs: 300,
+      sleep: async () => {},
+      out: () => {},
+    });
+    expect(seen).toEqual([5300]);
   });
 });
