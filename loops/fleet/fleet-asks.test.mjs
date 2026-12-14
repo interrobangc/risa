@@ -1,4 +1,4 @@
-// Asks through the store (fleet-asks.mjs, RISA-1159): the answers file's codec and its
+// Asks through the store (fleet-asks.ts, RISA-1159): the answers file's codec and its
 // refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
 // (mac-b) and the home's step on another (mac-a), against a temp bare repo standing in
 // for the inbox store and a temp asks folder; and the tick's call with a stand-in home and
@@ -22,7 +22,7 @@ import {
   byText,
   parseAnswers,
   renderAnswers,
-} from "./fleet-asks.mjs";
+} from "./fleet-asks.ts";
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import {
   env as fixtureEnv,

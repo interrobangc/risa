@@ -241,7 +241,7 @@
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
 //
-// The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
+// The answers (fleet-asks.ts, loaded with it): while this machine holds the home, each
 // tick before the pick applies the answers given on other machines (`fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
@@ -262,7 +262,7 @@
 // new one. A record's own account keeps it out of the machine's swap (autoSwapOf, swapOf).
 // RISA_FLEET_PLACEMENT=off or RISA_CLAUDE_CONFIG_DIR: none.
 //
-// The claims and the offer (fleet-claims.mjs, RISA-1194): at home, the store's claims (last
+// The claims and the offer (fleet-claims.ts, RISA-1194): at home, the store's claims (last
 // fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
 // running claim is a running row, its landed claim a done one); the pick's start claims
 // first (homeStep: a refused claim skips it, naming the holder), and one the machine can't

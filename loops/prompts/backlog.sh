@@ -69,7 +69,7 @@ fi
 ((!directives)) || section from-the-user
 prefs_start_section
 # The peer rule (RISA-984): the machine config's other projects and the inbox store's
-# (peers.mjs), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
+# (peers.ts), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
 # Its warnings (a peer left out) stay out of the prompt, like the flavor line's.
 peer_list="" peer_falls=""
 while IFS=$'\t' read -r peer_name peer_main peer_backlog peer_home peer_store; do
@@ -105,7 +105,7 @@ while IFS=$'\t' read -r peer_name peer_main peer_backlog peer_home peer_store; d
     )
     peer_falls+="${peer_falls:+; }$row"
   }
-done < <(node "$(dirname "$0")/fleet/peers.mjs" --main "$main" 2>/dev/null || true)
+done < <(node "$(dirname "$0")/fleet/peers.ts" --main "$main" 2>/dev/null || true)
 if [[ -n $peer_list ]]; then
   section peers
   fill peer_list "$peer_list"

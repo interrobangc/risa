@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
+import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
 import { cacheNote, claimsListed } from "./fleet.mjs";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.ts";

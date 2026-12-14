@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
+import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
 import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

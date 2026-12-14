@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { createAsk, getAsk, listAsks } from "../asks/asks.ts";
-import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.mjs";
+import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.mjs";
 import { fleetOf } from "../fleet/fleet.mjs";
 import { connect } from "./hub-db.ts";

@@ -31,7 +31,7 @@ export let fleetModule: FleetDigest | null = null;
 export type FleetDigest = Pick<
   typeof import("../fleet/fleet-digest.mjs"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
-> & { answersStep?: typeof import("../fleet/fleet-asks.mjs").answersStep } & Partial<
+> & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
     Pick<typeof import("../fleet/fleet-digest.mjs"), "digestBuilds">
   > &
   Partial<Pick<typeof import("../fleet/fleet-overlay.ts"), "applyRanks" | "ranksNow">> &
@@ -45,7 +45,7 @@ export type FleetDigest = Pick<
   Partial<Pick<typeof import("./ready.ts"), "readyAll" | "readinessOf">> &
   Partial<
     Pick<
-      typeof import("../fleet/fleet-claims.mjs"),
+      typeof import("../fleet/fleet-claims.ts"),
       | "applyClaims"
       | "claimsNow"
       | "claimIn"
@@ -128,12 +128,12 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 async function loadFleet() {
   const digest = await optionalImport(() => import("../fleet/fleet-digest.mjs"), "fleet-digest.mjs");
   if (!digest) return null;
-  const answers = await optionalImport(() => import("../fleet/fleet-asks.mjs"), "fleet-asks.mjs");
+  const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
   const overlay = await optionalImport(() => import("../fleet/fleet-overlay.ts"), "fleet-overlay.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
   const machine = await optionalImport(() => import("../fleet/fleet-machine.ts"), "fleet-machine.ts");
   const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;
-  const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
+  const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
   const live = claims
     ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
     : null;

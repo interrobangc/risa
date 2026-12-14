@@ -36,6 +36,7 @@ import {
   thisMachine,
   viaHub,
 } from "../store/live-backend.ts";
+import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 
 /** The claims file's store name. */
 export const CLAIMS_FILE = "fleet-claims.json";
@@ -46,27 +47,29 @@ export const STALE_MS = 20 * 60_000;
 
 /** A claims file that can't be read: not JSON, not an object, another version, no list. */
 export class ClaimsError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "ClaimsError";
   }
 }
 
-/**
- * @typedef {{ project: string, topic: string, machine: string, account: string | null,
- *   at: string, renewedAt: string, state: "running" | "landed" }} Claim
- * @typedef {{ v: 1, claims: Claim[] }} Claims
- * @typedef {{ claims: Claims, holder: Claim | null }} Edit
- */
+export type Claim = {
+  project: string;
+  topic: string;
+  machine: string;
+  account: string | null;
+  at: string;
+  renewedAt: string;
+  state: "running" | "landed";
+};
+export type Claims = { v: 1; claims: Claim[] };
+export type Edit = { claims: Claims; holder: Claim | null };
 
 /**
  * The claims file's value; an absent file (null) is the empty one. Throws a ClaimsError
  * naming FILE when the text isn't one JSON object, carries another `v`, or has no list.
- * @param {string | null | undefined} text @param {string} [file]
- * @returns {Claims}
  */
-export function parseClaims(text, file = CLAIMS_FILE) {
+export function parseClaims(text: string | null | undefined, file = CLAIMS_FILE): Claims {
   if (text === null || text === undefined) return { v: CLAIMS_V, claims: [] };
   let raw;
   try {
@@ -82,22 +85,22 @@ export function parseClaims(text, file = CLAIMS_FILE) {
   return { v: CLAIMS_V, claims: raw.claims };
 }
 
-/** The claims file's text. @param {Claims} claims */
-export const renderClaims = (claims) => `${JSON.stringify(claims, null, 2)}\n`;
+/** The claims file's text. */
+export const renderClaims = (claims: Claims) => `${JSON.stringify(claims, null, 2)}\n`;
 
 /** PROJECT/TOPIC's claim in CLAIMS, or null. Pure. */
 export const claimOf = (
-  /** @type {Claims} */ claims,
-  /** @type {{ project: string, topic: string }} */ { project, topic },
-) => claims.claims.find((c) => c.project === project && c.topic === topic) ?? null;
+  claims: Claims,
+  { project, topic }: { project: string; topic: string },
+): Claim | null => claims.claims.find((c) => c.project === project && c.topic === topic) ?? null;
 
 /** A claim's name: "bakery/oven-timer". */
-export const claimName = (/** @type {{ project: string, topic: string }} */ c) => `${c.project}/${c.topic}`;
+export const claimName = (c: { project: string; topic: string }) => `${c.project}/${c.topic}`;
 
-const isoNow = (/** @type {string | undefined} */ at) => at ?? new Date().toISOString();
+const isoNow = (at: string | undefined) => at ?? new Date().toISOString();
 
 /** CLAIMS with OLD replaced by NEXT (OLD null: NEXT added). */
-const swap = (/** @type {Claims} */ claims, /** @type {Claim | null} */ old, /** @type {Claim} */ next) => ({
+const swap = (claims: Claims, old: Claim | null, next: Claim): Claims => ({
   v: CLAIMS_V,
   claims: old ? claims.claims.map((c) => (c === old ? next : c)) : [...claims.claims, next],
 });
@@ -106,25 +109,28 @@ const swap = (/** @type {Claims} */ claims, /** @type {Claim | null} */ old, /**
  * MACHINE claims PROJECT/TOPIC: written when the topic has no claim or a landed one (the
  * landed one replaced); a running claim refuses it, CLAIMS as given and the holder its.
  * Pure.
- * @param {Claims} claims
- * @param {{ project: string, topic: string, machine: string, account?: string | null, at?: string }} args
- * @returns {Edit}
  */
-export function claimTopic(claims, { project, topic, machine, account = null, at }) {
+export function claimTopic(
+  claims: Claims,
+  {
+    project,
+    topic,
+    machine,
+    account = null,
+    at,
+  }: { project: string; topic: string; machine: string; account?: string | null; at?: string },
+): Edit {
   const old = claimOf(claims, { project, topic });
   if (old && old.state === "running") return { claims, holder: old };
   const when = isoNow(at);
-  /** @type {Claim} */
-  const claim = { project, topic, machine, account, at: when, renewedAt: when, state: "running" };
+  const claim: Claim = { project, topic, machine, account, at: when, renewedAt: when, state: "running" };
   return { claims: swap(claims, old, claim), holder: claim };
 }
 
+type HolderArgs = { project: string; topic: string; machine: string; at?: string };
+
 /** The holder's edit of its running claim: CLAIMS as given unless MACHINE holds it. */
-function byHolder(
-  /** @type {Claims} */ claims,
-  /** @type {{ project: string, topic: string, machine: string }} */ args,
-  /** @type {(c: Claim) => Claim} */ change,
-) {
+function byHolder(claims: Claims, args: HolderArgs, change: (c: Claim) => Claim): Edit {
   const old = claimOf(claims, args);
   if (!old || old.state !== "running" || old.machine !== args.machine) return { claims, holder: old };
   const next = change(old);
@@ -134,27 +140,25 @@ function byHolder(
 /**
  * The holder renews its running claim (`renewedAt`); anyone else's renew changes nothing.
  * Pure.
- * @param {Claims} claims @param {{ project: string, topic: string, machine: string, at?: string }} args
- * @returns {Edit}
  */
-export const renew = (claims, args) => byHolder(claims, args, (c) => ({ ...c, renewedAt: isoNow(args.at) }));
+export const renew = (claims: Claims, args: HolderArgs): Edit =>
+  byHolder(claims, args, (c) => ({ ...c, renewedAt: isoNow(args.at) }));
 
 /**
  * The holder marks its running claim landed; anyone else's land changes nothing. Pure.
- * @param {Claims} claims @param {{ project: string, topic: string, machine: string, at?: string }} args
- * @returns {Edit}
  */
-export const land = (claims, args) =>
+export const land = (claims: Claims, args: HolderArgs): Edit =>
   byHolder(claims, args, (c) => ({ ...c, state: "landed", renewedAt: isoNow(args.at) }));
 
 /**
  * PROJECT/TOPIC's claim removed, whoever holds it; the holder is the one dropped (null:
  * there was none, CLAIMS as given). With MACHINE, only MACHINE's running claim is removed:
  * any other claim leaves CLAIMS as given, the holder the claim found (as byHolder). Pure.
- * @param {Claims} claims @param {{ project: string, topic: string, machine?: string, state?: string }} args
- * @returns {Edit}
  */
-export function drop(claims, { project, topic, machine }) {
+export function drop(
+  claims: Claims,
+  { project, topic, machine }: { project: string; topic: string; machine?: string; state?: string },
+): Edit {
   const old = claimOf(claims, { project, topic });
   if (!old) return { claims, holder: null };
   if (machine !== undefined && (old.state !== "running" || old.machine !== machine))
@@ -163,7 +167,7 @@ export function drop(claims, { project, topic, machine }) {
 }
 
 /** Whether CLAIM is running and unrenewed for more than STALE_MS at NOW. Pure. */
-export function stale(/** @type {Claim} */ claim, /** @type {number} */ now) {
+export function stale(claim: Claim, now: number) {
   if (claim.state !== "running") return false;
   const t = Date.parse(claim.renewedAt ?? claim.at ?? "");
   return !Number.isFinite(t) || now - t > STALE_MS;
@@ -176,16 +180,15 @@ export function stale(/** @type {Claim} */ claim, /** @type {number} */ now) {
  * counts it out of the lane cap; its landed claim makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
  * left alone. NOTES: one line per effect.
- * @template {import("../dispatch/dispatch-pick.ts").PickFacts} F
- * @param {F} facts @param {Claims | null | undefined} claims
- * @param {{ project: string, machine: string }} opts
- * @returns {{ facts: F, notes: string[] }}
  */
-export function applyClaims(facts, claims, { project, machine }) {
+export function applyClaims<F extends PickFacts>(
+  facts: F,
+  claims: Claims | null | undefined,
+  { project, machine }: { project: string; machine: string },
+): { facts: F; notes: string[] } {
   const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);
   if (!theirs.length) return { facts, notes: [] };
-  /** @type {string[]} */
-  const notes = [];
+  const notes: string[] = [];
   let rows = [...(facts.rows ?? [])];
   for (const c of theirs) {
     const i = rows.findIndex((r) => r.topic === c.topic);
@@ -207,21 +210,26 @@ export function applyClaims(facts, claims, { project, machine }) {
 
 // ---- through the store ----------------------------------------------------------
 
-/**
- * @typedef {{ write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null }} WriteStore
- */
+type WriteStore = {
+  write: (
+    file: string,
+    edit: (t: string | null) => string | null,
+    message: string,
+    opts?: { log?: (l: string) => void },
+  ) => string | null;
+};
 
 /**
  * One store write of the claims file running EDIT on the tip's copy (again on a moved
  * tip); the holder from the copy that was written, or the refusing one. `written`: the
  * commit, null when the edit changed nothing.
- * @param {WriteStore} store @param {(c: Claims) => Edit} edit @param {string} message
- * @returns {{ holder: Claim | null, written: string | null }}
  */
-function writeClaims(store, edit, message) {
-  /** @type {Claim | null} */
-  let holder = null;
+function writeClaims(
+  store: WriteStore,
+  edit: (c: Claims) => Edit,
+  message: string,
+): { holder: Claim | null; written: string | null } {
+  let holder: Claim | null = null;
   const written = store.write(
     CLAIMS_FILE,
     (text) => {
@@ -246,16 +254,20 @@ function writeClaims(store, edit, message) {
 // the hub call, the logger, the cache folder, the clock, this machine's name and the env;
 // callers pass none.
 
-/**
- * @typedef {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   dir?: string, now?: number, machine?: string, env?: NodeJS.ProcessEnv }} HubOpts
- */
+type HubOpts = {
+  hub?: (op: string, args?: any) => any;
+  log?: (line: string) => void;
+  dir?: string;
+  now?: number;
+  machine?: string;
+  env?: NodeJS.ProcessEnv;
+};
 
 /** A wrapper's result when the hub can't serve: no holder, nothing written. */
-const notWritten = () => ({ holder: null, written: /** @type {null | false} */ (false) });
+const notWritten = () => ({ holder: null, written: false as null | false });
 
-/** The viaHub options from OPTS. @param {HubOpts} opts */
-const hubOpts = (opts) => ({
+/** The viaHub options from OPTS. */
+const hubOpts = (opts: HubOpts) => ({
   log: opts.log ?? defaultLog,
   dir: opts.dir ?? cacheDir(opts.env),
   now: opts.now ?? Date.now(),
@@ -263,46 +275,53 @@ const hubOpts = (opts) => ({
 
 /**
  * EDIT (claim, renew, land, drop) on the hub, or on the store with GIT on git.
- * @param {WriteStore & { read?: any }} store @param {string} edit
- * @param {{ project: string, topic: string, by?: string } & Record<string, any>} args
- * @param {HubOpts} opts @param {() => { holder: Claim | null, written: string | null }} git
- * @returns {{ holder: Claim | null, written: string | number | null | false }}
  */
-function routed(store, edit, args, opts, git) {
+function routed(
+  store: WriteStore & { read?: any },
+  edit: string,
+  args: { project: string; topic: string; by?: string } & Record<string, any>,
+  opts: HubOpts,
+  git: () => { holder: Claim | null; written: string | null },
+): { holder: Claim | null; written: string | number | null | false } {
   if (liveBackend(store, "claims") !== "hub") return git();
   const hub = opts.hub ?? defaultHub(opts.env);
   const { project, by: _, ...rest } = args;
-  const r = viaHub(() => hub("claims.edit", { project, edit, args: rest }), hubOpts(opts));
+  const r: { down: boolean; result?: any } = viaHub(
+    () => hub("claims.edit", { project, edit, args: rest }),
+    hubOpts(opts),
+  );
   return r.down ? notWritten() : r.result;
 }
 
 /**
  * claimTopic in one store write (or on the hub). The claim holds when `holder.machine` is
  * MACHINE.
- * @param {WriteStore} store @param {Parameters<typeof claimTopic>[1]} args @param {HubOpts} [opts]
  */
-export const claimIn = (store, args, opts = {}) =>
+export const claimIn = (store: WriteStore, args: Parameters<typeof claimTopic>[1], opts: HubOpts = {}) =>
   routed(store, "claim", args, opts, () =>
     writeClaims(store, (c) => claimTopic(c, args), `fleet: claim ${claimName(args)} on ${args.machine}`),
   );
 
-/** renew in one store write (or on the hub). @param {WriteStore} store @param {Parameters<typeof renew>[1]} args @param {HubOpts} [opts] */
-export const renewIn = (store, args, opts = {}) =>
+/** renew in one store write (or on the hub). */
+export const renewIn = (store: WriteStore, args: HolderArgs, opts: HubOpts = {}) =>
   routed(store, "renew", args, opts, () =>
     writeClaims(store, (c) => renew(c, args), `fleet: renew ${claimName(args)} on ${args.machine}`),
   );
 
-/** land in one store write (or on the hub). @param {WriteStore} store @param {Parameters<typeof land>[1]} args @param {HubOpts} [opts] */
-export const landIn = (store, args, opts = {}) =>
+/** land in one store write (or on the hub). */
+export const landIn = (store: WriteStore, args: HolderArgs, opts: HubOpts = {}) =>
   routed(store, "land", args, opts, () =>
     writeClaims(store, (c) => land(c, args), `fleet: ${claimName(args)} landed on ${args.machine}`),
   );
 
 /**
  * drop in one store write (or on the hub); BY names who dropped it in the commit.
- * @param {WriteStore} store @param {Parameters<typeof drop>[1] & { by?: string }} args @param {HubOpts} [opts]
  */
-export const dropIn = (store, args, opts = {}) =>
+export const dropIn = (
+  store: WriteStore,
+  args: Parameters<typeof drop>[1] & { by?: string },
+  opts: HubOpts = {},
+) =>
   routed(store, "drop", args, opts, () =>
     writeClaims(
       store,
@@ -315,16 +334,16 @@ export const dropIn = (store, args, opts = {}) =>
  * The claims: on git from the store's last fetched copy (no fetch), the empty value with
  * no file, a ClaimsError naming the file when it can't be read; on the hub its list
  * (saved to the cache), or with the hub down this machine's own cached claims.
- * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null } } & HubOpts} opts
- * @returns {Claims}
  */
-export function claimsNow({ store, ...opts }) {
+export function claimsNow({
+  store,
+  ...opts
+}: { store: { read: (file: string, opts?: { fetch?: boolean }) => string | null } } & HubOpts): Claims {
   if (liveBackend(store, "claims") !== "hub") return parseClaims(store.read(CLAIMS_FILE, { fetch: false }));
   const hub = opts.hub ?? defaultHub(opts.env);
   const o = hubOpts(opts);
-  const r = viaHub(() => hub("claims.list", null), o);
-  if (r.down)
-    return /** @type {Claims} */ (cachedOwnClaims(opts.machine ?? thisMachine(opts.env), { dir: o.dir }));
+  const r: { down: boolean; result?: any } = viaHub(() => hub("claims.list", null), o);
+  if (r.down) return cachedOwnClaims(opts.machine ?? thisMachine(opts.env), { dir: o.dir }) as Claims;
   saveClaims(r.result, { dir: o.dir });
   return r.result;
 }
@@ -344,13 +363,11 @@ export function claimsNow({ store, ...opts }) {
 /** A live lane's claim is renewed this often. */
 export const RENEW_MS = 5 * 60_000;
 
-/**
- * @typedef {{ topic: string, at: string, needs: string[] }} Offer the digest's `offer`
- */
+/** The digest's `offer`. */
+export type Offer = { topic: string; at: string; needs: string[] };
 
 /** What a plan's slices need of a machine: `["stack"]` when a slice reads `Stack: yes`. Pure. */
-export const needsOf = (/** @type {string} */ planText) =>
-  /\bStack:\s*yes\b/i.test(planText ?? "") ? ["stack"] : [];
+export const needsOf = (planText: string) => (/\bStack:\s*yes\b/i.test(planText ?? "") ? ["stack"] : []);
 
 /**
  * The home's start. CHOICE: the start the pick chose (or would have, but for the load
@@ -361,15 +378,28 @@ export const needsOf = (/** @type {string} */ planText) =>
  * PUBLISHED: a topic's plan text on origin's trunk, or null. CLAIM: claims the topic in the
  * store, returning the holder after the write; it throws when the store can't be reached.
  * Pure, but for CLAIM.
- * @param {{ project: string, machine: string,
- *   choice: { action: string, topic?: string | null } | null | undefined,
- *   offered?: Offer | null, gate?: { busy?: boolean } | null,
- *   laneRoom?: { cap: number | null, running: number } | null,
- *   published: (topic: string) => string | null,
- *   claim: (topic: string) => { holder: Claim | null }, now: number }} input
- * @returns {{ start: boolean, offer: Offer | null, why: string | null, lines: string[] }}
  */
-export function homeStep({ project, machine, choice, offered, gate, laneRoom, published, claim, now }) {
+export function homeStep({
+  project,
+  machine,
+  choice,
+  offered,
+  gate,
+  laneRoom,
+  published,
+  claim,
+  now,
+}: {
+  project: string;
+  machine: string;
+  choice: { action: string; topic?: string | null } | null | undefined;
+  offered?: Offer | null;
+  gate?: { busy?: boolean } | null;
+  laneRoom?: { cap: number | null; running: number } | null;
+  published: (topic: string) => string | null;
+  claim: (topic: string) => { holder: Claim | null };
+  now: number;
+}): { start: boolean; offer: Offer | null; why: string | null; lines: string[] } {
   const hotfix = choice?.action === "hotfix";
   if ((choice?.action !== "start" && !hotfix) || !choice?.topic)
     return { start: false, offer: null, why: null, lines: [] };
@@ -403,7 +433,7 @@ export function homeStep({ project, machine, choice, offered, gate, laneRoom, pu
       lines: was ? [] : [`fleet: offered ${name} (${cant})`],
     };
   }
-  let holder;
+  let holder: Claim | null;
   try {
     holder = claim(topic).holder;
   } catch (e) {
@@ -445,14 +475,18 @@ const NOT_RUN = new Set(["done", "to-write"]);
  * default the config module's `prd/<topic>`) and a row in ROWS neither done nor to-write (a
  * held, replanning or idle lane counts). A folder named as the topic on another branch
  * (another topic's slice worktree) is not one. In ROWS order, once each. Pure.
- * @param {{ worktrees: { name: string, branch: string, dir?: string }[],
- *   rows: { topic: string, state: string }[], prdBranch?: (topic: string) => string }} input
- * @returns {string[]}
  */
-export function runningHere({ worktrees, rows, prdBranch = (t) => branchKinds().branch("prd", t) }) {
+export function runningHere({
+  worktrees,
+  rows,
+  prdBranch = (t) => branchKinds().branch("prd", t),
+}: {
+  worktrees: { name: string; branch: string; dir?: string }[];
+  rows: { topic: string; state: string }[];
+  prdBranch?: (topic: string) => string;
+}): string[] {
   const branches = new Set((worktrees ?? []).map((w) => w.branch));
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   for (const r of rows ?? [])
     if (!NOT_RUN.has(r.state) && !out.includes(r.topic) && branches.has(prdBranch(r.topic)))
       out.push(r.topic);
@@ -469,11 +503,6 @@ export function runningHere({ worktrees, rows, prdBranch = (t) => branchKinds().
  * dry run) or a holder that is MACHINE is one claimed-again line, another machine's holder
  * one line naming it, and no holder (nothing written: the hub down) none. Each effect's
  * failure is one line, the rest still run. Pure, but for the effects.
- * @param {{ project: string, machine: string, lanes: string[], claims: Claims | null | undefined,
- *   renew: (c: Claim) => unknown, land: (c: Claim) => unknown, drop: (c: Claim) => unknown,
- *   merged: (topic: string) => boolean, done?: string[], now: number, unclaimed?: string[],
- *   claim?: (topic: string) => true | { holder: Claim | null } }} input
- * @returns {{ lines: string[] }}
  */
 export function laneStep({
   project,
@@ -488,10 +517,22 @@ export function laneStep({
   now,
   unclaimed = [],
   claim,
-}) {
-  /** @type {string[]} */
-  const lines = [];
-  const act = (/** @type {string} */ what, /** @type {() => unknown} */ f) => {
+}: {
+  project: string;
+  machine: string;
+  lanes: string[];
+  claims: Claims | null | undefined;
+  renew: (c: Claim) => unknown;
+  land: (c: Claim) => unknown;
+  drop: (c: Claim) => unknown;
+  merged: (topic: string) => boolean;
+  done?: string[];
+  now: number;
+  unclaimed?: string[];
+  claim?: (topic: string) => true | { holder: Claim | null };
+}): { lines: string[] } {
+  const lines: string[] = [];
+  const act = (what: string, f: () => unknown) => {
     try {
       f();
       lines.push(`fleet: ${what}`);
@@ -534,4 +575,4 @@ export function laneStep({
 }
 
 /** A line's past verb as the verb a failure line names. */
-const VERB = /** @type {Record<string, string>} */ ({ renewed: "renew", landed: "land", dropped: "drop" });
+const VERB: Record<string, string> = { renewed: "renew", landed: "land", dropped: "drop" };

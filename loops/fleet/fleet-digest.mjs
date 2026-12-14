@@ -57,7 +57,7 @@ import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { inboxStore } from "../config/config.ts";
 import { mirrorLines, putRecord } from "../store/hub-records.ts";
-import { storeNameOf } from "./peers.mjs";
+import { storeNameOf } from "./peers.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;

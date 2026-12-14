@@ -36,7 +36,7 @@ import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.mjs";
 import type { Digest } from "./fleet-digest.mjs";
-import type { Fleet } from "./peers.mjs";
+import type { Fleet } from "./peers.ts";
 import { machineName } from "./home.mjs";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";

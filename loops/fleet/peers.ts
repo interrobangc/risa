@@ -13,7 +13,7 @@
 // (`machine.ts check` names its problems); an unreadable homes file leaves every home
 // null, with one warning.
 //
-//   node peers.mjs --main <m>   one `<name>\t<main>\t<backlog>\t<home>\t<store>` line per
+//   node peers.ts --main <m>   one `<name>\t<main>\t<backlog>\t<home>\t<store>` line per
 //                               peer, an empty field as `-` (bash's read merges runs of
 //                               tabs), <store> `store` or `-`; warnings on stderr; exit 0
 //                               (2 on a usage error)
@@ -30,9 +30,12 @@ import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlo
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";
-import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.mjs";
+import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.ts";
+import type { Answers } from "./fleet-asks.ts";
 import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
+import type { Budgets } from "./fleet-budget.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
+import type { Digest } from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
   RANKS_FILE,
@@ -40,24 +43,30 @@ import {
   parseLedger,
   parseRanks,
 } from "./fleet-records.ts";
+import type { Ledger, Ranks } from "./fleet-records.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { listRecords } from "../store/hub-records.ts";
 import { liveBackend } from "../store/live-backend.ts";
 
-/**
- * @typedef {{ name: string, main: string | null, backlog: string | null,
- *   home: string | null, store: boolean }} Peer
- */
+export type Peer = {
+  name: string;
+  main: string | null;
+  backlog: string | null;
+  home: string | null;
+  store: boolean;
+};
 
-const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
+type Env = Record<string, string | undefined>;
+type HerePeer = { name: string; configName: string; main: string; backlog: string; store: boolean };
+
+const stem = (file: string) => file.replace(/\.md$/, "");
 
 /**
  * The config of the repo at DIR, in either form (configIn); with neither, risa.json's
  * path, so the load's error says there is none (RISA-1106).
- * @param {string} dir
- * @param {Record<string, string | undefined>} env
  */
-const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
+const configOf = (dir: string, env: Env) =>
+  loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
 
 /** A config's store name: its inbox file's stem, else its name (config.ts storeNameOf). */
 export { storeNameOf };
@@ -66,11 +75,12 @@ export { storeNameOf };
  * The machine config's repos other than MAIN's, each with its config's facts (peersOf's
  * first part, no store read), and MAIN's own config (null: it doesn't load); null with no
  * machine config, or one that doesn't load (one warning line).
- * @param {string} main @param {Record<string, string | undefined>} env @param {(line: string) => void} warn
- * @returns {{ here: { name: string, configName: string, main: string, backlog: string, store: boolean }[],
- *   ownConfig: Record<string, any> | null } | null}
  */
-function machinePeers(main, env, warn) {
+function machinePeers(
+  main: string,
+  env: Env,
+  warn: (line: string) => void,
+): { here: HerePeer[]; ownConfig: Record<string, any> | null } | null {
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -81,15 +91,13 @@ function machinePeers(main, env, warn) {
   }
   if (!machine) return null;
   const own = repoEntry(machine, main);
-  /** @type {Record<string, any> | null} */
-  let ownConfig = null;
+  let ownConfig: Record<string, any> | null = null;
   try {
     ownConfig = configOf(own?.path ?? main, env);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
   }
-  /** @type {{ name: string, configName: string, main: string, backlog: string, store: boolean }[]} */
-  const here = [];
+  const here: HerePeer[] = [];
   for (const repo of machine.repos) {
     if (repo === own) continue;
     try {
@@ -113,29 +121,30 @@ function machinePeers(main, env, warn) {
  * The machine config's peers alone (peersOf's with a checkout here, without their homes, with
  * their config's name: a send by it reaches the peer, RISA-2429):
  * no store read, so a send's facts (message.ts gather) take them in no git call (RISA-2598).
- * @param {string} main @param {Record<string, string | undefined>} [env]
- * @param {(line: string) => void} [warn]
  */
-export const repoPeers = (main, env = process.env, warn = (line) => void process.stderr.write(`${line}\n`)) =>
-  machinePeers(main, env, warn)?.here ?? [];
+export const repoPeers = (
+  main: string,
+  env: Env = process.env,
+  warn: (line: string) => void = (line) => void process.stderr.write(`${line}\n`),
+) => machinePeers(main, env, warn)?.here ?? [];
 
 /**
  * The peers of the repo whose main checkout is MAIN: the machine config's, in its
  * order, then the store's others, sorted.
- * @param {string} main
- * @param {Record<string, string | undefined>} [env] where the machine config is
- *   (RISA_MACHINE_CONFIG) and the store's clones (RISA_INBOX_STORE)
- * @param {(line: string) => void} [warn] gets one line per repo left out
- * @returns {Peer[]}
+ * ENV: where the machine config is (RISA_MACHINE_CONFIG) and the store's clones
+ * (RISA_INBOX_STORE); WARN gets one line per repo left out.
  */
-export function peersOf(main, env = process.env, warn = (line) => void process.stderr.write(`${line}\n`)) {
+export function peersOf(
+  main: string,
+  env: Env = process.env,
+  warn: (line: string) => void = (line) => void process.stderr.write(`${line}\n`),
+): Peer[] {
   const repos = machinePeers(main, env, warn);
   if (!repos) return [];
   const { here, ownConfig } = repos;
   const repo = (ownConfig && inboxStore(ownConfig)?.repo) ?? storeProjects({ env })[0]?.repo ?? null;
   const store = repo ? storeFor(repo, { env }) : null;
-  /** @type {Record<string, { machine: string }> | null} */
-  let homes = {};
+  let homes: Record<string, { machine: string }> | null = {};
   try {
     if (store) homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
   } catch (e) {
@@ -143,9 +152,8 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
     warn(`peers: the inbox store's ${HOMES_FILE} can't be read, so no homes (${e.message})`);
     homes = null;
   }
-  const homeOf = (/** @type {string} */ name) => homes?.[name]?.machine ?? null;
-  /** @type {Peer[]} */
-  const peers = here.map((p) => ({
+  const homeOf = (name: string) => homes?.[name]?.machine ?? null;
+  const peers: Peer[] = here.map((p) => ({
     name: p.name,
     main: p.main,
     backlog: p.backlog,
@@ -164,8 +172,8 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
   return peers;
 }
 
-/** A peer's CLI line: fixed columns, an empty field as `-`. @param {Peer} p */
-export const peerLine = (p) =>
+/** A peer's CLI line: fixed columns, an empty field as `-`. */
+export const peerLine = (p: Peer) =>
   [p.name, p.main, p.backlog, p.home, p.store ? "store" : null].map((f) => f || "-").join("\t");
 
 // ---- the fleet (fleetOf: see the header) -------------------------------------
@@ -175,20 +183,17 @@ export class FleetError extends Error {}
 
 /** The records' files, read into the fleet when the store has them (read when called: an import cycle). */
 const recordFiles = () => [RANKS_FILE, LEDGER_FILE, BUDGET_FILE];
-/** An answers file's suffix: `<project>.answers.json` (fleet-asks.mjs). */
+/** An answers file's suffix: `<project>.answers.json` (fleet-asks.ts). */
 export const ANSWERS_SUFFIX = ".answers.json";
 
 /** The checkout's config, in either form; with neither, the tool's own (RISA_CONFIG). */
-export const configAt = (
-  /** @type {string} */ main,
-  /** @type {Record<string, string | undefined>} */ env,
-) => {
+export const configAt = (main: string, env: Env) => {
   const path = configIn(main);
   return loadConfig(path ? { path, env } : { env }).config;
 };
 
 /** The store's repo for CONFIG: its own `inbox`, else the machine's, else null. */
-export function storeRepoFor(/** @type {Record<string, any> | null} */ config, /** @type {any} */ env) {
+export function storeRepoFor(config: Record<string, any> | null, env: any) {
   const own = config && inboxStore(config);
   if (own) return own.repo;
   try {
@@ -200,7 +205,7 @@ export function storeRepoFor(/** @type {Record<string, any> | null} */ config, /
 }
 
 /** The machine config's repos with no inbox store, by their store names. */
-function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @type {string[]} */ problems) {
+function outsideOf(env: Env, problems: string[]) {
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -209,8 +214,7 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
     problems.push(`the machine config doesn't load (${e.problems.join("; ")})`);
     return [];
   }
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   for (const repo of machine?.repos ?? []) {
     try {
       const config = loadConfig({ path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME), env }).config;
@@ -222,41 +226,40 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
   return [...new Set(out)].sort();
 }
 
-/** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
-export const unserved = (e) =>
-  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+/** Whether E says the hub can't serve: HubDown or HubOld. */
+export const unserved = (e: unknown) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
 
 /**
  * The hub's lines (live-backend.ts viaHub's, on a change of its state), kept rather than
  * printed: the one line a command fails with carries the last one's why.
- * @type {string[]}
  */
-const hubLines = [];
-export const hubLog = (/** @type {string} */ line) => void hubLines.push(line);
+const hubLines: string[] = [];
+export const hubLog = (line: string) => void hubLines.push(line);
 
-/** Why the hub can't serve: its last line's text, else E's message. @param {unknown} e */
-export const hubWhy = (e) => {
+/** Why the hub can't serve: its last line's text, else E's message. */
+export const hubWhy = (e: unknown) => {
   const last = hubLines.at(-1);
   const why = last?.match(/^fleet: the hub can't serve the \w+ \((.*)\): [^()]*$/)?.[1];
   return why ?? (e instanceof Error ? e.message : String(e));
 };
 
-/** The one line for a hub that can't serve the digests. @param {unknown} e */
-const digestsDown = (e) => new FleetError(`the hub is down, and the digests are read from it (${hubWhy(e)})`);
+/** The one line for a hub that can't serve the digests. */
+const digestsDown = (e: unknown) =>
+  new FleetError(`the hub is down, and the digests are read from it (${hubWhy(e)})`);
 
-/** The one line for a hub that can't serve the answers. @param {unknown} e */
-const answersDown = (e) => new FleetError(`the hub is down, and the answers are read from it (${hubWhy(e)})`);
+/** The one line for a hub that can't serve the answers. */
+const answersDown = (e: unknown) =>
+  new FleetError(`the hub is down, and the answers are read from it (${hubWhy(e)})`);
 
 /**
  * Every project's answers from the hub when the store's marker lists `answers`, else null
  * (the store's files are read). A hub that can't serve them: the FleetError answersDown gives.
- * @param {ReturnType<typeof storeFor>} store @param {Record<string, string | undefined>} env
- * @returns {Record<string, import("./fleet-asks.mjs").Answers> | null}
  */
-function hubAnswers(store, env) {
+function hubAnswers(store: ReturnType<typeof storeFor>, env: Env): Record<string, Answers> | null {
   if (liveBackend(store, "answers") !== "hub") return null;
   try {
-    return onHubAnswers("answers.list", {}, { env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog });
+    return onHubAnswers("answers.list", {}, { env: env as NodeJS.ProcessEnv, log: hubLog });
   } catch (e) {
     if (unserved(e)) throw answersDown(e);
     throw e;
@@ -266,15 +269,14 @@ function hubAnswers(store, env) {
 /**
  * The digests' hub rows when the store's marker lists `digests`, else null (the store's
  * files are read). A hub that can't serve them: the FleetError digestsDown gives.
- * @param {ReturnType<typeof storeFor>} store @param {Record<string, string | undefined>} env
  */
-export function hubDigests(store, env) {
+export function hubDigests(store: ReturnType<typeof storeFor>, env: Env) {
   try {
     const listed = listRecords({
       store,
       markerKind: "digests",
       kind: "digest",
-      env: /** @type {NodeJS.ProcessEnv} */ (env),
+      env: env as NodeJS.ProcessEnv,
       log: hubLog,
     });
     return "backend" in listed ? null : digestsFromRows(listed.rows);
@@ -284,38 +286,44 @@ export function hubDigests(store, env) {
   }
 }
 
-/**
- * @typedef {import("./fleet-digest.mjs").Digest} Digest
- * @typedef {{ store: string | null, projects: Record<string, Digest>, problems: string[],
- *   outside: string[], answers?: Record<string, import("./fleet-asks.mjs").Answers>,
- *   ranks?: import("./fleet-records.ts").Ranks, ledger?: import("./fleet-records.ts").Ledger,
- *   budgets?: import("./fleet-budget.ts").Budgets }} Fleet
- */
+export type { Digest };
+export type Fleet = {
+  store: string | null;
+  projects: Record<string, Digest>;
+  problems: string[];
+  outside: string[];
+  answers?: Record<string, Answers>;
+  ranks?: Ranks;
+  ledger?: Ledger;
+  budgets?: Budgets;
+};
 
 /**
  * The fleet: the store's digests by project, a line per file that doesn't read, and the
  * machine config's repos with no inbox store. `store` null: there is none. With `digests`
  * on the hub, the digests are its rows (a bad one a line under its file's name), and a hub
  * that can't serve them throws a FleetError of one line.
- * @param {{ main: string, env?: Record<string, string | undefined>, fetch?: boolean }} opts
- * @returns {Fleet}
  */
-export function fleetOf({ main, env = process.env, fetch = true }) {
-  /** @type {Record<string, any> | null} */
-  let config = null;
+export function fleetOf({
+  main,
+  env = process.env,
+  fetch = true,
+}: {
+  main: string;
+  env?: Env;
+  fetch?: boolean;
+}): Fleet {
+  let config: Record<string, any> | null = null;
   try {
     config = configAt(main, env);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
   }
-  /** @type {string[]} */
-  const problems = [];
+  const problems: string[] = [];
   const outside = outsideOf(env, problems);
   const repo = storeRepoFor(config, env);
-  /** @type {Record<string, Digest>} */
-  const projects = {};
-  /** @type {Record<string, import("./fleet-asks.mjs").Answers>} */
-  const answers = {};
+  const projects: Record<string, Digest> = {};
+  const answers: Record<string, Answers> = {};
   if (!repo) return { store: null, projects, problems, outside, answers };
   const store = storeFor(repo, { env });
   const names = store.names({ fetch });
@@ -344,8 +352,7 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
       problems.push(e.message);
     }
   }
-  /** @type {Pick<Fleet, "ranks" | "ledger" | "budgets">} */
-  const records = {};
+  const records: Pick<Fleet, "ranks" | "ledger" | "budgets"> = {};
   for (const file of recordFiles().filter((n) => names.includes(n))) {
     try {
       const text = store.read(file, { fetch: false });
@@ -372,7 +379,7 @@ if (isMain()) {
   const args = process.argv.slice(2);
   const main = args[0] === "--main" && args.length === 2 ? args[1] : undefined;
   if (!main) {
-    console.error("usage: peers.mjs --main <main>");
+    console.error("usage: peers.ts --main <main>");
     process.exit(2);
   }
   for (const p of peersOf(main)) console.log(peerLine(p));

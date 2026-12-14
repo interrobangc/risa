@@ -6,7 +6,7 @@
 // ahead of nor behind origin's after a fetch (`fetch: false` reads the last fetched
 // copy; a failed fetch reads it too). The first three stop the reading: past them
 // nothing else can be read. The probes (git, the disk) are injected; the defaults are
-// real. The project is named as the fleet names it (peers.mjs storeNameOf), else the
+// real. The project is named as the fleet names it (peers.ts storeNameOf), else the
 // checkout's folder.
 //
 // Not `landing/ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
@@ -25,7 +25,7 @@ import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config/config
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import { storeNameOf } from "../fleet/peers.mjs";
+import { storeNameOf } from "../fleet/peers.ts";
 
 export type Readiness = { project: string; main: string; ready: boolean; why: string[] };
 export type Probes = {

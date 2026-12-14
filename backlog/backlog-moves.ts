@@ -7,7 +7,7 @@ import * as reg from "./registry.mjs";
 import * as inboxMover from "./inbox-move.mjs";
 import * as backlogMove from "./backlog-move.mjs";
 import * as plansMove from "./plans-move.mjs";
-import * as fleetClaims from "../loops/fleet/fleet-claims.mjs";
+import * as fleetClaims from "../loops/fleet/fleet-claims.ts";
 import { machineName } from "../loops/fleet/home.mjs";
 import { pickup } from "./backlog-inbox.ts";
 import { projectStore, read, withLock } from "./backlog-store-io.ts";
