@@ -252,6 +252,7 @@ import { quarantineCheckHook } from "../loops/config/hooks.mjs";
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
   await import("../loops/context-map.ts");
+const { landedNames } = await import("./landed-names.ts");
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -2695,6 +2696,12 @@ function six(cmd, pos, opts, say) {
           );
         for (const it of items) fmt.claim(it, owner, !!opts.force);
       });
+      // A commit on main naming an item may mean it is already fixed (RISA-1734): warn, never refuse.
+      for (const [id, hits] of landedNames(here, list))
+        for (const h of hits)
+          say(
+            `${id}: main already has ${h.sha} "${h.subject}"; check it still reproduces before building it`,
+          );
       for (const id of list) say(`${id} claimed by ${owner}`);
       return;
     }
