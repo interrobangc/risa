@@ -39,4 +39,36 @@ describe("landedNames", () => {
     const dir = repo("dev", "fix(x): named (RISA-17)");
     expect(landedNames(dir, ["RISA-17"]).size).toBe(0);
   });
+
+  it("skips backlog bookkeeping commits, so they never take a real commit's place", () => {
+    const dir = repo(
+      "main",
+      "fix(x): a real one (RISA-17)",
+      "feat(x): another (RISA-18)",
+      ...[1, 2, 3, 4].map((n) => `chore(backlog): RISA-17, RISA-19: set status=s${n}`),
+    );
+    const fix = git(dir, "rev-parse", "--short", "HEAD~5");
+    const feat = git(dir, "rev-parse", "--short", "HEAD~4");
+    const found = landedNames(dir, ["RISA-17", "RISA-18", "RISA-19"]);
+    expect(found.get("RISA-17")).toEqual([{ sha: fix, subject: "fix(x): a real one (RISA-17)" }]);
+    expect(found.get("RISA-18")).toEqual([{ sha: feat, subject: "feat(x): another (RISA-18)" }]);
+    expect(found.has("RISA-19")).toBe(false);
+  });
+
+  it("keeps the newest three real commits, a bookkeeping one between them taking no place", () => {
+    const dir = repo(
+      "main",
+      ...[1, 2, 3].map((n) => `fix(x): real ${n} (RISA-17)`),
+      "chore(backlog)!: claim RISA-17",
+      ...[4, 5].map((n) => `fix(x): real ${n} (RISA-17)`),
+    );
+    const subjects = landedNames(dir, ["RISA-17"])
+      .get("RISA-17")
+      .map((h) => h.subject);
+    expect(subjects).toEqual([
+      "fix(x): real 5 (RISA-17)",
+      "fix(x): real 4 (RISA-17)",
+      "fix(x): real 3 (RISA-17)",
+    ]);
+  });
 });
