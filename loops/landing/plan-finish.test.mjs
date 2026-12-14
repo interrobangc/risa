@@ -1,6 +1,6 @@
 // Finishing a plan (landing/plan-finish.ts, through land.sh's plan/ path) on land-store's
 // fixture: a store topic flagged draft lands only on the plan skeptic's verdict made
-// since its draft began (a go, or a send-back on a held row), with or without a
+// since its draft began (a go, or a send-back on a held row or one an ask used), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
 // has $ROW_FLAGS; each `prd set` is logged. Those landings run with the card gate off
 // (`planning.card: false`) but one; the gate itself (card-gate.mjs's verify and stamp) is
@@ -165,6 +165,30 @@ describe("finishing a store topic's plan", () => {
       question,
     });
     r = land(["draft", "hold"]);
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(set()).toBe("throwaway-x flags-=draft\n");
+  });
+
+  it("lands a send-back an ask used once its hold is lifted, judging only the newest record (RISA-2196)", () => {
+    checkout(null);
+    const used = (id) =>
+      useRecord(skeptics, id, {
+        use: "ask",
+        topic: "throwaway-x",
+        questionHash: questionHash(`which way for ${id}?`),
+        askerClass: "waits",
+        question: `which way for ${id}?`,
+      });
+    // A used send-back with a newer unused send-back: the newest is judged, and refuses unheld.
+    used(verdict("send-back", 30 * MIN).id);
+    verdict("send-back", 20 * MIN);
+    let r = land(["draft"]);
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
+    expect(set()).toBe("");
+
+    // The newest a send-back an ask used, the hold lifted: it lands with no hold.
+    used(verdict("send-back", 5 * MIN).id);
+    r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
