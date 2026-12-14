@@ -198,7 +198,7 @@ const expectRule = (/** @type {string} */ out) => {
   expect(decide).not.toContain("fleet budget");
   expect(decide).not.toContain("--lanes");
   expect(users).toContain(
-    `\`${cmd} fleet budget <account> <lanes> --why "<why>" --source user --cites <entry id>\``,
+    `\`${cmd} fleet budget <account> <lanes> --why "<the order's ledger entry id and why>" --source user\``,
   );
   expect(users).toContain(
     `\`${cmd} fleet rank <project> --lanes <n> … --source user --cites <entry id>\`; never a hand-set cap per project`,
