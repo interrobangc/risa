@@ -295,6 +295,11 @@ describe("the CI workflow's jobs", () => {
     expect(log).toContain("${{ matrix.shard }}");
     expect(log.endsWith(".json")).toBe(false);
     expect(runOf(first)).toContain(`mkdir -p "${dirname(log)}"`);
+    // GitHub's default `bash -e` has no pipefail: without it the step's exit is tee's.
+    const run = runOf(first).split("\n");
+    const pipe = run.findIndex((l) => /\| tee /.test(l));
+    const sets = run.findIndex((l) => /^set -(o pipefail|euo pipefail)\b/.test(l.trim()));
+    expect(field(first, "shell") === "bash" || (sets >= 0 && sets < pipe)).toBe(true);
   });
 
   it("uploads both of a shard's reports as its own artifact, pass or fail", () => {
