@@ -242,6 +242,32 @@ describe("decide", () => {
     expect(two.finding).toMatchObject({ slices: ["4", "5"] });
   });
 
+  it("a merged row on a branch moved past its merge counts for nothing (RISA-2151)", () => {
+    const stale = (n, extra = {}) =>
+      quiet(n, {
+        status: "merged (opus)",
+        statusStale: true,
+        mergedAt: at(90),
+        branchMerged: false,
+        ...extra,
+      });
+    const s = one(stale(4));
+    expect(s).toMatchObject({ state: "quiet", action: "nudge" });
+    expect(s.reason).not.toMatch(/_Status_/);
+    // Merged at its tip, or never merged: the row holds, as before.
+    const tip = one(quiet(4, { status: "merged (opus)", mergedAt: at(90), branchMerged: true }));
+    expect(tip.action).toBe("none");
+    expect(tip.reason).toMatch(/_Status_: merged/);
+    expect(one(quiet(4, { status: "merged (opus)" })).action).toBe("none");
+    // Two stale rows quiet at once are one finding; a merged one at its tip stays out.
+    const two = run([
+      stale(4),
+      stale(5, { lastActivityAt: at(30) }),
+      quiet(6, { status: "merged", branchMerged: true }),
+    ]);
+    expect(two.finding).toMatchObject({ slices: ["4", "5"] });
+  });
+
   it("a quiet agent and its quiet orchestrator are one finding; a stopped orchestrator isn't quiet", () => {
     const orch = { lastActivityAt: at(26), stopped: false, running: false };
     const d = run([quiet()], { orchestrator: orch });
@@ -328,6 +354,38 @@ describe("a re-sent hand-off (RISA-1443)", () => {
       ["4", true],
       ["5", false],
     ]);
+  });
+
+  it("watchFacts sets a merged row aside once the branch moved past its merge (RISA-2151)", () => {
+    const gone = {
+      name: "topic-6",
+      dir: "/fixture/topic-6",
+      branch: "slice/topic/6",
+      agents: [],
+      unknown: false,
+      lastActivityAt: null,
+      stopped: false,
+      running: [],
+      leases: [],
+      changes: [],
+      lastProgressAt: null,
+      headless: { live: false, name: "slice-topic-6", started: at(120), rotating: false },
+    };
+    const facts = (merged) =>
+      watchFacts({
+        topic: "topic",
+        facts: [gone],
+        plan: { 6: "merged (opus)" },
+        asks: [],
+        mergedAt: { 6: at(90) },
+        branchesMerged: { 6: merged },
+      }).workers[0];
+    const stale = facts(false);
+    expect(stale.statusStale).toBe(true);
+    expect(stale.handoffMissing).toMatchObject({ restart: expect.stringMatching(/\S/) });
+    const tip = facts(true);
+    expect(tip.statusStale).toBe(false);
+    expect(tip.handoffMissing).toBeNull();
   });
 });
 
