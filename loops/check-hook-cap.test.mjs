@@ -22,7 +22,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 9: a module two others pass on\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 11: a shared test-support module\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
@@ -32,6 +33,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "",
   ].join("\n");
   const LIST = "src/hub.test.mjs,src/user.test.mjs,src/far.test.mjs,src/new.test.mjs,src/z.test.mjs";
+  const SHARED = Array.from({ length: 8 }, (_, i) => `src/s${i}.test.mjs`);
   let cap, base;
   const git = (...a) => runShort("git", ["-C", cap, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -61,6 +63,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/cheap.test.mjs": 'import { core } from "./one.mjs";\n',
         "src/able.test.mjs": 'import { core } from "./one.mjs";\n',
         "src/deep.test.mjs": 'import { core } from "./two.mjs";\n',
+        // RISA-3835: eight tests import a shared test-support module.
+        "loops/test-support/shared.mjs": "export const shared = 1;\n",
+        ...Object.fromEntries(
+          SHARED.map((f) => [f, 'import { shared } from "../loops/test-support/shared.mjs";\n']),
+        ),
         "ci/test-times.json": JSON.stringify({
           files: { "src/able.test.mjs": 9, "src/cheap.test.mjs": 5, "src/deep.test.mjs": 1 },
         }),
@@ -104,6 +111,12 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       writeFileSync(join(cap, `src/${name}.mjs`), `export const ${name} = 2;\n`);
       git("commit", "-qam", `part/t/${n}`);
     }
+    // RISA-3835: slice 11 changes the shared test-support module and adds a test.
+    git("checkout", "-q", "-B", "part/t/11", base);
+    writeFileSync(join(cap, "loops/test-support/shared.mjs"), "export const shared = 2;\n");
+    writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
+    git("add", "-A");
+    git("commit", "-qm", "part/t/11");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -267,6 +280,45 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
 
     it("--files counts the tests that fit", () => {
       expect(on("part/t/3", ["--files", "slice", base, "0"], loaded({ load: "20" })).count).toBe(4);
+    });
+  });
+
+  describe("the picked tests fitted to the time gate's cutoff (RISA-3835)", () => {
+    // Passing slice runs of ten files in 600 s at a load of 10 and a hard limit of 1200 s: all
+    // ten affected tests of a change to the shared module fit the hard limit, six the cutoff (360 s).
+    const PICKED = ["src/c.test.mjs", "src/new.test.mjs", ...SHARED];
+    const run = (/** @type {number} */ samples) => {
+      const log = join(root, "check-log");
+      const line =
+        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t600\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:560\n";
+      writeFileSync(log, line.repeat(samples));
+      rmSync(join(root, "capped"), { force: true });
+      rmSync(join(state, "notes"), { force: true });
+      const r = on("part/t/11", ["slice", base, "0"], {
+        STUB_LIST: PICKED.join(","),
+        RISA_CHECK_LOG: log,
+        RISA_CHECK_LIMIT: "1200",
+        RISA_CHECK_BUDGET_LOAD: "10",
+        RISA_CHECK_CAPPED: join(root, "capped"),
+      });
+      expect(r.status, r.err).toBe(0);
+      return { ...r, capped: existsSync(join(root, "capped")) };
+    };
+
+    it("runs the Check file, the changed test and the nearest that fit, naming the rest as left to CI", () => {
+      const r = run(5);
+      const [must, near] = [r.affected?.slice(0, 2), r.affected?.slice(2) ?? []];
+      expect(must).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+      expect(near).toHaveLength(4);
+      expect(r.capped).toBe(true);
+      const left = leaves(readFileSync(join(state, "notes"), "utf8"), PICKED.join(","));
+      expect([...near, ...left].sort()).toEqual([...SHARED].sort());
+    });
+
+    it("runs every affected test as now with too few samples", () => {
+      const r = run(4);
+      expect(r.affected).toEqual(["src/c.test.mjs", "loops/test-support/shared.mjs", "src/new.test.mjs"]);
+      expect(r.capped).toBe(false);
     });
   });
 

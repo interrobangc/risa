@@ -244,6 +244,8 @@ describe("rule 2: dead sessions", () => {
       sessions: [session("prd-fx", { live: false, selfEnded: end }), session("prd-h")],
       reopens: { "prd-fx": MAX_REOPENS },
       waited,
+      // The wave minimum is RISA-2759's test: here every count passes it, items on a wait too.
+      caps: { fixesMin: 0 },
       ...extra,
     });
     const waits = { "X-1": "wait j1 (ci)", "X-2": "wait j2 (ci)" };
@@ -283,6 +285,7 @@ describe("rule 2: dead sessions", () => {
       worktrees: [prdWt("fx")],
       sessions: [session("prd-fx", { live: false, selfEnded: "2026-01-01T00:59:00Z", ...mark })],
       reopens: {},
+      caps: { fixesMin: 1 },
     });
     const pick = (mark) => {
       const facts = ended(mark);
@@ -294,6 +297,43 @@ describe("rule 2: dead sessions", () => {
     expect(pick({ selfEndItems: ["X-1", "X-2"] })).toBe("none");
     // A mark with no recorded ids (an older release's): the gather's rows, as before.
     expect(pick({})).toBe("none");
+  });
+
+  // RISA-2759: fixes-test ended itself on one item below the wave minimum; an unblocked item lifted
+  // its self-end hold and rule 2 reopened it twice within the hour, the minimum unread.
+  it("never reopens a self-ended standing orchestrator below the wave minimum with no go; three waiting or a go do, and a lone urgent item still gets its hotfix", () => {
+    const tick = (ids, recorded, extra = {}, topic = "fx") => {
+      const facts = {
+        rows: [row(topic, "running", { flags: ["standing"], waiting: ids.length, waitingIds: ids })],
+        worktrees: [prdWt(topic)],
+        sessions: [
+          session(`prd-${topic}`, { live: false, selfEnded: "2026-01-01T00:59:00Z", selfEndItems: recorded }),
+        ],
+        reopens: {},
+        ...extra,
+      };
+      return { ...facts, selfEnds: selfEndMemory(extra.selfEnds ?? {}, facts) };
+    };
+    // The item it left triaged on purpose, recorded at its end: down on two ticks in a row.
+    const first = tick(["X-1"], ["X-1"]);
+    expect(go(first).action).toBe("none");
+    expect(go(tick(["X-1"], ["X-1"], { selfEnds: first.selfEnds })).action).toBe("none");
+    // A new item since its end is still under the minimum: down (the reported reopen).
+    const two = go(tick(["X-1", "X-2"], ["X-1"]));
+    expect(two.action).toBe("none");
+    expect(whyOf(two, "fx")).toMatch(/under the wave minimum of 3/);
+    // Three waiting, or a go on the one recorded item: reopened.
+    expect(go(tick(["X-1", "X-2", "X-3"], ["X-1"])).action).toBe("reopen");
+    const goFx = { fx: { by: "user", why: "one wave", at: "2026-01-01T01:00:00Z" } };
+    expect(go(tick(["X-1"], ["X-1"], { waveGo: goFx })).action).toBe("reopen");
+    // The urgent topic has no minimum: a self-ended urgent orchestrator with a new item reopens.
+    expect(go(tick(["U-1", "U-2"], ["U-1"], {}, URGENT_TOPIC)).action).toBe("reopen");
+    // A lone urgent item with no orchestrator still gets its hotfix.
+    const lone = go({
+      rows: [row(URGENT_TOPIC, "planned", { flags: ["standing"], waiting: 1, waitingIds: ["RISA-5"] })],
+      urgentItems: [{ id: "RISA-5", status: "triaged" }],
+    });
+    expect(lone).toMatchObject({ action: "hotfix", item: "RISA-5" });
   });
 
   it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {

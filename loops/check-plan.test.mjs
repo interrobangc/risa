@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   CheckPlanRulesError,
   GUARD_TESTS,
@@ -30,7 +30,7 @@ import { commandFiles, commandRoutes } from "./prd-commands.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
-import { tempDir, removeTemp, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -64,6 +64,21 @@ function hotRegistry(root) {
   git("worktree", "add", "-q", "-b", "topic/sample", join(root, "sample"));
   return { main, env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG } };
 }
+/** @type {{ root: string, main: string, env: NodeJS.ProcessEnv } | undefined} */
+let registry;
+/**
+ * One hotRegistry the --plan cases share (they only read it; each writes its plan to a
+ * folder of its own under ROOT), made on first use and removed after the file.
+ */
+const sharedRegistry = () => {
+  if (registry) return registry;
+  const root = tempDir("check-plan-registry-");
+  registry = { root, ...hotRegistry(root) };
+  return registry;
+};
+afterAll(() => {
+  if (registry) removeTemp(registry.root);
+});
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 const RULES = JSON.parse(readFileSync(join(SAMPLE.root, SAMPLE.config.paths.checkPlanRules), "utf8"));
 const plan = checkPlanFor(SAMPLE);
@@ -281,13 +296,14 @@ describe("reading the tier data", () => {
       writeFileSync(join(root, config.paths.tierData), "not json");
       writeFileSync(join(root, CONFIG_NAME), JSON.stringify(config));
       const env = { ...process.env, RISA_CONFIG: join(root, CONFIG_NAME) };
-      const load = spawnSync("node", ["--input-type=module", "-e", `await import(${JSON.stringify(CLI)})`], {
+      // One process: the import first (a throw there is a stack, never the one line), then the CLI's main.
+      const code = `await import(${JSON.stringify(CLI)});
+        await (await import(${JSON.stringify(join(HERE, "check-plan.ts"))})).main(["--mode", "slice"]);`;
+      const r = spawnSync("node", ["--input-type=module", "-e", code], {
+        input: "web/a.js\n",
         encoding: "utf8",
         env,
       });
-      expect(load.stderr).toBe("");
-      expect(load.status).toBe(0);
-      const r = spawnSync("node", [CLI, "--mode", "slice"], { input: "web/a.js\n", encoding: "utf8", env });
       expect(r.status).toBe(2);
       expect(r.stdout).toBe("");
       expect(r.stderr).toMatch(/^check-plan: .*tiers\.json: can't read the tier data/);
@@ -1004,8 +1020,9 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       const land = run("loops/land.sh\n");
       expect(land.stdout).toBe("narrow\nloops/land.test.mjs\n\n");
       expect(land.stderr).toBe("1 test only mentions loops/land.sh: left to CI\n");
+      // A diff of no script ("narrow" and two empty lines): the stdin case's closed pipe,
+      // and "leaves modules, … to imports" for the selection.
       expect(run("loops/gone.sh\nsrc/a.mjs\n").stdout).toBe("full\n\nloops/gone.sh\n");
-      expect(run("src/a.mjs\n").stdout).toBe("narrow\n\n\n");
     } finally {
       removeTemp(repo);
     }
@@ -1421,21 +1438,15 @@ describe("planBudget", () => {
     expect(planBudget(fields(" · Model: sonnet")).errors).toEqual([]);
     expect(planBudget(fields("")).errors).toEqual([]);
 
-    const dir = tempDir("check-plan-model-");
-    try {
-      // The plan in no checkout reads the running topics from its caller's: a throwaway one.
-      const { main, env } = hotRegistry(dir);
-      const file = join(dir, "sample-plan.md");
-      const run = () => spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
-      writeFileSync(file, fields(" · Model: haiku"));
-      const r = run();
-      expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
-      writeFileSync(file, fields(" · Model: sonnet"));
-      expect(run().status).toBe(0);
-    } finally {
-      removeTemp(dir);
-    }
+    // The plan in no checkout reads the running topics from its caller's: the shared one.
+    // A Model sonnet plan's exit 0 is planBudget's no errors above and --plan's clean plan.
+    const { root, main, env } = sharedRegistry();
+    const file = join(root, "model", "sample-plan.md");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, fields(" · Model: haiku"));
+    const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
   });
 
   it("counts only the Build paragraph's distinct files", () => {
@@ -1577,7 +1588,7 @@ describe("planBudget", () => {
     ]);
   });
 
-  it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
+  it("--plan prints a line per budget warning and how it read the waves, and exits 1; running topics it can't read are one more, named why (RISA-2853)", () => {
     const dir = tempDir("check-plan-budget-");
     try {
       const file = join(dir, "sample-plan.md");
@@ -1589,6 +1600,10 @@ describe("planBudget", () => {
       const lines = r.stderr.trim().split("\n");
       expect(lines[0]).toMatch(/^note: the budget counted every named file/);
       expect(lines[1]).toMatch(/^note: the running topics' hot files weren't checked/);
+      // Why they weren't (RISA-2853): named, no stack; the note is one of the 4 to fix, so a
+      // plan clean but for it never says plan ok.
+      expect(lines[1]).toContain("not a git repository");
+      expect(r.stderr).not.toContain("node:internal");
       expect(lines.slice(2)).toEqual([
         "slice 1: Build changes 6 files (budget: about 4): split it",
         "slice 2: no Check field (its one test file)",
@@ -1775,81 +1790,44 @@ describe("planRules and --plan before the skeptic", () => {
     expect(workFiles(build("Stay out of `b/`. Edit `a.mjs`."))).toEqual(["a.mjs"]);
   });
 
-  it("--plan reads the running topics as prd list does: a line each and exit 1; a clean plan exits 0", () => {
-    const root = tempDir("check-plan-rules-");
-    try {
-      // beta runs, gamma doesn't, and sample (the plan's own topic) is never its own blocker.
-      const { main, env } = hotRegistry(root);
-      const file = join(main, "work/plans/sample-plan.md");
-      const run = () => spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", env });
-
-      writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
-      const r = run();
-      expect(r.status).toBe(1);
-      expect(r.stderr.trim().split("\n")).toEqual([
-        "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
-        "slice 3: Build changes 5 files (budget: about 4): split it",
-      ]);
-      expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
-
-      writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
-      expect(run()).toMatchObject({
-        status: 0,
-        stderr: "",
-        stdout: "plan ok; waves from the slices' Blocked by chains\n",
-      });
-    } finally {
-      removeTemp(root);
-    }
-  });
-  it("--plan prints and exits the same through its door under node_modules, where Node strips no types", () => {
-    const root = testTempDir("check-plan-door-");
-    const { main, env } = hotRegistry(root);
+  it("--plan reads the running topics as prd list does: a line each and exit 1, the same through its door under node_modules, where Node strips no types; a clean plan exits 0", () => {
+    // beta runs, gamma doesn't, and sample (the plan's own topic) is never its own blocker.
+    const { main, env } = sharedRegistry();
     const file = join(main, "work/plans/sample-plan.md");
-    writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
-    const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
-    const run = (/** @type {string} */ script) => {
-      const r = runGroup("node", [script, "--plan", file], { encoding: "utf8", cwd: main, env, limit: 30 });
+    const run = (script = CLI) => {
+      const r = runGroup("node", [script, "--plan", file], { encoding: "utf8", env, limit: 30 });
       return { status: r.status, stdout: r.stdout, stderr: r.stderr };
     };
-    const direct = run(join(HERE, "check-plan.ts"));
-    expect(direct.status).toBe(1);
-    expect(direct.stdout).toContain("3 to fix");
-    expect(run(join(copy, "loops/check-plan.mjs"))).toEqual(direct);
+
+    writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr.trim().split("\n")).toEqual([
+      "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
+      "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+      "slice 3: Build changes 5 files (budget: about 4): split it",
+    ]);
+    expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
+    const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
+    expect(run(join(copy, "loops/check-plan.mjs"))).toEqual(r);
+
+    writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
+    expect(run()).toMatchObject({
+      status: 0,
+      stderr: "",
+      stdout: "plan ok; waves from the slices' Blocked by chains\n",
+    });
   });
 
   it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292)", () => {
-    const root = tempDir("check-plan-draft-");
-    const drafts = tempDir("check-plan-drafts-");
-    try {
-      const { main, env } = hotRegistry(root);
-      const file = join(drafts, "sample-plan.md");
-      writeFileSync(file, budgetPlan(hot));
-      const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
-      expect(r.stderr).not.toContain("weren't checked");
-      expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
-      expect(r.status).toBe(1);
-    } finally {
-      removeTemp(root);
-      removeTemp(drafts);
-    }
-  });
-
-  it("--plan whose running topics can't be read names why and never says plan ok (RISA-2853)", () => {
-    const dir = tempDir("check-plan-unread-");
-    try {
-      const file = join(dir, "sample-plan.md");
-      writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
-      const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir });
-      const note = r.stderr.split("\n").find((l) => l.includes("weren't checked")) ?? "";
-      expect(note).toContain("not a git repository");
-      expect(note).not.toContain("node:internal");
-      expect(r.status).toBe(1);
-      expect(r.stdout.startsWith("plan ok")).toBe(false);
-    } finally {
-      removeTemp(dir);
-    }
+    const { root, main, env } = sharedRegistry();
+    const file = join(root, "drafts", "sample-plan.md");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, budgetPlan(hot));
+    const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
+    expect(r.stderr).not.toContain("weren't checked");
+    expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
+    expect(r.status).toBe(1);
   });
 });
 

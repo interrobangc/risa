@@ -148,7 +148,8 @@
 # path, pinTests, RISA-3241, RISA-3553) always stay, past
 # the cap and the bound both, in the unit step and the tooling step (RISA-2131).
 # On a loaded machine the picks shrink further, to as many as check-budget.ts says fit the hard
-# limit (fit_load, RISA-3535), the farthest from the change left to CI. An affectedTests that
+# limit (fit_load, RISA-3535), or the time gate's cutoff for a slice or quick check when lower
+# (RISA-3835), the farthest from the change left to CI. An affectedTests that
 # isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
@@ -737,7 +738,9 @@ over_cap() {
   ! fit_load "$@" || return 0
   return "$code"
 }
-# fit_load FILE…: whether the test files over_cap `picked` would pass the check's hard limit at
+# fit_load FILE…: whether the test files over_cap `picked` would pass the check's hard limit, or
+# the time gate's cutoff for the mode when lower (RISA-3835: a change to a shared test-support
+# module ran 40 tests in 6m46s against the 6-minute cutoff), at
 # the log's seconds a test file times the load scale (check-budget.ts --fit; RISA-3535: 78 of
 # them, most a changed module's direct importers, which the cap keeps, were stopped at the limit
 # at a load of 64). Then the unit step runs, into `narrowed`, only as many as fit: FILE… (the
@@ -757,7 +760,7 @@ fit_load() {
   [[ $tooling == 0 ]] || steps+=,tooling
   out=$(node "$here/check-budget.ts" --fit 1 --mode "$mode" --branch "$(git branch --show-current 2>/dev/null)" \
     --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --load "$load" --steps "$steps") || return 1
-  read -r fit fit_rate fit_scale fit_limit <<< "$out"
+  read -r fit fit_rate fit_scale fit_limit fit_by <<< "$out"
   [[ ${fit:-} =~ ^[0-9]+$ ]] && ((${#picked[@]} > fit)) || return 1
   if ((fit > ${#must[@]})); then
     out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest \
@@ -808,10 +811,13 @@ say_capped() {
   # Into the state's `notes` too, which check-run.sh prints: a slice check's output isn't shown.
   if [[ -n ${RISA_CHECK_STATE:-} ]]; then { say_fit; say_left; } | tee -a "$RISA_CHECK_STATE/notes"; else say_fit; say_left; fi
 }
-# say_fit: the one line saying the cap shrank for the load, to how many and why (fit_load).
+# say_fit: the one line saying the cap shrank for the load or the time gate's cutoff, to how many
+# and why (fit_load).
 say_fit() {
   ((${#unfit[@]})) || return 0
-  echo "The load shrinks the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass the hard limit of $fit_limit s. The unit step runs ${#narrowed[@]}: the Check files and the changed tests always, then those nearest the change."
+  local what="The load shrinks" limit="the hard limit of $fit_limit s"
+  [[ ${fit_by:-} != cutoff ]] || what="The time gate's cutoff shrinks" limit="the time gate's cutoff of $fit_limit s for a $mode check (gates in the tier data)"
+  echo "$what the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass $limit. The unit step runs ${#narrowed[@]}: the Check files and the changed tests always, then those nearest the change."
 }
 say_cap() {
   local kept=("the Check files" "the changed tests") gone=() what drop=""
@@ -851,7 +857,7 @@ say_left() {
   ((${#all[@]})) || return 0
   ((!${#bounded[@]})) || echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run)."
   ((!${#left[@]})) || echo "It leaves to the wave's CI run the ${#left[@]} affected tests past the cap of $cap."
-  ((!${#unfit[@]})) || echo "It leaves to the wave's CI run the ${#unfit[@]} picked tests farthest from the change, past what fits at this load."
+  ((!${#unfit[@]})) || echo "It leaves to the wave's CI run the ${#unfit[@]} picked tests farthest from the change, past what fits its limit at this load."
   if ((${#all[@]} <= shown)); then
     echo "Left out; run those you expect the change to break: ${all[*]}."
   elif { mkdir -p "$top/.loops" && printf '%s\n' "${all[@]}" > "$top/$file"; } 2> /dev/null; then

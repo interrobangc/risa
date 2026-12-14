@@ -25,7 +25,9 @@
 //      one that ended itself (`selfEnded`: `end` from its own session, RISA-3188) with no slice
 //      worktree: it found nothing sliceable, so it is neither reopened nor counted until new
 //      work appears (selfEndBlock: an item it didn't have, a topic that held hot files at its
-//      end no longer running, or an item a declared wait named no longer named).
+//      end no longer running, or an item a declared wait named no longer named). Its reopen is
+//      its topic's start (RISA-2759): below rule 5's wave minimum with no go it stays down, new
+//      work or not, the urgent topic aside; a go reopens it, new work or not.
 //      A plan folder (branch or detached) is finished when its row is not `draft`, `to-write`
 //      or `replan`: a finished one is tidy's, never reopened. A planner's restarts (this rule's
 //      reopens and rule 6's plans of a `draft` row) share one per-topic count, facts.planRestarts,
@@ -643,6 +645,21 @@ export function pick(facts) {
   // A standing row with no item open (triaged or in-progress) and no slice worktree: nothing to reopen for.
   const idleStanding = (/** @type {PickRow | undefined} */ r) =>
     !!r && flags(r).includes("standing") && !(r.open ?? r.waiting ?? 0) && !hasSlice(r.topic);
+  const standing = (/** @type {PickRow | undefined} */ r) => flags(r).includes("standing");
+  const urgent = (/** @type {PickRow} */ r) => r.topic === URGENT_TOPIC;
+  // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
+  // A planned urgent row's stranded claims are startable too (RISA-2175).
+  const startable = (/** @type {PickRow} */ r) =>
+    (r.waiting ?? 0) -
+    (standing(r) ? outsideWaits(r, facts.waited).length : 0) +
+    (urgent(r) ? strandedExtra.length : 0);
+  // What counts toward the wave minimum: the startable items less the waiting features, no fix a
+  // slice cuts (RISA-2285; one on a declared wait is already out of startable).
+  const cuttable = (/** @type {PickRow} */ r) =>
+    startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
+  // Under the wave minimum with no go (rule 5): a standing topic other than the urgent one that no path starts.
+  const short = (/** @type {PickRow} */ r) =>
+    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
 
   // ---- rule 2: the sessions in the worktrees ----
   /** @type {Map<string, string>} why each worktree's topic is passed over */
@@ -708,11 +725,16 @@ export function pick(facts) {
       w.kind === "prd" &&
       s.selfEnded &&
       row &&
-      flags(row).includes("standing") &&
+      standing(row) &&
       !hasSlice(w.topic) &&
+      !facts.waveGo?.[w.topic] &&
       selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
     )
       why = `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`;
+    else if (w.kind === "prd" && s.selfEnded && row && standing(row) && !hasSlice(w.topic) && short(row))
+      // A self-ended standing orchestrator's reopen is its topic's start (RISA-2759): under the wave
+      // minimum with no go it stays down, whatever came or went since its end.
+      why = `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`;
     else if (reopensOf(w) >= MAX_REOPENS) {
       const open = reopenAskOf(w.topic);
       if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
@@ -757,20 +779,8 @@ export function pick(facts) {
   const urgentHotfixes = urgentHotfixNames.length;
   const lanesHeld = running.size + urgentHotfixes;
   const slotFree = lanesHeld < caps.prds;
-  const standing = (/** @type {PickRow | undefined} */ r) => flags(r).includes("standing");
-  const urgent = (/** @type {PickRow} */ r) => r.topic === URGENT_TOPIC;
   const share = fixesShare(caps.prds);
   const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
-  // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
-  // A planned urgent row's stranded claims are startable too (RISA-2175).
-  const startable = (/** @type {PickRow} */ r) =>
-    (r.waiting ?? 0) -
-    (standing(r) ? outsideWaits(r, facts.waited).length : 0) +
-    (urgent(r) ? strandedExtra.length : 0);
-  // What counts toward the wave minimum: the startable items less the waiting features, no fix a
-  // slice cuts (RISA-2285; one on a declared wait is already out of startable).
-  const cuttable = (/** @type {PickRow} */ r) =>
-    startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   const sharesText = (/** @type {{ topic: string, file: string }} */ h) => `shares ${h.file} with ${h.topic}`;
@@ -843,8 +853,6 @@ export function pick(facts) {
       r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r) && !parkedRow(r),
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
-  const short = (/** @type {PickRow} */ r) =>
-    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
