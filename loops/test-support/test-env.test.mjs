@@ -276,7 +276,7 @@ describe("hermeticEnv", () => {
 
 describe("dropCallerRepoVars", () => {
   it("deletes a running check's, a git repo's and a job's variables in place, so no test file inherits them whatever env it builds (RISA-3610)", () => {
-    const env = {
+    const caller = {
       RISA_CHECK_STATE: "/tmp/risa-check-state.x",
       RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
       RISA_LEASE_HELD: "check 1 4242",
@@ -285,8 +285,8 @@ describe("dropCallerRepoVars", () => {
       RISA_JOB_ID: "j-1",
       PATH: "/usr/bin:/bin",
     };
-    dropCallerRepoVars(env);
-    expect(env).toEqual({ PATH: "/usr/bin:/bin" });
+    dropCallerRepoVars(caller);
+    expect(caller).toEqual({ PATH: "/usr/bin:/bin" });
   });
 });
 
@@ -349,11 +349,52 @@ describe("scratch child envs", () => {
     expect(scratchEnvLines(readFileSync(file, "utf8"))).toEqual([1, 3]);
   });
 
-  it("finds none in the repo's test files", () => {
+  it("finds one built first and passed later: a const, a typed one, and what a function returns (RISA-3799)", () => {
+    // `%` stands for the variable's name, so this file holds no literal the repo scan would flag.
+    const at = (/** @type {string[]} */ ...lines) => scratchEnvLines(lines.join("\n").replaceAll("%", "env"));
+    expect(at("const root = 1;", "const % = { PATH: process.env.PATH, HOME: home };")).toEqual([2]);
+    expect(at("", "const %: Env = {", "  PATH: process.env.PATH,", "};")).toEqual([2]);
+    expect(at("let %;", "% = /** @type {any} */ ({ PATH });")).toEqual([2]);
+    expect(at("const % = (extra = {}) => ({", "  PATH,", "  ...extra,", "});")).toEqual([1]);
+    // Another name counts once an env takes it, whole or spread first.
+    expect(at("const plain = { PATH };", "run(cmd, { %: { ...plain, A: b } });")).toEqual([1]);
+    expect(
+      at("const made = (url: string): Env => {", "  return { PATH };", "};", "const % = f.made(u);"),
+    ).toEqual([2]);
+    expect(
+      at(
+        "function made(name) {",
+        "  go({});",
+        "  return {",
+        "    PATH,",
+        "  };",
+        "}",
+        "run({ %: made(1) });",
+      ),
+    ).toEqual([3]);
+  });
+
+  it("flags no env on a spread or on childEnv, none without PATH, and no extras merged over a full env (RISA-3799)", () => {
+    const source = [
+      "const % = { ...process.env, PATH };",
+      "const % = () => ({ ...base(), PATH });",
+      "const %: Env = childEnv({ PATH });",
+      "const % = () => childEnv({ PATH });",
+      "const % = { HOME: home };",
+      "const extra = { PATH };",
+      "run(cmd, { %: { ...process.env, ...extra } });",
+      "expect(%).toEqual({ PATH });",
+    ].join("\n");
+    expect(scratchEnvLines(source.replaceAll("%", "env"))).toEqual([]);
+  });
+
+  it("finds none in the repo's test files and fixtures", () => {
     const root = join(import.meta.dirname, "..", "..");
-    const files = runShort("git", ["ls-files", "*.test.mjs"], { cwd: root, encoding: "utf8" })
-      .stdout.trim()
-      .split("\n");
+    const globs = ["*.test.mjs", "*-fixture.mjs", "*-fixture.ts"];
+    const support = ["loops/test-support/*.mjs", "loops/test-support/*.ts"];
+    const listed = runShort("git", ["ls-files", ...globs, ...support], { cwd: root, encoding: "utf8" });
+    const files = [...new Set(listed.stdout.trim().split("\n"))];
+    expect(files).toContain("loops/test-support/mailbox-fixture.ts");
     const offenders = files.flatMap((f) =>
       scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => `${f}:${line}`),
     );

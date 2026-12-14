@@ -31,6 +31,7 @@ import {
 } from "./open-session.ts";
 import { namesOf } from "../prompts/flavor.mjs";
 import { requestLine } from "./session-requests.ts";
+import { shellWord } from "./start-arms.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -1033,6 +1034,55 @@ describe("the opened session's start (RISA-1470)", () => {
     }
     expect(r.stdout).toMatch(/Opened hotfix-stays in a new background iTerm2 tab/);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
+  });
+
+  it("a hotfix's line whose brief holds quotes, a newline, $(…) and & starts its session through the launcher, the brief whole (RISA-1966)", () => {
+    const brief = `it's a 'quoted' brief\nwith "double" quotes, $(echo run) \`echo run\` & ; done`;
+    const stub = join(root, "quote-session.sh");
+    const promptStub = join(root, "quote-prompt.sh");
+    const got = join(state, "quote-prompt");
+    // session.sh: keeps the one prompt argument it was given, then is live (its record).
+    writeFileSync(
+      stub,
+      `#!/usr/bin/env bash
+printf '%s' "\${@: -1}" > "$FAKE_STATE/quote-prompt"
+printf '{"pid":%s,"started":"%s"}' $$ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RISA_SESSIONS_DIR/$1.json"
+exec sleep 60
+`,
+    );
+    writeFileSync(promptStub, `#!/usr/bin/env bash\nprintf '%s' "$3"\n`);
+    chmodSync(stub, 0o755);
+    chmodSync(promptStub, 0o755);
+    rmSync(got, { force: true });
+    // As hotfix-arm.ts builds it.
+    const q = shellWord;
+    const line = `cd ${q(root)} && ${q(stub)} quote --kind hotfix --topic x -- "$(${q(promptStub)} hotfix x ${q(brief)})"`;
+    const r = runGroup(
+      "bash",
+      [
+        join(main, "loops/sessions/open-session.sh"),
+        "--command",
+        line,
+        "--title",
+        "quote",
+        "--session",
+        "quote",
+        "--background",
+      ],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, FAKE_RUN: "1", RISA_OPEN_SETTLE: "0", RISA_OPEN_START_WAIT: "5" },
+      },
+    );
+    try {
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(/opening it once more/);
+      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+      expect(readFileSync(got, "utf8")).toBe(brief);
+    } finally {
+      killTabs();
+    }
   });
 
   it("a --command line with no --session, and --print, never wait", () => {

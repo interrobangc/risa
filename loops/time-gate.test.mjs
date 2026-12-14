@@ -4,6 +4,7 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import {
   DEFAULT_LIMITS,
@@ -13,7 +14,7 @@ import {
   parseTimed,
   runCli,
   timeGate,
-} from "./time-gate.mjs";
+} from "./time-gate.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_PROJECT = `${HERE}fixture-project/risa.json`;
@@ -336,7 +337,7 @@ describe("a vendored copy (RISA-1915)", () => {
     runGroup("node", [file, ...args], { encoding: "utf8", env: { ...process.env, RISA_CONFIG: "" } });
 
   it("imports only Node's built-ins", () => {
-    const text = readFileSync(HERE + "time-gate.mjs", "utf8");
+    const text = readFileSync(HERE + "time-gate.ts", "utf8");
     const specs = [...text.matchAll(/^import\s(?:[^"';]*?\sfrom\s)?["']([^"']+)["']/gm)].map((m) => m[1]);
     expect(specs.length).toBeGreaterThan(0);
     expect(specs.filter((s) => !s?.startsWith("node:"))).toEqual([]);
@@ -344,11 +345,11 @@ describe("a vendored copy (RISA-1915)", () => {
 
   it("alone in a folder, given --tiers, prints the in-repo run's verdict", () => {
     const dir = testTempDir("time-gate-vendored-");
-    copyFileSync(HERE + "time-gate.mjs", join(dir, "time-gate.mjs"));
+    copyFileSync(HERE + "time-gate.ts", join(dir, "time-gate.ts"));
     for (const seconds of ["100", "330", "400"]) {
       const args = ["--tiers", FIXTURE_TIERS, "--measure", "unit", "--seconds", seconds];
-      const inRepo = node(HERE + "time-gate.mjs", args);
-      const vendored = node(join(dir, "time-gate.mjs"), args);
+      const inRepo = node(HERE + "time-gate.ts", args);
+      const vendored = node(join(dir, "time-gate.ts"), args);
       expect(inRepo).toMatchObject({ status: 0, stderr: "" });
       expect(vendored).toMatchObject({ status: 0, stderr: "", stdout: inRepo.stdout });
     }
@@ -356,14 +357,28 @@ describe("a vendored copy (RISA-1915)", () => {
 
   it("exits 2 with one line for a --tiers file with broken gates", () => {
     const dir = testTempDir("time-gate-vendored-");
-    copyFileSync(HERE + "time-gate.mjs", join(dir, "time-gate.mjs"));
+    copyFileSync(HERE + "time-gate.ts", join(dir, "time-gate.ts"));
     const tiers = join(dir, "tiers.json");
     writeFileSync(tiers, JSON.stringify({ gates: { measures: { unit: { aim: 400 }, e2e: [] } } }));
-    const r = node(join(dir, "time-gate.mjs"), ["--tiers", tiers, "--measure", "unit", "--seconds", "1"]);
+    const r = node(join(dir, "time-gate.ts"), ["--tiers", tiers, "--measure", "unit", "--seconds", "1"]);
     expect(r).toMatchObject({ status: 2, stdout: "" });
     expect(r.stderr.split("\n")).toEqual([
       expect.stringMatching(/^time-gate: gates\.measures\.unit\.aim: .*; /),
       "",
     ]);
+  });
+});
+
+describe("the door", () => {
+  it("judges a measure as the .ts does, imported under node_modules where Node strips no types", () => {
+    const copy = nodeModulesCopy(["loops/time-gate.mjs"]);
+    const run = { measure: "unit", seconds: 400, limits: armed };
+    const code = `const m = await import("risa/loops/time-gate.mjs"); console.log(JSON.stringify(m.timeGate(${JSON.stringify(run)})));`;
+    const imported = runGroup("node", ["--input-type=module", "-e", code], {
+      cwd: join(copy, "../.."),
+      encoding: "utf8",
+    });
+    expect(imported.stderr).toBe("");
+    expect(JSON.parse(String(imported.stdout))).toEqual(timeGate(run));
   });
 });

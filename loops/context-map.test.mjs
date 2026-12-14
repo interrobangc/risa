@@ -16,7 +16,7 @@ import {
   moduleFiles,
   routeContextProblems,
   unknownAreas,
-} from "./context-map.mjs";
+} from "./context-map.ts";
 import { hotCollision } from "./dispatch/dispatch-pick.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
@@ -34,7 +34,7 @@ const write = (root, files) => {
   }
 };
 
-/** @param {Record<string, string[]>} byName @returns {import("./context-map.mjs").ContextMap} */
+/** @param {Record<string, string[]>} byName @returns {import("./context-map.ts").ContextMap} */
 const mapOf = (byName) => ({
   contexts: Object.entries(byName).map(([name, modules]) => ({ name, purpose: `${name} things`, modules })),
 });

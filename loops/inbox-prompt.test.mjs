@@ -66,7 +66,7 @@ beforeAll(() => {
   other = project("other", { repo: remote, file: "ideas.md" });
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [sample, other].map((path) => ({ path, work: true })) }));
-  env = {
+  env = childEnv({
     PATH: process.env.PATH,
     HOME: join(root, "home"),
     GIT_AUTHOR_NAME: "T",
@@ -76,7 +76,7 @@ beforeAll(() => {
     RISA_INBOX_STORE: join(root, "clones"),
     RISA_MACHINE_CONFIG: machine,
     RISA_CAPTAIN: "Nechayev",
-  };
+  });
   mkdirSync(env.HOME);
   // A project with no checkout on this machine: only its file in the store.
   storeFor(remote, { env }).write("far.md", () => "# Inbox\n", "inbox: start far.md", { log: () => {} });

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { commands } from "./commands.ts";
-import { loadMap } from "../context-map.mjs";
+import { loadMap } from "../context-map.ts";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
 import { skepticDir } from "../asks/card-section.mjs";
 import { routes } from "./routes.ts";

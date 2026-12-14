@@ -4,8 +4,8 @@ import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkProjects } from "./check-tooling.mjs";
-import { toolingProjects } from "./tooling-tests.mjs";
+import { checkProjects } from "./check-tooling.ts";
+import { toolingProjects } from "./tooling-tests.ts";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -106,7 +106,7 @@ describe("what pnpm test:tooling runs", () => {
     expect(
       toolingProjects(null, [], { ...opts, config: { ...sample.config, testProjects: tooling } }),
     ).toEqual(BASE);
-    // As the check's tooling step (check-tooling.mjs's checkProjects): none named, none run.
+    // As the check's tooling step (check-tooling.ts's checkProjects): none named, none run.
     expect(
       toolingProjects(null, ["a.test.mjs"], {
         ...opts,

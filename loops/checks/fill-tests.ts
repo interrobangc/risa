@@ -4,7 +4,7 @@
 // rest of it goes to the affected tests nearest the change (fewest imports away, a changed
 // file's own test first), then the cheapest by ci/test-times.json.
 //
-// The bound holds per changed file, as importer-tests.mjs's does (RISA-2597, RISA-3381): its
+// The bound holds per changed file, as importer-tests.ts's does (RISA-2597, RISA-3381): its
 // direct importers count first, and only what they leave of the bound is filled from the tests
 // reaching it through other modules. So a file with a bound's worth of importers offers none,
 // nor does one whose importers alone pass the cap (RISA-1576). A test no import chain reaches
@@ -14,7 +14,7 @@
 //   → one line: at most R of TESTS (the affected tests the unit step doesn't run yet), nearest
 //     first by name, space-separated
 import { isMain } from "../shared/is-main.mjs";
-import { boundTests, importerTests, repoTexts, testSeconds } from "../importer-tests.mjs";
+import { boundTests, importerTests, repoTexts, testSeconds } from "../importer-tests.ts";
 
 type Source = { file: string; text: string };
 
@@ -78,7 +78,7 @@ if (isMain(import.meta.url)) {
   let piped = "";
   for await (const chunk of process.stdin) piped += chunk;
   const { tests, modules } = repoTexts(opt("--repo"));
-  // importer-tests.mjs, run just before, has said when the table can't be read.
+  // importer-tests.ts, run just before, has said when the table can't be read.
   const seconds = testSeconds(opt("--repo"), () => {});
   const limits = { cap: cap!, bound: bound!, room: room!, seconds };
   const rest = opt("--rest").split(" ").filter(Boolean);

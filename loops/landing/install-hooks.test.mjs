@@ -58,15 +58,14 @@ const fixture = (repos) => {
   writeFileSync(machine, JSON.stringify({ repos: Object.values(dirs).map((path) => ({ path })) }));
   const home = join(root, "home");
   const link = join(home, ".local", "bin", "risa");
-  const env = {
+  const env = childEnv({
     HOME: home,
     PATH: process.env.PATH,
     RISA_BIN_LINK: link,
     RISA_MACHINE_CONFIG: machine,
-    RISA_HUB_URL: "",
     RISA_ROOT: "/fixture/inherited-root",
     CLAUDE_CONFIG_DIR: "/fixture/inherited-claude",
-  };
+  });
   return { root, home, dirs, link, env, argv: ["9.9.9", "--from", `file://${src}`] };
 };
 

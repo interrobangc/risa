@@ -112,7 +112,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   // One hook run of BRANCH at CAP (the default, 40, with none): the files it gives the affected
   // tests and the capped mark `check` records as `--capped`, which land won't read (RISA-2174).
   // A case runs the hook once, a run being 2 s and more on a busy machine (RISA-3773); which
-  // importers and which nearest tests a check keeps are importer-tests.mjs's and
+  // importers and which nearest tests a check keeps are importer-tests.ts's and
   // checks/fill-tests.ts's rules, tested beside them.
   const capped = (/** @type {string} */ branch, /** @type {string | undefined} */ max = undefined) => {
     const mark = join(root, "capped");

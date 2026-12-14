@@ -16,7 +16,7 @@
 # check freed, adding no load, and a gate waited inside the lease holds the slot
 # idle (RISA-2611).
 #
-# The budget and the silence limit (check-budget.mjs): the budget from the
+# The budget and the silence limit (check-budget.ts): the budget from the
 # usual time of passing checks like this one, scaled for load, between 10
 # minutes and the hard limit (RISA_CHECK_LIMIT, else 1200 s for a slice or
 # quick check and 2400 for a full one); the silence limit, RISA_CHECK_SILENCE
@@ -55,12 +55,12 @@
 # Its sibling `<list>.hook` (check-hook.sh --files writes it when the project's
 # hook picks its own tests; RISA-2799): "(the hook picks its own tests)" in the
 # list's place, and the log's test files run only the command's own report.
-# If check-budget.mjs fails, the hard limit and the default silence apply.
+# If check-budget.ts fails, the hard limit and the default silence apply.
 # A hook that picks its own tests reports their count as it starts them (the counts
 # file, "<run> <all>"): a count above RISA_CHECK_FILES's raises the budget and the
-# silence limit to check-budget.mjs's for it, never lowers them, and says so on a
+# silence limit to check-budget.ts's for it, never lowers them, and says so on a
 # line of its own; the breach message names the new count. An unreadable counts
-# file or a failed check-budget.mjs changes nothing (RISA-3671).
+# file or a failed check-budget.ts changes nothing (RISA-3671).
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
 # at start, load at end, exit code, test files run, test files in all (those
@@ -82,7 +82,7 @@
 # RISA_CHECK_STATE: `step`, `failed`, `flaky`, `timed-out`, `times` (`<seconds> <step>`
 # lines), and `slowest` (`<seconds> <file>` lines, its test steps' slowest files).
 #
-# The time gate (time-gate.mjs, the gates' data in the tier data): a quick or
+# The time gate (time-gate.ts, the gates' data in the tier data): a quick or
 # slice check that passed (the local measure's modes) is judged on its seconds,
 # its load at the start (the end's is only named) and the machine's core count: ok, warn or unjudged (a busy start), with
 # its lines printed after the check's output, naming the steps and the slowest
@@ -100,7 +100,7 @@
 # config's commands.testFile and commands.format), its last line the log's path.
 # A pass prints only the budget's line, the time gate's lines and the log's path.
 # Quick and full checks print the command's output as it runs.
-# Then its signals (check-times.mjs signals: a limit, a slow run, a flake) report
+# Then its signals (check-times.ts signals: a limit, a slow run, a flake) report
 # themselves (signal.mjs), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
 # A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
@@ -182,7 +182,7 @@ budget_base=(--mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK
 budget_args=("${budget_base[@]}")
 [[ -z $to_run ]] || budget_args+=(--files "$to_run")
 basis=""
-{ read -r b s; read -r said; read -r basis; } < <(node "$here/check-budget.mjs" "${budget_args[@]}" 2>/dev/null) || true
+{ read -r b s; read -r said; read -r basis; } < <(node "$here/check-budget.ts" "${budget_args[@]}" 2>/dev/null) || true
 if [[ ${b:-} =~ ^[0-9]+$ && ${s:-} =~ ^[0-9]+$ ]] && ((b > 0 && s > 0)); then
   budget=$b silence=$s
   echo "$said"
@@ -268,7 +268,7 @@ raise_budget() {
   [[ $c =~ ^[0-9]+$ && $c != "$counted" ]] || return 0
   counted=$c
   ((c > ${to_run:-0})) || return 0
-  { read -r rb rs; read -r _; read -r rbasis; } < <(node "$here/check-budget.mjs" "${budget_base[@]}" --files "$c" 2>/dev/null) || return 0
+  { read -r rb rs; read -r _; read -r rbasis; } < <(node "$here/check-budget.ts" "${budget_base[@]}" --files "$c" 2>/dev/null) || return 0
   [[ ${rb:-} =~ ^[0-9]+$ && ${rs:-} =~ ^[0-9]+$ ]] || return 0
   ((rs <= silence)) || silence=$rs
   if ((rb > budget)); then
@@ -363,7 +363,7 @@ verdict=""
 if [[ -z $breach ]] && ((code == 0)); then
   gate_args=(--mode "$mode" --seconds "$secs" --load-start "$l0" --load-end "$l1" --steps "$steps_file")
   [[ ! -f $state/slowest ]] || gate_args+=(--slowest "$state/slowest")
-  if gate=$(node "$here/time-gate.mjs" "${gate_args[@]}" 2> "$state/gate-err"); then
+  if gate=$(node "$here/time-gate.ts" "${gate_args[@]}" 2> "$state/gate-err"); then
     verdict=$(head -n 1 <<< "$gate")
     sed -n '2,$p' <<< "$gate"
   else
@@ -397,7 +397,7 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t
   "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" "$load_gated" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
-node "$here/check-times.mjs" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
+node "$here/check-times.ts" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
   > /dev/null 2>&1 || true
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun, or as usual when a failure only timed

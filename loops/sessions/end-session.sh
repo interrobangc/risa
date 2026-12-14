@@ -2,6 +2,7 @@
 # End a recorded session. (the end command)
 #
 #   end-session.sh [<name>]
+#   end-session.sh <name> --twins
 #
 # With a name (prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover): the live session its record names.
 # With none, the calling shell's own session: the record of the worktree it is
@@ -17,6 +18,12 @@
 # else (a pid that isn't the session's, two live sessions) is refused (B-810).
 #
 # It sends TERM, then KILL after RISA_END_WAIT seconds (default 10).
+#
+# --twins (RISA-1965) ends the unrecorded duplicates of a recorded session instead: every
+# other live claude under `session.sh <name>` in the record's dir, the record's own pid
+# (checked as above) left running and its record unchanged. A twin's wrapper exits with
+# its claude. A record that isn't the session's is still refused, and a headless session
+# (stopped through claude, never signalled) has none to end.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
 # the caller's own) is never signalled: `headless.mjs stop <name>` stops it
@@ -37,7 +44,10 @@ source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_END_WAIT:-10}
 
-(($# <= 1)) || die "usage: ${prd_cmd} end [<name>]"
+usage="usage: ${prd_cmd} end [<name>] | end <name> --twins"
+twins=""
+if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1; else (($# <= 1)) || die "$usage"; fi
+[[ ${1:-} != --twins ]] || die "end --twins needs a session name: $usage"
 
 # checked NAME → "<pid> <how>" for NAME's record, once its pid checks out (exit 4: it has ended).
 checked() {
@@ -96,8 +106,30 @@ stop_headless() {
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
+
+if [[ -n $twins ]]; then
+  [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
+  ! headless "$name" || die "end: $name is a headless session: it is stopped through claude, never signalled, so --twins has nothing to end; $usage"
+  rc=0
+  out=$(node "$bin/sessions/sessions.mjs" target "$name" --twins) || rc=$?
+  ((rc != 4)) || {
+    echo "$name isn't running (its record says it has ended): no twins to end"
+    exit 0
+  }
+  ((rc == 0)) || exit 1
+  ends=()
+  while read -r p kind; do [[ $kind != twin ]] || ends+=("$p"); done <<< "$out"
+  ((${#ends[@]})) || {
+    echo "$name has no unrecorded twin (pid ${out%% *} is its session)"
+    exit 0
+  }
+  # Say each first; the record's pid runs on, its record as it was.
+  for p in "${ends[@]}"; do echo "Ending $name twin (pid $p)"; done
+  for p in "${ends[@]}"; do end_pid "$p" "$name twin" "$wait_secs"; done
+  exit 0
+fi
 
 if [[ -n $name ]]; then
   [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"

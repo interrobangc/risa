@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -161,7 +162,7 @@ beforeAll(() => {
   writeFileSync(join(root, "none.json"), "[]");
   mkdirSync(join(root, "state"));
   setClock(T0);
-  base = {
+  base = childEnv({
     PATH: `${bin}:${process.env.PATH}`,
     HOME: join(root, "home"),
     GIT_AUTHOR_NAME: "T",
@@ -183,7 +184,7 @@ beforeAll(() => {
     RISA_CLAUDE_PROJECTS: join(root, "projects"),
     RISA_CLAUDE_CONFIG: join(root, "claude.json"),
     STUB_STATE: join(root, "state"),
-  };
+  });
   writeFileSync(join(root, "load"), "1 1 1");
 }, 60_000);
 afterAll(() => removeTemp(root));

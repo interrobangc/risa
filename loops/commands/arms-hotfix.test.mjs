@@ -31,7 +31,7 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
-import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
+import { SAMPLE, installed, launches, runs, startsIn } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
@@ -554,5 +554,36 @@ describe("what risa hotfix starts and writes", () => {
       CASES.forEach((c, i) => check(c, seen[i]));
     },
     scaledWait(90_000),
+  );
+
+  it(
+    "--open with no terminal hands open-session.sh a line that, run, gives prompt.sh a quoted brief whole (RISA-1966)",
+    async () => {
+      const brief = "it's a 'quoted' brief";
+      const c = /** @type {HotfixCase} */ ({
+        name: "--open, a quoted brief",
+        args: ["hotfix", "x", "--open", "--by", "user", brief],
+        want: { code: 0 },
+      });
+      // Runs the --command line open-session.sh was given, as its tab would, on the stubs; the
+      // arguments prompt.sh got, as JSON.
+      const ranLine = (/** @type {Project} */ f) => {
+        const opened = startsIn(readFileSync(join(f.root, "stub.log"), "utf8")).starts.find((s) =>
+          s.file.endsWith("/loops/sessions/open-session.sh"),
+        );
+        const line = opened?.args[opened.args.indexOf("--command") + 1] ?? "false";
+        const log = join(f.root, "line.log");
+        writeFileSync(log, "");
+        runGroup("bash", ["-c", line], { encoding: "utf8", env: { ...process.env, STUB_LOG: log } });
+        const prompt = startsIn(readFileSync(log, "utf8")).starts.find((s) =>
+          s.file.endsWith("/loops/prompt.sh"),
+        );
+        return JSON.stringify(prompt?.args ?? null);
+      };
+      const { seen } = await runs([["hotfix", { ...harnessCase(c), after: ranLine }]]);
+      expect(seen[0].code, seen[0].err).toBe(0);
+      expect(JSON.parse(seen[0].after)).toEqual(["hotfix", "x", brief]);
+    },
+    scaledWait(60_000),
   );
 });

@@ -8,6 +8,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createNotice } from "../asks/notices.mjs";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -77,7 +78,7 @@ const gitRun = (/** @type {string[]} */ a) => {
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
 /** A temp root: `repo` (the fixture repo), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
-function fixture({ warn = false } = {}) {
+function fixture({ warn = false, board = false } = {}) {
   const root = realpathSync(testTempDir("cli-"));
   const repo = join(root, "repo");
   mkdirSync(repo);
@@ -88,7 +89,8 @@ function fixture({ warn = false } = {}) {
     ["commit.gpgsign", "false"],
   ])
     git(repo, "config", k, v);
-  copyLoops(repo, { roots: ["loops/commands/cli.ts"], extra: ["commands/cli.ts"] });
+  const roots = ["loops/commands/cli.ts", ...(board ? ["loops/asks/notice.ts"] : [])];
+  copyLoops(repo, { roots, extra: ["commands/cli.ts"] });
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
@@ -96,8 +98,8 @@ function fixture({ warn = false } = {}) {
     writeFileSync(join(repo, rel), text, { mode: 0o755 });
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
-  stub("loops/asks/notice.ts", NOTICE_STUB);
-  stub("loops/check-times.mjs", NODE_STUB("loops/check-times.mjs"));
+  if (!board) stub("loops/asks/notice.ts", NOTICE_STUB);
+  stub("loops/check-times.ts", NODE_STUB("loops/check-times.ts"));
   // A module that warns as it loads (config.mjs, which the setup imports).
   if (warn)
     stub(
@@ -326,6 +328,22 @@ describe("the front door's steps before a start", () => {
     const broken = run(f, ["ready", "x"], { env: { NOTICE_FAIL: "1" } });
     expect(broken.status, broken.err).toBe(0);
     expect(broken.out).toMatch(/^file loops\/landing\/ready\.sh\n/);
+  });
+
+  it("the real board: nothing of it before land --queue, which still prints; land <topic> shows it (RISA-2148)", () => {
+    const f = fixture({ board: true });
+    const dir = join(f.root, "notices");
+    mkdirSync(dir);
+    const env = { RISA_NOTICES_DIR: dir, RISA_HUB_URL: "" };
+    const { id } = createNotice(dir, { text: "landing y soon", session: "prd-y", topic: "y" });
+    const queue = run(f, ["land", "--queue"], { env });
+    expect(queue.status, queue.err).toBe(0);
+    expect(queue.err).not.toContain(id);
+    expect(queue.out).toMatch(/^file loops\/landing\/land\.sh\narg --queue\n/);
+    const land = run(f, ["land", "x"], { env });
+    expect(land.status, land.err).toBe(0);
+    expect(land.err).toContain(`notice ${id} `);
+    expect(land.out).toMatch(/^file loops\/landing\/land\.sh\narg x\n/);
   });
 
   it("a config that doesn't load: lib.sh's line, exit 1; a machine config that doesn't: its line, exit 2", () => {

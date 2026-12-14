@@ -228,8 +228,13 @@ function startEnv(h: Here): Env {
 }
 let env: Env | undefined;
 
+/** A read-only listing the board has no job ahead of: `check --times`, `land --queue` (RISA-2148). */
+function listsOnly(word: string, rest: string[]): boolean {
+  return (word === "check" && rest.includes("--times")) || (word === "land" && rest.includes("--queue"));
+}
+
 // 7. The notice board, on stderr; it never fails the command.
-if (route.notices && !(word === "check" && rest.includes("--times"))) {
+if (route.notices && !listsOnly(word, rest)) {
   try {
     env = startEnv(h);
     const node = onPath("node", env);

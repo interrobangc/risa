@@ -50,7 +50,7 @@
 #
 # Shortest expected first (RISA-1516): a take with RISA_LEASE_EXPECT=<seconds>
 # is one expected to hold its lease that long (prd.sh check sets it from the
-# check log's usual time, check-budget.mjs --expect). Its waiting mark and its
+# check log's usual time, check-budget.ts --expect). Its waiting mark and its
 # lease record expect=; the queue orders each class by the time a waiter queued
 # plus its expected time (none recorded: RISA_<KIND>_EXPECT, else 600 s), so a
 # short check goes ahead of a long one queued less than their difference before
@@ -131,7 +131,7 @@
 # reads its result from the same offset), then the lease is released as P's,
 # going to a joiner or the queue. Nothing is given unless lease N is P's (exit
 # 1). `run`'s exit clears that record. A slice check waiting on CI's unit tier
-# (check-tooling.mjs's wideStep) gives its check lease back for the wait, so the
+# (check-tooling.ts's wideStep) gives its check lease back for the wait, so the
 # slot isn't idle while other checks queue.
 #
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.

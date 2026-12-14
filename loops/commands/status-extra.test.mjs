@@ -12,22 +12,30 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createAsk, settleAsk } from "../asks/asks.mjs";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.mjs";
-import { scaledWait, testLoad } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import {
+  removeTemp,
+  runGroup,
+  runShort,
+  spawnGroup,
+  tempDir,
+  testTempDir,
+} from "../test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,
+  boundedTexts,
   dispatcherPart,
   gatherWorkers,
   lastEntry,
   liveSessions,
+  PART_BOUND_S,
   PARTS,
   partText,
   prdArgs,
@@ -51,6 +59,13 @@ const H = 3600_000;
 
 let root, sessions, asks, empty;
 const inheritedJobs = process.env.RISA_JOBS_DIR;
+const inheritedBound = process.env.RISA_STATUS_BOUND;
+/**
+ * A part bound, in seconds, no healthy part meets however slowly a busy machine starts
+ * it: a run that hangs ends at its own limit instead (runGroup's, Vitest's). Only the
+ * bound's own cases set another (RISA-2021).
+ */
+const NO_BOUND_S = 600;
 const record = (name, fields) => writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
 
 beforeAll(() => {
@@ -65,10 +80,13 @@ beforeAll(() => {
   // (RISA-2047, RISA-2094).
   process.env.RISA_JOBS_DIR = join(root, "jobs");
   mkdirSync(process.env.RISA_JOBS_DIR);
+  process.env.RISA_STATUS_BOUND = String(NO_BOUND_S);
 });
 afterAll(() => {
   if (inheritedJobs === undefined) delete process.env.RISA_JOBS_DIR;
   else process.env.RISA_JOBS_DIR = inheritedJobs;
+  if (inheritedBound === undefined) delete process.env.RISA_STATUS_BOUND;
+  else process.env.RISA_STATUS_BOUND = inheritedBound;
   removeTemp(root);
 });
 
@@ -655,7 +673,13 @@ describe("the bound on each part (RISA-1031)", () => {
     pids = join(base, "stub-pids");
     for (const d of [join(main, ".loops"), own, bin]) mkdirSync(d, { recursive: true });
     // A ps that never answers: the probe a dead dispatcher's leftover session record makes.
-    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 60\n`);
+    // It looks for its owner, the process that runs the parts (env's STUB_OWNER), each second
+    // and ends once that is gone: a part is a process group of its own, so no watchdog of
+    // test-temp.mjs's reaches a probe a killed test left (RISA-3811).
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/sh\necho $$ >> "${pids}"\nwhile kill -0 "$STUB_OWNER" 2>/dev/null; do sleep 1; done\n`,
+    );
     chmodSync(join(bin, "ps"), 0o755);
   });
   const env = (extra = {}) => ({
@@ -668,13 +692,11 @@ describe("the bound on each part (RISA-1031)", () => {
     RISA_BROWSER_LEASES: join(base, "browser"),
     RISA_RUN_LOG: join(base, "none.jsonl"),
     RISA_CHECK_LOG: join(base, "none.log"),
+    STUB_OWNER: String(process.pid),
     ...extra,
   });
-  const cli = (extra) => {
-    const t = Date.now();
-    const r = runGroup("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
-    return { ...r, ms: Date.now() - t };
-  };
+  const cli = (extra) =>
+    runGroup("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
   /** A pid that was a process a moment ago and is gone now. */
   const gonePid = () =>
     runGroup("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
@@ -686,12 +708,23 @@ describe("the bound on each part (RISA-1031)", () => {
     } catch {
       return false;
     }
-    const ps = runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    const ps = runShort("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
     const stat = String(ps.stdout).trim();
     return stat !== "" && !stat.startsWith("Z");
   };
 
-  it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", async () => {
+  /** The real clock, kept from before a case fakes setTimeout. */
+  const realTimeout = setTimeout;
+  /** Waits for COND with no limit of its own: Vitest's, set once for the run, is the only one. */
+  const until = async (cond) => {
+    while (!cond()) await new Promise((r) => realTimeout(r, 25));
+  };
+  /** The pids of the blocked ps probes started so far. */
+  const probes = () =>
+    existsSync(pids) ? readFileSync(pids, "utf8").split("\n").slice(0, -1).map(Number) : [];
+
+  /** Writes a dead dispatcher's leftovers into MAIN and OWN; returns its pid. */
+  const deadDispatcher = () => {
     const dead = Number(gonePid());
     const loops = join(main, ".loops");
     writeFileSync(join(loops, ".dispatch.lock"), `${dead}\n`);
@@ -713,39 +746,81 @@ describe("the bound on each part (RISA-1031)", () => {
         started: new Date(Date.now() - 4 * H_MS).toISOString(),
       }),
     );
-    // The bound and the run's limit scale with the load (RISA-1138): at a load past
-    // 20 a 1 s bound killed the part before its ps had started. Each part is a node
-    // child of its own, and on a loaded CI runner a 1 s bound ran out before even the
-    // dispatcher's part had loaded (RISA-2021), so it starts at 4 s. The load is read
-    // once: the bound and the run's limit scaled from two readings, a busy machine's
-    // swing between them could put the bound at the limit. The limit (50 s at most)
-    // stays under the stub ps's 60 s sleep, which a part left unbounded would wait on.
-    const load = testLoad();
-    const bound = Math.max(4, Math.round(scaledWait(4000, { load }) / 1000));
-    const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: String(bound) });
-    expect(r.status).toBe(0);
-    expect(r.ms).toBeLessThan(scaledWait(10_000, { load }));
-    expect(r.stdout).toMatch(
+    return dead;
+  };
+
+  // The bound's clock is the test's own (RISA-2021): it passes only once every healthy part
+  // has answered and both blocked probes run, so a slow start meets no bound and no load is
+  // read. The parts are still real children, killed by a real signal.
+  it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", async () => {
+    const dead = deadDispatcher();
+    rmSync(pids, { force: true });
+    const ownAsks = join(base, "asks");
+    mkdirSync(ownAsks);
+    createAsk(ownAsks, { kind: "report", topic: "alpha", text: "Wave landed", now: Date.now() - 2 * H_MS });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      // A case that failed before its bound passed: the blocked parts are killed here.
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    });
+    const texts = boundedTexts({
+      bound: 7,
+      names: ["dispatcher", "sessions", "asks", "workers"],
+      env: env({ PATH: `${bin}:${process.env.PATH}`, RISA_ASKS_DIR: ownAsks }),
+    });
+    // A part that answers clears its timer: the two left are the blocked parts'.
+    await until(() => vi.getTimerCount() === 2 && probes().length === 2);
+    vi.advanceTimersByTime(6999);
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(1);
+    expect(vi.getTimerCount()).toBe(0);
+    const [dispatcher, skippedSessions, openAsks, skippedWorkers] = await texts;
+    expect(dispatcher).toMatch(
       new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
     );
-    expect(r.stdout).toContain("last: 2026-11-21T08:59:00Z start alpha");
-    expect(r.stdout).toContain(`status: sessions skipped after ${bound}s\n\n`);
-    expect(r.stdout).toContain(`status: workers skipped after ${bound}s\n\n`);
+    expect(dispatcher).toContain("last: 2026-11-21T08:59:00Z start alpha");
+    expect(skippedSessions).toBe("status: sessions skipped after 7s\n\n");
+    expect(openAsks).toMatch(
+      /^OPEN ASKS: 1 \(.+\): 1 report\noldest: a1 report alpha, 2h ago: Wave landed\n\n$/,
+    );
+    expect(skippedWorkers).toBe("status: workers skipped after 7s\n\n");
+    // Each stuck ps goes with its part's process group. A SIGKILL lands when the killed
+    // process next runs, and its reaper collects it later still (RISA-1286), so this waits
+    // for the death itself, gone or a zombie, rather than looking once.
+    await until(() => !probes().some(alive));
+  });
+
+  // RISA-3811: a killed worker runs no onTestFinished, and the parts' own process groups are
+  // out of reach of its children's watchdogs, so the two probes used to live on.
+  it("leaves no blocked probe behind when the process that ran the parts is killed", async () => {
+    deadDispatcher();
+    rmSync(pids, { force: true });
+    const script = `import { boundedTexts } from ${JSON.stringify(join(HERE, "status-extra.mjs"))};
+      await boundedTexts({
+        bound: ${NO_BOUND_S},
+        names: ["sessions", "workers"],
+        env: { ...process.env, STUB_OWNER: String(process.pid) },
+      });`;
+    const owner = spawnGroup(process.execPath, ["--input-type=module", "-e", script], {
+      env: env({ PATH: `${bin}:${process.env.PATH}` }),
+      stdio: "ignore",
+    });
+    await until(() => probes().length === 2);
+    expect(probes().every(alive)).toBe(true);
+    owner.kill("SIGKILL");
+    await until(() => !probes().some(alive));
+  });
+
+  // The command line's wiring. A healthy part may miss this bound on a busy machine, so the
+  // case looks only for the blocked ones, which never answer.
+  it("takes the command line's bound from RISA_STATUS_BOUND, and exits with a part blocked", () => {
+    deadDispatcher();
+    const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: "1" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("status: sessions skipped after 1s\n\n");
+    expect(r.stdout).toContain("status: workers skipped after 1s\n\n");
     expect(r.stdout).not.toContain("SESSIONS");
-    // The stuck ps went with its part's process group: one that started before the
-    // bound wrote its pid first thing, and any that did is dead. A SIGKILL lands
-    // when the killed process next runs, and its reaper (init, its parent being
-    // killed too) collects it when it next runs: under load either may come after
-    // status has exited (RISA-1286), so this waits for the death itself, gone or a
-    // zombie, rather than looking once.
-    const started = existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").filter(Boolean) : [];
-    const end = Date.now() + scaledWait(5000);
-    let live = started.map(Number).filter(alive);
-    while (live.length && Date.now() < end) {
-      await new Promise((r) => setTimeout(r, 25));
-      live = live.filter(alive);
-    }
-    expect(live).toEqual([]);
   });
 
   it("prints every part as it would directly when nothing blocks", () => {
@@ -1148,6 +1223,7 @@ describe("the services part (services PRD, slice 5)", () => {
     state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
     const t = Date.now();
     const out = await boundedParts({
+      bound: NO_BOUND_S,
       names: ["services"],
       env: { ...env, RISA_DISPATCH_MAIN: main, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: asks },
     });
@@ -1156,9 +1232,11 @@ describe("the services part (services PRD, slice 5)", () => {
     expect(out).toMatch(
       /^Services:\nbeta {2}:5176 {2}up \S+ {2}unhealthy {2}current\nweb {2}:5175 {2}up \S+ {2}unhealthy {2}current\n\n$/,
     );
-    // Each check had its half of the 8 s, not the 5 s a health check gets alone.
+    // Each check ran out its half of the 8 s. No ceiling on the seconds: they hold the
+    // part's own start, slow on a busy machine (RISA-2021).
     expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
-    expect(ms).toBeLessThan(SERVICES_HEALTH_MS + scaledWait(3000));
+    // That and the serve lines' 5 s fit the bound status gives the part.
+    expect(SERVICES_HEALTH_MS + 5000).toBeLessThan(PART_BOUND_S * 1000);
   }, 30_000);
 });
 
@@ -1188,7 +1266,7 @@ describe("status --json (RISA-2904)", () => {
     expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
     expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
     // The text part: the same live rows in its table, no JSON.
-    const text = await boundedParts({ names: ["sessions"], env });
+    const text = await boundedParts({ bound: NO_BOUND_S, names: ["sessions"], env });
     const rows = text.split("\n").slice(1).filter(Boolean);
     expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
       "prd-fixes-x",
