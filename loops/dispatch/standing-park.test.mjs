@@ -2,7 +2,7 @@
 // (RISA-2630): its items wait on the user or a CI diagnostic no declared wait names. The
 // dispatcher's memory (standingRun, standingMemory) parks it until a new item or a wave go.
 import { describe, expect, it } from "vitest";
-import { goUnparks, pick, standingMemory, standingRun } from "./dispatch-pick.mjs";
+import { goUnparks, outsideWaits, pick, standingMemory, standingRun, waitedItems } from "./dispatch-pick.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const row = (topic, state, extra = {}) => ({
@@ -66,5 +66,36 @@ describe("a standing topic parked with nothing runnable (RISA-2630)", () => {
     const { parked } = standingMemory({ "fixes-tooling": run }, hot);
     const ended = { rows: [row("med", "done"), fixes(ITEMS)], worktrees: [] };
     expect(pick({ now: NOW, ...ended, parked })).toMatchObject({ action: "start", topic: "fixes-tooling" });
+  });
+});
+
+describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-2569)", () => {
+  const commitWait = { id: "j1", watch: { condition: "commit:RISA-2560" } };
+  const cmdWait = (note) => ({ id: "j2", watch: { condition: "cmd -- ./x.sh", note } });
+
+  it("a commit:RISA-n condition names no item, so the row's startable count is unchanged", () => {
+    const waited = waitedItems([commitWait]);
+    expect(waited).toEqual({});
+    expect(outsideWaits(fixes(["RISA-2560"]), waited)).toEqual([]);
+  });
+
+  it("its note still names items, and a cmd wait's note still does (RISA-1972)", () => {
+    const noted = waitedItems([
+      { ...commitWait, watch: { ...commitWait.watch, note: "RISA-2561: needs it" } },
+    ]);
+    expect(Object.keys(noted)).toEqual(["RISA-2561"]);
+    expect(Object.keys(waitedItems([cmdWait("RISA-2560")]))).toEqual(["RISA-2560"]);
+  });
+
+  it("a standing row whose one item a commit: wait names is started; a cmd wait noting it leaves it unstarted", () => {
+    const facts = (w) => ({
+      now: NOW,
+      rows: [fixes(["RISA-2560"])],
+      worktrees: [],
+      waveGo: { "fixes-tooling": userGo },
+      waited: waitedItems([w]),
+    });
+    expect(pick(facts(commitWait))).toMatchObject({ action: "start", topic: "fixes-tooling" });
+    expect(pick(facts(cmdWait("RISA-2560")))).not.toMatchObject({ action: "start", topic: "fixes-tooling" });
   });
 });
