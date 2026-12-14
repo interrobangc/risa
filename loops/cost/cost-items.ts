@@ -27,8 +27,9 @@
 //     with no hours); the weighted spend, all and without the four standing kinds.
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
 //     total.
-//   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (every row of
-//     it, dated or not: ROWS are the collected range's) beside its churn (cost/cost-churn.ts's
+//   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (its dated rows
+//     of ROWS, the collected range's; an undated row is in no topic's spend, as in
+//     costPerItem's total, RISA-2318) beside its churn (cost/cost-churn.ts's
 //     churnByTopic, this machine's logs), the topics with either, highest spend first.
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
@@ -274,7 +275,8 @@ export function topicChurn({
   prices?: typeof PRICES;
 }): ({ topic: string; weighted: number } & Churn)[] {
   const spend = new Map<string, number>();
-  for (const r of rows) if (r.topic) spend.set(r.topic, (spend.get(r.topic) ?? 0) + weighted(r, prices));
+  for (const r of rows)
+    if (r.topic && r.at) spend.set(r.topic, (spend.get(r.topic) ?? 0) + weighted(r, prices));
   const topics = new Set([...spend.keys(), ...Object.keys(churn)]);
   return [...topics]
     .map((topic) => ({ topic, weighted: spend.get(topic) ?? 0, ...(churn[topic] ?? noChurn()) }))
