@@ -370,6 +370,94 @@ describe("prd ship", () => {
     expect(bad.stderr).toContain("--at needs a sha");
   });
 
+  describe("a pinned coordinator ship checks its range up to the pin, not HEAD (RISA-1877)", () => {
+    /** A repo tagged v1.0.0, then a commit per subject: its folder and each commit's sha. */
+    const pinRepo = (/** @type {string[]} */ subjects) => {
+      const dir = mkdtempSync(join(root, "pin-"));
+      const g = (/** @type {string[]} */ ...a) =>
+        execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+      g("init", "-q");
+      const item = "\n### B-1 · bug · x\n\n- status: landed\n- prd: fixes-urgent\n- owner:\n- commit:\n";
+      mkdirSync(join(dir, "plans"));
+      writeFileSync(join(dir, "plans", "backlog.md"), `# Backlog\n\n## Items\n${item}`);
+      // The machine config lists the repo, so the command reads its backlog, not the tool's.
+      writeFileSync(join(dir, "risa.json"), readFileSync(join(repo, "risa.json")));
+      writeFileSync(join(dir, "machine.json"), JSON.stringify({ repos: [{ path: dir }] }));
+      const commit = (/** @type {string} */ s) => {
+        g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", s);
+        return g("rev-parse", "HEAD");
+      };
+      commit("chore: start");
+      g("tag", "v1.0.0");
+      return { dir, shas: subjects.map(commit) };
+    };
+    const coord = (/** @type {string} */ dir, /** @type {string[]} */ more = []) =>
+      spawnSync(
+        process.execPath,
+        [join(HERE, "../commands/cli.ts"), "ship", "1.0.1", "--by", "coordinator", "--for", "B-1", ...more],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: env({
+            RISA_CONFIG: join(dir, "risa.json"),
+            RISA_MACHINE_CONFIG: join(dir, "machine.json"),
+          }),
+        },
+      );
+
+    it("refuses an item whose fix lands after the pin, and passes at HEAD", () => {
+      const { dir, shas } = pinRepo(["chore: plain", "fix: x (B-1)"]);
+      const before = coord(dir, ["--at", shas[0]]);
+      expect(before.status).toBe(2);
+      expect(before.stderr).toContain("isn't among the commits since v1.0.0");
+      expect(calls()).toEqual([]);
+      const head = coord(dir, ["--at", shas[1]]);
+      expect(head.status, head.stderr).toBe(0);
+    });
+
+    it("refuses a breaking commit at or before the pin, not one after it", () => {
+      const { dir, shas } = pinRepo(["fix: x (B-1)", "feat!: y"]);
+      const at = coord(dir, ["--at", shas[1]]);
+      expect(at.status).toBe(2);
+      expect(at.stderr).toContain("is breaking");
+      const before = coord(dir, ["--at", shas[0]]);
+      expect(before.status, before.stderr).toBe(0);
+    });
+
+    it("a resume without --at checks up to its record's check tip=", () => {
+      const { dir, shas } = pinRepo(["chore: plain", "fix: x (B-1)"]);
+      const resumable = (/** @type {string} */ tip) =>
+        writeFileSync(
+          join(ships, "1.0.1.json"),
+          JSON.stringify({
+            version: "1.0.1",
+            startedAt: AT,
+            phases: [phase("check", { facts: [`tip=${tip}`] }), phase("ship", { ok: false })],
+            doneAt: null,
+          }),
+        );
+      resumable(shas[0]);
+      const pinned = coord(dir);
+      expect(pinned.status).toBe(2);
+      expect(pinned.stderr).toContain("isn't among the commits since v1.0.0");
+      resumable(shas[1]);
+      const tip = coord(dir);
+      expect(tip.status, tip.stderr).toBe(0);
+      expect(calls()[0]).toBe("ship 1.0.1 1.0.1");
+    });
+
+    it("refuses an --at git can't resolve, naming it, before the lock", () => {
+      const { dir } = pinRepo(["fix: x (B-1)"]);
+      const bad = "0badc0ffee0badc0ffee0badc0ffee0badc0ffee";
+      const r = coord(dir, ["--at", bad]);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain(bad);
+      expect(existsSync(join(ships, ".lock"))).toBe(false);
+      expect(readdirSync(ships)).toEqual([]);
+      expect(calls()).toEqual([]);
+    });
+  });
+
   it("--dry-run runs only shipCheck, writing no record and filing no report", () => {
     const r = ship(["1.2.3", "--dry-run"]);
     expect(r.status, r.stderr).toBe(0);

@@ -58,7 +58,9 @@
 //                                (a dry run skips it), with the facts it reads: lastShip, a
 //                                breaking commit since v<last> (tag-proposal.ts
 //                                breakingSince), the item (backlog and archive) and whether
-//                                its id is among the subjects since v<last> (itemsBetween);
+//                                its id is among the subjects since v<last> (itemsBetween),
+//                                each up to --at, else the record's check tip=, else HEAD
+//                                (RISA-1877; an unresolvable sha refuses);
 //                                a refusal exits 2. A `--by user` from a backlog-kind
 //                                session (RISA_SESSION_NAME, else RISA_SESSION: `backlog`,
 //                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.mjs
@@ -429,19 +431,23 @@ async function backlogItems(
 /**
  * Why BY may not start VERSION's ship (ship-starter.ts starterProblem), or null: the facts
  * from git in the current folder, the ships folder DIR and the backlog. A starter it
- * doesn't know is refused before any of them is read.
+ * doesn't know is refused before any of them is read. The coordinator's range ends at AT
+ * (--at's sha), else the resumed record's check tip=, else HEAD (RISA-1877); a sha git
+ * can't resolve is refused, naming it.
  */
 async function starterCheck(
   version: string,
   {
     by,
     forId,
+    at,
     config,
     dir,
     git = runGit,
   }: {
     by: string;
     forId?: string;
+    at?: string;
     config: Record<string, any>;
     dir: string;
     git?: (args: string[]) => string;
@@ -456,6 +462,12 @@ async function starterCheck(
   }
   if (!STARTERS.includes(by)) return starterProblem({ by, version });
   const record = readRecord(dir, version);
+  const pin = at ?? shipAtOf(record?.phases ?? []) ?? "HEAD";
+  try {
+    git(["rev-parse", "--verify", "--quiet", `${pin}^{commit}`]);
+  } catch {
+    return `${at ? "--at" : "the record's check tip"} ${pin}: git can't resolve it to a commit here`;
+  }
   const tags = git(["tag", "--list", "v*"]).split("\n").filter(Boolean);
   const last = lastShip(tags, finishedVersions(dir), version);
   const tagged = last !== null && tags.includes(`v${last}`);
@@ -465,9 +477,9 @@ async function starterCheck(
   let inRange = true;
   if (tagged) {
     const { breakingSince } = await import("./tag-proposal.ts");
-    const messages = git(["log", "--format=%B%x00", `v${last}..HEAD`, "--"]).split("\0");
+    const messages = git(["log", "--format=%B%x00", `v${last}..${pin}`, "--"]).split("\0");
     breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));
-    inRange = id !== null && itemsBetween(`v${last}`, "HEAD", { git, ids }).includes(id);
+    inRange = id !== null && itemsBetween(`v${last}`, pin, { git, ids }).includes(id);
   }
   const items = id ? await backlogItems(config, mainCheckout()) : [];
   const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
@@ -674,7 +686,13 @@ export async function runShip(
   if (!dryRun && !asks) return refuse(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
   const dir = shipsDir();
   if (!dryRun) {
-    const why = await starterCheck(version, { by, ...(forId ? { forId } : {}), config, dir });
+    const why = await starterCheck(version, {
+      by,
+      ...(forId ? { forId } : {}),
+      ...(at ? { at } : {}),
+      config,
+      dir,
+    });
     if (why) return refuse(why);
   }
   const lock = takeLock(dir, version);
