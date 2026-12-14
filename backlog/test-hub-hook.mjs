@@ -1,6 +1,6 @@
 // Tests only: a hub to inject into a backlog command run as a child. Loaded with
 // `NODE_OPTIONS=--import=<this file's URL>` (hubHookEnv), it wraps child_process's
-// execFileSync, through which loops/store/hub.mjs hubCall runs each hub operation, and reads its
+// execFileSync, through which loops/store/hub.ts hubCall runs each hub operation, and reads its
 // orders from the environment:
 //
 //   T_HUB_LOG       a file: one line `<pid> <op>` per hub call
@@ -39,7 +39,7 @@ const inProc = (/** @type {any} */ opts) =>
 
 /** @param {string} file @param {any} args @param {any} opts */
 function execFileSync(file, args, opts) {
-  if (!Array.isArray(args) || !String(args[0] ?? "").endsWith("hub-ops.mjs"))
+  if (!Array.isArray(args) || !String(args[0] ?? "").endsWith("hub-ops.ts"))
     return orig.call(cp, file, args, opts);
   const { op } = JSON.parse(String(opts?.input ?? "{}"));
   if (E.T_HUB_LOG) appendFileSync(E.T_HUB_LOG, `${process.pid} ${op}\n`);

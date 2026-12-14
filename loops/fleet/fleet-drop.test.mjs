@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
-import { OPS, recordsSchema } from "../store/hub-ops.mjs";
+import { OPS, recordsSchema } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

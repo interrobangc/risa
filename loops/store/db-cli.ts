@@ -48,7 +48,7 @@
 //       runs another release's watchdog (RISA-1436). A hub down: status's lines, exit 1; a
 //       hub without the facts table: a line naming `risa db migrate`, exit 1.
 //   node db-cli.ts keys --replace <machine> --key <public key>   sets MACHINE's published
-//       public key on the hub (hub-ops.mjs keys.replace; replacing one takes the user's word);
+//       public key on the hub (hub-ops.ts keys.replace; replacing one takes the user's word);
 //       one line, exit 0; a hub that refuses or can't serve: its line, exit 1; usage: 2.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
@@ -70,7 +70,7 @@ import {
   redact,
   schemaOf,
 } from "./hub-db.ts";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./hub.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.ts";
 import {

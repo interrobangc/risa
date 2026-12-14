@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { report } from "./cost.ts";
 import { projectFolder } from "../config/host.mjs";
 import { connect, migrate } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

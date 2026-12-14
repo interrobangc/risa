@@ -895,7 +895,7 @@ describe("message --console to a session (console-direct)", () => {
       // Before: a fetch and ten reads (the homes, the files, the marker, peersOf's again).
       expect(fetches(calls)).toBe(0);
       expect(calls.length).toBeLessThanOrEqual(3);
-      // The one node child is the drain's hub call (hub.mjs hubCall's hub-ops.mjs), as before:
+      // The one node child is the drain's hub call (hub.ts hubCall's hub-ops.ts), as before:
       // twelve children before (a fetch, ten reads, the hub call), four now.
       expect(children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
       expect(calls.length + children.length).toBeLessThanOrEqual(4);

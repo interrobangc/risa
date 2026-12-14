@@ -21,8 +21,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config/config.mjs";
 import { connect } from "../loops/store/hub-db.ts";
-import { OPS } from "../loops/store/hub-ops.mjs";
-import { hubCall } from "../loops/store/hub.mjs";
+import { OPS } from "../loops/store/hub-ops.ts";
+import { hubCall } from "../loops/store/hub.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.mjs";

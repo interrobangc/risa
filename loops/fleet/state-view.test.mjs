@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { FACTS_SCHEMA } from "./state-facts.ts";
 import { renderState, stateView } from "./state-view.ts";
 import { freshHub } from "../test-support/test-hub.ts";

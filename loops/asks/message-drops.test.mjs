@@ -11,7 +11,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SESSION_KEEP_MS, pickup } from "./message-pickup.mjs";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";

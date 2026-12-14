@@ -24,8 +24,8 @@ import {
   writeNote,
 } from "../asks/messages.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { OPS } from "../store/hub-ops.ts";
+import { hubCall } from "../store/hub.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -38,13 +38,13 @@ vi.mock("node:child_process", async (load) => {
   const real = /** @type {typeof import("node:child_process")} */ (await load());
   return { ...real, spawn: spawned.mockImplementation(real.spawn) };
 });
-vi.mock("../store/hub.mjs", async (load) => {
-  const real = /** @type {typeof import("../store/hub.mjs")} */ (await load());
+vi.mock("../store/hub.ts", async (load) => {
+  const real = /** @type {typeof import("../store/hub.ts")} */ (await load());
   return { ...real, hubCall: vi.fn(real.hubCall) };
 });
 /** The real call under the counter. */
-const { hubCall: realCall } = /** @type {typeof import("../store/hub.mjs")} */ (
-  await vi.importActual("../store/hub.mjs")
+const { hubCall: realCall } = /** @type {typeof import("../store/hub.ts")} */ (
+  await vi.importActual("../store/hub.ts")
 );
 
 // Nothing listens on port 1.

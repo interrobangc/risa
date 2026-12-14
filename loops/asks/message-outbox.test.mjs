@@ -25,7 +25,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { connect } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
 import { consoleTo, send, sendResult } from "./message.mjs";

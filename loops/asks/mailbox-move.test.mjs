@@ -24,7 +24,7 @@ import {
   sessionMailbox,
 } from "./messages.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";

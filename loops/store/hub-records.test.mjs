@@ -1,11 +1,11 @@
-// The hub's record operations (loops/store/hub-ops.mjs records.*, store.moved) on one migrated
+// The hub's record operations (loops/store/hub-ops.ts records.*, store.moved) on one migrated
 // PGlite for the file, and the records module (loops/store/hub-records.ts) with the hub call
 // injected.
 import { copyFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
-import { OPS, recordsSchema } from "./hub-ops.mjs";
+import { OPS, recordsSchema } from "./hub-ops.ts";
 import { listRecords, putRecord } from "./hub-records.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

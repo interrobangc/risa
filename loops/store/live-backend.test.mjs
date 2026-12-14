@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.mjs";
 import { HubDown, connect } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import {
   FIRST_MARKER_RELEASE,
   MARKER_FILE,

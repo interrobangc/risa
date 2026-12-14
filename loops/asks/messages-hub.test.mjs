@@ -26,7 +26,7 @@ import {
 } from "./messages.mjs";
 import { readUnreadMail } from "../sessions/watch.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

@@ -53,7 +53,7 @@ import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.mjs";
 import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/fleet-machine.mjs";
 import { ANSWERS_SUFFIX } from "../fleet/fleet.mjs";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.ts";
 
 /**

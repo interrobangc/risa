@@ -18,13 +18,13 @@
 //   claims: for each checkout the machine config names with an inbox store, the topics it
 //     runs here (fleet-claims.mjs runningHere over its worktrees, dispatch.mjs worktreesOf,
 //     and its PRD rows, `backlog prd list --json`) are claimed into the scratch database
-//     through laneStep as the dispatcher's re-claim does (hub-ops.mjs OPS claims.edit); then
+//     through laneStep as the dispatcher's re-claim does (hub-ops.ts OPS claims.edit); then
 //     every running claim of this machine in the live hub's claims.list whose topic
 //     runningHere names must be in the scratch list, this machine's and running.
 //   messages: the outbox's entries (outbox.mjs entries, read only) through messages.sync
 //     into the scratch database; each id must be there.
 //   digests, machines (recordsStep): the live hub's records of the kind (digest, machine;
-//     hub-ops.mjs records.list) imported into the scratch database (records.import, as the
+//     hub-ops.ts records.list) imported into the scratch database (records.import, as the
 //     cutover does) and listed back; every key and record must match, else the first key
 //     that differs is named.
 //   answers: for each checkout's project, its answers on the live hub (answers.list)
@@ -55,7 +55,7 @@ import { laneStep, runningHere } from "../fleet/fleet-claims.mjs";
 import { targetOf } from "../fleet/fleet-digest.mjs";
 import { machineName } from "../fleet/home.mjs";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, parseMarker } from "./live-backend.ts";
 import { configFor, loadMachineConfig } from "../config/machine.mjs";
 import { entries, outboxDir } from "../asks/outbox.mjs";
