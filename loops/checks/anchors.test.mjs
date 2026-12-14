@@ -444,6 +444,45 @@ describe("checkAnchors", () => {
   });
 });
 
+describe("an item with commits on the base (RISA-2186)", () => {
+  const subject = "fix(x): the core of it (RISA-2186)";
+  const build = (rest = "") => `**Build (RISA-2186):** fix the thing.${rest}`;
+  const warned = (/** @type {string} */ planText, subjects = subject) =>
+    checkAnchors({ planText, subjects, topic: "t", base }).warnings.map((w) => w.text);
+
+  it("warns once naming the id and its subject, unless the body says what is there", () => {
+    const texts = warned(plan(build()));
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("RISA-2186 already has a commit on the base");
+    expect(texts[0]).toContain(subject);
+    expect(warned(plan(build(" Commit abc1234 fixed the core.")))).toEqual([]);
+    expect(warned(plan(build(" Its core is on main; the rest still fails.")))).toEqual([]);
+  });
+
+  it("cuts a long subject to 80 characters", () => {
+    const long = `fix(x): ${"a".repeat(100)} (RISA-2186)`;
+    const [text] = warned(plan(build()), long);
+    const inside = text.slice(text.indexOf("(") + 1, text.indexOf("): run"));
+    expect(inside).toHaveLength(80);
+  });
+
+  it("matches the whole id, skips a merged slice, and warns for each id under also", () => {
+    expect(warned(plan(build()), "fix(x): other (RISA-21860)")).toEqual([]);
+    const status = "## Status\n\n| Slice | State | Merge |\n| - | - | - |\n| 1 | merged | abc1234 |\n";
+    expect(warned(plan(build()).replace("## Status\n", status))).toEqual([]);
+    const both = plan("**Build (RISA-2186; also RISA-77):** fix both.");
+    const texts = warned(both, `${subject}\nfix(y): other (RISA-77)\nfix(y): again (RISA-77)`);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toMatch(/^RISA-2186 /);
+    expect(texts[1]).toMatch(/^RISA-77 .*fix\(y\): other/);
+  });
+
+  it("warns nothing with no subjects or no Build header", () => {
+    expect(warned(plan(build()), "")).toEqual([]);
+    expect(warned(plan("Fix RISA-2186 somehow."))).toEqual([]);
+  });
+});
+
 describe("the output lines", () => {
   it("names each warning's text once, its slices together", () => {
     expect(

@@ -773,6 +773,90 @@ describe("the review's fixes", () => {
     expect(readMarker("crust", { env: f.env })).toBeFalsy();
   }, 60_000);
 
+  describe("a wake whose job record ended while its side session runs (RISA-2172)", () => {
+    /** A wave with slice 1's red-check open, its one wake w1's job record ended. */
+    function endedWake(/** @type {any} */ o = {}) {
+      const f = fixture({ slices: [1] });
+      const w = f.read();
+      w.wakes = 1;
+      w.exceptions.push({
+        id: "e1",
+        case: "red-check",
+        slice: 1,
+        state: "open",
+        wakes: ["w1"],
+        tries: 1,
+        ask: null,
+      });
+      writeWave(w, f.hub);
+      f.jobs.w1 = { id: "w1", state: o.lost ? "lost" : "failed", exit: 1 };
+      /** @type {any[]} */
+      const woken = [];
+      const deps = {
+        ...f.deps,
+        handlers: { wake: (/** @type {any} */ s) => (woken.push(s), { agent: `w${woken.length + 1}` }) },
+      };
+      return { f, deps, woken };
+    }
+
+    it("while the session runs a tick starts no second wake; once it is gone the next does", async () => {
+      for (const lost of [false, true]) {
+        const { f, deps, woken } = endedWake({ lost });
+        let live = true;
+        const sideLive = (/** @type {string} */ id) => id === "w1" && live;
+        await stepWave("crust", { ...deps, sideLive });
+        expect(woken).toEqual([]);
+        expect(f.read().exceptions[0]).toMatchObject({ state: "open", wakes: ["w1"], tries: 1 });
+        expect(f.read().state).not.toBe("back");
+        live = false;
+        await stepWave("crust", { ...deps, sideLive });
+        expect(woken).toHaveLength(1);
+        expect(f.read().exceptions[0]).toMatchObject({ wakes: ["w1", "w2"], tries: 2 });
+      }
+    }, 60_000);
+
+    it("a hand-back stops the ended-record wake whose session runs", async () => {
+      const { f, deps, woken } = endedWake();
+      askBack({
+        project: f.project,
+        topic: "crust",
+        wave: 1,
+        startedAt: f.wave.startedAt,
+        why: "the user asked",
+        by: "oven-b",
+        ...f.hub,
+        now: T0 + 120_000,
+      });
+      const sideLive = (/** @type {string} */ id) => id === "w1" && !f.stopped.includes(id);
+      for (let i = 0; i < 4; i++) await stepWave("crust", { ...deps, sideLive });
+      expect(f.stopped).toEqual(["w1"]);
+      expect(woken).toEqual([]);
+    }, 60_000);
+
+    it("with no sideLive reads side-<id>.json: this process's pid is live, a dead pid's ended", async () => {
+      const { f } = endedWake();
+      const w = f.read();
+      w.exceptions.push({
+        id: "e2",
+        case: "red-check",
+        slice: 1,
+        state: "open",
+        wakes: ["w2"],
+        tries: 1,
+        ask: null,
+      });
+      f.jobs.w2 = { id: "w2", state: "failed", exit: 1 };
+      const dead = runGroup(process.execPath, ["-e", ""]).pid;
+      const dir = join(testTempDir("lander-side-"), "sessions");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "side-w1.json"), JSON.stringify({ session: "side-w1", pid: process.pid }));
+      writeFileSync(join(dir, "side-w2.json"), JSON.stringify({ session: "side-w2", pid: dead }));
+      const facts = await gatherFacts(w, { ...f.deps, env: { ...f.env, RISA_SESSIONS_DIR: dir } });
+      expect(facts.agents).toMatchObject({ w1: { state: "live" }, w2: { state: "ended" } });
+      expect(facts.jobs).toMatchObject({ w1: { state: "ended" }, w2: { state: "ended" } });
+    }, 60_000);
+  });
+
   it("a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)", async () => {
     const f = fixture();
     const w = applyResult(

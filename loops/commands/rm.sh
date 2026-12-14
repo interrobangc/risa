@@ -75,6 +75,7 @@
 # and a worktree whose pulled copy has unsaved edits (`plans status`) is refused before
 # anything is removed, --force too: `plans save <topic>` first. A copy only reformatted
 # (the same through Prettier as its pull or the store's copy: plan-copy.mjs, RISA-1348) is saved.
+# A merged slice's pulled copy is not looked at (RISA-2185): its plan is saved from the integration worktree.
 #
 # A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
 # field: landing/cross.ts, RISA-820) takes its sides with it: for each side with a marker
@@ -138,7 +139,14 @@ case $branch in
   "$slice_prefix"*) plan_topic=${branch#"$slice_prefix"} plan_topic=${plan_topic%/*} ;;
 esac
 [[ -z $detached_plan ]] || plan_topic=$detached_plan
-if [[ -n $planning && -z $gone && -n $plan_topic ]]; then
+# Whether a slice is merged into its parent: its pulled plan copy isn't its own (the
+# orchestrator saves the plan from the integration worktree, RISA-2185), so it isn't read
+# and goes with the worktree; the run log's slice-end (below) reads it too.
+slice_merged=false
+if [[ $branch == "$slice_prefix"* ]] && git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
+  slice_merged=true
+fi
+if [[ -n $planning && -z $gone && -n $plan_topic && $slice_merged == false ]]; then
   plan_status=$(cd "$main" && backlog_run plans status "$plan_topic" --dir "$dir" 2>/dev/null) || true
 fi
 # The topic's plan: the worktree's, or with it gone the branch's own copy. With
@@ -477,11 +485,6 @@ fi
 # Its test databases, worker copies too (the testDb hook; nothing when that server isn't running).
 if [[ -z $gone ]] && has_hook testDb; then
   stack_hook testDb drop "$name" || echo "couldn't drop $name's test database ($(tool_command prd) test-db list)" >&2
-fi
-# Whether a slice was merged into its parent, for the run log's slice-end (below).
-slice_merged=false
-if [[ $branch == "$slice_prefix"* ]] && git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
-  slice_merged=true
 fi
 # A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the
