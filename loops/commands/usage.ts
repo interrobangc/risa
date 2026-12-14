@@ -639,6 +639,7 @@ export function summaries(n: Names): Record<string, string> {
     "step-up": "a Sonnet slice asks to rerun on Opus (run in its worktree)",
     home: "which machine is each project's home; take one here",
     hotfix: `a stackless worktree on ${n.hotfixPrefix}<name> for a fix outside any PRD`,
+    prototype: "a worktree for a design steered in an outside tool; prints its opening prompt",
     start: "create (or resume) a PRD's worktree and stack",
     check: "pnpm check, timed and recorded; --quick: the slice check; --times",
     sync: "merge dev into this PRD branch when its changes need it",
