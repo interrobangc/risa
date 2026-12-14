@@ -208,6 +208,7 @@ describe("activityRows", () => {
       busyAt: at(6),
       stoppedAt: at(8),
       promptAt: at(6),
+      transcript: "/home/sisko/.claude/projects/busy.jsonl",
       running: { t1: { tool: "Bash", at: at(4), command: "pnpm test" } },
     });
     // An agent's record never stands for the session.
@@ -218,6 +219,7 @@ describe("activityRows", () => {
       agent: null,
       busyAt: at(2),
       promptAt: at(2),
+      transcript: "/home/sisko/.claude/projects/earlier.jsonl",
       running: {},
     });
     f.beat("prd-gone", "session.json", { pid: DEAD, agent: null, busyAt: at(2), running: {} });
@@ -291,11 +293,13 @@ describe("activityRows", () => {
         { id: "j-wait", name: "later", state: "waiting", startedAt: at(9) },
       ],
       context: { size: 9_000_000, limit: soft, hard, over: true, note: expect.any(String) },
+      transcript: "/home/sisko/.claude/projects/busy.jsonl",
     });
     expect(by["prd-quiet"]).toMatchObject({
       state: "unknown",
       since: null,
       userAt: null,
+      transcript: null,
       context: { size: null, limit: soft, hard, over: null, note: null },
       commands: [],
       jobs: [],
@@ -384,6 +388,7 @@ describe("risa activity (the CLI)", () => {
         ],
         jobs: [{ id: "prd-me-job", name: "slice check", state: "waiting", startedAt: at(5) }],
         context: { size: null, limit: expect.any(Number), hard: expect.any(Number), over: null, note: null },
+        transcript: null,
       },
     ]);
   });

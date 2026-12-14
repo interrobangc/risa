@@ -44,6 +44,8 @@ export interface ActivityRow {
     over: boolean | null;
     note: string | null;
   };
+  /** The session's transcript file, from its own heartbeat record, or null. */
+  transcript: string | null;
 }
 
 /** How blocking a question is. */
