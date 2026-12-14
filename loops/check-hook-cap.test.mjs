@@ -24,7 +24,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 9: a module two others pass on\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 11: a shared test-support module\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
-    "## Slice 12: a Check file, the durations moved\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
+    "## Slice 12: a Check file, the durations moved\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 13: many changed tests\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
@@ -135,6 +136,14 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       }),
     );
     git("commit", "-qam", "part/t/12");
+    // RISA-3535: slice 13 changes five tests, four only in an import's path.
+    git("checkout", "-q", "-B", "part/t/13", base);
+    for (const n of ["hub", "cheap", "deep", "direct", "able"]) {
+      const file = join(cap, `src/${n}.test.mjs`);
+      const moved = readFileSync(file, "utf8").replace("./", "../src/");
+      writeFileSync(file, n === "able" ? `${moved}export const more = core;\n` : moved);
+    }
+    git("commit", "-qam", "part/t/13");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -282,9 +291,30 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       expect(readFileSync(counts, "utf8")).toBe("4\n");
     });
 
-    it("runs the Check file and the changed test whatever the load", () => {
+    it("runs the Check file whatever the load, the changed test left to CI when it can't fit", () => {
       const r = run({ ...loaded({ load: "30" }), RISA_CHECK_LIMIT: "10" });
-      expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+      expect(r.affected).toEqual(["src/c.test.mjs"]);
+      expect(r.capped).toBe(true);
+    });
+
+    // 80 s: c 20, able 36 and direct 20 fit. able has the one real change and is the slowest;
+    // deep, 4 s, would fit in its place were the cheapest first.
+    it("runs a test with a real change before those changed in an import's path, naming the rest", () => {
+      rmSync(join(root, "capped"), { force: true });
+      rmSync(join(state, "notes"), { force: true });
+      const list = ["c", "able", "direct", "cheap", "deep", "hub", "z"]
+        .map((n) => `src/${n}.test.mjs`)
+        .join();
+      const r = on("part/t/13", ["slice", base, "0"], { ...loaded({ load: "20" }), STUB_LIST: list });
+      expect(r.status, r.err).toBe(0);
+      expect(r.affected).toEqual(["src/c.test.mjs", "src/able.test.mjs", "src/direct.test.mjs"]);
+      expect(existsSync(join(root, "capped"))).toBe(true);
+      expect(leaves(readFileSync(join(state, "notes"), "utf8"), list)).toEqual([
+        "src/cheap.test.mjs",
+        "src/deep.test.mjs",
+        "src/hub.test.mjs",
+        "src/z.test.mjs",
+      ]);
     });
 
     it.each([

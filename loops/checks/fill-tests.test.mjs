@@ -1,7 +1,7 @@
 // The affected tests that fill a capped slice check's places left (RISA-3746): which, and how
 // many. check-hook-cap.test.mjs proves the hook hands them the cap's places and the bound.
 import { describe, expect, it } from "vitest";
-import { fillTests, nearestOrder, nearestTests } from "./fill-tests.ts";
+import { fillTests, nearestOrder, nearestTests, onlySpecifiers } from "./fill-tests.ts";
 
 // direct imports core.mjs; able and cheap reach it through one module, deep through two.
 const importing = (/** @type {string} */ file, /** @type {string} */ from) => ({
@@ -77,5 +77,23 @@ describe("nearestOrder (RISA-3839)", () => {
       expect(nearestTests(["src/core.mjs"], rest, SOURCES, { room, seconds })).toEqual(
         order.slice(0, room).sort(),
       );
+  });
+});
+
+describe("onlySpecifiers (RISA-3535)", () => {
+  it.each([
+    ["an import's path", 'import { a } from "./a.mjs";', 'import { a } from "./a.ts";', true],
+    ["a mock's path", 'vi.mock("./a.mjs", () => ({ a: 1 }));', 'vi.mock("./a.ts", () => ({ a: 1 }));', true],
+    [
+      "a dynamic import's path",
+      'const a = await import("./a.mjs");',
+      'const a = await import("./a.ts");',
+      true,
+    ],
+    ["a mock's body", 'vi.mock("./a.mjs", () => ({ a: 1 }));', 'vi.mock("./a.ts", () => ({ a: 2 }));', false],
+    ["an imported name", 'import { a } from "./a.mjs";', 'import { b } from "./a.mjs";', false],
+    ["another string", 'run("./a.mjs");', 'run("./a.ts");', false],
+  ])("tells a change to %s", (_what, was, is, only) => {
+    expect(onlySpecifiers({ removed: [was], added: [is] })).toBe(only);
   });
 });
