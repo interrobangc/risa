@@ -7,9 +7,9 @@
 //   the copy (config/service-config.ts copyOf, from this machine's joined record for MAIN)
 //   and removes its unit (config/service.ts remove). A copy whose service no longer joins (no
 //   longer opted in, or the services file is broken) is removed by its label all the
-//   same, from the project config's name (MAIN's, or a pinned RISA_CONFIG: landingConfig, RISA-2020).
-//   Returns one line per copy; none for a
-//   worktree with no copies. MAIN defaults to the worktree's main checkout (or, with
+//   same, from the project config's name. That config is MAIN's, or a pinned RISA_CONFIG
+//   (config/service-config.ts landingConfig; never a worktree's found one: RISA-2020).
+//   Returns one line per copy; none for a worktree with no copies. MAIN defaults to the worktree's main checkout (or, with
 //   the worktree already gone, its parent's). The worktree is looked up by its path and
 //   by its real path, so a symlinked path finds the copy either way.
 //
