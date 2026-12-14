@@ -55,7 +55,7 @@ describe("limitActions on headless sessions", () => {
   });
 
   it("ends a tab side session on a limited account like a headless slice, never a backlog or inbox one", () => {
-    // As session.sh records a tab side (job-agent.mjs tabLine): kind side, not managed, not headless.
+    // As session.sh records a tab side (job-agent.ts tabLine): kind side, not managed, not headless.
     const tab = live("side-main-y", 106, { kind: "side" });
     const all = [
       live("slice-t-1", 101, { kind: "slice", headless: "true" }),
@@ -213,6 +213,6 @@ describe("a tab side session's settings", () => {
       expect(commands(event).some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
     const stop = commands("Stop");
     expect(stop.some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
-    expect(stop.some((c) => c.includes("job-agent.mjs") && c.includes("stop-hook"))).toBe(true);
+    expect(stop.some((c) => c.includes("job-agent.ts") && c.includes("stop-hook"))).toBe(true);
   });
 });

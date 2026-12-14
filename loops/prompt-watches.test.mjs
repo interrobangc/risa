@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.ts";
 import { flavorLine } from "./prompts/flavor-line.ts";
-import { writeRecord } from "./dispatch/job.mjs";
+import { writeRecord } from "./dispatch/job.ts";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";

@@ -1,5 +1,5 @@
 // An agent job whose role the machine config puts on Codex: the tab's line, then
-// `job-agent.mjs codex-run` against a fake `codex` first on PATH (no real Codex, no tab).
+// `job-agent.ts codex-run` against a fake `codex` first on PATH (no real Codex, no tab).
 import {
   chmodSync,
   existsSync,
@@ -14,13 +14,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { isFailedResult, isResult, parseAgentArgs, resultPath, tabLine } from "./job-agent.mjs";
+import { isFailedResult, isResult, parseAgentArgs, resultPath, tabLine } from "./job-agent.ts";
 import * as reviewSeam from "./lander-review.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const SCRIPT = fileURLToPath(new URL("./job-agent.mjs", import.meta.url));
-const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./job-agent.ts", import.meta.url));
+const JOB = fileURLToPath(new URL("./job.ts", import.meta.url));
 const CODEX = { cli: "codex", model: "gpt-test" };
 const ID = "j-1";
 // Records its argv and pid, writes FAKE_LAST (when set) as the last message, then holds
@@ -65,7 +65,7 @@ describe("tabLine by role", () => {
 
   it("runs codex-run in session.sh's plain mode for the role on Codex, and for that role only", () => {
     const plain =
-      "session.sh' 'side-j-1' --kind side --plain -- node '/t/loops/dispatch/job-agent.mjs' codex-run 'j-1'";
+      "session.sh' 'side-j-1' --kind side --plain -- node '/t/loops/dispatch/job-agent.ts' codex-run 'j-1'";
     const machine = { repos: [], agents: { review: CODEX } };
     const card = roleOf(["--planner", "card"]);
     const review = tabLine({ ...o, role: roleOf(["--role", "review"]), machine });

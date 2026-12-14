@@ -1,15 +1,15 @@
 // Jobs' triggers (RISA-1202): a job that waits for a time, and the tick that starts
-// again what a reboot (or a crash) left without a runner. `job.mjs` owns the records;
+// again what a reboot (or a crash) left without a runner. `job.ts` owns the records;
 // this module reads and writes them through its reader and writer.
 //
-//   job.mjs tick [--drain <state>] [--dry-run]
+//   job.ts tick [--drain <state>] [--dry-run]
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
 //       running); never a waiting `agent` job while DRAIN is `draining` or `limited`. Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
 //       `reported`. A lost `agent` job (it takes no --rearm) is `stop-lost` instead
-//       (RISA-2178): job-agent.mjs `stopLostAgent` stops its still-waiting opener, then its
+//       (RISA-2178): job-agent.ts `stopLostAgent` stops its still-waiting opener, then its
 //       side session (a live record, a claim's wrapper or a run launcher); once the
 //       opener group is gone it is reported as `report` does (`stopped <id>: … (<what>)`,
 //       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
@@ -78,8 +78,8 @@ import {
   STATES,
   spawnRunner,
   writeRecord,
-} from "./job.mjs";
-import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.mjs";
+} from "./job.ts";
+import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { resultOf, untold } from "./job-watch-rules.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 

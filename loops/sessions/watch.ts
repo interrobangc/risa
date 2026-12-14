@@ -163,7 +163,7 @@ import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
-import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
+import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.ts";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
@@ -1131,7 +1131,7 @@ export function reading({
       if (t !== null) mergedAt[s.n] = iso(t);
     }
   const mail = readUnreadMail(slices, records, { main: dirname(loops), env, now });
-  // The jobs (dispatch/job.mjs), each one's state read: a slice's own running one counts as
+  // The jobs (dispatch/job.ts), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
   try {
