@@ -463,11 +463,6 @@ async function starterCheck(
   if (!STARTERS.includes(by)) return starterProblem({ by, version });
   const record = readRecord(dir, version);
   const pin = at ?? shipAtOf(record?.phases ?? []) ?? "HEAD";
-  try {
-    git(["rev-parse", "--verify", "--quiet", `${pin}^{commit}`]);
-  } catch {
-    return `${at ? "--at" : "the record's check tip"} ${pin}: git can't resolve it to a commit here`;
-  }
   const tags = git(["tag", "--list", "v*"]).split("\n").filter(Boolean);
   const last = lastShip(tags, finishedVersions(dir), version);
   const tagged = last !== null && tags.includes(`v${last}`);
@@ -476,6 +471,11 @@ async function starterCheck(
   let breaking = false;
   let inRange = true;
   if (tagged) {
+    try {
+      git(["rev-parse", "--verify", "--quiet", `${pin}^{commit}`]);
+    } catch {
+      return `${at ? "--at" : "the record's check tip"} ${pin}: git can't resolve it to a commit here`;
+    }
     const { breakingSince } = await import("./tag-proposal.ts");
     const messages = git(["log", "--format=%B%x00", `v${last}..${pin}`, "--"]).split("\0");
     breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));

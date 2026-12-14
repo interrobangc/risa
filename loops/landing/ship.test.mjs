@@ -197,9 +197,9 @@ describe("prd ship", () => {
     RISA_SESSIONS_DIR: records,
     ...extra,
   });
-  const ship = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+  const ship = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}, cwd = repo) =>
     spawnSync(process.execPath, [join(HERE, "../commands/cli.ts"), "ship", ...args], {
-      cwd: repo,
+      cwd,
       encoding: "utf8",
       env: env(extra),
     });
@@ -211,13 +211,15 @@ describe("prd ship", () => {
           .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")))
       : [];
   const record = (v) => JSON.parse(readFileSync(join(ships, `${v}.json`), "utf8"));
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
+    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
   beforeAll(() => {
     root = realpathSync(tempDir("ship-test-"));
     repo = join(root, "repo");
     mkdirSync(repo);
     mkdirSync(join(root, "home"));
-    execFileSync("git", ["init", "-q", repo]);
+    git(repo, "init", "-q");
     stub = join(root, "stub.sh");
     // The stub: records "<hook> <arg> <RISA_SHIP_VERSION>" (and "<hook> <RISA_SHIP_AT>"
     // apart), prints a fact (shipCheck a tip= as asked), fails as asked.
@@ -374,8 +376,7 @@ describe("prd ship", () => {
     /** A repo tagged v1.0.0, then a commit per subject: its folder and each commit's sha. */
     const pinRepo = (/** @type {string[]} */ subjects) => {
       const dir = mkdtempSync(join(root, "pin-"));
-      const g = (/** @type {string[]} */ ...a) =>
-        execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+      const g = (/** @type {string[]} */ ...a) => git(dir, ...a);
       g("init", "-q");
       const item = "\n### B-1 · bug · x\n\n- status: landed\n- prd: fixes-urgent\n- owner:\n- commit:\n";
       mkdirSync(join(dir, "plans"));
@@ -392,17 +393,10 @@ describe("prd ship", () => {
       return { dir, shas: subjects.map(commit) };
     };
     const coord = (/** @type {string} */ dir, /** @type {string[]} */ more = []) =>
-      spawnSync(
-        process.execPath,
-        [join(HERE, "../commands/cli.ts"), "ship", "1.0.1", "--by", "coordinator", "--for", "B-1", ...more],
-        {
-          cwd: dir,
-          encoding: "utf8",
-          env: env({
-            RISA_CONFIG: join(dir, "risa.json"),
-            RISA_MACHINE_CONFIG: join(dir, "machine.json"),
-          }),
-        },
+      ship(
+        ["1.0.1", "--by", "coordinator", "--for", "B-1", ...more],
+        { RISA_CONFIG: join(dir, "risa.json"), RISA_MACHINE_CONFIG: join(dir, "machine.json") },
+        dir,
       );
 
     it("refuses an item whose fix lands after the pin, and passes at HEAD", () => {
