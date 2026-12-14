@@ -7,9 +7,12 @@
 //
 // - releaseClaim(main, topic, { env, config, hub }): with no fleet target (no inbox store:
 //   no fleet placement), nothing. Otherwise the project's claims (fleet-claims.mjs
-//   claimsNow), and when this machine holds a running claim on TOPIC, dropIn on it. Another
-//   machine's claim, a landed one, or none is left alone. Returns { out, err }: the release's
-//   one line, or one `rm: couldn't release …` line when the store or hub can't serve.
+//   claimsNow), and when this machine holds a running claim on TOPIC, dropIn with this
+//   machine named, so the drop's own write checks the claim again: the hub's edit under
+//   its per-project lock, the git path's writeClaims on the file it rereads after the
+//   store's fetch. Another machine's claim (one taken since the read too), a landed one, or
+//   none is left alone. Returns { out, err }: the release's one line, or one
+//   `rm: couldn't release …` line when the store or hub can't serve.
 //
 // Nothing here throws to its caller (as config/service-release.ts): it never fails rm.
 //
@@ -62,9 +65,10 @@ export function releaseClaim(
       if (said.length) err.push(`rm: couldn't release ${name}'s claim (${why()})`);
       return { out, err };
     }
-    const r = dropIn(store, { project, topic, by: me }, opts);
+    const r = dropIn(store, { project, topic, machine: me, by: me }, opts);
     if (r.written === false) err.push(`rm: couldn't release ${name}'s claim (${why()})`);
-    else out.push(`fleet: released ${name}'s claim: rm parked the topic`);
+    else if (r.holder?.machine === me && r.holder.state === "running")
+      out.push(`fleet: released ${name}'s claim: rm parked the topic`);
   } catch (e) {
     err.push(`rm: couldn't release ${name}'s claim (${message(e)})`);
   }

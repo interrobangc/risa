@@ -14,7 +14,7 @@ import { cacheNote, claimsListed } from "./fleet.mjs";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
-import { CLAIMS_CACHE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.mjs";
+import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -226,6 +226,32 @@ describe("releaseClaim on a hub", () => {
     expect(await topicsOnHub()).toEqual(before);
   });
 
+  it("leaves another machine's claim taken between the read and the drop, printing nothing", async () => {
+    await setClaims([claim("bread-log", "pantry")]);
+    const real = defaultHub(env);
+    // The read still sees this machine's claim; the hub has pantry's newer one by the edit.
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) =>
+      op === "claims.list" ? { v: 1, claims: [claim("bread-log", "galley", { fence: 1 })] } : real(op, args);
+    expect(releaseClaim(base, "bread-log", { env, config, hub })).toEqual({ out: [], err: [] });
+    expect(await topicsOnHub()).toEqual(["bread-log:pantry:running"]);
+  });
+
+  it("fleet claims drop still removes another machine's running claim", async () => {
+    await setClaims([claim("bread-log", "pantry")]);
+    const dir = join(base, "checkout", "bakery");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(config));
+    const machine = join(base, "checkout", "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: dir }] }));
+    const r = spawnSync("node", [FLEET, "--main", dir, "claims", "drop", "bakery/bread-log"], {
+      encoding: "utf8",
+      env: { ...env, RISA_MACHINE_CONFIG: machine },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(await topicsOnHub()).toEqual([]);
+  });
+
   it("with no fleet target writes nothing and prints nothing, never asking the hub", async () => {
     await setClaims([claim("bread-log", "galley")]);
     const { inbox: _, ...noFleet } = config;
@@ -234,5 +260,40 @@ describe("releaseClaim on a hub", () => {
       err: [],
     });
     expect(await topicsOnHub()).toEqual(["bread-log:galley:running"]);
+  });
+});
+
+describe("releaseClaim on a git store", () => {
+  it("leaves another machine's claim pushed between the read and the write, printing nothing", () => {
+    const base = join(root, "release-git");
+    const remote = join(base, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    const writer = storeFor(remote, {
+      env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(base, "writer") },
+    });
+    const put = (/** @type {any[]} */ claims) =>
+      writer.write(CLAIMS_FILE, () => renderClaims({ v: 1, claims }), "fixture", { log: () => {} });
+    put([claim("bread-log", "galley")]);
+    const config = {
+      ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")),
+      name: "bakery",
+      inbox: { repo: remote },
+    };
+    const env = childEnv({
+      PATH: process.env.PATH ?? "",
+      HOME: join(base, "home"),
+      ...IDENTITY,
+      RISA_MACHINE_NAME: "galley",
+      RISA_INBOX_STORE: join(base, "clones"),
+      RISA_HUB_URL: DEAD,
+    });
+    // This machine's last fetched copy has its own claim; pantry's lands on the remote after.
+    storeFor(remote, { env }).names({ fetch: true });
+    put([claim("bread-log", "pantry")]);
+    expect(releaseClaim(base, "bread-log", { env, config, hub: noHub })).toEqual({ out: [], err: [] });
+    const left = JSON.parse(/** @type {string} */ (writer.read(CLAIMS_FILE, { fetch: true })));
+    expect(left.claims.map((/** @type {any} */ c) => `${c.topic}:${c.machine}`)).toEqual([
+      "bread-log:pantry",
+    ]);
   });
 });
