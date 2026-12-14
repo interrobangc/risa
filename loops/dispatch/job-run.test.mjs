@@ -21,7 +21,7 @@ describe("risa job", () => {
 
   it("wait with no or an empty id exits 1 with the usage on stderr, through bin/risa (RISA-1495)", () => {
     for (const args of [["job", "wait"], ["job", "wait", ""], ["job", "wait", "--timeout", "5"], ["job"]]) {
-      const r = spawnSync(RISA, args, { encoding: "utf8", env });
+      const r = spawnSync(RISA, args, { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
       expect(r.status, args.join(" ")).toBe(1);
       expect(r.stderr).toMatch(/usage: risa job/);
       expect(r.stdout).toBe("");
@@ -80,7 +80,7 @@ describe("risa job", () => {
 
   it("runs through bin/risa", () => {
     const id = startJob(["--", "true"]);
-    const r = spawnSync(RISA, ["job", "list", "--all"], { encoding: "utf8", env });
+    const r = spawnSync(RISA, ["job", "list", "--all"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(id);
   });
@@ -92,11 +92,11 @@ describe("the tooling record's module (RISA-2432)", () => {
     copyLoops(repo, { roots: ["loops/dispatch/job.mjs"] });
     const job = join(repo, "loops", "dispatch", "job.mjs");
     writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
-    const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
     expect(broken.status, broken.stderr).not.toBe(0);
     expect(broken.stdout).toContain("tooling-record.mjs didn't load");
     rmSync(join(repo, "loops", "tooling-record.mjs"));
-    const missing = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    const missing = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
     expect(missing.status, missing.stdout + missing.stderr).toBe(0);
   });
 });

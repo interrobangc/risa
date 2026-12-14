@@ -41,7 +41,7 @@ describe("risa job", () => {
   it("attaches only to a running twin made at the same commit (RISA-1488)", () => {
     const repo = tempDir("risa-jobs-head-");
     const git = (/** @type {string[]} */ args) =>
-      expect(spawnSync("git", args, { cwd: repo, encoding: "utf8" }).status).toBe(0);
+      expect(spawnSync("git", args, { cwd: repo, encoding: "utf8" }).status).toBe(0); // raw-child: a short git call that returns before the case goes on
     const commit = () =>
       git([
         "-c",
@@ -58,7 +58,7 @@ describe("risa job", () => {
     commit();
     const cmd = ["bash", "-c", "sleep 30"];
     const atA = startJob(["--", ...cmd], {}, repo);
-    const headA = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+    const headA = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim(); // raw-child: a short git call that returns before the case goes on
     expect(readRecord(dir, atA).head).toBe(headA);
     const again = cli(["start", "--", ...cmd], {}, repo);
     expect(again.out.trim()).toBe(atA);

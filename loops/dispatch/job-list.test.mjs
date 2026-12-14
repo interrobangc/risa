@@ -78,7 +78,7 @@ describe("risa job", () => {
     const main = join(root, "main");
     mkdirSync(main);
     const git = (/** @type {string[]} */ args) =>
-      expect(spawnSync("git", args, { cwd: main, encoding: "utf8" }).status).toBe(0);
+      expect(spawnSync("git", args, { cwd: main, encoding: "utf8" }).status).toBe(0); // raw-child: a short git call that returns before the case goes on
     git(["init", "-q"]);
     git(["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
     const [a, b] = ["fixes-1", "fixes-2"].map((n) => {
