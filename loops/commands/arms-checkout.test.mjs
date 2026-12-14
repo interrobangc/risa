@@ -8,7 +8,6 @@
 // each line); dev-sync's trunk after (unchanged, moved to origin's tip, or a new commit and its
 // parents). Every start is told the main checkout (RISA_MAIN), with CDPATH unset and PATH as
 // given. No output is compared as text.
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -295,9 +294,19 @@ describe("a child's whole stdout (RISA-2489)", () => {
 describe("sync's merged output (RISA-2506)", () => {
   const repo = () => {
     const dir = testTempDir("risa-merged-");
-    const g = (/** @type {string[]} */ ...a) => spawnSync("git", a, { cwd: dir, encoding: "utf8" });
-    g("init", "-q");
-    g("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a");
+    git(dir, "init", "-q");
+    git(
+      dir,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "a",
+    );
     return dir;
   };
 

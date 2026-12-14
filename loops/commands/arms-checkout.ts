@@ -392,7 +392,7 @@ function need(h: Here, key: string): string {
  * unwritable TMPDIR), through sh's `2>&1` on one pipe instead (RISA-2506).
  */
 export function merged(args: string[], dir: string, env: Env): string {
-  let tmp = "";
+  let tmp: string;
   try {
     tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-sync.`);
   } catch {
