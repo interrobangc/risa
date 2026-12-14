@@ -64,7 +64,7 @@ function redirectPieces(word: string, cuts: number[]): string[] {
 /** STAGE's words with each redirect joined to its leading word or to a redirect word split off
  * (`cat>>/dev/null` reads as `cat >>/dev/null`, `>out</dev/null` as `>out </dev/null`; RISA-3764).
  * Other words stay whole, and a quoted or escaped operator is data. */
-function splitJoined(stage: Stage): string[] {
+export function splitJoined(stage: Stage): string[] {
   return stage.words.flatMap((word, i) =>
     i === 0 || REDIRECT.test(word) ? redirectPieces(word, stage.cuts?.[i] ?? []) : [word],
   );

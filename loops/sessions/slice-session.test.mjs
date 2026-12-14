@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -206,10 +207,11 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       join(main, "loops/prompt.sh"),
       '#!/usr/bin/env bash\n[[ -z $STUB_DROP_CLAIMS ]] || rm -rf "$RISA_SLICE_QUEUE/.claims"\n[[ -z $STUB_REAL_PROMPT ]] || exec bash "$(dirname "$0")/prompt-real.sh" "$@"\necho "PROMPT $*"\n',
     );
-    const backlogDir = join(HERE, "../backlog");
-    mkdirSync(join(main, "backlog"));
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    // Every backlog/ module, with the .ts files their doors load (copyBacklog follows them).
+    const backlogRoots = readdirSync(join(HERE, "../backlog"))
+      .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
+      .map((f) => `backlog/${f}`);
+    copyBacklog(main, { roots: backlogRoots });
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));

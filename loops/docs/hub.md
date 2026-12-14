@@ -27,7 +27,7 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or
 ## Releases and machines
 
 - **Bootstrap:** `risa install` fetches the optional peer `postgres`; on a postgres hub a failed fetch links nothing (rerun).
-- **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`.
+- **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`. A session sees the machine config through `risa machine show` (the password masked); a Read or a `cat` of the file is refused.
 - **Risa's ship migrates the hub** (`risa db migrate [--dry-run]`); `db status` shows it.
 
 ## Asks
