@@ -3,7 +3,7 @@
 // refuses a plan/ branch and a branch dev has moved past. The throwaway repo is
 // test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
 // logs what pr.sh asks of it; no GitHub.
-import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -305,6 +305,42 @@ describe("pr.sh", () => {
     });
   });
 
+  // RISA-1681, RISA-1647: a push that drops once is tried again; a rejection stops at once, saying why.
+  describe("the branch's push", () => {
+    const hits = () => join(root, "push-hits");
+    /** origin's pre-receive hook: counts each push, and fails it when FAILS says so. */
+    const hook = (fails) => {
+      const file = join(root, "origin.git", "hooks", "pre-receive");
+      writeFileSync(
+        file,
+        `#!/usr/bin/env bash\necho x >> "${hits()}"\nn=$(wc -l < "${hits()}")\n${fails}\nexit 0\n`,
+      );
+      chmodSync(file, 0o755);
+    };
+    const tries = () => readFileSync(hits(), "utf8").split("\n").filter(Boolean).length;
+
+    it("tries again after a transient failure, and the branch reaches origin", () => {
+      hook(`if ((n == 1)); then echo "fatal: Could not read from remote repository." >&2; exit 1; fi`);
+      branch({ "web/b.ts": "2" });
+      const r = pr({ RISA_PUSH_RETRY_SLEEP: "0" }, "throwaway-x");
+      expect(r.status, r.stderr).toBe(0);
+      expect(tries()).toBe(2);
+      expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
+    });
+
+    it("stops after one try on a non-fast-forward rejection, naming git's reason", () => {
+      hook(`echo "the tip is behind: non-fast-forward" >&2; exit 1`);
+      branch({ "web/b.ts": "2" });
+      const r = pr({ RISA_PUSH_RETRY_SLEEP: "0" }, "throwaway-x");
+      expect(r.status).not.toBe(0);
+      expect(tries()).toBe(1);
+      expect(r.stderr).toMatch(
+        /couldn't push prd\/throwaway-x to origin: .*the tip is behind: non-fast-forward/,
+      );
+      expect(read()).toBe("");
+    });
+  });
+
   it("refuses a plan/ branch: it lands locally", () => {
     const r = pr({}, "plan/throwaway-x");
     expect(r.status).not.toBe(0);
@@ -321,6 +357,37 @@ describe("pr.sh", () => {
     expect(r.stderr).toMatch(/has moved since prd\/throwaway-x last synced/);
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");
+  });
+});
+
+// git_push_retry (lib.sh): with no GIT_SSH_COMMAND of the operator's, ssh gets timeouts
+// and batch mode (RISA-1681); the operator's own wins. A stub git prints what it was given.
+describe("git_push_retry", () => {
+  const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
+  const sshFor = (/** @type {Record<string, string>} */ env) => {
+    const bin = join(root, "stub-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "git"), `#!/usr/bin/env bash\necho "ssh=$GIT_SSH_COMMAND"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const { GIT_SSH_COMMAND: _operator, ...rest } = process.env;
+    const r = spawnSync("bash", ["-c", `source "${LIB}" && git_push_retry push origin x`], {
+      encoding: "utf8",
+      env: { ...rest, PATH: `${bin}:${process.env.PATH}`, ...env },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  };
+
+  it("sets ssh's timeouts when GIT_SSH_COMMAND is unset, and leaves the operator's alone", () => {
+    const set = sshFor({});
+    for (const opt of [
+      "BatchMode=yes",
+      "ConnectTimeout=20",
+      "ServerAliveInterval=15",
+      "ServerAliveCountMax=4",
+    ])
+      expect(set).toContain(opt);
+    expect(sshFor({ GIT_SSH_COMMAND: "ssh -i my-key" })).toBe("ssh=ssh -i my-key");
   });
 });
 

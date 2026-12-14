@@ -51,7 +51,7 @@ export const RUN_FIELDS =
 const STATUS_KEEP_MS = 7 * 24 * 3600_000;
 
 /**
- * @typedef {{ ok: boolean, out: string, err?: string }} Result err: stderr's first line
+ * @typedef {{ ok: boolean, out: string, err?: string }} Result err: stderr's first line (and its last, errLines)
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
@@ -62,22 +62,51 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  *   no docBudget hook; fakes may leave it out (no budget)
  */
 
+/**
+ * ssh's options for git when the operator set no GIT_SSH_COMMAND of their own: a dead
+ * connection fails in about a minute and a missing agent at once, with ssh's reason (RISA-1681).
+ * lib.sh's git_push_retry sets the same.
+ */
+export const GIT_SSH_DEFAULT =
+  "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4";
+
+/**
+ * stderr's first line, and git's reason when another line holds it (a push's `fatal:` or
+ * `[rejected]` line, else the last non-empty one), so a failed push says more than
+ * "Connection closed" (RISA-1647).
+ */
+export const errLines = (/** @type {string} */ stderr) => {
+  const lines = stderr
+    .trim()
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const reason = lines.find((l) => /^fatal:|\[(remote )?rejected\]/.test(l)) ?? lines.at(-1);
+  if (lines.length < 2 || lines[0] === reason) return lines[0] ?? "";
+  return `${lines[0]} … ${reason}`;
+};
+
 const command = (
   /** @type {string} */ bin,
   /** @type {string[]} */ args,
   /** @type {string=} */ input,
   timeout = 120_000,
 ) => {
+  const env =
+    bin === "git" && !process.env.GIT_SSH_COMMAND
+      ? { ...process.env, GIT_SSH_COMMAND: GIT_SSH_DEFAULT }
+      : process.env;
   const r = spawnSync(bin, args, {
     encoding: "utf8",
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     input,
     timeout,
+    env,
   });
   return {
     ok: r.status === 0,
     out: (r.stdout ?? "").trim(),
-    err: (r.stderr ?? "").trim().split("\n")[0] || (r.error?.message ?? ""),
+    err: errLines(r.stderr ?? "") || (r.error?.message ?? ""),
   };
 };
 
