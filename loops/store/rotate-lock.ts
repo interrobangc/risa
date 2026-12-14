@@ -8,12 +8,14 @@
 // throws ESRCH) is taken over, however young; a live pid's never, however old (a long
 // rotation). Only a lock without a readable HOLDER_FILE (its taker died before writing it)
 // goes by age: older than STALE_MS, it is taken over. A takeover happens only while holding
-// the takeover directory (`<lock>.takeover`, made the same way, itself taken over past
-// TAKEOVER_STALE_MS) and after judging it again there: two takers seeing one stale lock never
-// both hold, the loser's removal can't delete the winner's fresh lock. release() removes
+// the takeover directory (`<lock>.takeover`, made the same way) and after judging it again
+// there: two takers seeing one stale lock never both hold, the loser's removal can't delete
+// the winner's fresh lock. A takeover directory older than TAKEOVER_STALE_MS (its taker died)
+// is reclaimed by rename to a unique aside name, never removed in place, so two reclaimers
+// can't both end up holding one (RISA-3829); the aside is removed before the call returns. release() removes
 // the directory while it is still this handle's (its token), and is safe to call twice.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -75,6 +77,34 @@ function made(dir: string) {
 }
 
 /**
+ * Reclaims GUARD, judged stale, by renaming it aside (only one reclaimer's rename finds it)
+ * and making a fresh one; false when another taker moved or made it first. A guard the
+ * rename finds young was made in the gap by another taker: it goes back, and this one refuses.
+ */
+function reclaim(guard: string, now: () => number) {
+  const aside = `${guard}.stale-${process.pid}-${randomBytes(8).toString("hex")}`;
+  try {
+    renameSync(guard, aside);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return false;
+  }
+  try {
+    if (now() - statSync(aside).mtimeMs <= TAKEOVER_STALE_MS) {
+      try {
+        renameSync(aside, guard);
+      } catch {
+        // fallback: a guard is back in place already; the aside is removed below
+      }
+      return false;
+    }
+    return made(guard);
+  } finally {
+    rmSync(aside, { recursive: true, force: true });
+  }
+}
+
+/**
  * Replaces DIR's dead or stale lock with a fresh one, holding the takeover directory and
  * judging DIR again under it; false when another taker holds the takeover or got there first.
  */
@@ -87,8 +117,7 @@ function takeOver(dir: string, now: () => number) {
       // fallback: the other taker finished and removed it; the lock is its now
       return false;
     }
-    rmSync(guard, { recursive: true, force: true });
-    if (!made(guard)) return false;
+    if (!reclaim(guard, now)) return false;
   }
   try {
     if (!takeable(dir, now())) return false;

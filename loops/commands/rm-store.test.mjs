@@ -48,6 +48,7 @@ The registry.
 | \`lb\` | — | — | — | branch plan with a slice left, store plan done |
 | \`ls\` | — | — | — | no branch plan, store plan with a slice left |
 | \`lr\` | — | — | — | a repo topic |
+| \`sn\` | — | — | — | a new store topic, nothing written |
 
 ## Items
 `;
@@ -143,6 +144,17 @@ describe("rm on a store topic", () => {
       expect(git(main, "branch", "--list", "prd/su")).not.toBe("");
     }
     expect(flagsOf("su")).toEqual([]);
+  });
+  // RISA-3821: `plans status` of a new store topic with nothing written reads "new store
+  // topic, no files yet", neither saved nor unsaved: nothing to lose, so rm goes ahead.
+  it("removes an empty new store topic's worktree, calling nothing unsaved", () => {
+    const dir = prdWorktree("sn");
+    backlog("plans", "pull", "sn", "--new", "--dir", dir);
+    expect(backlog("plans", "status", "sn", "--dir", dir)).toMatch(/^new store topic/);
+    const r = run("commands/rm.sh", ["sn"], storeEnv);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toContain("unsaved");
+    expect(existsSync(dir)).toBe(false);
   });
 });
 

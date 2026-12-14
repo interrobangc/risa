@@ -341,7 +341,7 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       mkdirSync(conf, { recursive: true });
       copyFileSync(join(fixtureRoot, config.paths.checkPlanRules), join(conf, config.paths.checkPlanRules));
       const tiers = JSON.parse(readFileSync(join(fixtureRoot, config.paths.tierData), "utf8"));
-      writeFileSync(join(conf, config.paths.tierData), JSON.stringify({ ...tiers, waveTier: "components" }));
+      writeFileSync(join(conf, config.paths.tierData), JSON.stringify({ ...tiers, waveTier: "integration" }));
       writeFileSync(join(conf, CONFIG_NAME), JSON.stringify(config));
       const bare = join(root, "bare");
       mkdirSync(bare, { recursive: true });
@@ -392,14 +392,22 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       commit({ "api/b.ts": "export {};\n" });
       land();
 
-      // A wave below the cap stays its own; the last of that diff runs the earlier full landing's tier.
+      // A wave touching server code a component test imports runs that test's tier (RISA-1729).
+      const SPEC = "web/d.browser.test.tsx";
+      commit({ [SPEC]: 'import { d } from "../api/d.ts";\n' });
+      land();
       const below = commit({ "api/d.ts": "export {};\n" });
+      expect(propose(below, "prd/wave")[0]).toBe("components");
+      expect(propose(below, "prd/wave")[1]).toContain(SPEC);
+      // The importers read from the working tree: with the import gone, the wave stays its own.
+      writeFileSync(join(repo, SPEC), "export {};\n");
       expect(propose(below, "prd/wave")).toEqual(["integration", "server code (api/d.ts)"]);
+      git("checkout", "--", SPEC);
+      // The last of that diff runs the earlier full landing's tier.
       const last = commit({ [PLAN]: planWith("merged") });
-      expect(propose(last, "prd/wave")).toEqual([
-        "full",
-        "the PRD's last wave: a file no rule covers (lib/a.mjs)",
-      ]);
+      const [tier, why] = propose(last, "prd/wave");
+      expect(tier).toBe("full");
+      expect(why).toMatch(/^the PRD's last wave: /);
       // A standing topic with no slice left proposes its own wave's diff.
       expect(propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
         "integration",

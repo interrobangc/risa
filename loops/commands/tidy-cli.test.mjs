@@ -335,6 +335,39 @@ describe("a failed process inspection", () => {
   });
 });
 
+// RISA-3821: a store topic's detached planner checkout with nothing written yet (`plans
+// status`: "new store topic, no files yet", exit 0) has nothing to lose, so it goes; one
+// with an unsaved file stays. The fake backlog answers `plans status` for the two topics.
+describe("a detached plan checkout of a new store topic", () => {
+  const STATUS = `const [, , a, b, topic] = process.argv;
+if (a === "plans" && b === "status") {
+  if (topic === "n") console.log("new store topic, no files yet: write n-plan.md, then plans save n");
+  else { console.log("unsaved: plan"); process.exitCode = 1; }
+} else console.log("[]");
+`;
+  it("is safe to remove with no files, kept with an unsaved one", () => {
+    for (const t of ["n", "u"])
+      git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
+    writeFileSync(join(main, "backlog/backlog.mjs"), STATUS);
+    try {
+      // Through the CLI: the copied tidy-cli.mjs reads the fake backlog beside it.
+      const { safe, kept } = JSON.parse(ok(["--json"]));
+      expect(safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "plan-n" }));
+      expect(kept).not.toContainEqual(expect.objectContaining({ target: "plan-n" }));
+      expect(kept).toContainEqual(
+        expect.objectContaining({
+          kind: "worktree",
+          target: "plan-u",
+          why: expect.stringContaining("unsaved: plan"),
+        }),
+      );
+    } finally {
+      writeFileSync(join(main, "backlog/backlog.mjs"), FAKE_BACKLOG);
+      for (const t of ["n", "u"]) git(main, "worktree", "remove", "--force", join(loops, `plan-${t}`));
+    }
+  });
+});
+
 describe("no TRUNK set", () => {
   it("reads the configured trunk: a slice branch in main is safe, not kept (RISA-2141)", () => {
     // A config whose trunk is main, and a main one commit past dev holding slice/u/1.

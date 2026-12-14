@@ -659,6 +659,31 @@ describe("waveProposal", () => {
     expect(waveProposal({ wave: full, whole: unit, last: true, waveTier: "components" })).toEqual(full);
   });
 
+  describe("a test importing a changed file (reachTier, RISA-1729)", () => {
+    const int = { tier: "integration", reason: "server code (api/d.ts)" };
+    const reach = "a component test imports api/d.ts: web/d.browser.test.tsx";
+    const at = (wave, reachTier, more = {}) =>
+      waveProposal({ wave, whole: full, last: false, waveTier: "integration", reachTier, reach, ...more });
+
+    it("raises a wave at the cap to the importing test's tier, naming it", () => {
+      expect(at(int, "components")).toEqual({ tier: "components", reason: reach });
+      expect(at(int, null)).toEqual(int);
+    });
+
+    it("caps a wave above at the reach tier, not waveTier", () => {
+      expect(at(full, "components")).toEqual({
+        tier: "components",
+        reason: "capped at components: not the last wave; the last runs full",
+      });
+    });
+
+    it("changes nothing at or below waveTier, nor for the last wave or a standing topic", () => {
+      for (const r of ["integration", "unit"]) expect(at(int, r)).toEqual(int);
+      expect(at(int, "components", { last: true, whole: int })).toEqual(int);
+      expect(at(int, "components", { standing: true })).toEqual(int);
+    });
+  });
+
   it("gives a standing topic's wave its own, whatever the whole is", () => {
     for (const last of [true, false])
       expect(waveProposal({ wave: unit, whole: full, last, standing: true, waveTier: "components" })).toEqual(

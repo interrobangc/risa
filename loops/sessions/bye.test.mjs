@@ -304,6 +304,38 @@ describe("the verdict", () => {
     expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([403, 404, 405]);
   });
 
+  // The harness's own wrapping of a Bash command: the snapshot, then `eval '<command>'`.
+  const harness = (cmd) =>
+    `/usr/local/bin/bash -c source /h/snapshot.sh 2>/dev/null || true && eval '${cmd}' < /dev/null && pwd -P >| /h/cwd`;
+  const watcherTable = () =>
+    new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [501, { ppid: 100, args: "bash -c risa tend --watch" }],
+      [502, { ppid: 100, args: "bash -c /opt/risa/bin/risa asks --watch" }],
+      [503, { ppid: 100, args: "bash -c risa tend --watch & disown" }],
+      [504, { ppid: 100, args: "bash -c /opt/risa/bin/risa asks --watch & disown" }],
+      [505, { ppid: 100, args: harness("cd /r/.loops/w && risa --watch tend & disown") }],
+      [506, { ppid: 100, args: "bash -c sleep 30" }],
+      [507, { ppid: 100, args: "bash -c node server.mjs --watch" }],
+      [508, { ppid: 100, args: "bash -c risa status" }],
+      [509, { ppid: 100, args: "bash -c sleep 30; risa tend --watch" }],
+      [510, { ppid: 100, args: harness("risa tend --watch && rm -rf x") }],
+      [511, { ppid: 100, args: "bash -c echo risa asks --watch" }],
+      [512, { ppid: 100, args: "bash -c notrisa tend --watch" }],
+    ]);
+
+  it("counts no session watcher (`risa tend --watch`, `risa asks --watch`) as a job, but any other shell, chain or --watch still counts (RISA-1768)", () => {
+    expect(jobsOf(watcherTable(), 100).map((j) => j.pid)).toEqual([506, 507, 508, 509, 510, 511, 512]);
+  });
+
+  it("finds nothing open for a session holding only its tend watcher, and the job open beside a sleep (RISA-1768)", () => {
+    const only = new Map([...watcherTable()].filter(([pid]) => pid === 100 || pid === 503));
+    expect(byeVerdict(facts({ jobs: jobsOf(only, 100) })).open).toEqual([]);
+    only.set(506, { ppid: 100, args: "bash -c sleep 30" });
+    const v = byeVerdict(facts({ jobs: jobsOf(only, 100) }));
+    expect(v.open.map((o) => o.what)).toEqual(["a background job running"]);
+  });
+
   it("lists notices to read without blocking, and a slice ends nothing", () => {
     const f = facts({ role: "slice", name: "w-1", notices: [{ id: "n3", session: "prd-x", text: "sync" }] });
     const v = byeVerdict(f);

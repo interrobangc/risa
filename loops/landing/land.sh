@@ -540,9 +540,10 @@ land_sync() {
     synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): the tooling tests ran on the synced tip"
   echo "synced: $(git -C "$main" rev-parse --short "$branch")"
   if [[ $path == pr ]]; then
-    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
+    # A dropped connection is tried again; a rejection stops at once, naming git's reason (RISA-3822).
+    git_push_retry -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
       refuse_cause=stale-head
-      die "land synced $branch but couldn't push it (never forced: if origin's copy has moved, find out why first); nothing landed"
+      die "land synced $branch but couldn't push it: $push_err (never forced: if origin's copy has moved, find out why first); nothing landed"
     }
   fi
   [[ -z ${pr_read:-} ]] || { sync_reread=1; pr_ready; sync_reread=""; }

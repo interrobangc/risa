@@ -619,3 +619,36 @@ describe.concurrent("land.sh's starts on a prd/ landing", () => {
     expect(starts.filter((s) => s === "gh repo view")).toHaveLength(1);
   });
 });
+
+// RISA-3821: `plans status` of a new store topic with nothing written reads "new store
+// topic, no files yet" (exit 0), neither saved nor unsaved: a plan/ branch with nothing
+// committed is refused as nothing to land, never taken as landed already.
+describe.concurrent("land.sh on an empty new store topic's plan/ branch", () => {
+  it("refuses with nothing to land", async (context) => {
+    const c = setup(context);
+    const { expect, git, commit, repo, config, landWith } = c;
+    const stub = join(repo, "backlog/backlog.mjs");
+    writeFileSync(
+      stub,
+      `if (process.argv[2] === "plans" && process.argv[3] === "status") {
+  console.log("new store topic, no files yet: write throwaway-x-plan.md, then plans save throwaway-x");
+  process.exit(0);
+}
+${readFileSync(stub, "utf8")}`,
+    );
+    commit({}, "chore: the store's plans status");
+    git("push", "-q", "origin", "dev");
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(
+      config,
+      JSON.stringify({ ...raw, inbox: { repo: join(c.root, "store.git"), planning: true } }),
+    );
+    git("branch", "plan/throwaway-x", "dev");
+    git("branch", "prd/throwaway-x", "dev"); // landWith reads its tip for the stub's PR
+    git("worktree", "add", "-q", join(repo, ".loops", "plan-throwaway-x"), "plan/throwaway-x");
+    const r = await landWith({}, "plan/throwaway-x");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("nothing to land");
+    expect(r.stdout).not.toContain("Landed already");
+  });
+});
