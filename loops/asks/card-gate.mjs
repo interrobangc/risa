@@ -154,7 +154,7 @@ export const isStanding = (row) => row.flags?.includes("standing") === true;
  * running non-standing rows; an unreadable repo skips none), or why they can't be read
  * (its error's first line, failReason's). ROWS stands in for prdRows (tests).
  * @param {string} repo @param {string} own
- * @param {{ rows?: (repo: string) => PrdRow[] }} [deps] @returns {RunningHot}
+ * @param {{ rows?: (repo: string) => unknown[] }} [deps] @returns {RunningHot}
  */
 export function runningTopics(repo, own, { rows = prdRows } = {}) {
   try {

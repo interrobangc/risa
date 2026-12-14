@@ -1,7 +1,6 @@
 // The card gate's quote check (card-gate.mjs verifyCard) against a PRD as the save formats it:
 // Prettier rewrites `land-*, pr-*` in the quote as `land-_, pr-_` (RISA-3160). stampCard's
 // late cards: those listed before its stamp (RISA-2132).
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +10,7 @@ import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.mjs"
 import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.mjs";
 import { cardFormatPath } from "../landing/plan-finish.ts";
 import { cardSection } from "./card-section.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 // A hook run once a change to its card id has written it with `planned`: the gap between
 // stampCard's stamp and its dismiss loop, made real (RISA-2132).
@@ -176,9 +175,11 @@ describe("the hot-file gate skips a running topic whose last wave has landed", (
   it("runningTopics reads the landings in the repo: landed and finished out, a code tail in", () => {
     // The tests' config (fixture-project/risa.json) names `dev` the trunk.
     const repo = join(testTempDir("card-gate-landed-"), "repo");
-    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-    const git = (/** @type {string[]} */ ...a) =>
-      execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+    runShort("git", ["init", "-q", "-b", "dev", repo]);
+    const git = (/** @type {string[]} */ ...a) => {
+      const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    };
     for (const [k, v] of [
       ["user.email", "t@example.com"],
       ["user.name", "T"],
