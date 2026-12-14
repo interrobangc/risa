@@ -4,9 +4,19 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { itemsLeft, landedTopics, lastLanding, tailOf } from "./landed.mjs";
+import {
+  blockedOf,
+  inProgressOf,
+  itemsLeft,
+  landedTopics,
+  lastLanding,
+  slicesLeft,
+  tailOf,
+  triagedOf,
+  workItemsLeft,
+} from "./landed.mjs";
 
 let root, repo;
 const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -168,5 +178,59 @@ describe("itemsLeft", () => {
     );
     expect(itemsLeft(items)).toEqual(["B-5", "B-6", "B-7"]);
     expect(itemsLeft([])).toEqual([]);
+  });
+});
+
+// RISA-2548: a no-op row has nothing left to run.
+describe("slicesLeft", () => {
+  it("finishes a no-op slice, and only one whose state opens with it", () => {
+    const rows = [
+      "| 4 | 1 | no-op (small-prompt rule) | |",
+      "| 5 | 1 | No-op | |",
+      "| 6 | 2 | planned | |",
+      "| 7 | 2 | planned, no-op later | |",
+    ];
+    expect(slicesLeft(plan(rows.join("\n")))).toEqual(["6", "7"]);
+  });
+});
+
+// RISA-2504: rm closes a topic whose only items left are triaged follow-ups.
+describe("workItemsLeft", () => {
+  const item = (id, status) => ({ id, status });
+  const base = [item("A", "triaged"), item("B", "blocked"), item("C", "in-progress")];
+  const work = (items, slices, withTriaged = true) =>
+    workItemsLeft(
+      itemsLeft(items),
+      inProgressOf(items),
+      slices,
+      blockedOf(items),
+      ...(withTriaged ? [triagedOf(items)] : []),
+    );
+
+  it("drops triaged items with no slice left, never inbox or open ones", () => {
+    expect(triagedOf([...base, item("D", "inbox")])).toEqual(["A"]);
+    expect(work(base, [])).toEqual([]);
+    expect(work([...base, item("D", "inbox")], [])).toEqual(["D"]);
+    expect(work([...base, item("E", "ready")], [])).toEqual(["E"]);
+  });
+
+  it("keeps triaged items left while a slice is left, no table is read, or none are passed", () => {
+    expect(work(base, ["3"])).toContain("A");
+    expect(work(base, null)).toContain("A");
+    expect(work(base, [], false)).toEqual(["A"]);
+  });
+
+  const cli = (items) =>
+    runGroup(process.execPath, [join(import.meta.dirname, "landed.mjs"), "work-left"], {
+      input: JSON.stringify(items),
+      encoding: "utf8",
+      limit: 30,
+    });
+
+  it("work-left passes a topic with only triaged items and names an open one", () => {
+    const clear = cli([item("A", "triaged")]);
+    expect([clear.status, clear.stdout.trim()]).toEqual([0, ""]);
+    const open = cli([item("A", "triaged"), item("E", "ready")]);
+    expect([open.status, open.stdout.trim()]).toEqual([1, "E"]);
   });
 });
