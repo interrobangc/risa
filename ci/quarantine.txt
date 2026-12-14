@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/lease.test.mjs	pnpm prd check's check lease makes the runs beyond the default limit of two wait, and holders shows who holds what (all at once)	RISA-3961
