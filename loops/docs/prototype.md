@@ -45,15 +45,45 @@ We are freezing the prototype "<name>". Change nothing more in the design. Do th
    ## What must keep working: the behaviour the real version must keep, the prototype's own and what was there before, with how you checked each.
    ## Unfinished: what is missing, faked, hard-coded, broken or untested, and any question still open.
    ## Pinned commit: the full SHA of the last commit on <branch>.
-3. Run `git status`: HANDOFF.md must be the only uncommitted file, apart from anything you left out in step 1. Name those files to me.
+   ## Left uncommitted: each file step 1 left out that `git status` still shows, and why, or "none".
+3. Run `git status`: HANDOFF.md must be the only uncommitted file, apart from those its Left uncommitted section lists. Correct that section if it differs, and name those files to me.
 4. Tell me the path of HANDOFF.md and the pinned commit, then stop. Make no more changes.
 ```
+
+## The Codex permission profile
+
+Tested on codex-cli 0.177.4; a newer Codex may read it differently. A sample for a file of its own, `~/.codex/prototype.config.toml`, which Risa never installs; replace the project path (the main checkout's) and the folder names:
+
+```toml
+default_permissions = "prototype"
+approval_policy = "on-request"
+
+[permissions.prototype]
+extends = ":workspace"
+
+[permissions.prototype.filesystem]
+"~/path/to/project/**/.env" = "deny"
+"~/path/to/project/**/.env.local" = "deny"
+
+[permissions.prototype.filesystem.":workspace_roots"]
+"migrations" = "read"
+```
+
+Start Codex in the worktree with `codex -p prototype`: the worktree is the one folder the profile lets it write besides temp folders. Don't paste the sample into `~/.codex/config.toml`: its first two keys would change every Codex session on the machine.
+
+- **Project folders it must not change are `read`, never `deny`:** a deny stops every process, not only Codex's edits, so the project's check command fails with EPERM on a folder it only reads (it did on `migrations/meta`).
+- **`.env` and `.env.local` files are denied** at any depth of the main checkout and every worktree in its `.loops`. Give any other secret file its own line: Codex can read everything else on the machine, other projects' `.env` files included.
+- **No GitHub in the sandbox:** the backlog session pushes the branch (_The hand-off_). A commit writes the main checkout's `.git`, outside the sandbox too, so Codex asks: approve each one, with no standing rule.
+- **The inbox store isn't writable,** so the hand-off is a local file, `HANDOFF.md`.
+- **`127.0.0.1` and `ps` fail with EPERM:** nothing Codex runs can listen there, reach a dev server or a local test Postgres, or list processes. Run the dev server and look at it yourself; for a check whose tests need a port or the database, approve that one command.
+- **The worktree sits inside `.loops`** so that its tests get their own test database.
+- **No broad allow rules for `{{prd}}` or the package manager:** an allowed command runs outside the sandbox, with everything it starts.
 
 ## The hand-off
 
 The user points the backlog session at a frozen prototype. The backlog session then:
 
-1. **Reads `HANDOFF.md`** in `.loops/review-<name>`, and checks that its pinned commit is the tip of `review/<name>`. If it isn't, or a section is missing, it asks the user before going on.
+1. **Reads `HANDOFF.md`** in `.loops/review-<name>`, and checks that its pinned commit is the tip of `review/<name>`. It also runs `git status` there: `HANDOFF.md` must be the only uncommitted file, apart from those its _Left uncommitted_ section lists, since removing the worktree deletes the rest with no warning. If any of this fails, or a section is missing, it asks the user before going on.
 2. **Pushes the branch:** `git push origin review/<name>`, never forced.
 3. **Files the items and a draft PRD** from the hand-off, the PRD naming `review/<name>` and the pinned commit as its source. `HANDOFF.md` is never committed and goes with the worktree, so the PRD carries its decisions, approved wording, what must keep working and what is unfinished.
 
