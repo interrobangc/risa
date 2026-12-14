@@ -506,6 +506,19 @@ export function status(config, topic, dir, { env = process.env, fetch = true } =
 }
 
 /**
+ * Whether `status`'s output TEXT is a store answer (`saved`, `unsaved: …`, `new store topic,
+ * no files yet: …`), so the plan saves with `plans save`; `in the repo`, the no-plan line and
+ * nothing are a repo plan's, which a commit saves (the lander's saves, RISA-3911).
+ * @param {string} text
+ */
+export function planIsStored(text) {
+  const [first] = `${text ?? ""}`.trim().split("\n");
+  return (
+    first === "saved" || first.startsWith("unsaved:") || first.startsWith("new store topic, no files yet")
+  );
+}
+
+/**
  * The topic's KIND text (planText at REF), exit 1 when missing.
  * @param {Record<string, any>} config a valid config
  * @param {string} main the project's main checkout

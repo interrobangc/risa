@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { parse, render } from "./format.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { planIsStored } from "./plan-copy.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
@@ -328,6 +329,29 @@ describe("backlog plans pull --new", () => {
     ]);
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
     expect(backlog(["plans", "show", "t", "plan"])).toMatchObject({ status: 0, out: PLAN.trim() });
+  });
+
+  it("planIsStored is true for status's store answers only, not for a repo plan or no plan (RISA-3911)", () => {
+    const said = (topic) => {
+      const r = backlog(["plans", "status", topic]);
+      return `${r.out}\n${r.err}`.trim();
+    };
+    const noPlan = said("u");
+    expect(noPlan).toContain("--new");
+    expect(backlog(["plans", "pull", "t", "--new"]).status).toBe(0);
+    const fresh = said("t");
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    writeFileSync(local("plan"), PLAN);
+    const unsaved = said("t");
+    expect(backlog(["plans", "save", "t", "-m", "first"]).status).toBe(0);
+    const saved = said("t");
+    mkdirSync(join(dir, "plans"), { recursive: true });
+    writeFileSync(join(dir, "plans", "u-plan.md"), "# Plan: u\n");
+    git(dir, "add", "plans/u-plan.md");
+    git(dir, "commit", "-q", "-m", "u's plan");
+    const repo = said("u");
+    expect([fresh, unsaved, saved].map(planIsStored)).toEqual([true, true, true]);
+    expect([repo, noPlan, ""].map(planIsStored)).toEqual([false, false, false]);
   });
 
   it("seeds a new fixes topic's plan with the skeleton, unsaved, which save writes (RISA-1233)", () => {
