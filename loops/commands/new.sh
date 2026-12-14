@@ -62,7 +62,8 @@
 # `replan` in the registry is refused (RISA-998); a resumed one isn't. At most max_prds (lib.sh: the
 # stored `dispatch --cap`, else RISA_MAX_PRDS, else 4) PRD worktrees exist at once. Tear down with rm.sh <name>.
 # A new slice cut from its prd branch (not --base) behind trunk prints one line naming
-# the count and `sync`, and is cut as it stands (RISA-1471).
+# the count and `sync`, and is cut as it stands (RISA-1471); one with nothing of its own
+# ahead of trunk is fast-forwarded to trunk first, saying so (RISA-2036).
 # A new slice prints one progress line on stderr as each slow step starts (a slot
 # wait, the worktree, the install, a stack, the headless start); stdout is as
 # before (RISA-2288).
@@ -537,13 +538,34 @@ elif git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
   git -C "$main" worktree add "$dir" "$branch"
 else
   # A new slice cut from its prd branch (not --base) behind trunk says so
-  # (RISA-1471): a target only on trunk is missing from it. It never syncs: that's
-  # the orchestrator's call at a wave boundary. No trunk ref prints nothing.
+  # (RISA-1471): a target only on trunk is missing from it. With nothing of its own
+  # ahead, the prd branch is fast-forwarded to trunk first (RISA-2036): in the
+  # worktree that has it checked out (a clean one; a dirty one or a failed merge
+  # warns instead), else the branch ref moves. With commits ahead it never syncs:
+  # that's the orchestrator's call at a wave boundary. No trunk ref prints nothing.
   if [[ $kind == slice && -z $base_opt ]] &&
     git -C "$main" rev-parse --verify --quiet "$trunk^{commit}" >/dev/null; then
     behind=$(git -C "$main" rev-list --count "$base..$trunk" 2>/dev/null || echo 0)
     if ((behind > 0)); then
-      echo "$base is $behind commit$( ((behind == 1)) || echo s) behind $trunk: a slice whose target is only on $trunk needs ${prd_cmd} sync in the PRD worktree (or ${prd_cmd} sync --force mid-wave) before a slice is cut; cutting this one from $base as it stands"
+      ahead=$(git -C "$main" rev-list --count "$trunk..$base" 2>/dev/null || echo 1)
+      forwarded=""
+      if ((ahead == 0)); then
+        base_wt=$(git -C "$main" worktree list --porcelain 2>/dev/null | awk -v ref="branch refs/heads/$base" '
+          /^worktree / { wt = substr($0, 10) }
+          $0 == ref { print wt; exit }' || true)
+        if [[ -z $base_wt ]]; then
+          git -C "$main" branch -f "$base" "$trunk" >/dev/null && forwarded=1
+        elif [[ -z $(git -C "$base_wt" status --porcelain --untracked-files=no 2>/dev/null) ]] &&
+          git -C "$base_wt" merge --ff-only --quiet "$trunk" >/dev/null 2>&1; then
+          forwarded=1
+        fi
+      fi
+      plural=$( ((behind == 1)) || echo s)
+      if [[ -n $forwarded ]]; then
+        echo "$base was $behind commit$plural behind $trunk with nothing of its own: fast-forwarded to $trunk"
+      else
+        echo "$base is $behind commit$plural behind $trunk: a slice whose target is only on $trunk needs ${prd_cmd} sync in the PRD worktree (or ${prd_cmd} sync --force mid-wave) before a slice is cut; cutting this one from $base as it stands"
+      fi
     fi
   fi
   git -C "$main" worktree add -b "$branch" "$dir" "$base"
