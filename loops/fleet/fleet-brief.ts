@@ -34,10 +34,10 @@ import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { askTextOf } from "./fleet-digest.mjs";
-import type { Digest } from "./fleet-digest.mjs";
+import { askTextOf } from "./fleet-digest.ts";
+import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
-import { machineName } from "./home.mjs";
+import { machineName } from "./home.ts";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
 

@@ -311,7 +311,7 @@ export function limitsOf(
 }
 
 /**
- * The home step (home.mjs, a project with `inbox` only): another machine's stops this one.
+ * The home step (home.ts, a project with `inbox` only): another machine's stops this one.
  * Its lines are the caller's to print.
  */
 export function homeStepOf(

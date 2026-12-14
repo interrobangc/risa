@@ -285,7 +285,7 @@ describe("dispatcherHere", () => {
 
 // ---- the CLI ------------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const IDENTITY = {
   // The store's commits need a git identity: a temp HOME hides the user's.
   GIT_AUTHOR_NAME: "Fleet Test",

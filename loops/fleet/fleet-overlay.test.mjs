@@ -359,7 +359,7 @@ describe("the account budget", () => {
 describe("the tick's overlay", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: AWAY names the project's home elsewhere. */
+  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
   const homeOf = ({ away = false } = {}) => ({
     homeTick: () => ({
       name: "fictional",

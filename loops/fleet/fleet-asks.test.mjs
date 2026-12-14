@@ -23,7 +23,7 @@ import {
   parseAnswers,
   renderAnswers,
 } from "./fleet-asks.ts";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -204,7 +204,7 @@ describe("the answers codec", () => {
 
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("../asks/ask.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-asks-"));
 afterAll(() => removeTemp(root));
@@ -429,7 +429,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
 describe("the tick's answers step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: AWAY names the project's home elsewhere. */
+  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
   const homeOf = ({ away = false } = {}) => ({
     homeTick: () => ({
       name: "fictional",

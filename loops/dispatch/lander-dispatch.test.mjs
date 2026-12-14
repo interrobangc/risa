@@ -373,7 +373,7 @@ afterEach(() => {
   Object.assign(process.env, saved);
 });
 
-/** A stand-in home.mjs: the home held here. */
+/** A stand-in home.ts: the home held here. */
 const homeHere = {
   homeTick: () => ({
     name: "bakery",

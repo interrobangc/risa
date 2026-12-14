@@ -73,7 +73,7 @@ export type ContextAction =
 
 /**
  * What stops the automatic rotations here (RISA-1084): `project`, the project's home is
- * another machine's (or unreadable); `inbox`, the inbox session's own gate (home.mjs's
+ * another machine's (or unreadable); `inbox`, the inbox session's own gate (home.ts's
  * `inboxWhy`); `lanes`, the topics this machine holds a running claim for in this project
  * away from its home (fleet-placement-2): their sessions pass `project`. Null or absent: none.
  */

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
-import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.mjs";
+import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../fleet/fleet-overlay.ts";
 import {
   T0,

@@ -21,11 +21,11 @@
 // marker lists `digests`, digestsNow reads the hub's rows (hub-records.ts listRecords)
 // and lets its HubDown through: nothing stands in for a down hub.
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
+import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
 import type { Ranks } from "./fleet-records.ts";
 import type { By } from "./fleet-asks.ts";
-import type { Digest } from "./fleet-digest.mjs";
+import type { Digest } from "./fleet-digest.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { listRecords } from "../store/hub-records.ts";
 
@@ -279,7 +279,7 @@ export function budgetsNow({
 }
 
 /**
- * The digests by project, as fleet.mjs fleetOf reads them: the hub's rows when the store's
+ * The digests by project, as fleet.ts fleetOf reads them: the hub's rows when the store's
  * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
  * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
  * listRecords (its defaults when absent).

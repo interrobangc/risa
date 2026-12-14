@@ -38,7 +38,7 @@ export const SETUP_TIMEOUT_MS = 30 * 60_000;
 export const REOPEN_RESET_MS = 30 * 60_000;
 /** The one-shot helper that pushes the dispatcher's own asks. */
 export const HELPER_SESSION = "dispatch-push";
-/** The marker of the home's reports (home.mjs). */
+/** The marker of the home's reports (home.ts). */
 export const HOME_SESSION = "dispatch-home";
 /** The marker of the report a lifted `--pause --until` files. */
 export const HOLD_SESSION = "dispatch-hold";

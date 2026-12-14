@@ -22,17 +22,17 @@ export const setOnEnd = (fn: ((why: string) => void) | null) => {
 /** The end hook main set, or null before it did. */
 export const endHook = () => onEnd;
 
-/** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
-export let homeModule: typeof import("../fleet/home.mjs") | null = null;
+/** home.ts, when the project has `inbox` (main loads it); null: no homes. */
+export let homeModule: typeof import("../fleet/home.ts") | null = null;
 
-/** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
+/** fleet-digest.ts, loaded with home.ts; null: no digest. */
 export let fleetModule: FleetDigest | null = null;
 
 export type FleetDigest = Pick<
-  typeof import("../fleet/fleet-digest.mjs"),
+  typeof import("../fleet/fleet-digest.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
 > & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
-    Pick<typeof import("../fleet/fleet-digest.mjs"), "digestBuilds">
+    Pick<typeof import("../fleet/fleet-digest.ts"), "digestBuilds">
   > &
   Partial<Pick<typeof import("../fleet/fleet-overlay.ts"), "applyRanks" | "ranksNow">> &
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
@@ -80,7 +80,7 @@ export function configStamp(env = process.env) {
 }
 
 /**
- * Loads home.mjs for a project whose config has `inbox`; else null, loading nothing new
+ * Loads home.ts for a project whose config has `inbox`; else null, loading nothing new
  * and dropping a module an earlier read loaded. A config that doesn't load keeps what
  * was there (a write in progress is no move) and is read again next time.
  */
@@ -101,7 +101,7 @@ export async function loadHome(env = process.env) {
   }
   homeFailTold = undefined;
   homeSeen = seen;
-  homeModule = gated ? await import("../fleet/home.mjs") : null;
+  homeModule = gated ? await import("../fleet/home.ts") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
   // the answers' module, without the answers step).
   fleetModule = gated ? await loadFleet() : null;
@@ -126,7 +126,7 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 
 /** The digest's module with the answers step beside it; null without the digest's. */
 async function loadFleet() {
-  const digest = await optionalImport(() => import("../fleet/fleet-digest.mjs"), "fleet-digest.mjs");
+  const digest = await optionalImport(() => import("../fleet/fleet-digest.ts"), "fleet-digest.ts");
   if (!digest) return null;
   const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
   const overlay = await optionalImport(() => import("../fleet/fleet-overlay.ts"), "fleet-overlay.ts");

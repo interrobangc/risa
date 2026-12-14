@@ -506,7 +506,7 @@ const homeOf = (/** @type {string | null} */ blocked) => ({
 /** The temp repo's dispatcher, imported once (beforeAll): a tick in this process. */
 let dispatcher;
 /**
- * One tick in this process, with HOME standing in for home.mjs; its lines. A child
+ * One tick in this process, with HOME standing in for home.ts; its lines. A child
  * tick costs seconds (RISA-3644), past the test's limit under load in a few.
  */
 const tickHere = (/** @type {any} */ home = homeOf(null)) => {

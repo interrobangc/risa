@@ -10,7 +10,7 @@
 // checkout's folder.
 //
 // Not `landing/ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
-// this one is `risa fleet ready` (fleet.mjs's `ready` verb, through readyCli).
+// this one is `risa fleet ready` (fleet.ts's `ready` verb, through readyCli).
 //
 //   risa fleet ready [<project>] [--json] [--no-fetch]   each repo the machine config
 //       lists (or the one named): `✓ <project>  <main>`, or `✗ …` and a `- <why>` line

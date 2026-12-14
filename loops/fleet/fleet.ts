@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // risa fleet (RISA-794): every project's state from the inbox store's digests
-// (`<project>.status.json`, written by each project's home dispatcher: fleet-digest.mjs),
+// (`<project>.status.json`, written by each project's home dispatcher: fleet-digest.ts),
 // from any configured repo on any machine.
 //
 // fleetOf (peers.ts, re-exported here) gathers: the store (this checkout's `inbox` repo,
@@ -76,7 +76,7 @@ import {
   parseClaims,
   stale as staleClaim,
 } from "./fleet-claims.ts";
-import { DigestError, STATUS_SUFFIX, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.mjs";
+import { DigestError, STATUS_SUFFIX, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.ts";
 import {
   LEDGER_FILE,
   RANKS_FILE,
@@ -103,7 +103,7 @@ import {
   machineFileFor,
   parseMachineRecord,
 } from "./fleet-machine.ts";
-import { machineName } from "./home.mjs";
+import { machineName } from "./home.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -125,18 +125,24 @@ import {
   unserved,
 } from "./peers.ts";
 import { checkFable, getRecord } from "../asks/skeptics.ts";
+import type { SkepticRecord } from "../asks/skeptics.ts";
+import type { Answers, By, Entry } from "./fleet-asks.ts";
+import type { Claims } from "./fleet-claims.ts";
+import type { Digest } from "./fleet-digest.ts";
+import type { MachineRecord } from "./fleet-machine.ts";
+import type { Ledger, Marked } from "./fleet-records.ts";
+import type { Fleet } from "./peers.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;
-/** A status file's suffix: `<project>.status.json` (fleet-digest.mjs). */
+/** A status file's suffix: `<project>.status.json` (fleet-digest.ts). */
 export { STATUS_SUFFIX };
 /** An answers file's suffix, and the fleet (peers.ts: backlog unblock reads it there, RISA-3573). */
 export { ANSWERS_SUFFIX, fleetOf };
 
-/**
- * @typedef {import("./fleet-digest.mjs").Digest} Digest
- * @typedef {import("./peers.ts").Fleet} Fleet
- */
+type Env = Record<string, string | undefined>;
+/** A verb's context: the main checkout, its arguments and the env. */
+type Ctx = { main: string; args: string[]; env: Env };
 
 /** The family's usage; a later step adds its lines. */
 export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
@@ -212,29 +218,29 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet help                    this text
   --json                        the digests as JSON; --no-fetch reads the store's last fetched copy`;
 
-const ago = (/** @type {string | null | undefined} */ iso, /** @type {number} */ now) => {
+const ago = (iso: string | null | undefined, now: number) => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) ? now - t : null;
 };
 
 /** A time ahead, as "in 20m", or "due" once passed. */
-const ahead = (/** @type {string | null | undefined} */ iso, /** @type {number} */ now) => {
+const ahead = (iso: string | null | undefined, now: number) => {
   const t = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(t)) return null;
   return t > now ? `in ${span(t - now)}` : "due";
 };
 
-const pct = (/** @type {number | null | undefined} */ n) => (typeof n === "number" ? `${n}%` : "?");
+const pct = (n: number | null | undefined) => (typeof n === "number" ? `${n}%` : "?");
 
 /** One project's block. Pure. */
 function block(
-  /** @type {string} */ name,
-  /** @type {Digest} */ d,
-  /** @type {number} */ now,
+  name: string,
+  d: Digest,
+  now: number,
   full = false,
-  /** @type {import("./fleet-asks.ts").Answers | undefined} */ answers = undefined,
-  /** @type {import("./fleet-records.ts").Marked[]} */ ranks = [],
-  /** @type {string | null} */ budget = null,
+  answers: Answers | undefined = undefined,
+  ranks: Marked[] = [],
+  budget: string | null = null,
 ) {
   const age = ago(d.at, now);
   const head = [
@@ -289,9 +295,7 @@ function block(
     for (const a of waiting) {
       const extra = [];
       if (a.options?.length)
-        extra.push(
-          `options: ${a.options.map((/** @type {string} */ o, /** @type {number} */ i) => `${i + 1} ${o}`).join(", ")}`,
-        );
+        extra.push(`options: ${a.options.map((o: string, i: number) => `${i + 1} ${o}`).join(", ")}`);
       if (a.recommended) extra.push(`recommended: ${a.recommended}`);
       const def = ahead(a.defaultAt, now);
       if (def) extra.push(`default ${def}`);
@@ -338,27 +342,25 @@ function block(
 }
 
 /** A rank's line: "r2 bakery-2: order 1 (opus): why [cites p1] (closed)". */
-function rankLine(/** @type {import("./fleet-records.ts").Marked} */ r, withProject = true) {
+function rankLine(r: Marked, withProject = true) {
   const place = withProject ? placeOf(r) : (r.topic ?? "(project)");
   const cites = r.cites?.length ? ` [cites ${r.cites.join(", ")}]` : "";
   return `${r.id} ${place}: ${settingsOf(r)} (${r.source}): ${r.why}${cites}${r.closed ? " (closed)" : ""}`;
 }
 
 /** Each project's ranks, marked closed, in ranksFor's order. */
-function ranksByProject(/** @type {Fleet} */ fleet) {
+function ranksByProject(fleet: Fleet) {
   if (!fleet.ranks) return {};
   const marked = new Map(closedIn(fleet.ranks, fleet.projects).map((r) => [r.id, r]));
-  /** @type {Record<string, import("./fleet-records.ts").Marked[]>} */
-  const out = {};
+  const out: Record<string, Marked[]> = {};
   for (const name of new Set(fleet.ranks.ranks.map((r) => r.project)))
-    out[name] = ranksFor(fleet.ranks, name).map((r) => /** @type {any} */ (marked.get(r.id)));
+    out[name] = ranksFor(fleet.ranks, name).map((r) => marked.get(r.id) as any);
   return out;
 }
 
 /** Each project's budget line, by project: its account's budget and the shares. Pure. */
-function budgetByProject(/** @type {Fleet} */ fleet) {
-  /** @type {Record<string, string>} */
-  const out = {};
+function budgetByProject(fleet: Fleet) {
+  const out: Record<string, string> = {};
   for (const b of fleet.budgets?.budgets ?? []) {
     const shares = sharesOf(b.account, fleet.projects, fleet.ranks);
     for (const s of shares) out[s.project] = `${budgetHead(b)}: ${b.why}; ${sharesText(shares)}`;
@@ -367,7 +369,7 @@ function budgetByProject(/** @type {Fleet} */ fleet) {
 }
 
 /** The **Decided for you** section's lines (no ranks or budgets file: none). Pure. */
-function decidedLines(/** @type {Fleet} */ fleet, /** @type {number} */ now) {
+function decidedLines(fleet: Fleet, now: number) {
   if (!fleet.ranks && !fleet.budgets) return [];
   const ledger = fleet.ledger ?? parseLedger(null);
   const rows = fleet.ranks ? decidedForYou(fleet.ranks, ledger, fleet.projects) : [];
@@ -379,8 +381,7 @@ function decidedLines(/** @type {Fleet} */ fleet, /** @type {number} */ now) {
       ? `Decided for you (ranks and budgets a model set; veto one with ${veto}, or ${toolCmd.prd} fleet budget <account> --drop --source user):`
       : `Decided for you (ranks a model set; veto one with ${veto}):`,
   ];
-  /** @type {{ at: string, lines: string[] }[]} */
-  const entries = [];
+  const entries: { at: string; lines: string[] }[] = [];
   for (const { rank, cites } of rows) {
     const when = ago(rank.at, now);
     entries.push({
@@ -408,9 +409,11 @@ function decidedLines(/** @type {Fleet} */ fleet, /** @type {number} */ now) {
 /**
  * The fleet's text. Pure. With PROJECT, that project's block alone, with its charter's
  * text and its item list (the caller refuses a project with no digest).
- * @param {Fleet} fleet @param {{ now?: number, project?: string | null }} [opts]
  */
-export function formatFleet(fleet, { now = Date.now(), project = null } = {}) {
+export function formatFleet(
+  fleet: Fleet,
+  { now = Date.now(), project = null }: { now?: number; project?: string | null } = {},
+) {
   if (project) {
     const d = fleet.projects[project];
     return d
@@ -450,13 +453,11 @@ export { FleetError };
 
 /**
  * The view: `[--json] [--no-fetch] [<project>]`.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function view({ main, args, env }) {
+function view({ main, args, env }: Ctx) {
   let json = false;
   let fetch = true;
-  /** @type {string[]} */
-  const rest = [];
+  const rest: string[] = [];
   for (const a of args) {
     if (a === "--json") json = true;
     else if (a === "--no-fetch") fetch = false;
@@ -490,9 +491,8 @@ function view({ main, args, env }) {
 /**
  * The brief: `[--force] [--no-fetch]`. Its text, led by one line; exit 1 when it couldn't
  * be written (the stored text, if any, still printed under the line saying so).
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function brief({ main, args, env }) {
+function brief({ main, args, env }: Ctx) {
   let force = false;
   let fetch = true;
   for (const a of args) {
@@ -514,9 +514,8 @@ function brief({ main, args, env }) {
 /**
  * The answer: `<project> <ask id> <option number or text…> | --done`. One store write
  * whose edit runs addAnswer on the tip's copy, with the project's digest read first.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function answer({ main, args, env }) {
+function answer({ main, args, env }: Ctx) {
   const done = args.includes("--done");
   const bad = args.find((a) => a.startsWith("--") && a !== "--done");
   if (bad) throw new UsageError(`fleet answer: unknown option ${bad}`);
@@ -524,8 +523,7 @@ function answer({ main, args, env }) {
   if (!project || !id) throw new UsageError("fleet answer needs a project and an ask id");
   if (done && words.length) throw new UsageError("fleet answer takes a reply or --done, not both");
   if (!done && !words.length) throw new UsageError("fleet answer needs an option number or text, or --done");
-  /** @type {Record<string, any> | null} */
-  let config = null;
+  let config: Record<string, any> | null = null;
   try {
     config = configAt(main, env);
   } catch (e) {
@@ -538,8 +536,7 @@ function answer({ main, args, env }) {
     );
   const store = storeFor(repo, { env });
   const statusFile = statusFileFor(project);
-  /** @type {Record<string, any> | null} */
-  let digest = null;
+  let digest: Record<string, any> | null = null;
   // Fetched first, as the store read below does, so the marker is the tip's.
   const text = store.read(statusFile);
   const onHub = hubDigests(store, env);
@@ -557,10 +554,9 @@ function answer({ main, args, env }) {
   }
   const by = byHere(env, config ? storeNameOf(config) : null);
   const file = answersFileFor(project);
-  const kind = /** @type {"answer" | "done"} */ (done ? "done" : "answer");
+  const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
-  /** @type {number | null} */
-  let n = null;
+  let n: number | null = null;
   if (liveBackend(store, "answers") === "hub")
     n = answerOnHub({ store, env, project, digest, id, kind, reply, by });
   else
@@ -586,7 +582,7 @@ function answer({ main, args, env }) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
-  const ask = digest?.asks?.find((/** @type {any} */ a) => a.id === id);
+  const ask = digest?.asks?.find((a: any) => a.id === id);
   const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
@@ -598,12 +594,26 @@ function answer({ main, args, env }) {
  * PROJECT's answers, then answers.add with the new entry. Returns its n. A refusal, the
  * hub's too, is a FleetError "not filed: …"; a hub that can't serve, one saying it is down
  * and nothing was filed.
- * @param {{ store: ReturnType<typeof storeFor>, env: Record<string, string | undefined>,
- *   project: string, digest: Record<string, any> | null, id: string, kind: "answer" | "done",
- *   reply: string, by: import("./fleet-asks.ts").By }} a
  */
-function answerOnHub({ env, project, digest, id, kind, reply, by }) {
-  const opts = { env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog };
+function answerOnHub({
+  env,
+  project,
+  digest,
+  id,
+  kind,
+  reply,
+  by,
+}: {
+  store: ReturnType<typeof storeFor>;
+  env: Env;
+  project: string;
+  digest: Record<string, any> | null;
+  id: string;
+  kind: "answer" | "done";
+  reply: string;
+  by: By;
+}) {
+  const opts = { env: env as NodeJS.ProcessEnv, log: hubLog };
   try {
     const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);
     let next;
@@ -613,13 +623,12 @@ function answerOnHub({ env, project, digest, id, kind, reply, by }) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
-    const entry = /** @type {import("./fleet-asks.ts").Entry} */ (next.answers.at(-1));
+    const entry = next.answers.at(-1) as Entry;
     return onHubAnswers("answers.add", { project, entry, keepMs: KEEP_MS }, opts).n;
   } catch (e) {
     if (unserved(e))
       throw new FleetError(`the hub is down, and nothing was filed: answers are filed on it (${hubWhy(e)})`);
-    if (/** @type {any} */ (e)?.name === "AnswerRefused")
-      throw new FleetError(`not filed: ${/** @type {Error} */ (e).message}`);
+    if ((e as any)?.name === "AnswerRefused") throw new FleetError(`not filed: ${(e as Error).message}`);
     throw e;
   }
 }
@@ -629,13 +638,10 @@ function answerOnHub({ env, project, digest, id, kind, reply, by }) {
 /**
  * ARGS read against SPEC (option name: "flag" | "value" | "list"); the rest are the
  * positional words. A usage error names VERB.
- * @param {string} verb @param {string[]} args @param {Record<string, "flag" | "value" | "list">} spec
  */
-function options(verb, args, spec) {
-  /** @type {Record<string, any>} */
-  const opts = {};
-  /** @type {string[]} */
-  const rest = [];
+function options(verb: string, args: string[], spec: Record<string, "flag" | "value" | "list">) {
+  const opts: Record<string, any> = {};
+  const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (!a.startsWith("--")) {
@@ -658,16 +664,15 @@ function options(verb, args, spec) {
 }
 
 /** A whole number option, or null when not given. */
-function count(/** @type {string} */ verb, /** @type {string} */ name, /** @type {string | undefined} */ v) {
+function count(verb: string, name: string, v: string | undefined) {
   if (v === undefined) return null;
   if (!/^[0-9]+$/.test(v)) throw new UsageError(`${verb}: ${name} takes a whole number, not ${v}`);
   return Number(v);
 }
 
 /** This checkout's config (or null), the store, and who writes from here. */
-function recordsStore(/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) {
-  /** @type {Record<string, any> | null} */
-  let config = null;
+function recordsStore(main: string, env: Record<string, string | undefined>) {
+  let config: Record<string, any> | null = null;
   try {
     config = configAt(main, env);
   } catch (e) {
@@ -684,10 +689,10 @@ function recordsStore(/** @type {string} */ main, /** @type {Record<string, stri
 
 /** One store write of FILE whose edit runs EDIT on the tip's copy; a refusal is one line. */
 function recordWrite(
-  /** @type {ReturnType<typeof storeFor>} */ store,
-  /** @type {string} */ file,
-  /** @type {(text: string | null) => string} */ edit,
-  /** @type {string} */ message,
+  store: ReturnType<typeof storeFor>,
+  file: string,
+  edit: (text: string | null) => string,
+  message: string,
 ) {
   try {
     store.write(file, edit, message, { log: () => {} });
@@ -698,11 +703,7 @@ function recordWrite(
 }
 
 /** The digests by project, fetched first; a project whose digest doesn't read is refused. */
-function digestsFor(
-  /** @type {string} */ main,
-  /** @type {Record<string, string | undefined>} */ env,
-  /** @type {string | null} */ project,
-) {
+function digestsFor(main: string, env: Record<string, string | undefined>, project: string | null) {
   const fleet = fleetOf({ main, env, fetch: true });
   const bad = project && fleet.problems.find((p) => p.startsWith(`${project}${STATUS_SUFFIX}:`));
   if (bad) throw new FleetError(`not recorded: ${project}'s digest can't be read: ${bad}`);
@@ -713,10 +714,8 @@ function digestsFor(
  * The why a set writes: refused for `--source fable` without `--hard <id>` naming a
  * filed Fable decision (checkFable), and for `--hard` with another source; a Fable
  * write's why gains " (HARD <trigger>, <id>)".
- * @param {Record<string, string | undefined>} env @param {string} source
- * @param {string | undefined} hard @param {string} why
  */
-export function fableWhy(env, source, hard, why) {
+export function fableWhy(env: Env, source: string, hard: string | undefined, why: string) {
   if (hard !== undefined && source !== "fable")
     throw new FleetError(`not recorded: --hard ${hard} goes with --source fable, not --source ${source}`);
   if (source !== "fable") return why;
@@ -729,8 +728,10 @@ export function fableWhy(env, source, hard, why) {
     throw new FleetError(`not recorded: RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
   const record = getRecord(dir, hard);
   const got = checkFable(record);
-  if (!got.ok) throw new FleetError(`not recorded: ${got.reason}`);
-  return why.trim() ? `${why} (HARD ${record.trigger}, ${record.id})` : why;
+  if ("reason" in got) throw new FleetError(`not recorded: ${got.reason}`);
+  // checkFable refuses a missing record, so one passed is read.
+  const fable = record as SkepticRecord;
+  return why.trim() ? `${why} (HARD ${fable.trigger}, ${fable.id})` : why;
 }
 
 /**
@@ -738,16 +739,14 @@ export function fableWhy(env, source, hard, why) {
  * --source <s> [--hard <id>] [--cites <id>]`, and `rank drop <id> --source <s>`. One store write each,
  * the edit running setRank (dropRank) on the tip's copy; a set reads the ledger and the
  * digests first, for the cite, the project and the topic.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function rank({ main, args, env }) {
+function rank({ main, args, env }: Ctx) {
   if (args[0] === "drop") {
     const { opts, rest } = options("fleet rank drop", args.slice(1), { "--source": "value" });
     if (rest.length !== 1) throw new UsageError("fleet rank drop needs one rank id");
     if (!opts["--source"]) throw new UsageError("fleet rank drop needs --source user|opus|fable");
     const { store, by } = recordsStore(main, env);
-    /** @type {any} */
-    let dropped = null;
+    let dropped: any = null;
     recordWrite(
       store,
       RANKS_FILE,
@@ -793,8 +792,7 @@ function rank({ main, args, env }) {
   };
   const { store, by } = recordsStore(main, env);
   const digests = digestsFor(main, env, project);
-  /** @type {import("./fleet-records.ts").Ledger} */
-  let ledger;
+  let ledger: Ledger;
   try {
     checkTarget(digests, project, topic);
     ledger = parseLedger(store.read(LEDGER_FILE, { fetch: false }), LEDGER_FILE);
@@ -802,8 +800,7 @@ function rank({ main, args, env }) {
     if (e instanceof RecordError) throw new FleetError(`not recorded: ${e.message}`);
     throw e;
   }
-  /** @type {any} */
-  let got = null;
+  let got: any = null;
   recordWrite(
     store,
     RANKS_FILE,
@@ -824,9 +821,8 @@ function rank({ main, args, env }) {
 
 /**
  * `ranks [--for <project>] [--json]`: the ranks, closed ones marked.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function ranks({ main, args, env }) {
+function ranks({ main, args, env }: Ctx) {
   const { opts, rest } = options("fleet ranks", args, { "--for": "value", "--json": "flag" });
   if (rest.length) throw new UsageError(`fleet ranks: unexpected ${rest.join(" ")}`);
   const fleet = fleetOf({ main, env, fetch: true });
@@ -836,7 +832,7 @@ function ranks({ main, args, env }) {
   const all = fleet.ranks ?? parseRanks(null);
   const marked = new Map(closedIn(all, fleet.projects).map((r) => [r.id, r]));
   const projects = opts["--for"] ? [opts["--for"]] : [...new Set(all.ranks.map((r) => r.project))].sort();
-  const list = projects.flatMap((p) => ranksFor(all, p).map((r) => /** @type {any} */ (marked.get(r.id))));
+  const list = projects.flatMap((p) => ranksFor(all, p).map((r) => marked.get(r.id) as any));
   if (opts["--json"]) {
     console.log(JSON.stringify(list, null, 2));
     return;
@@ -852,15 +848,13 @@ function ranks({ main, args, env }) {
  * `prefer "<the user's words>" [--scope <project>]` and `prefer drop <id>`: one store
  * write each, the edit running addPref (dropPref) on the tip's copy. A scope other than
  * `all` must be a project the digests know.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function prefer({ main, args, env }) {
+function prefer({ main, args, env }: Ctx) {
   if (args[0] === "drop") {
     const { rest } = options("fleet prefer drop", args.slice(1), {});
     if (rest.length !== 1) throw new UsageError("fleet prefer drop needs one entry id");
     const { store, by } = recordsStore(main, env);
-    /** @type {any} */
-    let got = null;
+    let got: any = null;
     recordWrite(
       store,
       LEDGER_FILE,
@@ -893,8 +887,7 @@ function prefer({ main, args, env }) {
       throw e;
     }
   }
-  /** @type {any} */
-  let got = null;
+  let got: any = null;
   recordWrite(
     store,
     LEDGER_FILE,
@@ -909,9 +902,8 @@ function prefer({ main, args, env }) {
 
 /**
  * `prefs [--json]`: the ledger's live entries (--json: every entry, dropped ones too).
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function prefs({ main, args, env }) {
+function prefs({ main, args, env }: Ctx) {
   const { opts, rest } = options("fleet prefs", args, { "--json": "flag" });
   if (rest.length) throw new UsageError(`fleet prefs: unexpected ${rest.join(" ")}`);
   const fleet = fleetOf({ main, env, fetch: true });
@@ -935,13 +927,10 @@ function prefs({ main, args, env }) {
  * The backlog prompt's fleet block. Pure. Empty when FLEET holds no digest; else the
  * fleet rule, then one line of PROJECT's live ranks (closed ones left out) when it has any.
  * CMD is the tool's command (`tool.prd`).
- * @param {Fleet} fleet @param {string} project @param {string} cmd
- * @returns {string}
  */
-export function promptLines(fleet, project, cmd) {
+export function promptLines(fleet: Fleet, project: string, cmd: string): string {
   if (!Object.keys(fleet.projects).length) return "";
-  /** @param {string} name @param {[string, string][]} values */
-  const part = (name, values) =>
+  const part = (name: string, values: [string, string][]) =>
     fragmentText(name, codeRead("fleet"), { values: new Map(values), on: new Set() });
   const lines = [part("rules", [["cmd", cmd]])];
   if (fleet.ranks) {
@@ -973,9 +962,8 @@ export function promptLines(fleet, project, cmd) {
 /**
  * `prompt-lines`: promptLines from the store's last fetched copy (no network). Any
  * failure, a bad argument too, prints nothing: the prompt renders as without a store.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function promptLinesVerb({ main, args, env }) {
+function promptLinesVerb({ main, args, env }: Ctx) {
   try {
     if (args.length) return;
     const config = configAt(main, env);
@@ -994,9 +982,8 @@ function promptLinesVerb({ main, args, env }) {
  * `budget [--json]`, `budget <account> <lanes> --why <text> --source <s> [--hard <id>]` and `budget
  * <account> --drop --source <s>`. A write is one store write, its edit running setBudget
  * (dropBudget) on the tip's copy; a set reads the digests first, for the account.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function budget({ main, args, env }) {
+function budget({ main, args, env }: Ctx) {
   const { opts, rest } = options("fleet budget", args, {
     "--why": "value",
     "--source": "value",
@@ -1039,8 +1026,7 @@ function budget({ main, args, env }) {
     if (opts["--why"]) throw new UsageError("fleet budget --drop takes no --why");
     if (opts["--hard"]) throw new UsageError("fleet budget --drop takes no --hard");
     const { store, by } = recordsStore(main, env);
-    /** @type {any} */
-    let dropped = null;
+    let dropped: any = null;
     recordWrite(
       store,
       BUDGET_FILE,
@@ -1057,12 +1043,11 @@ function budget({ main, args, env }) {
     return;
   }
   if (rest.length !== 2) throw new UsageError("fleet budget needs <account> <lanes>");
-  const lanes = /** @type {number} */ (count("fleet budget", "<lanes>", rest[1]));
+  const lanes = count("fleet budget", "<lanes>", rest[1]) as number;
   const why = fableWhy(env, opts["--source"], opts["--hard"], opts["--why"] ?? "");
   const { store, by } = recordsStore(main, env);
   const accounts = accountsOf(digestsFor(main, env, null));
-  /** @type {any} */
-  let got = null;
+  let got: any = null;
   recordWrite(
     store,
     BUDGET_FILE,
@@ -1090,36 +1075,43 @@ function budget({ main, args, env }) {
 }
 
 /** The store for the views and `claims drop`: refused with none. */
-function viewStore(/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) {
+function viewStore(main: string, env: Record<string, string | undefined>) {
   return recordsStore(main, env).store;
 }
 
 /** A view's `[--json] [--no-fetch]`, nothing else but what REST allows. */
-function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
+function viewOptions(verb: string, args: string[]) {
   const { opts, rest } = options(verb, args, { "--json": "flag", "--no-fetch": "flag" });
   return { json: Boolean(opts["--json"]), fetch: !opts["--no-fetch"], rest };
 }
 
-/**
- * @typedef {{ file: string, record: import("./fleet-machine.ts").MachineRecord | null,
- *   problem: string | null }} MachineFile
- */
+/** A machine record's file, read or with its problem. */
+export type MachineFile = { file: string; record: MachineRecord | null; problem: string | null };
+
+/** The store reads the views make: the names and one file's text. */
+type ViewStore = {
+  names: (o?: { fetch?: boolean }) => string[];
+  read: (f: string, o?: { fetch?: boolean }) => string | null;
+};
 
 /**
  * Every machine record, read or with its problem, by file name: before the cutover the
  * store's files (FETCH: fetch first); with `machines` in the marker the hub's rows, each
  * under the file name it would have. A hub that can't serve is a FleetError naming it.
  * OPTS inject the hub call, its env and log (hub-records.ts).
- * @param {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} store
- * @param {boolean} fetch
- * @param {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
- *   log?: (line: string) => void, fresh?: number }} [opts]
- * @returns {MachineFile[]}
  */
-export function machineFiles(store, fetch, opts = {}) {
+export function machineFiles(
+  store: ViewStore,
+  fetch: boolean,
+  opts: {
+    hub?: (op: string, args?: any) => any;
+    env?: NodeJS.ProcessEnv;
+    log?: (line: string) => void;
+    fresh?: number;
+  } = {},
+): MachineFile[] {
   const names = store.names({ fetch });
-  /** @type {ReturnType<typeof listRecords>} */
-  let listed;
+  let listed: ReturnType<typeof listRecords>;
   try {
     listed = listRecords({
       store,
@@ -1128,25 +1120,19 @@ export function machineFiles(store, fetch, opts = {}) {
       ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     });
   } catch (e) {
-    if (
-      e instanceof HubDown ||
-      e instanceof HubOld ||
-      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
-    )
+    if (e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name))
       throw new FleetError(
         `the hub is down, and the machine records are read from it (${e instanceof Error ? e.message : e})`,
       );
     throw e;
   }
-  /** @type {{ file: string, text: string | null }[]} */
-  const texts =
+  const texts: { file: string; text: string | null }[] =
     "rows" in listed
       ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
       : names
           .filter((n) => n.endsWith(MACHINE_SUFFIX))
           .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
-  /** @type {MachineFile[]} */
-  const out = [];
+  const out: MachineFile[] = [];
   for (const { file, text } of texts) {
     if (text === null) continue;
     try {
@@ -1162,13 +1148,11 @@ export function machineFiles(store, fetch, opts = {}) {
 /**
  * The machines view: one block per record in name order, one written over 60 minutes ago
  * (machinesNow leaves it out) marked stale, then a line per file that doesn't read. Pure.
- * @param {MachineFile[]} files @param {{ now: number }} opts
  */
-export function formatMachines(files, { now }) {
-  const good = files.filter((f) => f.record).map((f) => /** @type {any} */ (f.record));
+export function formatMachines(files: MachineFile[], { now }: { now: number }) {
+  const good = files.filter((f) => f.record).map((f) => f.record as any);
   if (!files.length) return "no machine records in the inbox store";
-  /** @type {string[]} */
-  const blocks = [];
+  const blocks: string[] = [];
   for (const r of [...good].sort((a, b) => String(a.machine).localeCompare(String(b.machine)))) {
     const age = ago(r.at, now);
     const when = age === null ? "no time" : `${span(age)} ago`;
@@ -1188,7 +1172,7 @@ export function formatMachines(files, { now }) {
         accounts.length
           ? accounts
               .map(
-                (/** @type {any} */ a) =>
+                (a: any) =>
                   `${a.name} 5h ${pct(a.fiveHour)}, 7d ${pct(a.sevenDay)}${a.stalled ? ` (stalled${a.resetsAt ? `, resets ${ahead(a.resetsAt, now)}` : ""})` : ""}`,
               )
               .join("; ")
@@ -1196,7 +1180,7 @@ export function formatMachines(files, { now }) {
       }`,
     );
     lines.push(`  tags: ${(r.tags ?? []).length ? r.tags.join(", ") : "none"}`);
-    const unready = (r.projects ?? []).filter((/** @type {any} */ p) => !p.ready);
+    const unready = (r.projects ?? []).filter((p: any) => !p.ready);
     if (!unready.length) lines.push(`  unready: none`);
     else {
       lines.push(`  unready:`);
@@ -1215,11 +1199,27 @@ export function formatMachines(files, { now }) {
  * file), the hub can't serve it, no such row, a row written inside STALE (a live writer's),
  * and a row rewritten between that check and the delete (the delete takes the time checked).
  * Each refusal is one FleetError line; the success line says what is left.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
- * @param {{ verb: string, word: string, markerKind: string, kind: string, stale: number,
- *   noun: string, what: (name: string) => string }} spec
  */
-function dropRow({ main, args, env }, { verb, word, markerKind, kind, stale, noun, what }) {
+function dropRow(
+  { main, args, env }: Ctx,
+  {
+    verb,
+    word,
+    markerKind,
+    kind,
+    stale,
+    noun,
+    what,
+  }: {
+    verb: string;
+    word: string;
+    markerKind: string;
+    kind: string;
+    stale: number;
+    noun: string;
+    what: (name: string) => string;
+  },
+) {
   const { rest } = options(verb, args, {});
   if (rest.length !== 1) throw new UsageError(`${verb} needs one <${word}>`);
   const name = rest[0];
@@ -1230,8 +1230,8 @@ function dropRow({ main, args, env }, { verb, word, markerKind, kind, stale, nou
     throw new FleetError(
       `nothing dropped: ${markerKind} are not on the hub, so ${what(name)} is a store file, which this command doesn't delete`,
     );
-  const opts = { store, markerKind, kind, env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog };
-  const down = (/** @type {unknown} */ e) =>
+  const opts = { store, markerKind, kind, env: env as NodeJS.ProcessEnv, log: hubLog };
+  const down = (e: unknown) =>
     new FleetError(
       `the hub can't serve the ${markerKind} (${hubWhy(e)}): nothing dropped; see \`${toolCmd.prd} db status\`, then run ${again} again`,
     );
@@ -1265,8 +1265,8 @@ function dropRow({ main, args, env }, { verb, word, markerKind, kind, stale, nou
   console.log(`dropped ${what(name)}; its claims and other rows are left (${toolCmd.prd} fleet claims)`);
 }
 
-/** `digest drop <project>`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
-function digest(ctx) {
+/** `digest drop <project>`. */
+function digest(ctx: Ctx) {
   if (ctx.args[0] !== "drop") throw new UsageError("fleet digest takes only drop <project>");
   dropRow(
     { ...ctx, args: ctx.args.slice(1) },
@@ -1282,8 +1282,8 @@ function digest(ctx) {
   );
 }
 
-/** `machines [--json] [--no-fetch]` and `machines drop <machine>`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
-function machines({ main, args, env }) {
+/** `machines [--json] [--no-fetch]` and `machines drop <machine>`. */
+function machines({ main, args, env }: Ctx) {
   if (args[0] === "drop")
     return dropRow(
       { main, args: args.slice(1), env },
@@ -1313,11 +1313,10 @@ function machines({ main, args, env }) {
 
 /**
  * The claims view: one line per claim by project and topic, a stale one marked. Pure.
- * @param {import("./fleet-claims.ts").Claims} claims @param {{ now: number }} opts
  */
-export function formatClaims(claims, { now }) {
+export function formatClaims(claims: Claims, { now }: { now: number }) {
   if (!claims.claims.length) return "no claims";
-  const since = (/** @type {string} */ iso) => {
+  const since = (iso: string) => {
     const a = ago(iso, now);
     return a === null ? "at no time" : `${span(a)} ago`;
   };
@@ -1335,13 +1334,21 @@ export function formatClaims(claims, { now }) {
  * the hub its list (saved to the dispatcher's cache), or with the hub unable to serve the
  * cache's last list, `cachedAt` its write time (null with none saved) and `why` the hub's
  * error. OPTS inject the hub call, the cache folder and the env.
- * @param {{ names: (opts?: { fetch?: boolean }) => string[], read: (file: string, opts?: { fetch?: boolean }) => string | null }} store
- * @param {{ fetch?: boolean, hub?: (op: string, args?: any) => any, dir?: string,
- *   env?: NodeJS.ProcessEnv }} [opts]
- * @returns {{ from: "git" | "hub" | "cache", claims: import("./fleet-claims.ts").Claims,
- *   cachedAt?: number | null, why?: string }}
  */
-export function claimsListed(store, { fetch = true, hub, dir, env = process.env } = {}) {
+export function claimsListed(
+  store: ViewStore,
+  {
+    fetch = true,
+    hub,
+    dir,
+    env = process.env,
+  }: {
+    fetch?: boolean;
+    hub?: (op: string, args?: any) => any;
+    dir?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): { from: "git" | "hub" | "cache"; claims: Claims; cachedAt?: number | null; why?: string } {
   const names = store.names({ fetch });
   if (liveBackend(store, "claims") !== "hub") {
     try {
@@ -1360,11 +1367,7 @@ export function claimsListed(store, { fetch = true, hub, dir, env = process.env 
     saveClaims(got, { dir: folder });
     return { from: "hub", claims: got };
   } catch (e) {
-    if (!(
-      e instanceof HubDown ||
-      e instanceof HubOld ||
-      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
-    ))
+    if (!(e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name)))
       throw e;
     const file = join(folder, CLAIMS_CACHE);
     let raw = null;
@@ -1385,8 +1388,8 @@ export function claimsListed(store, { fetch = true, hub, dir, env = process.env 
   }
 }
 
-/** The cache line of a LISTED from the cache, else null. Pure. @param {ReturnType<typeof claimsListed>} listed @param {{ now: number }} opts */
-export function cacheNote(listed, { now }) {
+/** The cache line of a LISTED from the cache, else null. Pure. */
+export function cacheNote(listed: ReturnType<typeof claimsListed>, { now }: { now: number }) {
   if (listed.from !== "cache") return null;
   const age =
     listed.cachedAt === null || listed.cachedAt === undefined
@@ -1398,9 +1401,8 @@ export function cacheNote(listed, { now }) {
 /**
  * `claims [--json] [--no-fetch]` and `claims drop <project>/<topic>`, one store write (or
  * one hub edit after the cutover).
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function claims({ main, args, env }) {
+function claims({ main, args, env }: Ctx) {
   if (args[0] === "drop") {
     const { rest } = options("fleet claims drop", args.slice(1), {});
     const m = rest.length === 1 ? /^([^/\s]+)\/([^/\s]+)$/.exec(rest[0]) : null;
@@ -1409,7 +1411,7 @@ function claims({ main, args, env }) {
     store.names({ fetch: true });
     let r;
     try {
-      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine }, { env, log: () => {} });
+      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine ?? undefined }, { env, log: () => {} });
     } catch (e) {
       if (e instanceof ClaimsError) throw new FleetError(e.message);
       throw e;
@@ -1439,9 +1441,8 @@ function claims({ main, args, env }) {
 /**
  * `queue [--json]`: the queue with this machine's verdict on each entry, from the store's
  * last fetched copy.
- * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
-function queue({ main, args, env }) {
+function queue({ main, args, env }: Ctx) {
   const { opts, rest } = options("fleet queue", args, { "--json": "flag" });
   if (rest.length) throw new UsageError(`fleet queue: unexpected ${rest.join(" ")}`);
   const store = viewStore(main, env);
@@ -1473,38 +1474,37 @@ function queue({ main, args, env }) {
 }
 
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
-export const VERBS =
-  /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
-    answer,
-    brief,
-    budget,
-    claims,
-    digest,
-    machines,
-    prefer,
-    prefs,
-    "prompt-lines": promptLinesVerb,
-    queue,
-    rank,
-    ranks,
-    ready: ({ args, env }) => {
-      const r = readyCli(args, { env });
-      for (const line of r.out) console.log(line);
-      for (const line of r.err) console.error(line);
-      process.exitCode = r.code;
-    },
-    help: ({ args }) => {
-      if (args.length) throw new UsageError(`fleet help takes no arguments`);
-      console.log(USAGE);
-    },
-  });
+export const VERBS = {
+  answer,
+  brief,
+  budget,
+  claims,
+  digest,
+  machines,
+  prefer,
+  prefs,
+  "prompt-lines": promptLinesVerb,
+  queue,
+  rank,
+  ranks,
+  ready: ({ args, env }) => {
+    const r = readyCli(args, { env });
+    for (const line of r.out) console.log(line);
+    for (const line of r.err) console.error(line);
+    process.exitCode = r.code;
+  },
+  help: ({ args }) => {
+    if (args.length) throw new UsageError(`fleet help takes no arguments`);
+    console.log(USAGE);
+  },
+} as Record<string, (ctx: { main: string; args: string[]; env: Record<string, string | undefined> }) => void>;
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const i = argv.indexOf("--main");
   const main = i >= 0 ? argv[i + 1] : undefined;
   const args = i >= 0 ? [...argv.slice(0, i), ...argv.slice(i + 2)] : argv;
-  const fail = (/** @type {string} */ msg, code = 1) => {
+  const fail = (msg: string, code = 1) => {
     console.error(`${toolCmd.prd}: fleet: ${msg.replace(/\n/g, "; ")}`);
     process.exit(code);
   };
@@ -1524,7 +1524,7 @@ if (isMain(import.meta.url)) {
       e instanceof MachineConfigError ||
       e instanceof ConfigError
     )
-      fail(/** @type {Error} */ (e).message);
+      fail((e as Error).message);
     if (unserved(e)) fail(`the hub is down or too old (${hubWhy(e)})`);
     throw e;
   }

@@ -336,7 +336,7 @@ describe("runningLanes", () => {
 describe("the tick's machine step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.mjs: KEEPS says this repo is the inbox keeper. */
+  /** A stand-in home.ts: KEEPS says this repo is the inbox keeper. */
   const homeOf = (/** @type {boolean} */ keeps) => ({
     homeTick: () => ({
       name: "fictional",

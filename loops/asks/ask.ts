@@ -918,10 +918,10 @@ async function toCoordinator(dir: string, id: string) {
     return;
   }
   const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
-  // Loaded here alone: peers.ts and home.mjs read the inbox store's module (backlog/), which
+  // Loaded here alone: peers.ts and home.ts read the inbox store's module (backlog/), which
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.ts");
-  const { machineName } = await import("../fleet/home.mjs");
+  const { machineName } = await import("../fleet/home.ts");
   const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
   const { deliverLocal } = await import("./message.ts");
   const project = storeNameOf(loadConfig().config);

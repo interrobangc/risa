@@ -1,5 +1,5 @@
 // The placement (fleet-placement-2, US 5-7): placeTick as unit cases, and the tick in this
-// process through the dispatch fixture, with the real home.mjs on a temp bare repo standing
+// process through the dispatch fixture, with the real home.ts on a temp bare repo standing
 // in for the inbox store: its homes file names another machine (mac-b) as the home, mac-b's
 // digest offers gamma, and this machine's (mac-a) record lists the project ready. The
 // fixture's main checkout gets an origin of its own (a temp bare repo) holding gamma's plan.
@@ -42,10 +42,10 @@ import {
   parseClaims,
   renderClaims,
 } from "../fleet/fleet-claims.ts";
-import { DIGEST_V } from "../fleet/fleet-digest.mjs";
+import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import { machineFileFor } from "../fleet/fleet-machine.ts";
 import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.ts";
-import { HOMES_FILE, homeTick } from "../fleet/home.mjs";
+import { HOMES_FILE, homeTick } from "../fleet/home.ts";
 import { readinessOf } from "./ready.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

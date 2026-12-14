@@ -26,7 +26,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { HOMES_FILE } from "../fleet/home.mjs";
+import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
 import { consoleTo, send, sendResult } from "./message.ts";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.ts";

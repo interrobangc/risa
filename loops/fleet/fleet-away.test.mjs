@@ -1,7 +1,7 @@
 // Care away from home (fleet-placement-2, US 3): a lane this machine holds a running claim
 // for is rotated here though the project's home is another machine's. The gate as unit
 // cases (rotationGate, contextDecision, stuckDecision, landIdleDecide), and the tick's
-// context step in this process through the dispatch fixture, with the real home.mjs on a
+// context step in this process through the dispatch fixture, with the real home.ts on a
 // temp bare repo standing in for the inbox store: its homes file names another machine
 // (mac-b) as the home, its claims file this machine's (mac-a) running claim. All projects,
 // machines, topics and sessions are fictional; nothing touches a real store or a real Claude.
@@ -22,7 +22,7 @@ import {
 } from "../dispatch/dispatch-fixture.mjs";
 import { stuckDecision } from "../dispatch/dispatch-stuck.ts";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.ts";
-import { HOMES_FILE, homeTick } from "./home.mjs";
+import { HOMES_FILE, homeTick } from "./home.ts";
 import { landIdleDecide } from "../landing/land-idle.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

@@ -128,9 +128,9 @@ fi
 [[ -z $prefs_doc ]] || switch prefs-doc
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || section prefs-store
 # The fleet block (RISA-794): the fleet rule and this project's ranks, from the inbox
-# store's last fetched copy (fleet.mjs prompt-lines); empty with no store or no digest,
+# store's last fetched copy (fleet.ts prompt-lines); empty with no store or no digest,
 # and then it adds no line.
-fleet_line=$(node "$(dirname "$0")/fleet/fleet.mjs" prompt-lines --main "$main" 2>/dev/null || true)
+fleet_line=$(node "$(dirname "$0")/fleet/fleet.ts" prompt-lines --main "$main" 2>/dev/null || true)
 [[ -z $fleet_line ]] || {
   section fleet
   fill fleet_line "$fleet_line"

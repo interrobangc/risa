@@ -196,7 +196,7 @@ describe("applyClaims", () => {
 
 // ---- through the store ----------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const CLAIMS = fileURLToPath(new URL("./fleet-claims.ts", import.meta.url));
 const STORE = fileURLToPath(new URL("../../backlog/inbox-store.mjs", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-"));

@@ -20,22 +20,22 @@
 //
 // The backlog prompt (prompts/backlog.md) renders its peer rule from these lines.
 //
-// fleetOf (fleet.mjs re-exports it, and documents it) is here too, so backlog unblock
-// reads the fleet without loading fleet.mjs, whose brief reaches a .ts module a project's
+// fleetOf (fleet.ts re-exports it, and documents it) is here too, so backlog unblock
+// reads the fleet without loading fleet.ts, whose brief reaches a .ts module a project's
 // node_modules copy can't load (RISA-3573).
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.ts";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";
 import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.ts";
 import type { Answers } from "./fleet-asks.ts";
 import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
 import type { Budgets } from "./fleet-budget.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
-import type { Digest } from "./fleet-digest.mjs";
+import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
+import type { Digest } from "./fleet-digest.ts";
 import {
   LEDGER_FILE,
   RANKS_FILE,

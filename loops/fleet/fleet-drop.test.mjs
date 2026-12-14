@@ -85,7 +85,7 @@ describe("records.delete on PGlite", () => {
 
 // ---- the commands ------------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-drop-"));
 afterAll(() => removeTemp(root));
 const IDENTITY = {

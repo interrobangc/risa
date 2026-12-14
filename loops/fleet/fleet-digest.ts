@@ -1,7 +1,7 @@
 // The digest (RISA-794): what a project's home dispatcher writes to the inbox store so
 // any machine can see the project's state. One file a project, `<project>.status.json`
 // (`<project>` the peers module's storeNameOf), written only by the machine that holds
-// the project's home (home.mjs). The store module (backlog/inbox-store.mjs) does every
+// the project's home (home.ts). The store module (backlog/inbox-store.mjs) does every
 // git step.
 //
 // digestOf (pure) builds the digest from the facts the tick already gathered:
@@ -82,8 +82,7 @@ export const CHARTER_FILE = "charter.md";
 
 /** A digest that can't be read: not JSON, not an object, or another version. */
 export class DigestError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "DigestError";
   }
@@ -92,15 +91,15 @@ export class DigestError extends Error {
 /** A digest file's suffix in the store: `<project>.status.json`. */
 export const STATUS_SUFFIX = ".status.json";
 
-/** The store file of PROJECT's digest. @param {string} project */
-export const statusFileFor = (project) => `${project}${STATUS_SUFFIX}`;
+/** The store file of PROJECT's digest. */
+export const statusFileFor = (project: string) => `${project}${STATUS_SUFFIX}`;
 
-const cap = (/** @type {unknown} */ s, /** @type {number} */ n) => {
+const cap = (s: unknown, n: number) => {
   const t = typeof s === "string" ? s : s == null ? "" : String(s);
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
-const iso = (/** @type {number | string | null | undefined} */ t) => {
+const iso = (t: number | string | null | undefined) => {
   if (t === null || t === undefined || t === "") return null;
   const ms = typeof t === "number" ? t : Date.parse(t);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
@@ -108,12 +107,11 @@ const iso = (/** @type {number | string | null | undefined} */ t) => {
 
 /**
  * The highest id number among ITEMS (those with PREFIX's ids when one is given), or null.
- * Pure. @param {Record<string, any>[]} items @param {string | null | undefined} prefix
+ * Pure.
  */
-export function maxIdOf(items, prefix) {
+export function maxIdOf(items: Record<string, any>[], prefix: string | null | undefined) {
   const re = prefix ? new RegExp(`^${prefix}-(\\d+)$`, "i") : /-(\d+)$/;
-  /** @type {number | null} */
-  let max = null;
+  let max: number | null = null;
   for (const i of items) {
     const m = re.exec(String(i.id ?? ""));
     if (m && (max === null || Number(m[1]) > max)) max = Number(m[1]);
@@ -124,31 +122,38 @@ export function maxIdOf(items, prefix) {
 /** Item statuses that aren't open. */
 const CLOSED = new Set(["done", "live", "dropped"]);
 
-/**
- * @typedef {{ v: 1, project: string, machine: string, account: string, release: string | null,
- *   running: string | null, at: string, dispatcher: { paused: boolean, drain: string | null, cap: number | null },
- *   usage: { fiveHour: number | null, sevenDay: number | null, resetsAt: string | null } | null,
- *   lanes: { running: string[], cap: number | null },
- *   next: { action: string, topic: string | null, why: string | null } | null,
- *   offer: { topic: string, at: string, needs: string[] } | null,
- *   rows: Record<string, any>[], asks: Record<string, any>[],
- *   items: { prefix: string | null, max: number | null, counts: Record<string, number>,
- *     list: Record<string, any>[] },
- *   charter: { text: string, cut: boolean } | null, cut: string[] }} Digest
- */
+/** A project's digest, as the store file and the hub's row hold it. */
+export type Digest = {
+  v: 1;
+  project: string;
+  machine: string;
+  account: string;
+  release: string | null;
+  running: string | null;
+  at: string;
+  dispatcher: { paused: boolean; drain: string | null; cap: number | null };
+  usage: { fiveHour: number | null; sevenDay: number | null; resetsAt: string | null } | null;
+  lanes: { running: string[]; cap: number | null };
+  next: { action: string; topic: string | null; why: string | null } | null;
+  offer: { topic: string; at: string; needs: string[] } | null;
+  rows: Record<string, any>[];
+  asks: Record<string, any>[];
+  items: {
+    prefix: string | null;
+    max: number | null;
+    counts: Record<string, number>;
+    list: Record<string, any>[];
+  };
+  charter: { text: string; cut: boolean } | null;
+  cut: string[];
+};
 
 /**
  * The digest from the tick's facts. Pure.
- * @param {{ project: string, machine: string, account?: string | null, release?: string | null,
- *   running?: string | null, now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
- *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
- *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null,
- *   prefix?: string | null, all?: Record<string, any>[] | null }} input
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage.mjs mergeReadings); items: `backlog list --json`'s rows; charter:
  *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash;
  *   all: every item, archived included (`list --all --json`), for `max` (else ITEMS)
- * @returns {Digest}
  */
 export function digestOf({
   project,
@@ -165,10 +170,25 @@ export function digestOf({
   offer,
   prefix = null,
   all = null,
-}) {
+}: {
+  project: string;
+  machine: string;
+  account?: string | null;
+  release?: string | null;
+  running?: string | null;
+  now: number;
+  facts: Record<string, any>;
+  choice?: Record<string, any> | null;
+  usage?: Record<string, any> | null;
+  items?: Record<string, any>[] | null;
+  charter?: string | null;
+  offer?: { topic: string; at: string; needs?: string[] } | null;
+  prefix?: string | null;
+  all?: Record<string, any>[] | null;
+}): Digest {
   const rows = (facts.rows ?? [])
-    .filter((/** @type {any} */ r) => r.state !== "done")
-    .map((/** @type {any} */ r) => ({
+    .filter((r: any) => r.state !== "done")
+    .map((r: any) => ({
       topic: r.topic,
       state: r.state,
       flags: r.flags ?? [],
@@ -176,7 +196,7 @@ export function digestOf({
       waiting: r.waiting ?? 0,
       ...(r.held ? { held: { date: r.held.date ?? null, why: r.held.why ?? null } } : {}),
     }));
-  const asks = (facts.asks ?? []).map((/** @type {any} */ a) => ({
+  const asks = (facts.asks ?? []).map((a: any) => ({
     id: a.id,
     kind: a.kind,
     topic: a.topic ?? null,
@@ -196,23 +216,19 @@ export function digestOf({
       : null,
   }));
   const open = (items ?? []).filter((i) => !CLOSED.has(i.status));
-  /** @type {Record<string, number>} */
-  const counts = {};
+  const counts: Record<string, number> = {};
   for (const i of open) counts[i.status] = (counts[i.status] ?? 0) + 1;
   const prds = facts.caps?.prds ?? null;
   const why =
-    choice?.why ??
-    choice?.reasons?.find((/** @type {any} */ r) => r.topic && r.topic === choice.topic)?.why ??
-    null;
-  /** @type {Digest} */
-  const d = {
+    choice?.why ?? choice?.reasons?.find((r: any) => r.topic && r.topic === choice.topic)?.why ?? null;
+  const d: Digest = {
     v: DIGEST_V,
     project,
     machine,
     account: account || "default",
     release: release ?? null,
     running: running ?? null,
-    at: /** @type {string} */ (iso(now)),
+    at: iso(now) as string,
     dispatcher: { paused: Boolean(facts.paused), drain: facts.drain?.state ?? null, cap: prds },
     usage: usage?.known
       ? {
@@ -222,9 +238,7 @@ export function digestOf({
         }
       : null,
     lanes: {
-      running: (facts.rows ?? [])
-        .filter((/** @type {any} */ r) => r.state === "running")
-        .map((/** @type {any} */ r) => r.topic),
+      running: (facts.rows ?? []).filter((r: any) => r.state === "running").map((r: any) => r.topic),
       cap: prds,
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
@@ -255,32 +269,32 @@ export function digestOf({
 
 /**
  * The digest's file text: indented JSON, each ask on one line (a fleet of reports would
- * spend most of the 64 KB on indentation otherwise). Pure. @param {Digest} d
+ * spend most of the 64 KB on indentation otherwise). Pure.
  */
-export const digestText = (d) => {
+export const digestText = (d: Digest) => {
   const text = JSON.stringify({ ...d, asks: [] }, null, 2);
   if (!d.asks.length) return `${text}\n`;
   const asks = `[\n${d.asks.map((a) => `    ${JSON.stringify(a)}`).join(",\n")}\n  ]`;
   return `${text.replace('\n  "asks": []', () => `\n  "asks": ${asks}`)}\n`;
 };
 
-const size = (/** @type {Digest} */ d) => Buffer.byteLength(digestText(d));
+const size = (d: Digest) => Buffer.byteLength(digestText(d));
 
 /** The 64 KB cut, in the PRD's order: item titles (the counts stay), then ask texts by worth. */
-function fit(/** @type {Digest} */ d) {
+function fit(d: Digest) {
   if (size(d) <= DIGEST_MAX_BYTES) return d;
   d.cut.push("items");
   d.items.list = d.items.list.map(({ title: _t, ...rest }) => rest);
   if (size(d) > DIGEST_MAX_BYTES) d.items.list = [];
   if (size(d) <= DIGEST_MAX_BYTES) return d;
   d.cut.push("asks");
-  const oldest = (/** @type {string} */ kind) =>
+  const oldest = (kind: string) =>
     d.asks
       .filter((a) => (kind === "report" ? a.kind === "report" : a.kind !== "report"))
       .sort((a, b) => (Date.parse(a.askedAt ?? "") || 0) - (Date.parse(b.askedAt ?? "") || 0));
-  const shorten = (/** @type {Record<string, any>} */ a) => ({ ...a, text: cap(a.text, ASK_TEXT_CUT) });
+  const shorten = (a: Record<string, any>) => ({ ...a, text: cap(a.text, ASK_TEXT_CUT) });
   // A cut ask keeps what a reader needs to name and acknowledge it.
-  const drop = (/** @type {Record<string, any>} */ a) => ({
+  const drop = (a: Record<string, any>) => ({
     ...Object.fromEntries(Object.entries(a).filter(([k, v]) => KEEP.has(k) || (v !== null && !isEmpty(v)))),
     text: "",
     textCut: true,
@@ -296,17 +310,20 @@ function fit(/** @type {Digest} */ d) {
 
 /** The fields a cut ask keeps even when empty; the rest go when null or empty. */
 const KEEP = new Set(["id", "kind", "topic", "askedAt"]);
-const isEmpty = (/** @type {unknown} */ v) => Array.isArray(v) && v.length === 0;
+const isEmpty = (v: unknown) => Array.isArray(v) && v.length === 0;
 
 /**
  * Applies CHANGE to the fewest of ASKS (in their order) that makes D fit, or to all of
  * them (ALL: to every one at once); true when D then fits.
- * @param {Digest} d @param {Record<string, any>[]} asks
- * @param {(a: Record<string, any>) => Record<string, any>} change @param {boolean} [all]
  */
-function trim(d, asks, change, all = false) {
+function trim(
+  d: Digest,
+  asks: Record<string, any>[],
+  change: (a: Record<string, any>) => Record<string, any>,
+  all = false,
+) {
   const was = asks.map((a) => ({ ...a }));
-  const upTo = (/** @type {number} */ k) =>
+  const upTo = (k: number) =>
     asks.forEach((a, i) => {
       for (const key of Object.keys(a)) delete a[key];
       Object.assign(a, i < k ? change(was[i]) : was[i]);
@@ -330,19 +347,17 @@ function trim(d, asks, change, all = false) {
 
 /**
  * An ask's text for a reader: the text, or a line saying it was cut away and where to read
- * it. Pure. @param {Record<string, any>} ask @param {string | null | undefined} machine
+ * it. Pure.
  */
-export const askTextOf = (ask, machine) =>
+export const askTextOf = (ask: Record<string, any>, machine: string | null | undefined) =>
   ask.textCut ? `(text cut from the digest: read it on ${machine || "its home machine"})` : ask.text;
 
 /**
  * A digest file's object. Throws a DigestError naming FILE when it isn't JSON, isn't one
  * object, or carries a `v` this release doesn't read.
- * @param {string} text @param {string} file
- * @returns {Digest}
  */
-export function parseDigest(text, file) {
-  let raw;
+export function parseDigest(text: string, file: string): Digest {
+  let raw: any;
   try {
     raw = JSON.parse(text);
   } catch (e) {
@@ -358,14 +373,13 @@ export function parseDigest(text, file) {
 /**
  * The hub's digest rows by project, each parsed as its file's text is (parseDigest, under
  * the file name statusFileFor gives); a row that doesn't parse is a problem line instead.
- * @param {{ key: string, record: unknown }[]} rows
- * @returns {{ digests: Record<string, Digest>, problems: string[] }}
  */
-export function digestsFromRows(rows) {
-  /** @type {Record<string, Digest>} */
-  const digests = {};
-  /** @type {string[]} */
-  const problems = [];
+export function digestsFromRows(rows: { key: string; record: unknown }[]): {
+  digests: Record<string, Digest>;
+  problems: string[];
+} {
+  const digests: Record<string, Digest> = {};
+  const problems: string[] = [];
   for (const { key, record } of rows) {
     try {
       digests[key] = parseDigest(String(JSON.stringify(record)), statusFileFor(key));
@@ -377,10 +391,10 @@ export function digestsFromRows(rows) {
   return { digests, problems };
 }
 
-const hash = (/** @type {unknown} */ x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const hash = (x: unknown): string => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 
-/** The urgent parts' hash and the whole digest's but `at`. Pure. @param {Digest} d */
-export function digestHashes(d) {
+/** The urgent parts' hash and the whole digest's but `at`. Pure. */
+export function digestHashes(d: Digest) {
   const { at: _at, ...rest } = d;
   return {
     urgent: hash({
@@ -396,15 +410,15 @@ export function digestHashes(d) {
   };
 }
 
-/** @typedef {{ at?: number, urgent?: string, all?: string }} DigestState the dispatcher's state's `fleet` */
+/** The dispatcher's state's `fleet`. */
+export type DigestState = { at?: number; urgent?: string; all?: string };
 
-/**
- * Whether a write is due, and why. Pure.
- * @param {DigestState | undefined} state the last write's time and hashes
- * @param {Digest} digest @param {number} now
- * @returns {"urgent" | "changed" | "heartbeat" | null}
- */
-export function digestDue(state, digest, now) {
+/** Whether a write is due, and why. Pure. STATE: the last write's time and hashes. */
+export function digestDue(
+  state: DigestState | undefined,
+  digest: Digest,
+  now: number,
+): "urgent" | "changed" | "heartbeat" | null {
   const since = typeof state?.at === "number" ? now - state.at : Infinity;
   const h = digestHashes(digest);
   if (h.urgent !== state?.urgent && since >= URGENT_MS) return "urgent";
@@ -416,9 +430,9 @@ export function digestDue(state, digest, now) {
 /**
  * Whether digestStep builds a digest at NOW: a minute has passed since STATE's write. The
  * dispatcher asks before its backlog read, so that one read has the digest's items (RISA-3734). Pure.
- * @param {DigestState | undefined} state @param {number} now
  */
-export const digestBuilds = (state, now) => typeof state?.at !== "number" || now - state.at >= URGENT_MS;
+export const digestBuilds = (state: DigestState | undefined, now: number) =>
+  typeof state?.at !== "number" || now - state.at >= URGENT_MS;
 
 /**
  * One tick's digest step: builds the digest only when a write may be due by time, and
@@ -426,13 +440,6 @@ export const digestBuilds = (state, now) => typeof state?.at !== "number" || now
  * the store, then (MIRROR) on a configured hub too. Returns the lines and the next state (a
  * dry run, a failed write and no write: the state as it was). HUB, ENV and LOG go to
  * putRecord and mirrorRecord (their defaults when absent).
- * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null,
- *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, project: string,
- *   state?: DigestState, build: () => Digest, now: number, dryRun?: boolean,
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void,
- *   mirror?: boolean }} opts
- * @returns {{ lines: string[], state: DigestState }}
  */
 export function digestStep({
   store,
@@ -445,7 +452,26 @@ export function digestStep({
   env,
   log,
   mirror = false,
-}) {
+}: {
+  store: {
+    write: (
+      file: string,
+      edit: (t: string | null) => string | null,
+      message: string,
+      opts?: { log?: (l: string) => void },
+    ) => string | null;
+    read?: (file: string, opts?: { fetch?: boolean }) => string | null;
+  };
+  project: string;
+  state?: DigestState;
+  build: () => Digest;
+  now: number;
+  dryRun?: boolean;
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+  mirror?: boolean;
+}): { lines: string[]; state: DigestState } {
   if (!digestBuilds(state, now)) return { lines: [], state };
   const digest = build();
   const why = digestDue(state, digest, now);
@@ -454,8 +480,7 @@ export function digestStep({
   const text = digestText(digest);
   const what = `${file} (${why}, ${Buffer.byteLength(text)} bytes${digest.cut.length ? `, cut: ${digest.cut.join(", ")}` : ""})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
-  /** @type {boolean} */
-  let onHub;
+  let onHub: boolean;
   const row = {
     store,
     markerKind: "digests",
@@ -487,9 +512,8 @@ export function digestStep({
 /**
  * The charter's text: `charter.md` in the folder of the backlog file, in the main
  * checkout; null when there is none.
- * @param {string} main @param {Record<string, any>} config
  */
-export function charterOf(main, config) {
+export function charterOf(main: string, config: Record<string, any>) {
   const backlog = config?.paths?.backlog;
   if (typeof backlog !== "string") return null;
   try {
@@ -501,9 +525,8 @@ export function charterOf(main, config) {
 
 /**
  * The digest's store and project name for CONFIG; null for a project with no `inbox`.
- * @param {Record<string, any>} config @param {Record<string, string | undefined>} [env]
  */
-export function targetOf(config, env = process.env) {
+export function targetOf(config: Record<string, any>, env: Record<string, string | undefined> = process.env) {
   const s = inboxStore(config);
   if (!s) return null;
   return { store: storeFor(s.repo, { env }), project: storeNameOf(config) };

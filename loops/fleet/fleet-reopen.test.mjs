@@ -1,6 +1,6 @@
 // The reopen, ask and resume of a claimed lane away from home (fleet-placement-2, US 4):
 // awayFacts as unit cases, and the tick in this process through the dispatch fixture, with
-// the real home.mjs on a temp bare repo standing in for the inbox store: its homes file names
+// the real home.ts on a temp bare repo standing in for the inbox store: its homes file names
 // another machine (mac-b) as the home, its claims file this machine's (mac-a) running claim
 // on alpha. All projects, machines, topics and sessions are fictional; nothing touches a real
 // store or a real Claude.
@@ -36,7 +36,7 @@ import {
 } from "../dispatch/dispatch-fixture.mjs";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.ts";
 import { AWAY_MARK, awayFacts } from "./fleet-queue.ts";
-import { HOMES_FILE, homeTick } from "./home.mjs";
+import { HOMES_FILE, homeTick } from "./home.ts";
 
 describe("awayFacts", () => {
   const facts = () => ({

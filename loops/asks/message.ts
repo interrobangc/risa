@@ -179,7 +179,7 @@ import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
 import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";

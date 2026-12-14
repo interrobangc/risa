@@ -451,7 +451,7 @@ function tickOnce(
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
   // The account state as this tick read it: a keep-alive open checks it again (RISA-2574).
   const keepFacts = { accountAt: accountStateAt(env) };
-  // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
+  // The home (home.ts, a project with `inbox` only): another machine's stops this one.
   const { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead } = homeStepOf(p, g, {
     home,
     now,
@@ -793,7 +793,7 @@ function tickOnce(
     );
   lines.push(...head, ...resumeLines, ...homeLines);
 
-  // The digest (fleet-digest.mjs): after the pick, only while this machine holds the home.
+  // The digest (fleet-digest.ts): after the pick, only while this machine holds the home.
   if (fleet && home && holds === true)
     try {
       lines.push(

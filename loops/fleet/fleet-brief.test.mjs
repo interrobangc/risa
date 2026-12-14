@@ -21,7 +21,7 @@ import {
   parseBrief,
   renderBrief,
 } from "./fleet-brief.ts";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import { markStalled } from "../cost/usage.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -197,7 +197,7 @@ describe("briefPrompt", () => {
 
 // ---- the command -------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-brief-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
