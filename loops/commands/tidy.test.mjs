@@ -369,7 +369,7 @@ describe("review worktrees and branches", () => {
   it("an unmerged review branch is untouched with its worktree, and kept without one", () => {
     const repo = tempDir("tidy-review-");
     const git = (/** @type {string[]} */ ...args) =>
-      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" }); // raw-child: a synchronous git on a temp repo
     try {
       git("init", "-q", "-b", "main");
       for (const [k, v] of [
