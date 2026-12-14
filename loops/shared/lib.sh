@@ -1278,7 +1278,8 @@ gh_transient() {
 # pushes are never forced. On failure $push_err holds git's reason. With no ssh of the
 # operator's (GIT_SSH_COMMAND, GIT_SSH, core.sshCommand), ssh runs in batch mode with timeouts, so a dead
 # connection fails in about a minute and a missing agent at once (RISA-1681, RISA-1647;
-# ci/ci-io.mjs sets the same for ci's own pushes). landing/pr.sh and push_trunk call it.
+# ci/ci-io.mjs sets the same for ci's own pushes). landing/pr.sh, push_trunk and land's
+# push of a branch it synced (RISA-3822) call it.
 git_push_retry() {
   local try=1 f out waits=(2 5)
   # The operator's own ssh wins: GIT_SSH_COMMAND, GIT_SSH, or core.sshCommand in the repo
