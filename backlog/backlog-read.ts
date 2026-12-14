@@ -14,6 +14,7 @@ import {
   type Finding,
 } from "./backlog-shared.ts";
 import { write, type WriteContext } from "./backlog-store-commit.ts";
+import { dropFiled, settleStore } from "./backlog-ingest.ts";
 import { readText, type BacklogRun } from "./backlog-context.ts";
 
 type Item = import("./format.mjs").Item;
@@ -229,15 +230,7 @@ export function findings(run: BacklogRun): Finding[] {
   return out;
 }
 
-/** The callees in the inbox store's section of backlog.mjs, which `main` wires in. */
-export interface FiledLines {
-  /** The store text without its filed lines, and how many went. */
-  dropFiled: (text: string | null, items: Item[]) => { text: string | null; gone: number };
-  /** Push, then remove the filed lines from the store; the lines to print. */
-  settleStore: () => string[];
-}
-
-export function doctor(run: BacklogRun, fix: boolean, { dropFiled, settleStore }: FiledLines): void {
+export function doctor(run: BacklogRun, fix: boolean): void {
   const { PLANNING, STORE } = run;
   let found = findings(run);
   checkFrozen(run);
@@ -262,7 +255,8 @@ export function doctor(run: BacklogRun, fix: boolean, { dropFiled, settleStore }
     if (PLANNING && gone) {
       const st = STORE as { repo: string; file: string };
       console.log(`removed ${gone} filed line${gone === 1 ? "" : "s"} from ${st.repo} ${st.file}`);
-    } else if (!PLANNING && found.some((f) => f.store)) for (const line of settleStore()) console.log(line);
+    } else if (!PLANNING && found.some((f) => f.store))
+      for (const line of settleStore(run)) console.log(line);
     console.log(`fixed ${n}`);
     found = findings(run);
   }

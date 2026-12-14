@@ -225,16 +225,12 @@
 //
 // Env: BACKLOG_BY (who's writing; default your branch, or git user.name on dev),
 // BACKLOG_BRANCH (default the config's trunk), BACKLOG_REMOTE (default origin).
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
-import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
-import { mergeInbox } from "./inbox-merge.mjs";
-import { pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
 import {
   branchKinds,
@@ -255,23 +251,25 @@ const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
   await import("../loops/context-map.ts");
 
 // The run context (backlog-context.ts) and the store core: .ts, so loaded after the hook.
-const { Checked, FiledEarlier, GIT_TIMEOUT_MS, SIX, newRun, readText } = await import("./backlog-context.ts");
-const {
-  HUB_EXIT,
-  checkFrozen,
-  hotText,
-  onHubNow,
-  parseArgs,
-  projectStore,
-  read,
-  readArchive,
-  showAt,
-  withLock,
-} = await import("./backlog-store-io.ts");
-const { archivedRows, containment, hotfixNamed, ingest, looksLikeNote, refreshStatuses, similarPool } =
+const { Checked, FiledEarlier, SIX, newRun } = await import("./backlog-context.ts");
+const { HUB_EXIT, checkFrozen, hotText, onHubNow, parseArgs, projectStore, read, readArchive } =
+  await import("./backlog-store-io.ts");
+const { archivedRows, containment, hotfixNamed, looksLikeNote, refreshStatuses, similarPool } =
   await import("./backlog-shared.ts");
 const { write } = await import("./backlog-store-commit.ts");
-const { archiveFinished, doctor, list, show } = await import("./backlog-read.ts");
+// The read commands and the doctor: loaded only for the commands that run them.
+const reading = ["list", "show", "doctor", "archive"].includes(process.argv[2])
+  ? await import("./backlog-read.ts")
+  : null;
+// The inbox commands: each module loaded only for the commands that run it.
+const inbox = process.argv[2] === "inbox" ? await import("./backlog-inbox.ts") : null;
+const ingesting = ["ingest", "similar"].includes(process.argv[2])
+  ? await import("./backlog-ingest.ts")
+  : null;
+const moves =
+  process.argv[2] === "to-store" || (process.argv[2] === "inbox" && process.argv[3] === "to-repo")
+    ? await import("./backlog-moves.ts")
+    : null;
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 /** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.mjs claimedBy). */
@@ -286,19 +284,8 @@ const planning = planningStore(config) !== null;
 const home = planning ? await import("./backlog-home.mjs") : null;
 /** The plan's home (plan-home.mjs), loaded only with the setting. */
 const planHome = planning ? await import("./plan-home.mjs") : null;
-// Loaded only for the move: no other command needs it.
-const mover =
-  process.argv[2] === "inbox" && process.argv[3] === "to-repo" ? await import("./inbox-move.mjs") : null;
-// Loaded only for the backlog's move.
-const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-move.mjs") : null;
 // Only a claim reads main's log for commits naming its items (RISA-1734): no other command loads it.
 const landedNames = process.argv[2] === "claim" ? (await import("./landed-names.ts")).landedNames : null;
-// Loaded only for the plans' move, which to-store runs too.
-const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.mjs") : null;
-const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet/fleet-claims.mjs") : null;
-/** This machine's name (home.mjs), for to-store's busy branches. */
-const machineOf =
-  process.argv[2] === "to-store" ? (await import("../loops/fleet/home.mjs")).machineName : null;
 // Loaded only for the move to the hub.
 const hubMover = process.argv[2] === "to-hub" ? await import("./backlog-to-hub.mjs") : null;
 // Loaded only for the plans commands.
@@ -337,21 +324,14 @@ const run = newRun(config, process.env, {
 });
 const {
   ARCHIVE_NAME,
-  ARCHIVE_REL,
-  BACKLOG_FILES,
-  INBOX_REL,
-  NAME,
   PLANNING,
   PREFIX,
   QUARANTINE_REL,
   QUEUE_DIR,
-  REL,
   REMOTE,
-  STORE,
   TRUNK,
   file,
   git,
-  gitDir,
   headText,
   here,
   inboxFile,
@@ -366,464 +346,6 @@ const {
 /** The message sender, to tell refused entries: loaded only when the queue holds an entry. */
 const sender =
   queueing && queueing.hasEntries(QUEUE_DIR) ? (await import("../loops/asks/message.mjs")).send : null;
-
-// ---- the inbox store's filed lines ---------------------------------------
-
-/**
- * After a store ingest's backlog commit: push trunk's backlog-only commits (the trunk
- * writer's rule), then remove from the store file, in one store write, every line
- * whose key origin's trunk's backlog (or archive) holds. A line whose item isn't on
- * origin stays for the next ingest; an origin or store it can't reach leaves them all.
- * Returns the lines to print.
- */
-function settleStore() {
-  const st = /** @type {{ repo: string, file: string }} */ (STORE);
-  const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
-  const leave = (why) => [`${why}: the filed lines stay in the inbox store for the next ingest`];
-  if (tryGit(mainCheckout, "remote", "get-url", REMOTE) === null) return leave(`no ${REMOTE} remote`);
-  if (tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK) === null)
-    return leave(`couldn't fetch ${REMOTE}/${TRUNK}`);
-  if (!tryGit(mainCheckout, "rev-parse", "--verify", "--quiet", tracking))
-    return leave(`${REMOTE} has no ${TRUNK}`);
-  const pushed = pushBacklogAhead({
-    main: mainCheckout,
-    remote: REMOTE,
-    trunk: TRUNK,
-    backlogFiles: BACKLOG_FILES,
-    withLock: (fn) => withLock(run, fn),
-  });
-  if (pushed === "refused") console.error(`${REMOTE}/${TRUNK} refused the push of the backlog commits`);
-  const onOrigin = [REL, ARCHIVE_REL].flatMap((rel) => {
-    const t = showAt(run, tracking, rel);
-    return t === null ? [] : fmt.parse(t, { lenient: true }).items;
-  });
-  let gone = 0;
-  let sha;
-  try {
-    sha = projectStore(run).write(
-      st.file,
-      (t) => {
-        const dropped = dropFiled(t, onOrigin);
-        gone = dropped.gone;
-        return dropped.text;
-      },
-      `inbox: remove the lines filed on ${REMOTE}/${TRUNK}\n\nBy: ${who()}\n`,
-    );
-  } catch (e) {
-    if (e instanceof Error && e.name === "StoreError") return leave(e.message);
-    throw e;
-  }
-  if (!sha) return [];
-  return [
-    `removed ${gone} filed line${gone === 1 ? "" : "s"} from ${st.repo} ${st.file} as ${sha.slice(0, 7)}`,
-  ];
-}
-
-/**
- * TEXT (a store inbox file) without its lines whose key one of ITEMS holds, and how many
- * went; null stays null.
- * @param {string | null} text @param {import("./format.mjs").Item[]} items
- */
-function dropFiled(text, items) {
-  if (text === null) return { text, gone: 0 };
-  const keys = fmt.inboxKeys(items);
-  const drop = fmt.newInboxEntries(text).filter((e) => keys.has(fmt.lineKey(e)));
-  // Bottom up: a removal never moves the lines above it.
-  return { text: drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), text), gone: drop.length };
-}
-
-// ---- the inbox on origin/dev ----------------------------------------------
-
-/** The main checkout of the repo DIR is in (its first worktree), or null outside one. */
-const mainOf = (dir) =>
-  tryGit(dir, "worktree", "list", "--porcelain")
-    ?.split("\n")[0]
-    .replace(/^worktree /, "") || null;
-/** Whether two paths name one folder (both real paths), false when either is missing. */
-const sameDir = (a, b) => {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The pickup: `dev-sync` (loops/shared/lib.sh), best effort. Its
- * output goes to stderr; a refusal (the checkout off dev, mid-merge, other
- * edits in the way) prints why it skipped, and the command carries on. lib.sh
- * may live anywhere (a release install, `~/.risa/releases/<tag>/`, is a worktree
- * of Risa's own repo): it runs on this command's project, the main checkout the
- * current directory is in, and only when the project's config (the file this
- * command loaded, RISA_CONFIG's) is in that checkout and RISA_MAIN, when set,
- * names it, so a run against another repository never moves this one's dev.
- * lib.sh finds its repo from that checkout (find_repo, as `risa` does) and reads
- * that config.
- * @param {string} why
- */
-function pickup(why) {
-  if (process.env.BACKLOG_PICKUP === "off") return;
-  const lib = fileURLToPath(new URL("../loops/shared/lib.sh", import.meta.url));
-  const skip = (reason) => console.error(`pickup skipped: ${reason}`);
-  if (!existsSync(lib)) return skip(`no ${lib}`);
-  const configMain = mainOf(dirname(CONFIG_FILE));
-  if (!configMain || !sameDir(configMain, mainCheckout))
-    return skip(`the config ${CONFIG_FILE} belongs to another checkout than ${mainCheckout}`);
-  const pinned = process.env.RISA_MAIN;
-  if (pinned && !sameDir(mainOf(pinned) ?? pinned, mainCheckout))
-    return skip(`RISA_MAIN (${pinned}) names another checkout than ${mainCheckout}`);
-  if (REMOTE !== "origin") return skip(`dev-sync works with origin, not ${REMOTE}`);
-  if (tryGit(mainCheckout, "remote", "get-url", REMOTE) === null) return skip(`no ${REMOTE} remote`);
-  const script = [
-    'source "$0" || exit 1',
-    'find_repo "$1" && [[ $main -ef $1 ]] || die "dev-sync: lib.sh found $main, not $1"',
-    'dev_sync "$2"',
-  ].join("\n");
-  const env = { ...process.env, TRUNK, RISA_CONFIG: CONFIG_FILE, RISA_MAIN: mainCheckout };
-  delete env.RISA_CONFIG_FOUND; // a pin: lib.sh's find_repo keeps it
-  const r = spawnSync("bash", ["-c", script, lib, mainCheckout, why], {
-    cwd: mainCheckout,
-    encoding: "utf8",
-    env,
-    timeout: GIT_TIMEOUT_MS,
-  });
-  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
-  if (r.status === 0) {
-    if (out) console.error(out);
-    return;
-  }
-  skip(out.split("\n").at(-1) || `dev-sync exited ${r.status ?? r.signal}`);
-}
-
-/**
- * The inbox as it stands: origin/dev's copy merged with the working copy (on
- * their merge base), or the working copy alone with no origin/dev.
- * `fetch`: fetch first, best effort.
- */
-function mergedInbox(fetch) {
-  const working = readText(inboxFile);
-  const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
-  if (fetch && tryGit(mainCheckout, "remote", "get-url", REMOTE) !== null)
-    if (tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK) === null)
-      console.error(`couldn't fetch ${REMOTE}/${TRUNK}: its last fetched copy is used`);
-  const theirs = showAt(run, tracking, INBOX_REL);
-  if (theirs === null) return working;
-  if (working === null) return theirs;
-  const base = tryGit(mainCheckout, "merge-base", `refs/heads/${TRUNK}`, tracking);
-  return mergeInbox((base && showAt(run, base, INBOX_REL)) ?? "", working, theirs).text;
-}
-
-/** The writer's fixed parts, for one inbox command. */
-const originWrite = () => ({
-  main: mainCheckout,
-  gitDir,
-  remote: REMOTE,
-  trunk: TRUNK,
-  rel: INBOX_REL,
-  name: NAME,
-  backlogFiles: BACKLOG_FILES,
-  withLock: (fn) => withLock(run, fn),
-});
-
-const sayPushed = (commit) => `on ${REMOTE}/${TRUNK} as ${commit.slice(0, 7)}`;
-
-/** `inbox add <type> <text…> [--details TEXT] [--anyway]`. */
-function inboxAdd(args, opts) {
-  const [type, ...words] = args;
-  const text = words.join(" ");
-  if (!type || !text.trim()) throw new fmt.BacklogError("usage: inbox add <type> <text…> [--details TEXT]");
-  fmt.checkType(type);
-  const details = typeof opts.details === "string" ? opts.details : "";
-  edits.addEntry("", type, text, details); // a bad line fails here, before any network
-  const { commit } = pushInboxEdit({
-    ...originWrite(),
-    message: {
-      tool: "inbox add",
-      ids: [],
-      text: `inbox: add (${type}) ${fmt.titleFromBullet(text)}`,
-      lines: [`By: ${who()}`],
-    },
-    precheck: () => {
-      if (opts.anyway) return;
-      const merged = mergedInbox(false);
-      const lines = merged === null ? [] : fmt.newInboxEntries(merged);
-      const pool = [
-        ...similarPool(run, read(run, { lenient: true }).items),
-        ...lines.map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text })),
-      ];
-      const matches = fmt.similarItems(text, pool);
-      if (matches.length) throw new LookAlikeStop(matches);
-    },
-    edit: (t) => edits.addEntry(t, type, text, details),
-  });
-  if (!commit) return console.log("nothing changed");
-  const heading = edits.headingFor(showAt(run, commit, INBOX_REL) ?? "", type);
-  console.log(`added under ${heading} ${sayPushed(commit)}: ${fmt.titleFromBullet(text)}`);
-  pickup("an inbox push");
-}
-
-/**
- * The one unfiled bullet `words` find in `t` (origin/dev's inbox), for move,
- * edit and remove. A filed one (tagged on origin/dev, or only on local dev's
- * copy, `localText`) throws `filed(entry, id)`; none, or several, throw why.
- * @param {string} t @param {string | null} localText @param {string} words
- * @param {(e: import("./format.mjs").InboxEntry, id: string) => Error} filed
- */
-function findUnfiled(t, localText, words, filed) {
-  const key = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const local = localText === null ? [] : fmt.parseInbox(localText);
-  const hits = edits.findEntries(t, words);
-  if (!hits.length) {
-    const there = localText === null ? [] : edits.findEntries(localText, words).filter((e) => e.id);
-    if (there.length === 1) throw filed(there[0], /** @type {string} */ (there[0].id));
-    const work = readText(inboxFile);
-    if (work !== null && edits.findEntries(work, words).length)
-      throw new fmt.BacklogError(
-        `"${words}" is only in your uncommitted ${INBOX_REL}, not on ${REMOTE}/${TRUNK}: change it there by hand`,
-      );
-    throw new fmt.BacklogError(`no inbox line on ${REMOTE}/${TRUNK} has "${words}"`);
-  }
-  if (hits.length > 1)
-    throw new fmt.BacklogError(
-      `"${words}" is in ${hits.length} inbox lines (${hits.map((e) => `"${fmt.titleFromBullet(e.text)}"`).join(", ")}): give more of its words`,
-    );
-  const e = hits[0];
-  if (e.id) throw filed(e, e.id);
-  const tagged = local.find((l) => l.id && key(l.text) === key(e.text));
-  if (tagged) throw filed(e, /** @type {string} */ (tagged.id));
-  return e;
-}
-
-/** `inbox to-repo <git url>`: the trunk inbox into a private store (backlog/inbox-move.mjs). */
-function inboxToRepo(args) {
-  if (args.length !== 1) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
-  const configRel = relative(mainCheckout, CONFIG_FILE);
-  if (configRel.startsWith("..") || isAbsolute(configRel))
-    throw new fmt.BacklogError(`the config ${CONFIG_FILE} isn't in ${mainCheckout}: move it from there`);
-  const lines = /** @type {NonNullable<typeof mover>} */ (mover).moveToRepo(args[0], {
-    main: mainCheckout,
-    gitDir,
-    name: NAME,
-    remote: REMOTE,
-    trunk: TRUNK,
-    configRel,
-    inboxRel: INBOX_REL,
-    hasInbox: STORE !== null,
-    by: who(),
-    backlogFiles: BACKLOG_FILES,
-    withLock: (fn) => withLock(run, fn),
-  });
-  for (const line of lines) console.log(line);
-  pickup("the inbox move");
-}
-
-/**
- * `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.mjs),
- * then its plans (backlog/plans-move.mjs); with inbox.planning already set, the plans only.
- */
-function toStore(args) {
-  if (args.length) throw new fmt.BacklogError("usage: to-store");
-  const configRel = relative(mainCheckout, CONFIG_FILE);
-  if (configRel.startsWith("..") || isAbsolute(configRel))
-    throw new fmt.BacklogError(`the config ${CONFIG_FILE} isn't in ${mainCheckout}: move it from there`);
-  const backlogMove = /** @type {NonNullable<typeof backlogMover>} */ (backlogMover);
-  const plansMove = /** @type {NonNullable<typeof plansMover>} */ (plansMover);
-  const busyIn = busyNow();
-  const mover = /** @type {NonNullable<typeof plansMover>} */ (plansMover);
-  /** @param {{ repo: string, folder: string } | null} to */
-  const plansOf = (to) => ({
-    main: mainCheckout,
-    gitDir,
-    store: to,
-    plansRel: config.paths.plans,
-    prefsRel: config.paths.preferences ?? null,
-    configRel,
-    remote: REMOTE,
-    trunk: TRUNK,
-    busy: mover.busyTopics(busyIn),
-    busyBranches: mover.busyBranches({
-      ...busyIn,
-      machine: /** @type {NonNullable<typeof machineOf>} */ (machineOf)(),
-    }),
-    name: NAME,
-    by: who(),
-  });
-  if (PLANNING) {
-    for (const line of plansMove.movePlans(plansOf(PLANNING))) console.log(line);
-    return pickup("the plans move");
-  }
-  const to = STORE ? backlogMove.movedTo(STORE) : null;
-  const plans = plansOf(to);
-  // The refusals the plans move can see up front stop the backlog's move too.
-  plansMove.checkPlans(plans);
-  const lines = backlogMove.moveBacklog({
-    main: mainCheckout,
-    gitDir,
-    store: STORE,
-    planning: false,
-    name: NAME,
-    remote: REMOTE,
-    trunk: TRUNK,
-    configRel,
-    backlogRel: REL,
-    archiveRel: ARCHIVE_REL,
-    by: who(),
-    backlogFiles: BACKLOG_FILES,
-    withLock: (fn) => withLock(run, fn),
-  });
-  for (const line of lines) console.log(line);
-  let failed = null;
-  try {
-    for (const line of plansMove.movePlans(plans)) console.log(line);
-  } catch (e) {
-    if (!(e instanceof fmt.BacklogError)) throw e;
-    failed = e;
-  }
-  pickup("the backlog move");
-  if (failed)
-    throw new fmt.BacklogError(
-      `the backlog moved, the plans didn't: ${failed.message}; a rerun of to-store moves the plans`,
-    );
-}
-
-/**
- * What tells the topics running or being planned (plans-move.mjs's busyTopics and
- * busyBranches): the main checkout's worktrees' branches, this project's fleet claims
- * in the store (after one fetch of it; a failed fetch reads the last fetched copy) and
- * the PRD rows.
- * @returns {Parameters<NonNullable<typeof plansMover>["busyTopics"]>[0]}
- */
-function busyNow() {
-  const worktreeBranches = [
-    ...git(mainCheckout, "worktree", "list", "--porcelain").matchAll(/^branch (.+)$/gm),
-  ].map((m) => m[1]);
-  /** @type {import("../loops/fleet/fleet-claims.mjs").Claims | null} */
-  let claims = null;
-  if (STORE) {
-    const s = projectStore(run);
-    try {
-      s.read(/** @type {NonNullable<typeof fleetClaims>} */ (fleetClaims).CLAIMS_FILE);
-    } catch (e) {
-      if (!(store && e instanceof store.StoreError)) throw e;
-      // unreachable: the last fetched copy, below
-    }
-    try {
-      claims = /** @type {NonNullable<typeof fleetClaims>} */ (fleetClaims).claimsNow({ store: s });
-    } catch (e) {
-      throw new fmt.BacklogError(
-        `couldn't read the store's fleet claims (${e instanceof Error ? e.message : e}); nothing was written`,
-      );
-    }
-  }
-  const registry = reg.parseRegistry(read(run, { lenient: true }).preamble);
-  return {
-    worktreeBranches,
-    prefixes: PREFIX,
-    claims,
-    project: NAME,
-    rows: registry.format === "new" ? registry.rows : [],
-  };
-}
-
-/** A filed line's refusal: `then` says what to do instead. */
-const filedAs = (/** @type {{ text: string }} */ e, /** @type {string} */ id, /** @type {string} */ then) =>
-  new fmt.BacklogError(`"${fmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
-
-/** `inbox move <words…> <type>`. */
-function inboxMove(args) {
-  const type = args.at(-1);
-  const words = args.slice(0, -1).join(" ");
-  if (!type || !words.trim()) throw new fmt.BacklogError("usage: inbox move <words…> <type>");
-  fmt.checkType(type);
-  /** @type {{ text: string, from: string } | null} */
-  let moved = null;
-  const { commit } = pushInboxEdit({
-    ...originWrite(),
-    message: {
-      tool: "inbox move",
-      ids: [],
-      text: `inbox: move "${fmt.titleFromBullet(words)}" to ${type}`,
-      lines: [`By: ${who()}`],
-    },
-    edit: (t, localText) => {
-      moved = null;
-      const e = findUnfiled(t, localText, words, (x, id) =>
-        filedAs(x, id, `change the item instead: ${toolCmd.backlog} set ${id} type=${type}`),
-      );
-      if (e.type === type) return t;
-      moved = { text: e.text, from: e.type };
-      return edits.moveEntry(t, e.line, type);
-    },
-  });
-  if (!commit || !moved) return console.log(`already under ${type}: nothing to move`);
-  const heading = edits.headingFor(showAt(run, commit, INBOX_REL) ?? "", type);
-  console.log(`moved to ${heading} ${sayPushed(commit)}: ${fmt.titleFromBullet(moved.text)}`);
-  pickup("an inbox push");
-}
-
-/** `inbox edit <words…> --to TEXT [--details TEXT]`: reword an unfiled bullet in place. */
-function inboxEdit(args, opts) {
-  const words = args.join(" ");
-  const to = typeof opts.to === "string" ? opts.to : undefined;
-  const details = typeof opts.details === "string" ? opts.details : undefined;
-  if (!words.trim() || (to === undefined && details === undefined))
-    throw new fmt.BacklogError("usage: inbox edit <words…> --to TEXT [--details TEXT]");
-  if (to !== undefined) edits.addEntry("", "bug", to); // a bad line fails here, before any network
-  /** @type {{ was: string, now: string } | null} */
-  let changed = null;
-  const { commit } = pushInboxEdit({
-    ...originWrite(),
-    message: {
-      tool: "inbox edit",
-      ids: [],
-      text: `inbox: edit "${fmt.titleFromBullet(words)}"`,
-      lines: [`By: ${who()}`],
-    },
-    edit: (t, localText) => {
-      changed = null;
-      const e = findUnfiled(t, localText, words, (x, id) =>
-        filedAs(x, id, "change the item instead, in the backlog session"),
-      );
-      const out = edits.rewordEntry(t, e.line, to ?? e.text, details);
-      if (out !== t)
-        changed = { was: e.text, now: to === undefined ? e.text : to.replace(/\s+/g, " ").trim() };
-      return out;
-    },
-  });
-  if (!commit || !changed) return console.log("the line already says that: nothing to change");
-  const { was, now } = changed;
-  console.log(
-    `edited ${sayPushed(commit)}: ${was === now ? fmt.titleFromBullet(now) : `"${fmt.titleFromBullet(was)}" is now "${fmt.titleFromBullet(now)}"`}`,
-  );
-  pickup("an inbox push");
-}
-
-/** `inbox remove <words…>`: an unfiled bullet and its details. */
-function inboxRemove(args) {
-  const words = args.join(" ");
-  if (!words.trim()) throw new fmt.BacklogError("usage: inbox remove <words…>");
-  /** @type {string | null} */
-  let removed = null;
-  const { commit } = pushInboxEdit({
-    ...originWrite(),
-    message: {
-      tool: "inbox remove",
-      ids: [],
-      text: `inbox: remove "${fmt.titleFromBullet(words)}"`,
-      lines: [`By: ${who()}`],
-    },
-    edit: (t, localText) => {
-      const e = findUnfiled(t, localText, words, (x, id) =>
-        filedAs(x, id, "drop the item instead, in the backlog session"),
-      );
-      removed = e.text;
-      return edits.removeEntry(t, e.line);
-    },
-  });
-  if (!commit || removed === null) return console.log("nothing changed");
-  console.log(`removed ${sayPushed(commit)}: ${fmt.titleFromBullet(removed)}`);
-  pickup("an inbox push");
-}
 
 // ---- the PRD registry ---------------------------------------------------
 
@@ -1191,35 +713,6 @@ const queueWaiting = () => /** @type {NonNullable<typeof queueing>} */ (queueing
 const ctx = () => ({ by: who(), date: today() });
 
 const about = (list, what) => ({ ids: list, text: `${amend.idList(list)}: ${what}` });
-
-/**
- * `ingest` with inbox.planning: the store inbox's new lines filed and every filed line
- * dropped from it, in the backlog's one store commit (no pickup, trunk fetch or push).
- */
-function ingestToStore() {
-  const filed = write(
-    run,
-    "ingest",
-    (items) => {
-      const list = items.map((f) => f.item.id);
-      return {
-        ids: list,
-        text: list.length ? `file ${amend.idList(list)} from the inbox` : "drop filed inbox lines",
-      };
-    },
-    (b, c) => {
-      const st = /** @type {{ text: string | null }} */ (c.storeInbox);
-      const out = ingest(run, b, c.inbox, st.text);
-      st.text = dropFiled(st.text, [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]).text;
-      return out;
-    },
-  );
-  for (const { item: it, similar } of filed) {
-    console.log(`${it.id}  ${it.type.padEnd(8)}  ${it.title}`);
-    for (const m of similar) console.log(`  looks like ${fmt.similarLine(m)}`);
-  }
-  console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
-}
 
 /** A plan's kinds, as `plans show` takes them (plan-copy.mjs's PLAN_KINDS). */
 const SHOW_KINDS = ["prd", "plan", "history"];
@@ -1977,77 +1470,22 @@ function main() {
     drainQueue();
   switch (cmd) {
     case "list":
-      return list(run, opts);
+      return reading.list(run, opts);
     case "show":
-      return show(run, ids(pos)[0]);
+      return reading.show(run, ids(pos)[0]);
     case "path":
       if (onHubNow(run, { fetch: true }))
         return console.log(`the hub (${storeNameOf(config)})\n${inboxFile}`);
       return console.log(`${file}\n${inboxFile}`);
     case "inbox": {
       const [sub, ...args] = pos;
-      if (sub === "to-repo" && mover) return inboxToRepo(args);
-      if (STORE && store) {
-        const at = {
-          store: store.storeFor(STORE.repo),
-          file: STORE.file,
-          by: who(),
-          pool: () => similarPool(run, read(run, { lenient: true }).items),
-        };
-        for (const line of store.storeInbox(at, sub, args, opts)) console.log(line);
-        return;
-      }
-      if (sub === "add") return inboxAdd(args, opts);
-      if (sub === "move") return inboxMove(args);
-      if (sub === "edit") return inboxEdit(args, opts);
-      if (sub === "remove") return inboxRemove(args);
-      if (sub !== undefined)
-        throw new fmt.BacklogError(`unknown inbox command "${sub}" (add, move, edit, remove)`);
-      const merged = mergedInbox(true);
-      const pending = merged === null ? [] : fmt.newInboxEntries(merged);
-      for (const e of pending) console.log(`${e.type.padEnd(8)}  ${e.text}`);
-      return console.log(
-        pending.length
-          ? `${pending.length} not filed yet (${toolCmd.backlog} ingest)`
-          : "nothing new in the inbox",
-      );
+      if (sub === "to-repo" && moves) return moves.inboxToRepo(run, args);
+      return inbox.inboxCommand(run, sub, args, opts);
     }
-    case "ingest": {
-      if (PLANNING) {
-        ingestToStore();
-        // Its write fetched the store's inbox file.
-        if (onHubNow(run)) checkFrozen(run);
-        return;
-      }
-      pickup(`${toolCmd.backlog} ingest`); // before the lock: dev-sync takes it too
-      // A store's file is read before the lock (a fetch); its lines are filed under it.
-      const storeText = STORE ? projectStore(run).read(STORE.file) : undefined;
-      if (STORE) run.storeFetched = true; // the guard reads that fetch's copy
-      const filed = write(
-        run,
-        "ingest",
-        (items) => {
-          const list = items.map((f) => f.item.id);
-          return { ids: list, text: `file ${amend.idList(list)} from the inbox` };
-        },
-        (b, ctx) => ingest(run, b, ctx.inbox, storeText),
-      );
-      for (const { item: it, similar } of filed) {
-        console.log(`${it.id}  ${it.type.padEnd(8)}  ${it.title}`);
-        for (const m of similar) console.log(`  looks like ${fmt.similarLine(m)}`);
-      }
-      console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
-      if (STORE) for (const line of settleStore()) console.log(line);
-      return;
-    }
-    case "similar": {
-      const text = pos.join(" ");
-      if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…>");
-      const matches = fmt.similarItems(text, similarPool(run, read(run, { lenient: true }).items));
-      for (const m of matches) console.log(fmt.similarLine(m));
-      if (!matches.length) console.log("no look-alikes");
-      return;
-    }
+    case "ingest":
+      return ingesting.ingestCommand(run);
+    case "similar":
+      return ingesting.similarCommand(run, pos);
     case "add":
     case "set":
     case "note":
@@ -2233,9 +1671,9 @@ function main() {
       );
     }
     case "doctor":
-      return doctor(run, !!opts.fix, { dropFiled, settleStore });
+      return reading.doctor(run, !!opts.fix);
     case "to-store":
-      return toStore(pos);
+      return moves.toStore(run, pos);
     case "to-hub":
       return toHub(opts);
     case "prd":
@@ -2257,7 +1695,7 @@ function main() {
           ids: items.map((i) => i.id),
           text: `archive ${items.length} finished item${items.length === 1 ? "" : "s"}`,
         }),
-        (b, c) => archiveFinished(run, b, c, wanted),
+        (b, c) => reading.archiveFinished(run, b, c, wanted),
       );
       return console.log(
         moved.length
