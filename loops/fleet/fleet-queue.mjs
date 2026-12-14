@@ -42,7 +42,7 @@
 // (the main checkout clean and on the trunk branch), `fastForward` (the trunk only, to
 // origin's), `ready` (readiness without a fetch) and `start`; a failure after the claim
 // calls `drop` and names the step. `{ placed: topic | null, lines }`.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -258,18 +258,30 @@ export function placeTick({ project, queue, here, claim, onTrunk, fastForward, r
   return { placed: entry.topic, entry, lines: [`fleet: placed ${name} here (claimed from the queue)`] };
 }
 
-/**
- * Whether PID is a live process (EPERM: alive, someone else's). Its own copy, not
- * dispatch-tick.ts's zombie-aware one (RISA-2512): backlog.mjs reaches this module through
- * fleet.mjs, and Node won't strip a .ts file's types under node_modules.
- */
-const pidAlive = (/** @type {number} */ pid) => {
+/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
+const signalable = (/** @type {number} */ pid) => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
     return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
+};
+
+/**
+ * Whether PID is alive: signalable, not a zombie or exiting (`ps` stat `Z…` or holding
+ * `E`; an empty or failed `ps` says not dying), and still signalable after the `ps` (a
+ * zombie reaped in between reads as gone, RISA-3715). A plain-JS copy of
+ * dispatch-tick.ts's `pidAlive`, kept in step with it by sessions/tend-pid.test.mjs
+ * (RISA-2518): backlog.mjs reaches this module through fleet.mjs, and Node won't strip a
+ * .ts file's types under node_modules.
+ */
+const pidAlive = (/** @type {number} */ pid) => {
+  if (!signalable(pid)) return false;
+  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
+  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
+  if (stat.startsWith("Z") || stat.includes("E")) return false;
+  return signalable(pid);
 };
 
 /**
