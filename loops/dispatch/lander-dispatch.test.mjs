@@ -47,6 +47,7 @@ import { readRecord, writeRecord } from "../sessions/sessions.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
@@ -333,7 +334,7 @@ beforeAll(async () => {
   cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   if (!existsSync(join(main, "node_modules")))
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
-}, 120_000);
+}, scaledWait(120_000));
 afterAll(() => removeTemp(hubRoot));
 
 // A stand-in lander.ts: records its arguments, prints a line, exits STUB_LANDER_EXIT, sleeps
@@ -430,57 +431,72 @@ function lostJob(/** @type {string} */ dir) {
 }
 
 describe("the dispatcher's lander tick", () => {
-  it("runs once after the job tick and logs its line; a paused tick too", async () => {
-    useStub();
-    const jobs = join(hubRoot, "jobs-proof");
-    lostJob(jobs);
-    const r = await tick({}, { RISA_JOBS_DIR: jobs });
-    expect(calls("lander")).toEqual(["tick --drain normal"]);
-    const jobAt = r.lines.findIndex((/** @type {string} */ l) => l.startsWith("jobs: "));
-    const landerAt = r.lines.indexOf("lander: lander crust: stepped");
-    expect(jobAt).toBeGreaterThanOrEqual(0);
-    expect(landerAt).toBeGreaterThan(jobAt);
+  it(
+    "runs once after the job tick and logs its line; a paused tick too",
+    async () => {
+      useStub();
+      const jobs = join(hubRoot, "jobs-proof");
+      lostJob(jobs);
+      const r = await tick({}, { RISA_JOBS_DIR: jobs });
+      expect(calls("lander")).toEqual(["tick --drain normal"]);
+      const jobAt = r.lines.findIndex((/** @type {string} */ l) => l.startsWith("jobs: "));
+      const landerAt = r.lines.indexOf("lander: lander crust: stepped");
+      expect(jobAt).toBeGreaterThanOrEqual(0);
+      expect(landerAt).toBeGreaterThan(jobAt);
 
-    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), paused: { why: "baking" } }));
-    const paused = await tick();
-    expect(calls("lander")).toEqual(["tick --drain normal", "tick --drain normal"]);
-    expect(paused.lines).toContain("lander: lander crust: stepped");
-  }, 60_000);
+      writeFileSync(
+        join(loops, ".dispatch.json"),
+        JSON.stringify({ ...dstate(), paused: { why: "baking" } }),
+      );
+      const paused = await tick();
+      expect(calls("lander")).toEqual(["tick --drain normal", "tick --drain normal"]);
+      expect(paused.lines).toContain("lander: lander crust: stepped");
+    },
+    scaledWait(60_000),
+  );
 
-  it("the outage tick doesn't run it, and still drains jobs", async () => {
-    useStub();
-    const jobs = join(hubRoot, "jobs-outage");
-    lostJob(jobs);
-    const r = await tick(
-      { backlogHub: () => true },
-      {
-        RISA_JOBS_DIR: jobs,
-        STUB_BACKLOG_EXIT: "69",
-        STUB_BACKLOG_ERR:
-          "backlog: the hub is down (connect ECONNREFUSED 127.0.0.1:1); nothing was read or written",
-      },
-    );
-    expect(dstate().hubDown).toBe(true);
-    expect(r.lines.some((/** @type {string} */ l) => l.startsWith("jobs: "))).toBe(true);
-    expect(calls("lander")).toEqual([]);
-  }, 60_000);
+  it(
+    "the outage tick doesn't run it, and still drains jobs",
+    async () => {
+      useStub();
+      const jobs = join(hubRoot, "jobs-outage");
+      lostJob(jobs);
+      const r = await tick(
+        { backlogHub: () => true },
+        {
+          RISA_JOBS_DIR: jobs,
+          STUB_BACKLOG_EXIT: "69",
+          STUB_BACKLOG_ERR:
+            "backlog: the hub is down (connect ECONNREFUSED 127.0.0.1:1); nothing was read or written",
+        },
+      );
+      expect(dstate().hubDown).toBe(true);
+      expect(r.lines.some((/** @type {string} */ l) => l.startsWith("jobs: "))).toBe(true);
+      expect(calls("lander")).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a failing lander tick and one past its timeout are one line each, and the tick goes on", async () => {
-    useStub();
-    const failed = await tick({}, { STUB_LANDER_EXIT: "3" });
-    expect(failed.lines.filter((/** @type {string} */ l) => l.startsWith("lander: the lander tick"))).toEqual(
-      ["lander: the lander tick failed (exit 3): the lander broke"],
-    );
-    expect(dstate().lastTickAt).toBe(T0 * 1000);
+  it(
+    "a failing lander tick and one past its timeout are one line each, and the tick goes on",
+    async () => {
+      useStub();
+      const failed = await tick({}, { STUB_LANDER_EXIT: "3" });
+      expect(
+        failed.lines.filter((/** @type {string} */ l) => l.startsWith("lander: the lander tick")),
+      ).toEqual(["lander: the lander tick failed (exit 3): the lander broke"]);
+      expect(dstate().lastTickAt).toBe(T0 * 1000);
 
-    const { landerStep } = await import(scripts("dispatch.mjs"));
-    const { pathsOf } = await import(scripts("dispatch.mjs"));
-    /** @type {string[]} */
-    const out = [];
-    const env = { ...process.env, STUB_LANDER_SLEEP: "5" };
-    landerStep(pathsOf(main, env), "normal", { dryRun: false, env, out: (l) => out.push(l), timeout: 500 });
-    expect(out).toEqual([expect.stringMatching(/^lander: the lander tick ended: timed out after 0.5s/)]);
-  }, 60_000);
+      const { landerStep } = await import(scripts("dispatch.mjs"));
+      const { pathsOf } = await import(scripts("dispatch.mjs"));
+      /** @type {string[]} */
+      const out = [];
+      const env = { ...process.env, STUB_LANDER_SLEEP: "5" };
+      landerStep(pathsOf(main, env), "normal", { dryRun: false, env, out: (l) => out.push(l), timeout: 500 });
+      expect(out).toEqual([expect.stringMatching(/^lander: the lander tick ended: timed out after 0.5s/)]);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the closer's reopen", () => {
@@ -490,49 +506,55 @@ describe("the closer's reopen", () => {
     setRows([{ topic: "crust", state: "running", flags: ["standing", "lander"], waiting: 1 }]);
   };
 
-  it("three planned cycles file no question and count no reopen; a closer that keeps dying is asked about", () => {
-    useStub();
-    closer("open");
-    for (let i = 1; i <= 3; i++) {
-      ok();
-      expect(openCalls()).toHaveLength(i);
-      expect(readRecord(sessions, "prd-crust")).toMatchObject({ lander: "opened", managed: true });
-      expect(dstate().reopens?.["prd-crust"] ?? 0).toBe(0);
-      // It ended and the lander marked it again, inside 30 minutes.
-      writeRecord(sessions, "prd-crust", { lander: "open" });
-    }
-    expect(existsSync(join(loops, ".asks", "a1.json"))).toBe(false);
+  it(
+    "three planned cycles file no question and count no reopen; a closer that keeps dying is asked about",
+    () => {
+      useStub();
+      closer("open");
+      for (let i = 1; i <= 3; i++) {
+        ok();
+        expect(openCalls()).toHaveLength(i);
+        expect(readRecord(sessions, "prd-crust")).toMatchObject({ lander: "opened", managed: true });
+        expect(dstate().reopens?.["prd-crust"] ?? 0).toBe(0);
+        // It ended and the lander marked it again, inside 30 minutes.
+        writeRecord(sessions, "prd-crust", { lander: "open" });
+      }
+      expect(existsSync(join(loops, ".asks", "a1.json"))).toBe(false);
 
-    // The record left `opened` each time: counted, then the question.
-    writeRecord(sessions, "prd-crust", { lander: "opened" });
-    ok();
-    ok();
-    expect(openCalls()).toHaveLength(5);
-    expect(dstate().reopens["prd-crust"]).toBe(2);
-    expect(ok()).toContain("ask prd-crust: prd-crust died again after 2 reopens");
-    expect(askFile("a1")).toMatchObject({ topic: "crust", session: "dispatch" });
-  }, 120_000);
+      // The record left `opened` each time: counted, then the question.
+      writeRecord(sessions, "prd-crust", { lander: "opened" });
+      ok();
+      ok();
+      expect(openCalls()).toHaveLength(5);
+      expect(dstate().reopens["prd-crust"]).toBe(2);
+      expect(ok()).toContain("ask prd-crust: prd-crust died again after 2 reopens");
+      expect(askFile("a1")).toMatchObject({ topic: "crust", session: "dispatch" });
+    },
+    scaledWait(120_000),
+  );
 });
 
 describe("a flagged wave after `risa lander start` (RISA-2064)", () => {
-  it("is stepped by the next dispatcher tick", async () => {
-    useReal();
-    worktree("crust", "prd/crust");
-    const config = join(main, "risa.json");
-    writeFileSync(
-      config,
-      JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
-    );
-    // The front door (commands/cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
-    // answer the row read with the flag; everything else as the fixture's stub.
-    const stub = `#!/usr/bin/env bash
+  it(
+    "is stepped by the next dispatcher tick",
+    async () => {
+      useReal();
+      worktree("crust", "prd/crust");
+      const config = join(main, "risa.json");
+      writeFileSync(
+        config,
+        JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
+      );
+      // The front door (commands/cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
+      // answer the row read with the flag; everything else as the fixture's stub.
+      const stub = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
 if [[ $1 == backlog && $2 == prd && $3 == show ]]; then echo '{"topic":"crust","flags":["standing","lander"]}'; exit 0; fi
 if [[ $1 == job && $2 == list ]]; then echo '[]'; exit 0; fi
 if [[ $1 == job && $2 == start ]]; then echo "job j1"; exit 0; fi
 echo "dev-sync: dev already has origin/dev"
 `;
-    const frontStub = `const { appendFileSync } = process.getBuiltinModule("node:fs");
+      const frontStub = `const { appendFileSync } = process.getBuiltinModule("node:fs");
 const a = process.argv.slice(2);
 appendFileSync(process.env.STUB_STATE + "/prd.calls", a.join(" ") + "\\n");
 if (a[0] === "backlog" && a[1] === "prd" && a[2] === "show") console.log('{"topic":"crust","flags":["standing","lander"]}');
@@ -540,60 +562,62 @@ else if (a[0] === "job" && a[1] === "list") console.log("[]");
 else if (a[0] === "job" && a[1] === "start") console.log("job j1");
 else console.log("dev-sync: dev already has origin/dev");
 `;
-    const risaBin = join(main, "bin", "risa");
-    mkdirSync(dirname(risaBin), { recursive: true });
-    writeFileSync(scripts("commands/cli.ts"), frontStub);
-    writeFileSync(risaBin, stub);
-    chmodSync(risaBin, 0o755);
-    const machine = join(hubRoot, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [], headless: ["prd", "slice", "side"] }));
-    const env = {
-      ...process.env,
-      RISA_HUB_URL: hubUrl,
-      RISA_CONFIG: config,
-      RISA_SESSIONS_DIR: sessions,
-      RISA_MACHINE_CONFIG: machine,
-    };
-    writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", auto: true, managed: true });
-    const hub = { env, log: () => {} };
-    /** @type {string[]} */
-    const said = [];
-    const code = await startCommands.start(
-      ["crust", "--wave", "1", "--slices", "1:BAKE-1"],
-      /** @type {any} */ ({
-        env,
-        now: () => T0 * 1000,
-        log: (/** @type {string} */ l) => said.push(l),
-        mainDir: main,
-        project: "bakery",
-        machine: "oven-a",
-        hub,
-        dispatcher: () => ({ running: true, why: "the dispatcher runs" }),
-        sliceSession: () => ({ live: true, headless: true }),
-        run: (/** @type {string[]} */ args) =>
-          args[0] === "backlog" && args[1] === "prd"
-            ? {
-                status: 0,
-                stdout: JSON.stringify({ topic: "crust", flags: ["standing", "lander"] }),
-                stderr: "",
-              }
-            : { status: 0, stdout: args[1] === "list" ? "[]" : "", stderr: "" },
-      }),
-    );
-    expect(code, said.join("\n")).toBe(0);
-    expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
-    expect(readWave("bakery", "crust", hub)).toMatchObject({ state: "running", exceptions: [] });
+      const risaBin = join(main, "bin", "risa");
+      mkdirSync(dirname(risaBin), { recursive: true });
+      writeFileSync(scripts("commands/cli.ts"), frontStub);
+      writeFileSync(risaBin, stub);
+      chmodSync(risaBin, 0o755);
+      const machine = join(hubRoot, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [], headless: ["prd", "slice", "side"] }));
+      const env = {
+        ...process.env,
+        RISA_HUB_URL: hubUrl,
+        RISA_CONFIG: config,
+        RISA_SESSIONS_DIR: sessions,
+        RISA_MACHINE_CONFIG: machine,
+      };
+      writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", auto: true, managed: true });
+      const hub = { env, log: () => {} };
+      /** @type {string[]} */
+      const said = [];
+      const code = await startCommands.start(
+        ["crust", "--wave", "1", "--slices", "1:BAKE-1"],
+        /** @type {any} */ ({
+          env,
+          now: () => T0 * 1000,
+          log: (/** @type {string} */ l) => said.push(l),
+          mainDir: main,
+          project: "bakery",
+          machine: "oven-a",
+          hub,
+          dispatcher: () => ({ running: true, why: "the dispatcher runs" }),
+          sliceSession: () => ({ live: true, headless: true }),
+          run: (/** @type {string[]} */ args) =>
+            args[0] === "backlog" && args[1] === "prd"
+              ? {
+                  status: 0,
+                  stdout: JSON.stringify({ topic: "crust", flags: ["standing", "lander"] }),
+                  stderr: "",
+                }
+              : { status: 0, stdout: args[1] === "list" ? "[]" : "", stderr: "" },
+        }),
+      );
+      expect(code, said.join("\n")).toBe(0);
+      expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
+      expect(readWave("bakery", "crust", hub)).toMatchObject({ state: "running", exceptions: [] });
 
-    // Slice 1's session ended with no final hand-off: the lander's first step restarts it (RISA-2556).
-    deadRecord("slice-crust-1", { kind: "slice", topic: "crust" });
-    const r = await tick({}, { RISA_HUB_URL: hubUrl, RISA_CONFIG: config });
-    const lines = r.lines.filter((/** @type {string} */ l) => l.startsWith("lander: "));
-    expect(lines.length, r.lines.join("\n")).toBeGreaterThan(0);
-    const after = readWave("bakery", "crust", hub);
-    expect(after.exceptions, lines.join("\n")).toEqual([]);
-    expect(after.slices[0].deadRestartAt, lines.join("\n")).not.toBeNull();
-    // Not reopened while its wave is the lander's.
-    expect(openCalls()).toEqual([]);
-    expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
-  }, 180_000);
+      // Slice 1's session ended with no final hand-off: the lander's first step restarts it (RISA-2556).
+      deadRecord("slice-crust-1", { kind: "slice", topic: "crust" });
+      const r = await tick({}, { RISA_HUB_URL: hubUrl, RISA_CONFIG: config });
+      const lines = r.lines.filter((/** @type {string} */ l) => l.startsWith("lander: "));
+      expect(lines.length, r.lines.join("\n")).toBeGreaterThan(0);
+      const after = readWave("bakery", "crust", hub);
+      expect(after.exceptions, lines.join("\n")).toEqual([]);
+      expect(after.slices[0].deadRestartAt, lines.join("\n")).not.toBeNull();
+      // Not reopened while its wave is the lander's.
+      expect(openCalls()).toEqual([]);
+      expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
+    },
+    scaledWait(180_000),
+  );
 });

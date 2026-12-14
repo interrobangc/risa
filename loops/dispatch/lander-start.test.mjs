@@ -21,6 +21,7 @@ import { commands } from "./lander-start.ts";
 import { readMarker, readWave, writeWave } from "./lander-store.ts";
 import { claimPending, processOf, readRecord, writeRecord } from "../sessions/sessions.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -331,101 +332,109 @@ describe("the lander flag", () => {
     expect(reg.rowsOf(once)[0].flags).toEqual(["standing", "lander"]);
   });
 
-  it("prd set keeps it on a standing row, prd list shows it, and doctor finds nothing", () => {
-    const root = realpathSync(testTempDir("lander-flag-"));
-    const git = (/** @type {string[]} */ a) => gitOk(["-C", root, ...a]);
-    git(["init", "-q", "-b", "dev"]);
-    git(["config", "user.email", "baker@example.test"]);
-    git(["config", "user.name", "Baker"]);
-    git(["config", "commit.gpgsign", "false"]);
-    mkdirSync(join(root, "plans"));
-    writeFileSync(
-      join(root, "plans/backlog.md"),
-      [
-        "# Backlog tracker",
-        "",
-        "## PRDs",
-        "",
-        "| PRD | Flags | After | Hot files | Doc and notes |",
-        "| --- | ----- | ----- | --------- | ------------- |",
-        "| `crust` | standing | — | — | standing fixes |",
-        "| `rye` | — | — | — | a design |",
-        "",
-        "## Items",
-        "",
-        "### B-1 · bug · The crust burns",
-        "",
-        "- status: triaged",
-        "- prd: crust",
-        "",
-      ].join("\n"),
-    );
-    git(["add", "."]);
-    git(["commit", "-q", "-m", "init"]);
-    const cli = (/** @type {string[]} */ a) =>
-      run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), ...a], {
-        cwd: root,
-        env: { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Baker", GIT_COMMITTER_NAME: "Baker" },
-      });
-    const refused = cli(["prd", "set", "rye", "flags+=lander"]);
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr + refused.stdout).toContain(reg.LANDER_STANDING);
-    expect(cli(["prd", "set", "crust", "flags+=lander"]).status).toBe(0);
-    const rows = JSON.parse(cli(["prd", "list", "--json"]).stdout);
-    expect(rows.find((/** @type {any} */ r) => r.topic === "crust").flags).toEqual(["standing", "lander"]);
-    expect(cli(["prd", "list"]).stdout).toMatch(/^crust\s+\S+\s+standing,\s?lander\s/m);
-    expect(cli(["doctor"]).stdout.trim()).toBe("backlog ok");
-  }, 60_000);
+  it(
+    "prd set keeps it on a standing row, prd list shows it, and doctor finds nothing",
+    () => {
+      const root = realpathSync(testTempDir("lander-flag-"));
+      const git = (/** @type {string[]} */ a) => gitOk(["-C", root, ...a]);
+      git(["init", "-q", "-b", "dev"]);
+      git(["config", "user.email", "baker@example.test"]);
+      git(["config", "user.name", "Baker"]);
+      git(["config", "commit.gpgsign", "false"]);
+      mkdirSync(join(root, "plans"));
+      writeFileSync(
+        join(root, "plans/backlog.md"),
+        [
+          "# Backlog tracker",
+          "",
+          "## PRDs",
+          "",
+          "| PRD | Flags | After | Hot files | Doc and notes |",
+          "| --- | ----- | ----- | --------- | ------------- |",
+          "| `crust` | standing | — | — | standing fixes |",
+          "| `rye` | — | — | — | a design |",
+          "",
+          "## Items",
+          "",
+          "### B-1 · bug · The crust burns",
+          "",
+          "- status: triaged",
+          "- prd: crust",
+          "",
+        ].join("\n"),
+      );
+      git(["add", "."]);
+      git(["commit", "-q", "-m", "init"]);
+      const cli = (/** @type {string[]} */ a) =>
+        run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), ...a], {
+          cwd: root,
+          env: { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Baker", GIT_COMMITTER_NAME: "Baker" },
+        });
+      const refused = cli(["prd", "set", "rye", "flags+=lander"]);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr + refused.stdout).toContain(reg.LANDER_STANDING);
+      expect(cli(["prd", "set", "crust", "flags+=lander"]).status).toBe(0);
+      const rows = JSON.parse(cli(["prd", "list", "--json"]).stdout);
+      expect(rows.find((/** @type {any} */ r) => r.topic === "crust").flags).toEqual(["standing", "lander"]);
+      expect(cli(["prd", "list"]).stdout).toMatch(/^crust\s+\S+\s+standing,\s?lander\s/m);
+      expect(cli(["doctor"]).stdout.trim()).toBe("backlog ok");
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("session.sh and the mark", () => {
-  it("a session started over a marked record has no lander field; one that fails to start leaves it", () => {
-    const root = realpathSync(testTempDir("lander-session-"));
-    const tool = join(root, "tool");
-    const project = join(root, "bakery");
-    for (const [dir, name] of [
-      [tool, "tool"],
-      [project, "bakery"],
-    ]) {
-      mkdirSync(dir, { recursive: true });
-      gitOk(["init", "-q", "-b", "dev", dir]);
-      const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-      writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
-    }
-    mkdirSync(join(tool, "loops"));
-    copyLoops(tool, SESSION_SH);
-    cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
-    const stub = join(root, "claude-stub");
-    writeFileSync(stub, "#!/usr/bin/env bash\nexit 0\n");
-    chmodSync(stub, 0o755);
-    const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: tool }, { path: project }] }));
-    const env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub };
-    for (const k of [
-      "RISA_CONFIG",
-      "RISA_CONFIG_FOUND",
-      "RISA_MAIN",
-      "RISA_SESSIONS_DIR",
-      "CLAUDE_CONFIG_DIR",
-    ])
-      delete env[k];
-    const sessions = join(project, ".loops/.sessions");
-    const start = () =>
-      run("bash", [join(tool, "loops/sessions/session.sh"), "prd-crust", "--", "a prompt"], {
-        cwd: project,
-        env,
-      });
-    writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", lander: "running", landerBack: 2 });
-    // Another live wrapper holds the start claim (this test's own process): the start exits.
-    expect(claimPending(sessions, "prd-crust", process.pid, processOf, Date.now())).toEqual({ ok: true });
-    expect(start().status).not.toBe(0);
-    expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
-    expect(existsSync(join(sessions, "prd-crust.pending"))).toBe(true);
-    rmSync(join(sessions, "prd-crust.pending"));
-    const r = start();
-    expect(r.status, r.stderr).toBe(0);
-    const rec = readRecord(sessions, "prd-crust");
-    expect(rec).not.toHaveProperty("lander");
-    expect(rec?.landerBack).toBe(2);
-  }, 60_000);
+  it(
+    "a session started over a marked record has no lander field; one that fails to start leaves it",
+    () => {
+      const root = realpathSync(testTempDir("lander-session-"));
+      const tool = join(root, "tool");
+      const project = join(root, "bakery");
+      for (const [dir, name] of [
+        [tool, "tool"],
+        [project, "bakery"],
+      ]) {
+        mkdirSync(dir, { recursive: true });
+        gitOk(["init", "-q", "-b", "dev", dir]);
+        const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+        writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
+      }
+      mkdirSync(join(tool, "loops"));
+      copyLoops(tool, SESSION_SH);
+      cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
+      const stub = join(root, "claude-stub");
+      writeFileSync(stub, "#!/usr/bin/env bash\nexit 0\n");
+      chmodSync(stub, 0o755);
+      const machine = join(root, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: tool }, { path: project }] }));
+      const env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub };
+      for (const k of [
+        "RISA_CONFIG",
+        "RISA_CONFIG_FOUND",
+        "RISA_MAIN",
+        "RISA_SESSIONS_DIR",
+        "CLAUDE_CONFIG_DIR",
+      ])
+        delete env[k];
+      const sessions = join(project, ".loops/.sessions");
+      const start = () =>
+        run("bash", [join(tool, "loops/sessions/session.sh"), "prd-crust", "--", "a prompt"], {
+          cwd: project,
+          env,
+        });
+      writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", lander: "running", landerBack: 2 });
+      // Another live wrapper holds the start claim (this test's own process): the start exits.
+      expect(claimPending(sessions, "prd-crust", process.pid, processOf, Date.now())).toEqual({ ok: true });
+      expect(start().status).not.toBe(0);
+      expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
+      expect(existsSync(join(sessions, "prd-crust.pending"))).toBe(true);
+      rmSync(join(sessions, "prd-crust.pending"));
+      const r = start();
+      expect(r.status, r.stderr).toBe(0);
+      const rec = readRecord(sessions, "prd-crust");
+      expect(rec).not.toHaveProperty("lander");
+      expect(rec?.landerBack).toBe(2);
+    },
+    scaledWait(60_000),
+  );
 });
