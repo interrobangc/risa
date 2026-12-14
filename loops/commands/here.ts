@@ -78,6 +78,7 @@ const sameFile = (a: string, b: string): boolean => {
     const y = statSync(b);
     return x.dev === y.dev && x.ino === y.ino;
   } catch {
+    // fallback: a missing folder is a different one, as bash's -ef
     return false;
   }
 };
