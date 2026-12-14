@@ -67,7 +67,7 @@ export function releaseClaim(
     }
     const r = dropIn(store, { project, topic, machine: me, by: me }, opts);
     if (r.written === false) err.push(`rm: couldn't release ${name}'s claim (${why()})`);
-    else if (r.holder?.machine === me && r.holder.state === "running")
+    else if (r.holder?.machine === me && r.holder?.state === "running")
       out.push(`fleet: released ${name}'s claim: rm parked the topic`);
   } catch (e) {
     err.push(`rm: couldn't release ${name}'s claim (${message(e)})`);
