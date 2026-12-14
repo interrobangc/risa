@@ -322,6 +322,16 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     } else if (fix !== "") fix = `${itemId}: ${fix}`;
     else fix = `${itemId}: ${title}${notes ? `\n\nIts notes:\n${notes}` : ""}`;
   }
+  // An open by anyone but the user with no fix text and no item (RISA-2195): its session would
+  // start not knowing the fault, so nothing is made, filed or claimed (the reservation goes on exit).
+  if (open && fix === "" && !item) {
+    const was = sessions(["get", session, "by"]);
+    const who = by || (was.status === 0 ? was.out : "");
+    if (who && who !== "user")
+      die(
+        `hotfix: ${session} started by ${who} has no fix text and no item: give the fix as the last argument, or --item <id>`,
+      );
+  }
   if (isDir(dir)) {
     put(1, `Worktree ${session} already exists at ${dir}.\n`);
     // A rerun with no fix text starts a fresh session that has no fix in its prompt (RISA-1633).
