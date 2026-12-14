@@ -475,11 +475,70 @@ describe("ci run", () => {
       expect(w.lines.at(-1)).toBe(`verdict: unknown (could not push ${REF}: ${DROP})`);
     });
 
-    it("is tried once when the push is rejected", async () => {
-      const { w } = flaky([`To github.com:o/r.git … ! [rejected] ${SHA}:${REF} (non-fast-forward)`]);
+    it("is tried once when GitHub refuses the push", async () => {
+      const { w } = flaky([`To github.com:o/r.git … ! [remote rejected] ${SHA} -> ${REF} (hook declined)`]);
       expect(await request(w)).toBe(EXIT.unknown);
       expect(toRef(w)).toHaveLength(1);
-      expect(w.lines.at(-1)).toContain("non-fast-forward");
+      expect(w.lines.at(-1)).toContain("hook declined");
+    });
+  });
+
+  // RISA-2251: two `ci run`s at once; the second's lease is stale after the first's push.
+  describe("a push whose lease another call made stale", () => {
+    const OLD = "c".repeat(40);
+    const STALE = `To github.com:o/r.git … ! [rejected] ${SHA} -> ${REF} (stale info)`;
+    /** A world whose ref reads from ATS in turn and whose pushes of the ref answer from ERRS. */
+    const raced = (/** @type {string[]} */ ats, /** @type {(string | null)[]} */ errs, opts = {}) => {
+      const w = world(opts);
+      const git = w.io.git;
+      /** @type {number[]} */ const sleeps = [];
+      const sleep = w.io.sleep;
+      w.io.sleep = async (ms) => (sleeps.push(ms), sleep(ms));
+      let reads = 0;
+      let n = 0;
+      w.io.git = (args) => {
+        if (args[0] === "ls-remote") {
+          w.calls.push(`git ${args.join(" ")}`);
+          return { ok: true, out: `${ats[Math.min(reads++, ats.length - 1)]}\trefs/heads/${REF}` };
+        }
+        if (args[0] !== "push" || args.at(-1)?.startsWith(":")) return git(args);
+        const err = errs[Math.min(n++, errs.length - 1)];
+        if (err === null) return git(args);
+        w.calls.push(`git ${args.join(" ")}`);
+        return { ok: false, out: "", err };
+      };
+      const toRef = () => w.pushes().filter((c) => !c.includes(" origin :refs/"));
+      return { w, sleeps, toRef };
+    };
+
+    it("joins the run the other call started on the commit", async () => {
+      const { w, sleeps, toRef } = raced([OLD, SHA], [STALE], { runs: [running], afterPush: [] });
+      expect(await request(w)).toBe(EXIT.green);
+      expect(toRef()).toHaveLength(1);
+      expect(w.lines).toContain(`another call moved ${REF}; reading it again`);
+      expect(w.lines).toContain(`${REF} is already running this commit: run 7`);
+      expect(w.lines.join("\n")).not.toMatch(/could not push/);
+      expect(w.lines.join("\n")).toMatch(/verdict: green/);
+      expect(sleeps).toEqual([]);
+    });
+
+    it("moves the ref from where the other call left it, under a new lease", async () => {
+      const { w, toRef } = raced([OLD, OTHER], [STALE, null]);
+      expect(await request(w, null)).toBe(EXIT.green);
+      expect(toRef()).toEqual([
+        `git push --force-with-lease=refs/heads/${REF}:${OLD} origin ${SHA}:refs/heads/${REF}`,
+        `git push --force-with-lease=refs/heads/${REF}:${OTHER} origin ${SHA}:refs/heads/${REF}`,
+      ]);
+      expect(w.lines).toContain(`pushed ${SHA.slice(0, 8)} to ${REF}`);
+    });
+
+    it("gives up after three reads, each push under a lease, without waiting", async () => {
+      const { w, sleeps, toRef } = raced([OLD], [STALE]);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(toRef()).toHaveLength(3);
+      expect(toRef().every((c) => c.includes(`--force-with-lease=refs/heads/${REF}:${OLD} `))).toBe(true);
+      expect(w.lines.at(-1)).toBe(`verdict: unknown (could not push ${REF}: ${STALE})`);
+      expect(sleeps).toEqual([]);
     });
   });
 
