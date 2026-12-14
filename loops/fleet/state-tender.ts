@@ -20,7 +20,7 @@
 //   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default);
 //   its config failing to load logs it and publishes that repo's limits null. Then one `tail`
 //   fact per row with a transcript (tailFacts), keyed `<project>/<name>`: { project, session,
-//   turns } (sessions/transcript-tail.ts transcriptTail, TAIL_TURNS of TAIL_CHARS), CACHE
+//   turns } (sessions/transcript-tail.ts transcriptTail, at its own limits), CACHE
 //   keeping each file's turns by size and mtime so an unchanged transcript isn't reread.
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
@@ -83,9 +83,6 @@ export const TTL_SEC = 60;
 /** The longest wait between connect attempts. */
 export const BACKOFF_MAX_SEC = 60;
 /** The lock and the log, in `~/.risa`. */
-/** A tail fact's turns, and each turn's characters at most. */
-export const TAIL_TURNS = 30;
-export const TAIL_CHARS = 2000;
 export const LOCK_FILE = "state-tender.lock";
 export const LOG_FILE = "state-tender.log";
 
@@ -316,7 +313,7 @@ export function tailFacts(
     let turns;
     if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs) turns = hit.turns;
     else {
-      turns = read(r.transcript, { turns: TAIL_TURNS, chars: TAIL_CHARS, log });
+      turns = read(r.transcript, { log });
       if (stamp) cache.set(key, { ...stamp, turns });
       else cache.delete(key);
     }
