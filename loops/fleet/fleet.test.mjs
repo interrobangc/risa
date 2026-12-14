@@ -253,6 +253,29 @@ describe("risa fleet", () => {
     expect(r.stdout).toBe(`${USAGE}\n`);
     expect(fleet(["--bogus"]).status).toBe(2);
     expect(fleet(["bakery", "orchard"]).status).toBe(2);
+    // RISA-2040: the rank text says a rank's lanes only lower the dispatcher's cap.
+    const rank = USAGE.slice(USAGE.indexOf("fleet rank <project>"), USAGE.indexOf("fleet rank drop"));
+    expect(rank).toContain("dispatch --cap");
+  });
+
+  it("fleet rank --lanes says the dispatcher's cap still applies; a topic's order doesn't (RISA-2040)", () => {
+    const capLine = "lanes above it change nothing (dispatch --cap)";
+    const lanes = fleet(["rank", "orchard", "--lanes", "5", "--why", "more ovens", "--source", "user"]);
+    expect(lanes.stderr).toBe("");
+    expect(lanes.status).toBe(0);
+    expect(lanes.stdout).toContain(capLine);
+    const order = fleet([
+      "rank",
+      "orchard/orchard-2",
+      "--order",
+      "1",
+      "--why",
+      "jars first",
+      "--source",
+      "user",
+    ]);
+    expect(order.status).toBe(0);
+    expect(order.stdout).not.toContain(capLine);
   });
 });
 
