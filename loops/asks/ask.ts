@@ -217,7 +217,7 @@ import type { AskFacts, SessionFact } from "./asks.mjs";
 import type { MoveResult } from "./asks-import.ts";
 import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";
-import { loadConfig, toolCmd } from "../config/config.mjs";
+import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { notify, runBounded } from "../config/host.ts";

@@ -178,7 +178,7 @@ import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlo
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";

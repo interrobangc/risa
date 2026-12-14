@@ -30,7 +30,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
-  "loops/config/config.mjs",
+  "loops/config/config.ts",
   "loops/sessions/sessions.mjs",
   "loops/config/host.ts",
   "loops/shared/is-main.mjs",

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { homeGate, run as gateRun } from "./cross-gate.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";
 import {

@@ -96,7 +96,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import {
   claudeBin,
   claudeEnv,

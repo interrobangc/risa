@@ -49,7 +49,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
+import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */

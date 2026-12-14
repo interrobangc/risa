@@ -117,7 +117,7 @@
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks/asks.mjs";
-import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.mjs";
+import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
@@ -275,7 +275,7 @@ export function hotHold(row, running) {
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
  * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
- * NORMALIZE (config.mjs backlogIds' normalize) keys each id as the backlog row names it, so a
+ * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
  * wait naming a former id (B-772) matches its row's RISA-772; none: as written.
  * @param {{ id: string, label?: string, watch: { condition: string, note?: string } }[]} waits
  * @param {(id: string) => string} [normalize]

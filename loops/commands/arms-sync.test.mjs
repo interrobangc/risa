@@ -77,7 +77,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/config/machine.mjs",
-      "loops/config/config.mjs",
+      "loops/config/config.ts",
       "loops/config/host.ts",
       "loops/landing/dev-brought.ts",
       "loops/landing/sync-changelog.mjs",

@@ -42,7 +42,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.mjs";
-import { ConfigError, toolCmd, toolCommands } from "../config/config.mjs";
+import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
 import {
   FleetError as AnswerError,
   KEEP_MS,

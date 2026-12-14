@@ -71,7 +71,7 @@ import {
   configPath,
   loadConfig,
   sharedNames,
-} from "./config.mjs";
+} from "./config.ts";
 import { serviceHost } from "./host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";

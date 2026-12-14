@@ -38,9 +38,16 @@ import { join } from "node:path";
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
-import { liveHot, toolCmd } from "../config/config.mjs";
+import { liveHot, toolCmd } from "../config/config.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+/**
+ * Node's arguments before BACKLOG, whose static imports reach .ts files: under node_modules,
+ * the preload of loops/commands/ts-hook.mjs, as bin/risa gives its own children; else none.
+ */
+const TS_HOOK_ARGS = import.meta.url.includes("/node_modules/")
+  ? ["--import", join(import.meta.dirname, "../commands/ts-hook.mjs")]
+  : [];
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
@@ -90,7 +97,7 @@ export function findCard(dir, topic, { id } = {}) {
  * @param {string} repo @returns {{ topic: string, flags?: string[] }[]}
  */
 export function prdRows(repo) {
-  const r = spawnSync(process.execPath, [BACKLOG, "prd", "list", "--json"], {
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "prd", "list", "--json"], {
     cwd: repo,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

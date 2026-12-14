@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../shared/run-group.ts";
-import { configPath, inboxStore, loadConfig } from "../config/config.mjs";
+import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";

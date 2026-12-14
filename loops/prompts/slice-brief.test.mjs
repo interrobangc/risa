@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "../config/config.mjs";
+import { backlogIds } from "../config/config.ts";
 import {
   CARD_RULE,
   citations,

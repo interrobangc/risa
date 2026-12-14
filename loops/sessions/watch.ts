@@ -168,7 +168,7 @@ import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { redoModel, rerunDuePath } from "./slice-redo.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
-import { branchKinds, toolCmd } from "../config/config.mjs";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
 export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown", "handoff-missing"];

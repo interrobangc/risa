@@ -76,7 +76,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../../backlog/format.mjs";
-import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.mjs";
+import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
 import {
   costPerItem,
   formatItems,

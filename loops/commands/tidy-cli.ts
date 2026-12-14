@@ -72,7 +72,7 @@ import {
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.mjs";
-import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
+import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
 import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";

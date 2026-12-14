@@ -107,7 +107,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.ts";
 import { FLAVORS } from "../prompts/flavor.ts";
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */
@@ -711,7 +711,7 @@ export function mainOf(dir) {
  * with neither, the main checkout's risa.json (the path the loader then names).
  * @param {{ top: string, main: string, exists?: (path: string) => boolean,
  *   find?: (dir: string) => string | null }} facts TOP, the checkout's root; MAIN, the
- *   repo's main checkout; FIND, a checkout's config (config.mjs configIn, which throws
+ *   repo's main checkout; FIND, a checkout's config (config.ts configIn, which throws
  *   a ConfigError on both forms); EXISTS, a test's stand-in for the disk, which sees
  *   the risa.json form only
  */

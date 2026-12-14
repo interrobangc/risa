@@ -1,7 +1,7 @@
 // The skeptics' briefs: each part's words in prompts/code-read/skeptic.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (skeptics.mjs). asks/skeptic.ts is the command line.
-import { liveHot, toolCmd } from "../config/config.mjs";
+import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";

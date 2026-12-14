@@ -488,11 +488,11 @@ if [[ -z $gone ]] && has_hook testDb; then
 fi
 # A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the
-# main checkout's instead (config.mjs where: its .risa/config.json or risa.json).
+# main checkout's instead (config.ts where: its .risa/config.json or risa.json).
 if [[ -n ${RISA_CONFIG:-} ]]; then
   config_dir=$(cd "$(dirname "$RISA_CONFIG")" 2>/dev/null && pwd -P) || config_dir=""
   if [[ -n $config_dir && ($config_dir == "$real_dir" || $config_dir == "$real_dir"/*) ]]; then
-    if main_config=$(node "$(dirname "$0")/../config/config.mjs" where "$main"); then
+    if main_config=$(node "$(dirname "$0")/../config/config.ts" where "$main"); then
       export RISA_CONFIG=$main_config RISA_CONFIG_FOUND=$main_config
     else
       unset RISA_CONFIG RISA_CONFIG_FOUND

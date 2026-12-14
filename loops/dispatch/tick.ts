@@ -54,7 +54,7 @@ import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../cost/usage.ts";
-import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
+import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import {
   HELPER_SESSION,

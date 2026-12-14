@@ -32,6 +32,10 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
       kind: "node_modules",
       why: "a package export CT imports; it loads the hook before its other imports",
     },
+    "ci/tier-data.mjs": {
+      kind: "node_modules",
+      why: "a package export CT can import; it loads the hook before its other imports",
+    },
     "loops/machine.mjs": {
       kind: "release",
       why: "an older release's install runs the new release's machine.mjs check",

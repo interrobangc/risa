@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CI_LIST_KEYS } from "../config/config.mjs";
+import { CI_LIST_KEYS } from "../config/config.ts";
 import { MAP_PATH } from "../context-map.ts";
 import { PAIRS_PATH } from "../checks/context-report.ts";
 import { codeGo } from "./land-skeptic.ts";
@@ -1183,7 +1183,7 @@ describe("CI's lists", () => {
 
   // RISA-2717: the keys had three copies (codex-review, arms-checkout's sync, lib.sh); dump's
   // hand-off of them to lib.sh is config.test.mjs's dump case.
-  it("no copy of config.mjs's CI list keys spells them all", () => {
+  it("no copy of config.ts's CI list keys spells them all", () => {
     // A copy is a line naming every key (the old list's shape); a single key's read is fine.
     for (const file of ["codex-review.mjs", "../commands/arms-checkout.ts", "../shared/lib.sh"]) {
       const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");

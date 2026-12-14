@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "../sessions/session-requests.ts";
 import { releaseScript } from "../sessions/release-script.ts";
-import { loadConfig } from "../config/config.mjs";
+import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { launchBin, sessionLine, sh } from "../dispatch.mjs";
 import {
@@ -143,7 +143,7 @@ describe("the session-request tick", () => {
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
     copyLoops(main, {
-      roots: ["loops/config/config.mjs"],
+      roots: ["loops/config/config.ts"],
       extra: ["sessions/session.sh", "prompt.sh", "shared/lib.sh"],
     });
     cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });

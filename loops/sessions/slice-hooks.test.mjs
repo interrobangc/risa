@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit } from "../test-support/git-init.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { sliceReminder } from "./slice-context.ts";
 import { handoffPath, readHandoff } from "./slice-handoff.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

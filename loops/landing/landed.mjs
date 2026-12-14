@@ -91,7 +91,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
+import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");

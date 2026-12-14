@@ -21,7 +21,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, sharedNames } from "./config.mjs";
+import { loadConfig, sharedNames } from "./config.ts";
 import { mainOf } from "./machine.mjs";
 import { copyOf, landingConfig, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
 import { release } from "./service-ports.ts";

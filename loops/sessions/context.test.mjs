@@ -38,7 +38,7 @@ import {
   MessageError,
   sessionMailbox,
 } from "../asks/messages.mjs";
-import { toolCmd } from "../config/config.mjs";
+import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.ts";

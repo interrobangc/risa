@@ -57,7 +57,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
-import { configIn, inboxStore, loadConfig } from "../config/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
 import { digestsNow } from "../fleet/fleet-budget.mjs";
 import {
