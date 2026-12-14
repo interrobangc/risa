@@ -32,6 +32,9 @@
 //     the highest over the whole PRD (this diff and each earlier landing's, landing/landed.mjs
 //     landingsOf); the last is the plan at the head with no slice left (slicesLeft), or
 //     no plan to read. --standing (a standing topic) proposes the wave's own, as today.
+//     A wave before the last proposes at least the tier of a test importing a changed file
+//     (one hop), its cap raised to it (RISA-1729): the importers read from the working tree
+//     of the checkout the proposal runs in, not from --head.
 //   node check-plan.mjs --not-docs < changed-files
 //   → the files that aren't docs (isDocsFile), a line each: the rule the check hook (md_only)
 //     and the landing (tooling_gate) ask, so neither holds a pattern of its own
@@ -107,7 +110,7 @@ import {
   repoUsageChange,
 } from "./prd-commands.ts";
 import type { PrdChange } from "./prd-commands.ts";
-import { importerTests } from "./importer-tests.ts";
+import { importerTests, repoTexts } from "./importer-tests.ts";
 import { isStanding, runningTopics } from "./asks/card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.ts";
 import type { ContextMap } from "./context-map.ts";
@@ -401,7 +404,9 @@ export function checkPlanFor(
   /**
    * A wave's proposal under the wave cap. No waveTier, or a standing topic: the wave's
    * own. The PRD's last wave: the higher of its own and the whole PRD's. Any other: its
-   * own when at or below waveTier, else waveTier, its reason naming what the last runs.
+   * own when at or below its cap, else the cap, its reason naming what the last runs. The
+   * cap is the higher of waveTier and reachTier, the tier of a test importing a changed file
+   * (RISA-1729), which a wave below it is raised to, its reason REACH (the test and file).
    */
   const waveProposal = ({
     wave,
@@ -409,23 +414,27 @@ export function checkPlanFor(
     last,
     standing = false,
     waveTier = null,
+    reachTier = null,
+    reach = "",
   }: {
     wave: Proposal;
     whole: Proposal;
     last: boolean;
     standing?: boolean;
     waveTier?: string | null;
+    reachTier?: string | null;
+    reach?: string;
   }): Proposal => {
     if (!waveTier || standing) return wave;
     if (last)
       return tierRank(whole.tier) > tierRank(wave.tier)
         ? { tier: whole.tier, reason: `the PRD's last wave: ${whole.reason}` }
         : wave;
-    if (tierRank(wave.tier) <= tierRank(waveTier)) return wave;
-    return {
-      tier: waveTier,
-      reason: `capped at ${waveTier}: not the last wave; the last runs ${whole.tier}`,
-    };
+    const cap = reachTier && tierRank(reachTier) > tierRank(waveTier) ? reachTier : waveTier;
+    if (tierRank(wave.tier) > tierRank(cap))
+      return { tier: cap, reason: `capped at ${cap}: not the last wave; the last runs ${whole.tier}` };
+    if (cap !== waveTier && tierRank(wave.tier) < tierRank(cap)) return { tier: cap, reason: reach };
+    return wave;
   };
 
   /**
@@ -1784,7 +1793,13 @@ export function parseArgs(
  */
 async function capped(
   wave: Proposal,
-  { repo, head, branch, standing }: { repo: string; head: string; branch: string; standing: boolean },
+  {
+    repo,
+    head,
+    branch,
+    standing,
+    changed,
+  }: { repo: string; head: string; branch: string; standing: boolean; changed: string[] },
 ) {
   const waveTier = tierData().WAVE_TIER;
   const kinds = branchKinds();
@@ -1807,7 +1822,28 @@ async function capped(
     );
     if (tierRank(p.tier) > tierRank(whole.tier)) whole = p;
   }
-  return waveProposal({ wave, whole, last, standing, waveTier });
+  const { reachTier, reach } = last ? { reachTier: null, reach: "" } : reached(repo, changed, waveTier);
+  return waveProposal({ wave, whole, last, standing, waveTier, reachTier, reach });
+}
+
+/**
+ * The highest tier above WAVE_TIER of a tracked test importing a changed file (one hop,
+ * importerTests: the slice check's reading), read from REPO's working tree, and why: null
+ * when none ranks above it, so a project with no such group sees no change (RISA-1729).
+ */
+function reached(repo: string, changed: string[], waveTier: string) {
+  const { fileTier } = tierData();
+  const { tests } = repoTexts(repo);
+  let top: { tier: string; test: string } | null = null;
+  for (const test of importerTests(changed, tests)) {
+    const tier = fileTier(test);
+    if (tierRank(tier) > tierRank(top?.tier ?? waveTier)) top = { tier, test };
+  }
+  if (!top) return { reachTier: null, reach: "" };
+  const { tier, test } = top;
+  const entry = tests.filter((t) => t.file === test);
+  const file = changed.find((f) => importerTests([f], entry).length) ?? changed[0];
+  return { reachTier: tier, reach: `a component test imports ${file}: ${test}` };
 }
 
 /**
@@ -1962,7 +1998,7 @@ async function cli({ propose, opts }: { propose: boolean; opts: Record<string, s
   if (propose) {
     const wave = proposeTier(changed, readPackages(changed, { repo, base, head, configs: PROJECT_CONFIGS }));
     const { tier, reason } = opts.branch
-      ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing })
+      ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing, changed })
       : wave;
     console.log([tier, reason, declaredStatus(tier, declared)].join("\n"));
   } else {
