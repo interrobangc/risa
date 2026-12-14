@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAccountOf } from "../config/account.mjs";
+import { currentAccountOf } from "../config/account.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, writeStatusRows } from "./lander-plan.ts";

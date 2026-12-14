@@ -35,8 +35,8 @@ import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.mjs";
 import type { MachineAccount } from "../config/machine.ts";
 import type { Release } from "../landing/releases.ts";
-import type * as AccountModule from "../config/account.mjs";
-import type { AccountDrain } from "../config/account.mjs";
+import type * as AccountModule from "../config/account.ts";
+import type { AccountDrain } from "../config/account.ts";
 
 // ---- the drain -------------------------------------------------------------------
 
@@ -64,9 +64,9 @@ export type AccountsNow = {
 
 /**
  * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
- * current one (account.mjs currentAccountOf, through host.ts accountKey), the one new
+ * current one (account.ts currentAccountOf, through host.ts accountKey), the one new
  * sessions open on; else its own environment's (claudeAccount). And the swap the state file
- * names, if any. account.mjs is loaded when first used (a copy of loops/ without it: none).
+ * names, if any. account.ts is loaded when first used (a copy of loops/ without it: none).
  */
 export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (host.ts claudeChoiceFor), so
@@ -84,11 +84,11 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   if (!accounts.length) return own;
   let mod: typeof AccountModule;
   try {
-    mod = requireHere("./config/account.mjs");
+    mod = requireHere("./config/account.ts");
   } catch (e) {
-    // fallback: a copy of loops/ without account.mjs has no accounts
+    // fallback: a copy of loops/ without account.ts has no accounts
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
-      console.error(`drain: loading account.mjs failed: ${(e as Error).message}`);
+      console.error(`drain: loading account.ts failed: ${(e as Error).message}`);
     return own;
   }
   const file = mod.accountStatePath(env);
@@ -107,15 +107,15 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
 }
 
 /**
- * The account state file's `at` (account.mjs), read now: null with none, or no account.mjs. The
+ * The account state file's `at` (account.ts), read now: null with none, or no account.ts. The
  * keep-alive compares it before an open (keep-alive.mjs keepOpenStale, RISA-2574).
  */
 export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
   try {
-    const mod: typeof AccountModule = requireHere("./config/account.mjs");
+    const mod: typeof AccountModule = requireHere("./config/account.ts");
     return mod.readAccountState(mod.accountStatePath(env))?.at ?? null;
   } catch (e) {
-    // fallback: a copy of loops/ without account.mjs has no state
+    // fallback: a copy of loops/ without account.ts has no state
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
       console.error(`drain: reading the account state failed: ${(e as Error).message}`);
     return null;
@@ -123,7 +123,7 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
 }
 
 /**
- * The automatic swap's facts and decision (account.mjs autoSwapDecision): each account's
+ * The automatic swap's facts and decision (account.ts autoSwapDecision): each account's
  * merged reading (through host.ts accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
  * (drain-core.mjs drainDecision's `backup`): the current one when a target is usable, and the one a

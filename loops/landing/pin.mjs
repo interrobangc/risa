@@ -117,7 +117,7 @@ const PASS_MISSING = new Set(["ask", "asks"]);
 
 /**
  * Commands that run from the release asked, never the pinned one: `types` reads the pin
- * itself (types-link.mjs resolveLink), and an older pinned release may not know it (RISA-1929).
+ * itself (types-link.ts resolveLink), and an older pinned release may not know it (RISA-1929).
  */
 const RUN_ASKED = new Set(["types"]);
 

@@ -247,7 +247,7 @@ import {
   storeNameOf,
   toolCmd,
 } from "../loops/config/config.ts";
-import { quarantineCheckHook } from "../loops/config/hooks.mjs";
+import { quarantineCheckHook } from "../loops/config/hooks.ts";
 
 // Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
 // no types: the hook first, then the .ts (a static import would be linked before it).

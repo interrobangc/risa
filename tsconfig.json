@@ -67,7 +67,6 @@
     "ci/release-gate.mjs",
     "loops/asks/notices.mjs",
     "loops/asks/skeptics.mjs",
-    "loops/config/account.mjs",
     "loops/asks/asks.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",

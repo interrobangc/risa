@@ -639,7 +639,7 @@ export function serviceHost(env = process.env, platform: string = process.platfo
 // Which config folder a claude gets, first found wins: RISA_CLAUDE_CONFIG_DIR, the
 // machine config's entry for the repo (machine.ts: one folder, or one per role with
 // an optional `default`; a pin), the current account's folder (the machine config's
-// `accounts`, account.mjs), risa.json's `claude.configDir`, else Claude Code's own
+// `accounts`, account.ts), risa.json's `claude.configDir`, else Claude Code's own
 // default (~/.claude). Any source whose folder is the default one gives dir null. A source that names folders only for other roles gives this
 // role the default, so CLAUDE_CONFIG_DIR is unset rather than inherited; with no
 // source at all the environment is left as it is. The folder holds the account, its
@@ -718,7 +718,7 @@ export function claudeConfigDir({
 const require = createRequire(import.meta.url);
 /** A sibling module, synchronously; null when this copy of the host layer has none beside it. */
 function sibling(name: "./machine.ts"): typeof import("./machine.ts") | null;
-function sibling(name: "./account.mjs"): typeof import("./account.mjs") | null;
+function sibling(name: "./account.ts"): typeof import("./account.ts") | null;
 function sibling(name: "./config.ts"): typeof import("./config.ts") | null;
 function sibling(name: string): unknown {
   try {
@@ -767,7 +767,7 @@ export function claudeChoiceFor({
   const machineMod = sibling("./machine.ts");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
-  const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
+  const account = machine ? sibling("./account.ts")?.currentAccountOf(machine, env) : null;
   const own =
     machine && machineMod && session
       ? sessionAccount(main, session, machineMod.accountsOf(machine), env)
@@ -1337,7 +1337,7 @@ if (isMain(import.meta.url)) {
   const [cmd, line, title, background, ...rest] = process.argv.slice(2);
   const usage = () => {
     console.error(
-      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session> [<dir>]]",
+      "usage: host.ts tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session> [<dir>]]",
     );
     process.exit(2);
   };

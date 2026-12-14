@@ -42,7 +42,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's loops/: the job command and what the tab path runs (open-session.sh,
-// session.sh, end-session.sh, host.ts, session-names.mjs, account.mjs), with the
+// session.sh, end-session.sh, host.ts, session-names.mjs, account.ts), with the
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
@@ -50,7 +50,7 @@ const SCRIPTS = {
     "loops/dispatch/job-agent-prompt.ts",
     "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
-    "loops/config/account.mjs",
+    "loops/config/account.ts",
     "loops/config/machine.ts",
     "loops/asks/message-pickup.mjs",
   ],

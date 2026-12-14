@@ -110,7 +110,7 @@
 // tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
-// With the machine config's `accounts`, the drain judges the current account (account.mjs,
+// With the machine config's `accounts`, the drain judges the current account (account.ts,
 // the one new sessions open on), never the dispatcher's own environment's. After an account
 // swap (its state file, drain-core.mjs swapActions), a managed orchestrator or planner still on
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
@@ -255,7 +255,7 @@
 // (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
 // each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 //
-// The lane's account (account.mjs laneAccountStep, RISA-1194): each tick, this repo's live
+// The lane's account (account.ts laneAccountStep, RISA-1194): each tick, this repo's live
 // managed lanes whose record names an account at the swap line or stalled move to the best
 // other (headroomAccount over the others), written to the record as `account` and
 // `accountAt`; the context hook tells the session to hand off, and its rotation opens on the

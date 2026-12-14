@@ -23,7 +23,7 @@
     "commands -> dispatch": 11,
     "commands -> landing": 8,
     "commands -> sessions": 10,
-    "config -> cost": 1,
+    "config -> cost": 2,
     "config -> dispatch": 2,
     "config -> fleet": 2,
     "config -> landing": 2,
