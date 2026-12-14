@@ -195,7 +195,7 @@ describe("parseAgentArgs", () => {
 });
 
 describe("the job modules alone", () => {
-  it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
+  it("load and run with only shared/ts-hook-args.ts beside them", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
@@ -203,6 +203,7 @@ describe("the job modules alone", () => {
         "dispatch/job-tick.mjs",
         "dispatch/job-agent.mjs",
         "dispatch/job-watch-rules.mjs",
+        "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
         copyFileSync(join(HERE, "..", f), join(dir, f));
