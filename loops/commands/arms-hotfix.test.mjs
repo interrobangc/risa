@@ -9,7 +9,7 @@
 // open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
 // (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
-// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
+// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS, `pending` and `live` failing; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (open-session.sh given its
 // command, session.sh run here or headless, or the command printed for the user: folder, name,
@@ -337,7 +337,7 @@ const CASES = [
       sessions: { "hotfix-x": { by: "coordinator", item: ID, filing: "" } },
     },
     args: ["hotfix", "x", "--item", ID, "--open"],
-    env: { STUB_OPEN: "124" },
+    env: { STUB_OPEN: "124", RISA_HOTFIX_TAB_LATE_WAIT: "1" },
     setup: records({ "hotfix-x": { by: "coordinator" } }),
   },
   {
@@ -352,7 +352,7 @@ const CASES = [
       sessions: TAKEN(),
     },
     args: ["hotfix", "x", "--by", "agent", "--item", ID, "--open", "Fix it"],
-    env: { STUB_OPEN: "124", STUB_SESSION: "1" },
+    env: { STUB_OPEN: "124", STUB_SESSION: "1", RISA_HOTFIX_TAB_LATE_WAIT: "1" },
   },
   // --item: a brief given, unreadable; its checks and claims are ../hotfix-cmd.test.mjs's.
   {
