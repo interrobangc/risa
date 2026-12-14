@@ -19,6 +19,8 @@
 //     with a coordinator live (`line`: the `message` to the project telling it), else, and
 //     for the coordinator's own wait, `to-user` (`line`: the question the tender asks). A
 //     new waitingAt is a new key.
+//     The tender's own wait is the dispatcher's (dispatch/tender-wait-step.ts, RISA-2530): a
+//     tender stopped on a prompt runs no tend, so its `to-user` item here is never the path.
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { liveState, processOf, readRecords } from "./sessions.mjs";
