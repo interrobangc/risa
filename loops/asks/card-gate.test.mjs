@@ -2,15 +2,15 @@
 // Prettier rewrites `land-*, pr-*` in the quote as `land-_, pr-_` (RISA-3160). stampCard's
 // late cards: those listed before its stamp (RISA-2132).
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatted } from "../../backlog/plan-copy.mjs";
 import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.mjs";
-import { stampCard, verifyCard } from "./card-gate.mjs";
+import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.mjs";
 import { cardFormatPath } from "../landing/plan-finish.ts";
 import { cardSection } from "./card-section.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 // A hook run once a change to its card id has written it with `planned`: the gap between
 // stampCard's stamp and its dismiss loop, made real (RISA-2132).
@@ -152,5 +152,70 @@ describe("stampCard", () => {
     expect(getAsk(dir, carded.id).planned).toBeFalsy();
     expect(getAsk(dir, stale).doneAt).toBeTruthy();
     expect(isLateCard(getAsk(dir, other))).toBe(true);
+  });
+});
+
+// RISA-2502: a topic's row reads `running` until `risa rm` drops its worktree, so one whose
+// last wave has landed held its hot files against every other topic's gate.
+describe("the hot-file gate skips a running topic whose last wave has landed", () => {
+  /** @param {string} topic @param {string} hot @param {string[]} [flags] */
+  const row = (topic, hot, flags = []) => ({ topic, state: "running", hot: [hot], flags });
+  const beta = row("beta", "loops/");
+  const gamma = row("gamma", "ci/");
+
+  it("hotTopics drops a landed topic, never a standing one", () => {
+    const topics = (/** @type {any[]} */ rs) => rs.map((x) => x.topic);
+    expect(topics(hotTopics([beta, gamma], "own", { beta: { sha: "abc" } }))).toEqual(["gamma"]);
+    expect(topics(hotTopics([beta, gamma], "own", {}))).toEqual(["beta", "gamma"]);
+    expect(topics(hotTopics([beta, gamma], "own"))).toEqual(["beta", "gamma"]);
+    const standing = row("beta", "loops/", ["standing"]);
+    expect(topics(hotTopics([standing, gamma], "own", { beta: { sha: "abc" } }))).toEqual(["beta", "gamma"]);
+  });
+
+  it("runningTopics reads the landings in the repo: landed and finished out, a code tail in", () => {
+    // The tests' config (fixture-project/risa.json) names `dev` the trunk.
+    const repo = join(testTempDir("card-gate-landed-"), "repo");
+    runShort("git", ["init", "-q", "-b", "dev", repo]);
+    const git = (/** @type {string[]} */ ...a) => {
+      const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    };
+    for (const [k, v] of [
+      ["user.email", "t@example.com"],
+      ["user.name", "T"],
+      ["commit.gpgsign", "false"],
+      ["core.hooksPath", "/dev/null"],
+    ])
+      git("config", k, v);
+    const commit = (/** @type {Record<string, string>} */ files, /** @type {string} */ msg) => {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(repo, f)), { recursive: true });
+        writeFileSync(join(repo, f), text);
+      }
+      git("add", "-A");
+      git("commit", "-qm", msg);
+    };
+    const plan =
+      "# Plan: T\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n| 1 | 1 | merged | abc |\n";
+    commit({ "README.md": "r\n" }, "chore: init");
+    for (const topic of ["beta", "gamma"]) {
+      git("checkout", "-qb", `prd/${topic}`, "dev");
+      commit({ [`${topic}.ts`]: "1", [`plans/${topic}-plan.md`]: plan }, `feat(${topic}): work`);
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
+    }
+    git("checkout", "-q", "prd/gamma");
+    commit({ "gamma.ts": "2" }, "fix(gamma): more");
+    git("checkout", "-q", "dev");
+    const rows = () => [beta, gamma];
+    expect(runningTopics(repo, "own", { rows })).toEqual({ ok: true, running: [gamma] });
+  });
+
+  it("an unreadable repo leaves the list as prdRows gave it (the gate fails closed)", () => {
+    const nowhere = join(testTempDir("card-gate-nowhere-"), "nowhere");
+    expect(runningTopics(nowhere, "own", { rows: () => [beta, gamma] })).toEqual({
+      ok: true,
+      running: [beta, gamma],
+    });
   });
 });
