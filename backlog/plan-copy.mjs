@@ -18,7 +18,11 @@
 // worktree a store copy whatever the plan's home says, so `save` writes from it (the first
 // save creates the store's files) and `status` reads it before the store holds anything.
 // A store the plan's home can't read throws (a StoreError naming it): no "nothing to pull",
-// and no new store topic started for one the store may already hold. A new standing fixes
+// and no new store topic started for one the store may already hold. A plain `pull` of a
+// topic in neither the store nor the repo exits 1 naming `--new` (no "nothing to pull":
+// there is no plan in the repo), and `status` of a new store topic with no files yet (an
+// all-"-" base, no local copy) says so and names the first save, never `saved` (RISA-1643).
+// A new standing fixes
 // topic (`fixes-*`, no planning phase) gets its plan seeded with fixesPlan's skeleton, an
 // unsaved copy that `save` writes (commands/new.sh saves a prd worktree's at once; RISA-1233).
 //
@@ -349,8 +353,16 @@ export function fixesPlan(config, topic) {
  */
 export function pull(config, topic, dir, { env = process.env, fresh = false, keep = false } = {}) {
   if (planHome(config, topic, { env }) === "repo") {
-    if (!fresh || !planningStore(config) || inRepo(config, dir, topic))
+    if (!planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
+    // In neither the store nor the repo: no plan anywhere, so not a pull (RISA-1643).
+    if (!fresh)
+      return {
+        code: 1,
+        lines: [
+          `no plan for ${topic} in the store or the repo: plans pull ${topic} --new starts a store topic`,
+        ],
+      };
     refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null }, env);
     exclude(config, dir, topic);
     writeBase(dir, topic, {});
@@ -450,7 +462,8 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 }
 
 /**
- * `saved`, `unsaved: <kinds>` (exit 1) or `in the repo` (no recorded base, a repo topic).
+ * `saved`, `unsaved: <kinds>` (exit 1), `in the repo` (no recorded base, a repo topic) or
+ * `new store topic, no files yet: …` (an all-"-" base, no local copy, nothing in the store).
  * An unsaved copy whose base is behind the store's current copy adds a second line, the
  * safe step (save refuses it: behindAdvice), which `rm` prints.
  * @param {Record<string, any>} config a valid config
@@ -460,8 +473,19 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
  * @returns {Result}
  */
 export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
-  if (!readBase(dir, topic) && planHome(config, topic, { env, fetch }) === "repo")
-    return { code: 0, lines: ["in the repo"] };
+  const base = readBase(dir, topic);
+  if (!base && planHome(config, topic, { env, fetch }) === "repo") return { code: 0, lines: ["in the repo"] };
+  // A new store topic (`pull --new`) with nothing written yet: no file anywhere, so not saved (RISA-1643).
+  if (
+    base &&
+    PLAN_KINDS.every((kind) => (base[kind] ?? "-") === "-" && !base[`${kind}+`]) &&
+    PLAN_KINDS.every((kind) => !existsSync(localPath(config, dir, topic, kind))) &&
+    planHome(config, topic, { env, fetch }) === "repo"
+  )
+    return {
+      code: 0,
+      lines: [`new store topic, no files yet: write ${topic}-plan.md, then plans save ${topic}`],
+    };
   const found = edits(config, dir, topic, { env, fetch });
   if (!found.length) return { code: 0, lines: ["saved"] };
   const behind = found.filter((e) => e.behind).map((e) => fileName(topic, e.kind));

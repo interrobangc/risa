@@ -22,6 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
+import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
@@ -433,6 +434,70 @@ describe("ci run", () => {
       expect(await request(w)).toBe(EXIT.unknown);
       expect(w.lines.at(-1)).toMatch(/another commit/);
       expect(downloads(w)).toHaveLength(1);
+    });
+  });
+
+  // RISA-1681, RISA-1647: a push that drops is tried again; one that still fails says git's reason.
+  describe("a push that fails", () => {
+    /** A world whose push of the ref answers from ERRS in turn (null: it lands). */
+    const flaky = (/** @type {(string | null)[]} */ errs) => {
+      const w = world();
+      const git = w.io.git;
+      /** @type {number[]} */ const sleeps = [];
+      const sleep = w.io.sleep;
+      w.io.sleep = async (ms) => (sleeps.push(ms), sleep(ms));
+      let n = 0;
+      w.io.git = (args) => {
+        if (args[0] !== "push" || args.at(-1)?.startsWith(":")) return git(args);
+        const err = errs[Math.min(n++, errs.length - 1)];
+        if (err === null) return git(args);
+        w.calls.push(`git ${args.join(" ")}`);
+        return { ok: false, out: "", err };
+      };
+      return { w, sleeps };
+    };
+    const DROP = "Connection closed by 140.82.121.3 port 22 … fatal: Could not read from remote repository.";
+    const toRef = (/** @type {any} */ w) =>
+      w.pushes().filter((/** @type {string} */ c) => !c.includes(" origin :refs/"));
+
+    it("is tried again after a drop, a wait apart, and the run goes on", async () => {
+      const { w, sleeps } = flaky([DROP, DROP, null]);
+      expect(await request(w, null)).toBe(EXIT.green);
+      expect(toRef(w)).toHaveLength(3);
+      expect(sleeps.slice(0, 2)).toEqual([2000, 5000]);
+      expect(w.lines).toContain(`pushed ${SHA.slice(0, 8)} to ${REF}`);
+    });
+
+    it("gives up after three tries, the verdict naming git's error", async () => {
+      const { w } = flaky([DROP]);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(toRef(w)).toHaveLength(3);
+      expect(w.lines.at(-1)).toBe(`verdict: unknown (could not push ${REF}: ${DROP})`);
+    });
+
+    it("is tried once when the push is rejected", async () => {
+      const { w } = flaky([`To github.com:o/r.git … ! [rejected] ${SHA}:${REF} (non-fast-forward)`]);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(toRef(w)).toHaveLength(1);
+      expect(w.lines.at(-1)).toContain("non-fast-forward");
+    });
+  });
+
+  // Codex P2 on PR #944: the env var would override the operator's own ssh, losing its identity.
+  describe("git's ssh", () => {
+    const repo = tempDir("ci-ssh-");
+    afterAll(() => removeTemp(repo));
+    runGroup("git", ["init", "-q", repo]);
+    const { GIT_SSH_COMMAND: _c, GIT_SSH: _s, ...rest } = process.env;
+    const env = { ...rest, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+    const ssh = (/** @type {any} */ e) => gitEnv(["-C", repo, "push"], e).GIT_SSH_COMMAND;
+
+    it("gets timeouts only when the operator named no ssh of their own", () => {
+      expect(ssh(env)).toBe(GIT_SSH_DEFAULT);
+      expect(ssh({ ...env, GIT_SSH_COMMAND: "ssh -i my-key" })).toBe("ssh -i my-key");
+      expect(ssh({ ...env, GIT_SSH: "/usr/local/bin/my-ssh" })).toBeUndefined();
+      runGroup("git", ["-C", repo, "config", "core.sshCommand", "ssh -i my-key"]);
+      expect(ssh(env)).toBeUndefined();
     });
   });
 

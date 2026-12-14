@@ -608,7 +608,9 @@ Which PRDs exist.
       expect(r.out).not.toContain("Warning: prefs pull");
       const status = inWt(join(loops, "plan-steady"), "backlog/backlog.mjs", "plans", "status", "steady");
       expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
-      expect(status.stdout.trim()).toBe("saved");
+      // No file anywhere yet: not saved, the first save named (RISA-1643).
+      expect(status.stdout.trim()).not.toBe("saved");
+      expect(status.stdout).toContain("plans save steady");
       expect(row("steady").flags).toEqual(["standing"]);
       expect(existsSync(join(skeptic(), "plan-start-steady"))).toBe(false);
     });

@@ -33,7 +33,8 @@
 # "<pid> <kind> <seconds waited>", says how long that take has waited, and the
 # check leaves out the sum over its takes, at most twice the hard limit; it prints
 # the wait on its own line after the command. The take's own wait limit
-# (--wait, else RISA_<KIND>_WAIT, 1200 s) bounds it: past it the take gives up
+# (--wait, else RISA_<KIND>_WAIT, 1200 s; a browser take inside a check, 3600 s:
+# RISA-1710) bounds it: past it the take gives up
 # naming the holders, and a take that stops beating stops pausing the budget.
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
 # RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for;
