@@ -1,7 +1,7 @@
 // The affected tests that fill a capped slice check's places left (RISA-3746): which, and how
 // many. check-hook-cap.test.mjs proves the hook hands them the cap's places and the bound.
 import { describe, expect, it } from "vitest";
-import { fillTests } from "./fill-tests.ts";
+import { fillTests, nearestTests } from "./fill-tests.ts";
 
 // direct imports core.mjs; able and cheap reach it through one module, deep through two.
 const importing = (/** @type {string} */ file, /** @type {string} */ from) => ({
@@ -42,5 +42,28 @@ describe("fillTests", () => {
 
   it("offers none of a module whose direct importers alone pass the cap (RISA-1576)", () => {
     expect(fill({ room: 2, cap: 0 })).toEqual([]);
+  });
+});
+
+describe("nearestTests (RISA-3535)", () => {
+  const DIRECT = "src/direct.test.mjs";
+  const nearest = (/** @type {number} */ room, /** @type {string[]} */ named = []) =>
+    nearestTests(["src/core.mjs"], [...REST, DIRECT], SOURCES, { room, seconds, named });
+
+  it("keeps the nearest the change, the direct importers first, one nothing reaches last", () => {
+    expect(nearest(1)).toEqual([DIRECT]);
+    expect(nearest(2)).toEqual([CHEAP, DIRECT]);
+    expect(nearest(4)).not.toContain(Z);
+    expect(nearest(5)).toContain(Z);
+  });
+
+  it("ranks a test naming a changed script as a direct importer", () => {
+    expect(nearest(2, [Z])).toEqual([DIRECT, Z]);
+  });
+
+  it("puts a changed file's own test first, though no import reaches it", () => {
+    const rest = [DIRECT, "src/run.test.mjs"];
+    const changed = ["src/core.mjs", "src/run.sh"];
+    expect(nearestTests(changed, rest, SOURCES, { room: 1, seconds })).toEqual(["src/run.test.mjs"]);
   });
 });

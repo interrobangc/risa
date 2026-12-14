@@ -146,7 +146,10 @@
 # tests (check-plan.mjs --guard-tests: the whole-repo ones on any diff, the others the
 # changed files select, RISA-3592, and the tests reading or copying a changed file by its
 # path, pinTests, RISA-3241, RISA-3553) always stay, past
-# the cap and the bound both, in the unit step and the tooling step (RISA-2131). An affectedTests that isn't `vitest related` has no list: as above.
+# the cap and the bound both, in the unit step and the tooling step (RISA-2131).
+# On a loaded machine the picks shrink further, to as many as check-budget.ts says fit the hard
+# limit (fit_load, RISA-3535), the farthest from the change left to CI. An affectedTests that
+# isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
@@ -625,7 +628,7 @@ related_tests() {
   ((!code)) || return 1
   { sed -E 's/^\[[^]]*\] //' <<< "$listed"; printf '%s\n' "$@"; } | { grep -E '\.(test|spec)\.' || true; } | sort -u
 }
-# over_cap FILE…: whether the test files related_tests lists for FILE… (the
+# cap_tests FILE…: whether the test files related_tests lists for FILE… (the
 # Check files) and the tests naming changed scripts (`named`) pass the cap
 # (RISA-1464): 40, or RISA_AFFECTED_CAP. A change to a widely imported module
 # reaches much of the suite, so past the cap the unit step narrows, into
@@ -643,7 +646,7 @@ related_tests() {
 # tests nearest the change, then the cheapest (`filled`, checks/fill-tests.ts, RISA-3746), never
 # one the bound or the cap dropped; `left` names the affected tests neither run nor in
 # `bounded`. Returns 1 under the cap, 2 with no list to count (an
-# affectedTests that isn't `vitest related`).
+# affectedTests that isn't `vitest related`). over_cap runs it, then fits its picks to the load.
 #
 # The bound (RISA-2597): within the cap, a changed file whose direct importers' tests,
 # or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
@@ -657,8 +660,9 @@ related_tests() {
 # (RISA-3381): its direct importers' tests first, then the cheapest of those reaching it
 # through other modules; a 3-line change to loops/fleet/fleet.mjs ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
 # importer-tests.ts says so and runs the whole list. The guard tests (`guards`) always stay
-# in `narrowed`, whatever the cap or the bound drops from `named` (RISA-2131).
-over_cap() {
+# in `narrowed`, whatever the cap or the bound drops from `named` (RISA-2131); only the load
+# drops one (fit_load).
+cap_tests() {
   local importers f kept=() out skipped named_kept named_skipped drop room
   importer_count=0 importers_kept=0 named_count=0 bounded=() filled=() left=()
   cap=${RISA_AFFECTED_CAP:-40}
@@ -716,28 +720,101 @@ over_cap() {
   fi
   return 0
 }
+# over_cap FILE…: cap_tests, then the picks fitted to the load (fit_load); its codes, 0 too
+# when only the load narrowed them. `by_cap` says whether the cap or the bound did, and
+# `picked_count` how many test files were picked before the load.
+over_cap() {
+  local f code=0 picked=()
+  cap_tests "$@" || code=$?
+  by_cap=$((code == 0)) unfit=() picked_count=""
+  ((code < 2)) || return "$code"
+  if ((by_cap)); then
+    picked=(${narrowed[@]+"${narrowed[@]}"})
+  else
+    while IFS= read -r f; do [[ -z $f ]] || picked+=("$f"); done <<< "$affected_list"
+  fi
+  picked_count=${#picked[@]}
+  ! fit_load "$@" || return 0
+  return "$code"
+}
+# fit_load FILE…: whether the test files over_cap `picked` would pass the check's hard limit at
+# the log's seconds a test file times the load scale (check-budget.ts --fit; RISA-3535: 78 of
+# them, most a changed module's direct importers, which the cap keeps, were stopped at the limit
+# at a load of 64). Then the unit step runs, into `narrowed`, only as many as fit: FILE… (the
+# Check files) and the changed tests, all of them whatever the load, then those nearest the
+# change (checks/fill-tests.ts --nearest), the guard tests and those naming changed scripts
+# ranked as direct importers: that check's guards alone were 39, and kept whole they left the
+# changed modules' own tests no place. `unfit` names the rest, left to the wave's CI run.
+# False, changing nothing, when they fit, or with too few samples, an unread load or a helper
+# that failed.
+fit_load() {
+  local f load steps=static,unit out rest must=() near=()
+  # shellcheck disable=SC2046 # changed_tests: test paths, one a word
+  while IFS= read -r f; do [[ -z $f ]] || must+=("$f"); done <<< "$(dedup "$@" $(changed_tests))"
+  rest=$(printf '%s\n' ${picked[@]+"${picked[@]}"} | without ${must[@]+"${must[@]}"})
+  [[ -n $rest ]] || return 1
+  load=${RISA_CHECK_BUDGET_LOAD:-$(load_avg | tr -d ',' | awk '$2 ~ /^[0-9.]+$/ { print $2; exit }')}
+  [[ $tooling == 0 ]] || steps+=,tooling
+  out=$(node "$here/check-budget.ts" --fit 1 --mode "$mode" --branch "$(git branch --show-current 2>/dev/null)" \
+    --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --load "$load" --steps "$steps") || return 1
+  read -r fit fit_rate fit_scale fit_limit <<< "$out"
+  [[ ${fit:-} =~ ^[0-9]+$ ]] && ((${#picked[@]} > fit)) || return 1
+  if ((fit > ${#must[@]})); then
+    out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/checks/fill-tests.ts" --repo "$top" --nearest \
+      --room "$((fit - ${#must[@]}))" --rest "${rest//$'\n'/ }" --named "${named[*]-} ${guards[*]-}") || {
+      echo "The slice check couldn't pick the tests nearest the change (fill-tests.ts failed), so it runs all ${#picked[@]} it picked, which may pass its hard limit at this load." >&2
+      return 1
+    }
+    read -r -a near <<< "$out"
+  fi
+  while IFS= read -r f; do [[ -z $f ]] || unfit+=("$f"); done <<< "$(without ${near[@]+"${near[@]}"} <<< "$rest")"
+  ((${#unfit[@]})) || return 1
+  narrowed=(${must[@]+"${must[@]}"} ${near[@]+"${near[@]}"})
+}
+# tell_count: the unit step's count into check-run.sh's counts file when the load moved since
+# --files counted for it, so the budget and the log's seconds a test file go by what ran.
+tell_count() {
+  local n=$picked_count
+  # The whole tooling tests are counted, not the unit step's.
+  ((!wide)) || return 0
+  ((!${#unfit[@]})) || n=${#narrowed[@]}
+  [[ -n ${RISA_CHECK_COUNTS:-} && -n $n && ${RISA_CHECK_FILES:-} =~ ^[0-9]+$ ]] || return 0
+  [[ $n == "$RISA_CHECK_FILES" ]] || echo "$n" > "$RISA_CHECK_COUNTS"
+}
 # without FILE…: stdin's lines but the FILEs and the empty ones.
 without() { awk -v drop=" $* " 'NF && !index(drop, " " $0 " ")'; }
 # narrow_own: past the cap, the tooling step's own files only those the unit step
 # kept (`narrowed`): a dropped test naming a changed script waits for CI there too.
-# The guard tests (`guards`) stay, added once if missing (RISA-2131).
+# The guard tests (`guards`) stay, added once if missing (RISA-2131), but those the load
+# left out (`unfit`).
 narrow_own() {
   local f keep=" ${narrowed[*]-} " out=()
   for f in ${own_files[@]+"${own_files[@]}"}; do
     [[ $keep != *" $f "* ]] || out+=("$f")
   done
   for f in ${guards[@]+"${guards[@]}"}; do
-    [[ " ${out[*]-} " == *" $f "* ]] || out+=("$f")
+    [[ " ${out[*]-} ${unfit[*]-} " == *" $f "* ]] || out+=("$f")
   done
   own_files=(${out[@]+"${out[@]}"})
 }
 # say_capped: the lines saying the unit step narrowed (over_cap): what it
-# kept, what it dropped for passing the cap alone, and the tests it leaves out (say_left). It marks the run capped
+# kept, what it dropped for passing the cap alone (say_cap), what the load dropped (say_fit)
+# and the tests it leaves out (say_left). It marks the run capped
 # (RISA-2174): `check` touches RISA_CHECK_CAPPED's file for it, and records the pass
 # as capped, which land's tier-none tooling gate won't take for its tests.
 say_capped() {
-  local kept=("the Check files" "the changed tests") gone=() what drop=""
   [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
+  ((!by_cap)) || say_cap
+  # Into the state's `notes` too, which check-run.sh prints: a slice check's output isn't shown.
+  if [[ -n ${RISA_CHECK_STATE:-} ]]; then { say_fit; say_left; } | tee -a "$RISA_CHECK_STATE/notes"; else say_fit; say_left; fi
+}
+# say_fit: the one line saying the cap shrank for the load, to how many and why (fit_load).
+say_fit() {
+  ((${#unfit[@]})) || return 0
+  echo "The load shrinks the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass the hard limit of $fit_limit s. The unit step runs ${#narrowed[@]}: the Check files and the changed tests always, then those nearest the change."
+}
+say_cap() {
+  local kept=("the Check files" "the changed tests") gone=() what drop=""
   if ((named_count)); then
     gone+=("the $named_count tests naming changed scripts")
   else
@@ -759,23 +836,22 @@ say_capped() {
   fi
   ((!${#filled[@]})) || drop+="; the ${#filled[@]} nearest the change of the rest fill its places left"
   if ((affected_count > cap)); then
-    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them ($what$drop), and leaves the rest to the wave's CI run."
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step picks $picked_count of them ($what$drop), and leaves the rest to the wave's CI run."
   else
-    echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step runs ${#narrowed[@]} of them, all but those past the bound."
+    echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step picks $picked_count of them, all but those past the bound."
   fi
-  # Into the state's `notes` too, which check-run.sh prints: a slice check's output isn't shown.
-  if [[ -n ${RISA_CHECK_STATE:-} ]]; then say_left | tee -a "$RISA_CHECK_STATE/notes"; else say_left; fi
 }
-# say_left: the tests left to the wave's CI run, counted (`bounded`, then `left`) and named: all
+# say_left: the tests left to the wave's CI run, counted (`bounded`, `left`, then `unfit`) and named: all
 # of them up to 20, else the first 20, the whole list going one a line to
 # .loops/.check-left-out.txt, beside check-run.sh's log (a widely imported module leaves out
 # hundreds). A list it can't write is said, and the check goes on.
 say_left() {
-  local all=(${bounded[@]+"${bounded[@]}"} ${left[@]+"${left[@]}"}) shown=20 file=.loops/.check-left-out.txt
+  local all=(${bounded[@]+"${bounded[@]}"} ${left[@]+"${left[@]}"} ${unfit[@]+"${unfit[@]}"}) shown=20 file=.loops/.check-left-out.txt
   rm -f "$top/$file" 2> /dev/null || true
   ((${#all[@]})) || return 0
   ((!${#bounded[@]})) || echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run)."
   ((!${#left[@]})) || echo "It leaves to the wave's CI run the ${#left[@]} affected tests past the cap of $cap."
+  ((!${#unfit[@]})) || echo "It leaves to the wave's CI run the ${#unfit[@]} picked tests farthest from the change, past what fits at this load."
   if ((${#all[@]} <= shown)); then
     echo "Left out; run those you expect the change to break: ${all[*]}."
   elif { mkdir -p "$top/.loops" && printf '%s\n' "${all[@]}" > "$top/$file"; } 2> /dev/null; then
@@ -1020,6 +1096,7 @@ if own=$(slice_check); then
         args=("${narrowed[@]}")
         narrow_own
       fi
+      tell_count
       no_test_run affectedTests "${entries[@]}"
       unit=(run_project affectedTests "${args[@]}")
       failed=("$(config_get commands.affectedTests)")
@@ -1063,6 +1140,7 @@ elif affected_check; then
       narrow_own
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
     fi
+    tell_count
   elif prd_quick; then
     echo "A quick check on a prd branch with no file changed since ${base:0:7}: it runs the project's check without its tests, and no test; the wave's CI run runs the rest."
     unit=(true)
