@@ -54,6 +54,17 @@ test("joins one message's blocks, cuts each text and keeps the last turns", () =
   ]);
 });
 
+test("a cut never splits a character, and texts lose what jsonb refuses", () => {
+  const file = transcript([user("ab😀cd"), user("a\u0000b"), assistant("m1", text("x\ud800y"))]);
+  const turns = said(transcriptTail(file, { chars: 3 }));
+  expect(turns).toEqual([
+    ["user", "ab"],
+    ["user", "ab"],
+    ["assistant", "x\ufffdy"],
+  ]);
+  expect(transcriptTail(file, { chars: 4 })[0].text).toBe("ab😀");
+});
+
 test("reads across chunk edges: cut lines, cut characters and a message's split blocks", () => {
   const lines = [
     user("dropped"),
