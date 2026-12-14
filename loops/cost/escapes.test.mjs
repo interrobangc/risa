@@ -1,4 +1,4 @@
-// escapes.mjs: each rule on fixture landings and bugs (reopen, named, files), the
+// escapes.ts: each rule on fixture landings and bugs (reopen, named, files), the
 // seven-day window, a bug matching two rules counted once, common files set aside from
 // the files rule only (and nothing common below the floor); bugsOf on plain items;
 // readLandings on a temp repo; and `metrics escapes` on a fictional sample project,
@@ -9,12 +9,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { backlogIds } from "../config/config.mjs";
-import { bugsOf, escapeTotals, escapes, formatEscapes, readLandings } from "./escapes.mjs";
+import { bugsOf, escapeTotals, escapes, formatEscapes, readLandings } from "./escapes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
-const METRICS = new URL("./metrics.mjs", import.meta.url).pathname;
+const METRICS = new URL("./metrics.ts", import.meta.url).pathname;
 
 const landing = (sha, date, ids, files) => ({ sha, date, ids, files });
 const bug = (id, fields = {}) => ({ id, filed: null, named: [], reopens: [], commits: [], ...fields });
