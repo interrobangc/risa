@@ -458,7 +458,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
   });
 
   it("prefer refuses one bare word before any write, and still records and drops a sentence (RISA-2314)", () => {
-    const head = () => execFileSync("git", ["-C", remote, "rev-parse", "main"], { encoding: "utf8" }).trim();
+    const head = () => execFileSync("git", ["-C", remote, "rev-parse", "main"], { encoding: "utf8" }).trim(); // raw-child: a synchronous rev-parse of the temp store, done before it returns
     const before = { prefs: ok(macA, ["prefs", "--json"]), head: head() };
     for (const args of [["list"], ["show"], [" list "], ["list", "--scope", "bakery"], ["dorp", "p1"]]) {
       const r = macA(["prefer", ...args]);
