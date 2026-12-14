@@ -170,13 +170,12 @@ describe("a cmd wait runs in its declaring checkout (RISA-2418)", () => {
     expect(quiet).not.toHaveBeenCalled();
   });
 
-  it("poll in a cwd that no longer exists reads not met and keeps polling", async () => {
-    const { root } = dirs();
-    const { s, sleep } = ender();
+  it("poll in a cwd that no longer exists runs the command in the main checkout, never throwing", async () => {
+    const { root, flagged } = dirs();
     const out = vi.fn();
-    await expect(poll(FLAG, { cwd: join(root, "gone"), sleep, out })).rejects.toThrow("ended");
-    expect(s.calls).toBe(2);
-    expect(out).not.toHaveBeenCalled();
+    const cond = parseCondition("cmd", ["test", "-f", join(flagged, "flag")]);
+    await expect(poll(cond, { cwd: join(root, "gone"), sleep: async () => {}, out })).resolves.toBe(0);
+    expect(out).toHaveBeenCalledWith("wait met: exit 0\n");
   });
 
   it("the poll CLI's --cwd runs the command in that dir", async () => {
