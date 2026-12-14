@@ -170,8 +170,6 @@ const expectRule = (/** @type {string} */ out) => {
     `\`${cmd} fleet answer <project> <ask id> <option>\``,
     `\`${cmd} fleet prefer "<their words>"`,
     `\`${cmd} fleet rank <project>[/<topic>] … --why "<why>" --source opus\``,
-    `\`${cmd} fleet budget <account> <lanes> --why "<why>" --source opus\``,
-    `\`${cmd} fleet rank <project> --lanes <n>\`; never a hand-set cap per project`,
     "`--source user` only for a decision the user stated",
     "The answer is the user's, never yours.",
     "two charters conflict and the ledger doesn't settle it",
@@ -194,6 +192,22 @@ const expectRule = (/** @type {string} */ out) => {
   // The HARD triggers moved off the user's line onto Fable's.
   const users = lineOf(out, "  - **The user's:**") ?? "";
   expect(users).toContain("the never list");
+  // RISA-2587: an account's budget and lane shares move only on the user's order.
+  const decide = lineOf(out, "  - **Yours to decide:**") ?? "";
+  expect(decide).toContain("order within a project, holds, and what a ledger entry covers");
+  expect(decide).not.toContain("fleet budget");
+  expect(decide).not.toContain("--lanes");
+  expect(users).toContain(
+    `\`${cmd} fleet budget <account> <lanes> --why "<the order's ledger entry id and why>" --source user\``,
+  );
+  expect(users).toContain(
+    `\`${cmd} fleet rank <project> --lanes <n> … --source user --cites <entry id>\`; never a hand-set cap per project`,
+  );
+  expect(users).toContain("propose as a question for the user");
+  const budgets = out.split("\n").filter((l) => l.includes("fleet budget"));
+  expect(budgets.length).toBeGreaterThan(0);
+  for (const l of budgets) expect(l).not.toMatch(/fleet budget[^`]*--source (opus|fable)/);
+  expect(out).not.toMatch(/fleet budget[^`]*--source opus/);
   expect(users).not.toContain("HARD");
   expect(users).not.toContain("a call would stop a running lane");
   expect(lineOf(out, "  - **HARD calls go to Fable:**")).toContain("a skeptic sent a call back twice");

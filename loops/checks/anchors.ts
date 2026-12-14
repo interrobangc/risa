@@ -49,7 +49,10 @@
 //     the slice body (a file's folder, or a folder itself: `loops/backlog/`), and
 //     is checked as that path, a miss naming it resolved; with no such path
 //     before it, or one that climbs above the repo, it is a warning (its base
-//     can't be pinned), never a repo-root path (RISA-2161).
+//     can't be pinned), never a repo-root path (RISA-2161). Missing there, it is
+//     tried against each earlier such path's folder, newest first, and counts as
+//     the first that exists (its symbols checked there); a miss still names the
+//     nearest resolution (RISA-2641).
 //     A symbol after a moving preposition ("`x.mjs` off `checkJsSkip`": from,
 //     to, into, out of) is no symbol of that path, a word lying between them;
 //     one missing from its file passes when `tsconfig.json` on <ref> holds it
@@ -219,9 +222,11 @@ export function resolveRelative(text: string, from: string | null) {
 }
 
 /**
- * A slice body's anchors: { paths: [{ path, isNew, rel? }], unpinned: string[], symbols: [{ path, symbol }], loose: string[],
+ * A slice body's anchors: { paths: [{ path, isNew, rel?, alts? }], unpinned: string[], symbols: [{ path, symbol, alts? }], loose: string[],
  * adds: string[], otherRepo: [{ path, why }] }: `adds` holds the names the slice says it adds (their last names, RISA-1597);
  * `otherRepo` the paths on a line marked another repo's or fictional, not checked (foreignWhy).
+ * A relative path's `alts` are its resolutions against the earlier bases, newest first (RISA-2641);
+ * its symbols carry them too.
  * A symbol belongs to the path it follows on the same line, only adjacent
  * (`path` `fn`, `path` (`fn`, `fn2`), `path`'s `fn`, RISA-3075); a code-shaped identifier beside no
  * path, and not after an adding word ("add `newThing`"), is loose (RISA-1447).
@@ -231,13 +236,14 @@ export function resolveRelative(text: string, from: string | null) {
  * added: not a symbol, not loose, and in `adds`.
  */
 export function anchorsOf(body: string, tops: Set<string>) {
-  const paths: { path: string; isNew: boolean; rel?: string }[] = [];
-  const symbols: { path: string; symbol: string }[] = [];
+  const paths: { path: string; isNew: boolean; rel?: string; alts?: string[] }[] = [];
+  const symbols: { path: string; symbol: string; alts?: string[] }[] = [];
   const loose: string[] = [];
   const adds: string[] = [];
   const unpinned: string[] = []; // relative paths with no base before them (RISA-2161)
   const otherRepo: { path: string; why: string }[] = []; // paths another repo's or fictional
   let from: string | null = null; // the nearest repo path with a slash: a relative path's base
+  const bases: string[] = []; // every repo path with a slash so far, newest first: a relative path's other bases (RISA-2641)
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -245,7 +251,8 @@ export function anchorsOf(body: string, tops: Set<string>) {
       continue;
     }
     if (inFence) continue;
-    let owner = null; // the path symbols attach to
+    let owner: string | null = null; // the path symbols attach to
+    let ownerAlts: string[] | undefined; // its other resolutions, a relative path's (RISA-2641)
     let listed = 0; // symbols attached to it so far
     let prevEnd = 0;
     let prevNew = false;
@@ -275,7 +282,12 @@ export function anchorsOf(body: string, tops: Set<string>) {
         continue;
       }
       if (path) {
-        if (!rel && path.includes("/")) from = path;
+        if (!rel && path.includes("/")) {
+          from = path;
+          if (bases.includes(path)) bases.splice(bases.indexOf(path), 1);
+          bases.unshift(path);
+        }
+        const alts = rel ? alternatives(span.text, path, bases) : [];
         const isNew: boolean =
           NEW_BEFORE.test(line.slice(0, span.start)) ||
           NEW_AFTER.test(line.slice(span.end)) ||
@@ -283,8 +295,9 @@ export function anchorsOf(body: string, tops: Set<string>) {
           MOVED_FROM.test(line.slice(span.end)) ||
           UNDER_RUNTIME.test(line.slice(span.end)) ||
           (prevNew && LIST_GAP.test(gap));
-        paths.push(rel ? { path, isNew, rel: span.text } : { path, isNew });
+        paths.push(rel ? { path, isNew, rel: span.text, ...(alts.length ? { alts } : {}) } : { path, isNew });
         owner = isNew ? null : path;
+        ownerAlts = alts.length ? alts : undefined;
         into = ADDS_INTO.test(line.slice(0, span.start));
         listed = 0;
         prevNew = isNew;
@@ -314,10 +327,25 @@ export function anchorsOf(body: string, tops: Set<string>) {
         continue;
       }
       listed++;
-      if (!added) symbols.push({ path: owner, symbol: span.text });
+      if (!added)
+        symbols.push(
+          ownerAlts
+            ? { path: owner, symbol: span.text, alts: ownerAlts }
+            : { path: owner, symbol: span.text },
+        );
     }
   }
   return { paths, symbols, loose, adds, unpinned, otherRepo };
+}
+
+/** A relative span's resolutions against `bases` other than `nearest`, in order, each once (RISA-2641). */
+function alternatives(text: string, nearest: string, bases: string[]) {
+  const out: string[] = [];
+  for (const b of bases) {
+    const p = resolveRelative(text, b);
+    if (p && p !== nearest && !out.includes(p)) out.push(p);
+  }
+  return out;
 }
 
 export { mergedSlices };
@@ -441,7 +469,19 @@ export function checkAnchors({
       });
     const added = new Set(adds); // names this slice adds: none is a miss anywhere in it (RISA-1597)
     const missing = new Set<string>();
-    for (const { path, isNew } of paths) {
+    /** A relative path's resolution: the nearest, or the first alt the base has, ignores or an earlier slice makes (RISA-2641). */
+    const known = (p: string) =>
+      createdBefore(p) || resolve(p).exists || p.split("/")[0] === "node_modules" || base.ignored(p);
+    const chosen = new Map<string, string>();
+    const pick = (path: string, alts?: string[]) => {
+      if (!alts?.length) return path;
+      const key = [path, ...alts].join("\0");
+      if (!chosen.has(key)) chosen.set(key, [path, ...alts].find(known) ?? path);
+      return chosen.get(key) as string;
+    };
+    for (const entry of paths) {
+      const { isNew } = entry;
+      const path = pick(entry.path, entry.alts);
       if (isNew || missing.has(path) || createdBefore(path)) continue;
       if (resolve(path).exists) continue;
       // a dependency's installed file is never in the base, whatever the repo's .gitignore says (RISA-2330)
@@ -453,7 +493,9 @@ export function checkAnchors({
       misses.push({ slice: n, kind: "path", path });
     }
     const seen = new Set<string>();
-    for (const { path, symbol } of symbols) {
+    for (const entry of symbols) {
+      const { symbol } = entry;
+      const path = pick(entry.path, entry.alts);
       const key = `${path} ${symbol}`;
       if (seen.has(key) || missing.has(path) || added.has(symbolWord(symbol))) continue;
       seen.add(key);

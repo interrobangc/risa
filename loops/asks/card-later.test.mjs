@@ -67,6 +67,36 @@ describe("laterOf's sentence end (RISA-3788)", () => {
   });
 });
 
+describe("laterOf's row after the colon, and a ';' in parentheses (RISA-2619, RISA-2692)", () => {
+  it("reads a row prefix after the colon as one before it, and an id's parentheses as a part", () => {
+    const want = {
+      row: "filters-2",
+      parts: [
+        { text: "partA", ids: [] },
+        { text: "partB", ids: [] },
+        { text: "(RISA-1601)", ids: ["RISA-1601"] },
+      ],
+      words: ["held", "for", "your", "pick"],
+    };
+    expect(
+      laterOf("Later, if you want it: (filters-2, held for your pick): partA; partB; (RISA-1601)"),
+    ).toEqual(want);
+    expect(
+      laterOf("Later, if you want it (filters-2, held for your pick): partA; partB; (RISA-1601)"),
+    ).toEqual(want);
+    const ids = laterOf("Later, if you want it: (RISA-1935); the same audit elsewhere");
+    expect(ids.row).toBe(null);
+    expect(ids.parts.map((p) => p.text)).toEqual(["(RISA-1935)", "the same audit elsewhere"]);
+  });
+
+  it("splits only at a ';' outside parentheses", () => {
+    expect(laterOf("Later, if you want it: partA (your rule 8; not in this build); partB").parts).toEqual([
+      { text: "partA (your rule 8; not in this build)", ids: [] },
+      { text: "partB", ids: [] },
+    ]);
+  });
+});
+
 describe("followOnRow", () => {
   it("numbers a numbered topic on, else adds -later", () => {
     expect(followOnRow("lamp-rules-2")).toBe("lamp-rules-3");
@@ -199,7 +229,8 @@ describe("fileLater", () => {
       rows: [{ topic: "lamp-rules-3", flags: ["hold"] }],
       run: fake(ITEMS(), { alike: ["RISA-28"] }).run,
     });
-    expect(alike.failed).toHaveLength(2);
+    // The last part's look-alike, RISA-28, was moved into the row by the part before it.
+    expect(alike.failed).toHaveLength(1);
     expect(alike.failed[0]).toMatch(/a look-alike exists/);
   });
 
@@ -283,6 +314,29 @@ describe("fileLater", () => {
     const refused = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: elsewhere.run });
     expect(refused.failed[0]).toMatch(/a look-alike exists/);
     expect(elsewhere.calls.filter((c) => c.includes("--anyway"))).toEqual([]);
+  });
+
+  it("reports a part whose look-alike is already in the row as there; refuses one elsewhere (RISA-2619)", () => {
+    const later = { row: "lamp-rules-3", parts: [{ text: "a lamp timer", ids: [] }] };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const items = { ...ITEMS(), "RISA-40": { status: "triaged", prd: "lamp-rules-3", title: "lamp timers" } };
+    const there = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows,
+      run: fake(items, { alike: ["RISA-40"] }).run,
+    });
+    expect(there.failed).toEqual([]);
+    expect(there.lines.some((l) => l.includes("RISA-40"))).toBe(true);
+    const elsewhere = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows,
+      run: fake(ITEMS(), { alike: ["RISA-28"] }).run,
+    });
+    expect(elsewhere.failed[0]).toMatch(/a look-alike exists/);
   });
 
   it("does nothing for a card with no later parts", () => {
