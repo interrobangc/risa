@@ -414,7 +414,7 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
   // stale (two `ci run`s at once, RISA-2251) reads the ref again and decides afresh: the
   // loser joins the winner's run of the commit, or moves the ref from where it now is.
   /** @type {Run | undefined} */ let run;
-  /** @type {Run[]} */ let before = [];
+  /** @type {Run[]} */ let before;
   for (let attempt = 1; ; attempt++) {
     const at = remoteSha(io, ref);
     if (at === null) return unknown(io, "GitHub can't be reached");
