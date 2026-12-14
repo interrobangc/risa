@@ -319,6 +319,20 @@ describe("backlog, recovery and hotfix sessions", () => {
     );
   });
 
+  it("the tender and the coordinator start --alone start; a backlog and a recovery session don't (RISA-2123)", () => {
+    /** session.sh's own words in KIND's chosen command: those between the wrapper and `--`. */
+    const words = (kind) => {
+      const { command } = chooseMainCommand({ name: kind, main: "/m", wrapper, record: { kind }, env: {} });
+      const all = command.split(" ");
+      return all.slice(all.indexOf(wrapper) + 1, all.indexOf("--"));
+    };
+    for (const kind of ["coordinator", "tender"]) {
+      const w = words(kind);
+      expect(w[w.indexOf("--alone") + 1], kind).toBe("start");
+    }
+    for (const kind of ["backlog", "recovery"]) expect(words(kind), kind).not.toContain("--alone");
+  });
+
   it("refuses any other kind of record", () => {
     expect(() => chooseMainCommand({ name: "x", main: "/m", wrapper, record: { kind: "prd" } })).toThrow(
       /not a backlog, recovery or inbox/,
@@ -981,6 +995,66 @@ describe("the opened session's start (RISA-1470)", () => {
     } finally {
       wrapper.stopGroup();
       rmSync(join(sessions(), "prd-auto.pending"), { force: true });
+    }
+  });
+
+  it("a coordinator open whose tab's session.sh exits 3, a first start live by then, counts as opened: one tab, no second claude (RISA-2123)", () => {
+    writeRecord("coordinator", { kind: "coordinator", managed: true });
+    const claude = join(root, "fake-claude-coordinator");
+    writeFileSync(claude, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n`);
+    chmodSync(claude, 0o755);
+    // The first start: live once the opener has opened its tab, before the tab runs its line.
+    const first = spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 90 });
+    const staged = join(root, "coordinator-first.json");
+    writeFileSync(
+      staged,
+      JSON.stringify({
+        kind: "coordinator",
+        managed: true,
+        pid: first.pid,
+        started: new Date().toISOString(),
+      }),
+    );
+    const gate = join(root, "coordinator-gate");
+    rmSync(gate, { force: true });
+    const race = spawnGroup(
+      "bash",
+      [
+        "-c",
+        'while [[ ! -e $1 ]]; do sleep 0.05; done; cp "$2" "$3.tmp" && mv "$3.tmp" "$3" && touch "$4"',
+        "race",
+        join(state, "tab-count"),
+        staged,
+        join(sessions(), "coordinator.json"),
+        gate,
+      ],
+      { stdio: "ignore", limit: 60 },
+    );
+    try {
+      const r = open(["coordinator", "--background"], {
+        FAKE_RUN: "1",
+        FAKE_RUN_GATE_1: gate,
+        RISA_CLAUDE_BIN: claude,
+        RISA_OPEN_START_WAIT: "20",
+        RISA_OPEN_SETTLE: "1",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/Opened coordinator in a new background iTerm2 tab/);
+      // The tab's session.sh ran and left the live coordinator alone.
+      const tabLog = () => readFileSync(join(state, "tab.log"), "utf8");
+      expect(
+        waitFor(
+          () => existsSync(join(state, "tab.log")) && /coordinator is already live/.test(tabLog()),
+          30_000,
+        ),
+      ).toBe(true);
+      expect(calls()).not.toMatch(/^claude /m);
+      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+      expect(JSON.parse(readFileSync(join(sessions(), "coordinator.json"), "utf8")).pid).toBe(first.pid);
+    } finally {
+      race.stopGroup();
+      first.stopGroup();
+      killTabs();
     }
   });
 

@@ -24,7 +24,7 @@ import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -41,6 +41,7 @@ const SCRIPT_ROOTS = [
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
+echo run >> "$STUB_STATE/runs"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
 `;
@@ -65,6 +66,9 @@ beforeAll(() => {
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: SCRIPT_ROOTS, extra: SCRIPT_EXTRA });
   cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
+  // The opener's line renders its prompt with loops/prompt.sh: a stub gives one.
+  writeFileSync(join(project, "loops/prompt.sh"), `#!/usr/bin/env bash\necho "the $1 prompt"\n`);
+  chmodSync(join(project, "loops/prompt.sh"), 0o755);
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
@@ -149,7 +153,7 @@ describe("session.sh coordinator", () => {
 describe("opening the coordinator", () => {
   const wrapper = join("/o", "session.sh");
   const line = (managed = " --managed") =>
-    `cd /m && ${wrapper} coordinator --kind coordinator${managed} -- --model opus --permission-mode auto ` +
+    `cd /m && ${wrapper} coordinator --kind coordinator${managed} --alone start -- --model opus --permission-mode auto ` +
     `--remote-control 'coordinator (harbor)' "$(/o/prompt.sh coordinator)"`;
 
   it("opens fresh in the main checkout as coordinator (<project>) on opus", () => {
@@ -188,7 +192,49 @@ describe("opening the coordinator", () => {
       managed: true,
     });
     expect(choice.command).toMatch(
-      /^cd \S+ && \S+\/session\.sh coordinator --kind coordinator --managed -- --model opus --permission-mode \S+ --remote-control 'coordinator \(harbor\)' "\$\(\S+\/prompt\.sh coordinator\)"$/,
+      /^cd \S+ && \S+\/session\.sh coordinator --kind coordinator --managed --alone start -- --model opus --permission-mode \S+ --remote-control 'coordinator \(harbor\)' "\$\(\S+\/prompt\.sh coordinator\)"$/,
     );
+  });
+});
+
+describe("a second coordinator start (RISA-2123)", () => {
+  /** The opener's line for the coordinator, run as its tab would. */
+  const start = () => {
+    const { command } = chooseMainCommand({
+      name: "coordinator",
+      main: project,
+      wrapper: join(project, "loops/sessions/session.sh"),
+      record: { kind: "coordinator", managed: true },
+      project: "harbor",
+      env: {},
+    });
+    return spawnSync("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
+  };
+  const runs = () =>
+    existsSync(join(state, "runs"))
+      ? readFileSync(join(state, "runs"), "utf8").split("\n").filter(Boolean).length
+      : 0;
+
+  it("exits 3 while a coordinator is live, starting no claude and leaving its record's pid; with none live it starts once", () => {
+    const first = spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 90 });
+    const sessions = join(project, ".loops/.sessions");
+    try {
+      writeRecord(sessions, "coordinator", {
+        kind: "coordinator",
+        pid: first.pid,
+        started: new Date().toISOString(),
+      });
+      const second = start();
+      expect(second.status, second.stderr).toBe(3);
+      expect(second.stderr).toMatch(/coordinator is already live/);
+      expect(runs()).toBe(0);
+      expect(rec("coordinator").pid).toBe(first.pid);
+    } finally {
+      first.stopGroup();
+    }
+    rmSync(sessions, { recursive: true, force: true });
+    const r = start();
+    expect(r.status, r.stderr).toBe(0);
+    expect(runs()).toBe(1);
   });
 });

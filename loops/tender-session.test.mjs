@@ -23,7 +23,7 @@ import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -43,6 +43,7 @@ const ROOTS = [
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
+echo run >> "$STUB_STATE/runs"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
 `;
@@ -65,6 +66,9 @@ beforeAll(() => {
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: ROOTS, extra: EXTRA });
   cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
+  // The opener's line renders its prompt with loops/prompt.sh: a stub gives one.
+  writeFileSync(join(project, "loops/prompt.sh"), `#!/usr/bin/env bash\necho "the $1 prompt"\n`);
+  chmodSync(join(project, "loops/prompt.sh"), 0o755);
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
@@ -128,7 +132,7 @@ describe("session.sh tender", () => {
 describe("opening the tender", () => {
   const wrapper = join("/o", "session.sh");
   const line = (/** @type {string} */ model, managed = " --managed") =>
-    `cd /m && ${wrapper} tender --kind tender${managed} -- --model ${model} --permission-mode auto --remote-control tender "$(/o/prompt.sh tender)"`;
+    `cd /m && ${wrapper} tender --kind tender${managed} --alone start -- --model ${model} --permission-mode auto --remote-control tender "$(/o/prompt.sh tender)"`;
 
   it("opens fresh in the main checkout as tender on sonnet, whatever its record says", () => {
     const record = { kind: "tender", managed: true, model: "opus", remote: "elsewhere" };
@@ -159,7 +163,46 @@ describe("opening the tender", () => {
     const choice = chooseMainFor("tender", "/m", sessions);
     expect(choice).toMatchObject({ session: "tender", kind: "tender", mode: "fresh", managed: true });
     expect(choice.command).toMatch(
-      /^cd \/m && \S+\/session\.sh tender --kind tender --managed -- --model \S+ --permission-mode auto --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
+      /^cd \/m && \S+\/session\.sh tender --kind tender --managed --alone start -- --model \S+ --permission-mode auto --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
     );
+  });
+});
+
+describe("a second tender start (RISA-2123)", () => {
+  /** The opener's line for the tender, run as its tab would. */
+  const start = () => {
+    const { command } = chooseMainCommand({
+      name: "tender",
+      main: project,
+      wrapper: join(project, "loops/sessions/session.sh"),
+      record: { kind: "tender", managed: true },
+      env: {},
+    });
+    return spawnSync("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
+  };
+  const runs = () =>
+    existsSync(join(state, "runs"))
+      ? readFileSync(join(state, "runs"), "utf8").split("\n").filter(Boolean).length
+      : 0;
+
+  it("exits 3 while another start holds the claim, starting nothing; once it is gone the start runs claude once", () => {
+    // The first start: a live wrapper holding the start claim, its claude not yet started.
+    const first = spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 90 });
+    const sessions = join(project, ".loops/.sessions");
+    const claim = join(sessions, "tender.pending");
+    mkdirSync(sessions, { recursive: true });
+    try {
+      writeFileSync(claim, JSON.stringify({ pid: first.pid, started: new Date().toISOString() }));
+      const second = start();
+      expect(second.status, second.stderr).toBe(3);
+      expect(second.stderr).toMatch(/tender is already starting/);
+      expect(runs()).toBe(0);
+    } finally {
+      first.stopGroup();
+      rmSync(claim, { force: true });
+    }
+    const r = start();
+    expect(r.status, r.stderr).toBe(0);
+    expect(runs()).toBe(1);
   });
 });
