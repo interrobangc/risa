@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -180,9 +181,7 @@ beforeAll(async () => {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   copyLoopsFolders(join(main, "loops"));
   cpSync(join(HERE, "prompts"), join(main, "loops", "prompts"), { recursive: true });
-  const backlogDir = join(HERE, "../backlog");
-  for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.includes(".test.")))
-    copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+  copyBacklog(main);
   mkdirSync(join(main, "ci"), { recursive: true });
   for (const f of ["outstanding.mjs", "tier-data.mjs"])
     copyFileSync(join(HERE, "../ci", f), join(main, "ci", f));
