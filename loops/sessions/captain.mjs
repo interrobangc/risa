@@ -5,7 +5,7 @@
 // `backlog`, so every lookup by name still finds it; the record's `remote`
 // field (session.sh writes it at start) is the last captain the next draw reads.
 // `backlog-<name>` request sessions, inbox and every other role keep their names.
-// The pool is the flavor pack's backlog pool (flavor.mjs, RISA-914): admirals
+// The pool is the flavor pack's backlog pool (flavor.ts, RISA-914): admirals
 // under starfleet, the bare `backlog` under none. CAPTAINS, the pool before the
 // packs, stays for the matchers that recognise sessions named before them.
 //
@@ -34,7 +34,7 @@ import {
   personaFor,
   poolOf,
   sessionPersona,
-} from "../prompts/flavor.mjs";
+} from "../prompts/flavor.ts";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 
@@ -151,7 +151,7 @@ const ownSessions = () =>
  * @param {{ sessions?: string | null, machine?: import("../config/machine.mjs").Machine | null,
  *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean }} [facts]
  *   SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
- * @returns {import("../prompts/flavor.mjs").Persona | null}
+ * @returns {import("../prompts/flavor.ts").Persona | null}
  */
 export function machinePersona(role, name, flavor = machineFlavor(), facts = {}) {
   if (role === "backlog") return sessionPersona(role, name, flavor);
@@ -193,7 +193,7 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
  * no keeping; the backlog's admiral lives in its remote). session.sh writes it into
  * a starting session's first record (session-names.mjs start, RISA-1064), so the
  * other sessions' draws (machineHeld) read the stepped one from the start.
- * @param {string} role @param {string} name @param {import("../prompts/flavor.mjs").Persona | null | undefined} p
+ * @param {string} role @param {string} name @param {import("../prompts/flavor.ts").Persona | null | undefined} p
  * @returns {string | undefined}
  */
 export function keptPersona(role, name, p, flavor = machineFlavor()) {

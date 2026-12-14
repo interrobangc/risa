@@ -1,4 +1,4 @@
-// pnpm prd doc <role> [section] (doc.mjs): on the sample project (generic alone,
+// pnpm prd doc <role> [section] (doc.ts): on the sample project (generic alone,
 // generic then additions, a replacement, a section, each error), and on the fixture
 // project's config (fixture-project/): its role is split, printing the core's generic
 // doc with its additions merged in (a ## section naming a generic one at its end), and the sections the prompts and docs name in the
@@ -25,7 +25,7 @@ import {
   mergeAdditions,
   roleDoc,
   sectionOf,
-} from "./doc.mjs";
+} from "./doc.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
@@ -59,7 +59,7 @@ const sampleDocs = join(repo, "loops/docs");
 const doc = (/** @type {string[]} */ ...args) => {
   const env = { ...process.env };
   delete env.RISA_CONFIG;
-  return spawnSync(process.execPath, [join(repo, "loops/prompts/doc.mjs"), ...args], {
+  return spawnSync(process.execPath, [join(repo, "loops/prompts/doc.ts"), ...args], {
     encoding: "utf8",
     env,
   });
@@ -208,7 +208,7 @@ describe("prd doc on the sample project", () => {
     const run = (/** @type {string[]} */ ...args) => {
       const env = { ...process.env };
       delete env.RISA_CONFIG;
-      return spawnSync(process.execPath, [join(renamed, "loops/prompts/doc.mjs"), ...args], {
+      return spawnSync(process.execPath, [join(renamed, "loops/prompts/doc.ts"), ...args], {
         encoding: "utf8",
         env,
       });

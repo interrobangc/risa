@@ -17,7 +17,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { roleDoc } from "./prompts/doc.mjs";
+import { roleDoc } from "./prompts/doc.ts";
 import { CITATION, NOT_HANDBOOK, sectionHeadings } from "./checks/docs-headings.ts";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -160,7 +160,7 @@ beforeAll(() => {
     extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
-  // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.
+  // (flavor.ts, through captain.mjs) stays off, as every expectation here assumes.
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
   machineBefore = process.env.RISA_MACHINE_CONFIG;
@@ -481,13 +481,13 @@ describe("slice", () => {
     expect(r.err).not.toContain("is not in plans/");
   });
 
-  it("starts slice-fields.mjs once, keeping the warning and the unknown-Model refusal (RISA-3505)", () => {
+  it("starts slice-fields.ts once, keeping the warning and the unknown-Model refusal (RISA-3505)", () => {
     const bin = join(root, "node-shim");
     const log = join(bin, "starts");
     mkdirSync(bin);
     writeFileSync(
       join(bin, "node"),
-      `#!/bin/sh\ncase "$*" in *slice-fields.mjs*) echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
+      `#!/bin/sh\ncase "$*" in *slice-fields.ts*) echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
     );
     chmodSync(join(bin, "node"), 0o755);
     writeFileSync(
