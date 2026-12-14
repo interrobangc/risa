@@ -23,7 +23,7 @@ import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -178,7 +178,7 @@ describe("a second tender start (RISA-2123)", () => {
       record: { kind: "tender", managed: true },
       env: {},
     });
-    return spawnSync("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
+    return runGroup("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
   };
   const runs = () =>
     existsSync(join(state, "runs"))
