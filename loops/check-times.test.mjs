@@ -110,6 +110,23 @@ describe("check log summary", () => {
     expect(runs.map((r) => r.timedOutFiles)).toEqual([[], ["b.test.ts"]]);
   });
 
+  it("reads a gate wait's end loads and rising polls, an unread load as null, none on a twenty-field line (RISA-3935)", () => {
+    const fields = [...line("2026-12-14T10:00:00Z", "slice/x/2", "slice", 300, 0).split("\t")];
+    fields.push("45", "", "", "", "", "ok", "unit:250", "", "trend");
+    expect(fields).toHaveLength(20);
+    const text = [fields, [...fields, "78", "83", "4"], [...fields, "unread", "9.5", "0"]]
+      .map((f) => f.join("\t"))
+      .join("\n");
+    const { runs, skipped } = parseLog(text);
+    expect(skipped).toBe(0);
+    expect(runs.map((r) => r.waitEnd)).toEqual([
+      null,
+      { load5: 78, load1: 83, risingPolls: 4 },
+      { load5: null, load1: 9.5, risingPolls: 0 },
+    ]);
+    expect(runs[0]).toMatchObject({ loadWaited: 45, loadGate: "trend", verdict: "ok" });
+  });
+
   it("counts failures by step and the most-failed files", () => {
     const failed = (step, files, exit = 1) =>
       [...line("2026-11-22T10:00:00Z", "prd/x", "quick", 60, exit).split("\t"), "0", step, files, ""].join(
