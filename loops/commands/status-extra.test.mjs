@@ -19,7 +19,14 @@ import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.mjs";
-import { removeTemp, runGroup, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import {
+  removeTemp,
+  runGroup,
+  runShort,
+  spawnGroup,
+  tempDir,
+  testTempDir,
+} from "../test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,
@@ -666,8 +673,13 @@ describe("the bound on each part (RISA-1031)", () => {
     pids = join(base, "stub-pids");
     for (const d of [join(main, ".loops"), own, bin]) mkdirSync(d, { recursive: true });
     // A ps that never answers: the probe a dead dispatcher's leftover session record makes.
-    // Its sleep outlasts the highest Vitest limit (100 s), so it never ends by itself in a case.
-    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 300\n`);
+    // It looks for its owner, the process that runs the parts (env's STUB_OWNER), each second
+    // and ends once that is gone: a part is a process group of its own, so no watchdog of
+    // test-temp.mjs's reaches a probe a killed test left (RISA-3811).
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/sh\necho $$ >> "${pids}"\nwhile kill -0 "$STUB_OWNER" 2>/dev/null; do sleep 1; done\n`,
+    );
     chmodSync(join(bin, "ps"), 0o755);
   });
   const env = (extra = {}) => ({
@@ -680,6 +692,7 @@ describe("the bound on each part (RISA-1031)", () => {
     RISA_BROWSER_LEASES: join(base, "browser"),
     RISA_RUN_LOG: join(base, "none.jsonl"),
     RISA_CHECK_LOG: join(base, "none.log"),
+    STUB_OWNER: String(process.pid),
     ...extra,
   });
   const cli = (extra) =>
@@ -775,6 +788,27 @@ describe("the bound on each part (RISA-1031)", () => {
     // Each stuck ps goes with its part's process group. A SIGKILL lands when the killed
     // process next runs, and its reaper collects it later still (RISA-1286), so this waits
     // for the death itself, gone or a zombie, rather than looking once.
+    await until(() => !probes().some(alive));
+  });
+
+  // RISA-3811: a killed worker runs no onTestFinished, and the parts' own process groups are
+  // out of reach of its children's watchdogs, so the two probes used to live on.
+  it("leaves no blocked probe behind when the process that ran the parts is killed", async () => {
+    deadDispatcher();
+    rmSync(pids, { force: true });
+    const script = `import { boundedTexts } from ${JSON.stringify(join(HERE, "status-extra.mjs"))};
+      await boundedTexts({
+        bound: ${NO_BOUND_S},
+        names: ["sessions", "workers"],
+        env: { ...process.env, STUB_OWNER: String(process.pid) },
+      });`;
+    const owner = spawnGroup(process.execPath, ["--input-type=module", "-e", script], {
+      env: env({ PATH: `${bin}:${process.env.PATH}` }),
+      stdio: "ignore",
+    });
+    await until(() => probes().length === 2);
+    expect(probes().every(alive)).toBe(true);
+    owner.kill("SIGKILL");
     await until(() => !probes().some(alive));
   });
 

@@ -347,7 +347,7 @@ function sampleStore(remote) {
     const root = realpathSync(tempDir("orchestrator-store-"));
     const bare = join(root, "store.git");
     expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", bare], { limit: 30 }).status).toBe(0);
-    const env = {
+    const env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       GIT_AUTHOR_NAME: "T",
@@ -356,7 +356,7 @@ function sampleStore(remote) {
       GIT_COMMITTER_EMAIL: "t@example.com",
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_HUB_URL: DEAD,
-    };
+    });
     const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
     const store = storeFor(bare, { env });
     store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", { log: () => {} });
@@ -386,7 +386,7 @@ function sample() {
   );
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     HOME: join(root, "home"),
     GIT_AUTHOR_NAME: "T",
@@ -405,7 +405,7 @@ function sample() {
     // before it watches, and the tests file what a pickup would (RISA-3744).
     RISA_MESSAGES_WATCH: "off",
     RISA_MACHINE_KEY: join(root, "test-machine.key"),
-  };
+  });
   // This test's own process stands in for both sessions' pids.
   const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
   const record = (name, extra = {}) =>

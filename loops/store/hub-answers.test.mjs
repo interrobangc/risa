@@ -18,6 +18,7 @@ import { connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -187,16 +188,17 @@ function fixture(/** @type {string[] | null} */ kinds) {
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
   const head = () => execFileSync("git", ["rev-parse", "main"], { cwd: remote, encoding: "utf8" }).trim();
   const home = join(root, `home-${n}`);
-  const envFor = (/** @type {string} */ url) => ({
-    PATH: process.env.PATH ?? "",
-    ...IDENTITY,
-    HOME: home,
-    RISA_MACHINE_NAME: "galley",
-    RISA_MACHINE_CONFIG: machine,
-    RISA_INBOX_STORE: join(root, `reader-${n}`),
-    RISA_SESSION: "backlog",
-    RISA_HUB_URL: url,
-  });
+  const envFor = (/** @type {string} */ url) =>
+    childEnv({
+      PATH: process.env.PATH ?? "",
+      ...IDENTITY,
+      HOME: home,
+      RISA_MACHINE_NAME: "galley",
+      RISA_MACHINE_CONFIG: machine,
+      RISA_INBOX_STORE: join(root, `reader-${n}`),
+      RISA_SESSION: "backlog",
+      RISA_HUB_URL: url,
+    });
   const answer = (/** @type {string} */ url, /** @type {string[]} */ words) =>
     runGroup("node", [FLEET, "--main", main, "answer", project, ask.id, ...words], {
       encoding: "utf8",

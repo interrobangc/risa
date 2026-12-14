@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A handbook for outside-tool prototypes:** the new role doc `prototype.md` (`risa doc prototype`) has _The opening prompt_ and _The freeze prompt_, to paste into a tool such as Codex, and _The hand-off_, what the backlog session does with the frozen prototype (RISA-3775)
+
 ## v0.21.1
 
 ### Changes a project may need to act on

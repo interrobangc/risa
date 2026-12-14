@@ -22,6 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
+import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
@@ -479,6 +480,24 @@ describe("ci run", () => {
       expect(await request(w)).toBe(EXIT.unknown);
       expect(toRef(w)).toHaveLength(1);
       expect(w.lines.at(-1)).toContain("non-fast-forward");
+    });
+  });
+
+  // Codex P2 on PR #944: the env var would override the operator's own ssh, losing its identity.
+  describe("git's ssh", () => {
+    const repo = tempDir("ci-ssh-");
+    afterAll(() => removeTemp(repo));
+    runGroup("git", ["init", "-q", repo]);
+    const { GIT_SSH_COMMAND: _c, GIT_SSH: _s, ...rest } = process.env;
+    const env = { ...rest, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+    const ssh = (/** @type {any} */ e) => gitEnv(["-C", repo, "push"], e).GIT_SSH_COMMAND;
+
+    it("gets timeouts only when the operator named no ssh of their own", () => {
+      expect(ssh(env)).toBe(GIT_SSH_DEFAULT);
+      expect(ssh({ ...env, GIT_SSH_COMMAND: "ssh -i my-key" })).toBe("ssh -i my-key");
+      expect(ssh({ ...env, GIT_SSH: "/usr/local/bin/my-ssh" })).toBeUndefined();
+      runGroup("git", ["-C", repo, "config", "core.sshCommand", "ssh -i my-key"]);
+      expect(ssh(env)).toBeUndefined();
     });
   });
 

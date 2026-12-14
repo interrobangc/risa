@@ -5,6 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -139,7 +140,7 @@ writeDigest("bakery", "mac-a", 5 * 60_000);
 // The reading machine: bakery's checkout (in the fleet) and cellar's (no inbox store).
 const bakery = repo("bakery", { ...sample, name: "bakery", inbox: { repo: remote } });
 const cellar = repo("cellar", { ...sample, name: "cellar" });
-const env = {
+const env = childEnv({
   PATH: process.env.PATH ?? "",
   HOME: join(root, "home"),
   // The store's commits need a git identity: the temp HOME hides the user's (and CI's
@@ -150,7 +151,7 @@ const env = {
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
   RISA_MACHINE_CONFIG: machineConfig("machine.json", [bakery, cellar]),
   RISA_INBOX_STORE: join(root, "reader-clones"),
-};
+});
 const fleet = (/** @type {string[]} */ args, over = {}, main = bakery) =>
   spawnSync("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env: { ...env, ...over } });
 

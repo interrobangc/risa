@@ -9,6 +9,7 @@ import "../test-support/config-fixture.mjs";
 import { headroomAccount } from "./account.mjs";
 import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -188,13 +189,13 @@ describe("claudeChoiceFor with a session's account", () => {
     rec("prd-dawn", { kind: "prd", topic: "dawn", account: "lantern" });
     rec("prd-dusk", { kind: "prd", topic: "dusk", account: "nowhere" });
     rec("prd-noon", { kind: "prd", topic: "noon" });
-    env = {
+    env = childEnv({
       PATH: process.env.PATH,
       HOME: home,
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
       RISA_SESSIONS_DIR: sessions,
-    };
+    });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -260,12 +261,12 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
       );
     write("prd-a", "/acct/harbor", 70);
     write("prd-b", "/acct/lantern", 20);
-    env = {
+    env = childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: join(root, "account.json"),
-    };
+    });
     p = { usage, sessions };
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));

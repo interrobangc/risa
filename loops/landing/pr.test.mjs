@@ -367,7 +367,11 @@ describe("git_push_retry", () => {
   const sshFor = (/** @type {Record<string, string>} */ env) => {
     const bin = join(root, "stub-bin");
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "git"), `#!/usr/bin/env bash\necho "ssh=$GIT_SSH_COMMAND"\n`);
+    // `git config core.sshCommand` answers $SSH_CONF; any other call prints the env it got.
+    writeFileSync(
+      join(bin, "git"),
+      `#!/usr/bin/env bash\nif [[ $1 == config ]]; then echo "$SSH_CONF"; exit; fi\necho "ssh=$GIT_SSH_COMMAND"\n`,
+    );
     chmodSync(join(bin, "git"), 0o755);
     const { GIT_SSH_COMMAND: _operator, ...rest } = process.env;
     const r = runGroup("bash", ["-c", `source "${LIB}" && git_push_retry push origin x`], {
@@ -388,6 +392,11 @@ describe("git_push_retry", () => {
     ])
       expect(set).toContain(opt);
     expect(sshFor({ GIT_SSH_COMMAND: "ssh -i my-key" })).toBe("ssh=ssh -i my-key");
+  });
+
+  it("leaves GIT_SSH_COMMAND unset when core.sshCommand or GIT_SSH names the operator's ssh", () => {
+    expect(sshFor({ SSH_CONF: "ssh -i my-key" })).toBe("ssh=");
+    expect(sshFor({ GIT_SSH: "/usr/local/bin/my-ssh" })).toBe("ssh=");
   });
 });
 
