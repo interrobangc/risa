@@ -62,8 +62,8 @@
         "loops/dispatch.mjs",
         "loops/dispatch/drain-core.ts",
         "loops/dispatch/job-agent.mjs",
-        "loops/dispatch/job-tick.mjs",
-        "loops/dispatch/job-watch-rules.mjs",
+        "loops/dispatch/job-tick.ts",
+        "loops/dispatch/job-watch-rules.ts",
         "loops/dispatch/job.mjs"
       ]
     },

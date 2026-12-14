@@ -1076,7 +1076,7 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * The job tick (job-tick.ts, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
  * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
  * fails is one line, never the tick's failure.
  */

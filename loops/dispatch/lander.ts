@@ -191,7 +191,7 @@ export function namedJobIds(wave: any) {
 
 /**
  * Records IDS as TOPIC's named jobs, `<lander dir>/<topic>.jobs`, one a line: the job tick's
- * prune keeps them while the topic's marker is there (job-tick.mjs oldJobFiles). A failed
+ * prune keeps them while the topic's marker is there (job-tick.ts oldJobFiles). A failed
  * write is no fault of the read.
  */
 function nameJobs(

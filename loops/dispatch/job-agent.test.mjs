@@ -200,9 +200,9 @@ describe("the job modules alone", () => {
     try {
       for (const f of [
         "dispatch/job.mjs",
-        "dispatch/job-tick.mjs",
+        "dispatch/job-tick.ts",
         "dispatch/job-agent.mjs",
-        "dispatch/job-watch-rules.mjs",
+        "dispatch/job-watch-rules.ts",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
