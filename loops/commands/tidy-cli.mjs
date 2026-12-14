@@ -301,6 +301,8 @@ export function worktreeFacts({
       stdio: ["ignore", "pipe", "ignore"],
     });
     const first = (r.stdout ?? "").split("\n")[0].trim();
+    // A new store topic with no files yet has nothing to lose: saved (RISA-3821).
+    if (r.status === 0 && first.startsWith("new store topic")) return "saved";
     return (r.status === 0 && first === "saved") || (r.status === 1 && first.startsWith("unsaved:"))
       ? first
       : null;
@@ -333,7 +335,8 @@ export function worktreeFacts({
             ? `it holds a lease (${lease.path})`
             : undefined;
     // A store topic's planner checkout, detached at the trunk (RISA-1280): its plan copy's
-    // state (`plans status`'s first line: saved, unsaved: <kinds>), null when unread.
+    // state (`plans status`'s first line: saved, unsaved: <kinds>; a new store topic with no
+    // files yet reads saved), null when unread.
     const detached = !w.branch && w.name.startsWith("plan-");
     return {
       name: w.name,

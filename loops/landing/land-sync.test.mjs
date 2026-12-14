@@ -86,3 +86,66 @@ describe.concurrent("landing/land.sh on a synced tip", GATE_LANDING, () => {
     expect(requested()).toEqual([g.tip]);
   });
 });
+
+// RISA-3822: the push of the branch land synced itself (the PR path) is tried again after a
+// dropped connection, and a rejection stops at once naming git's reason, nothing landed.
+describe.concurrent("landing/land.sh's push of the branch it synced", GATE_LANDING, () => {
+  const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
+  /** dev's only change since the branch took its CI list is that list: land syncs first. */
+  const takenList = (/** @type {any} */ g) => {
+    const list = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
+    g.commit({ "quarantine.txt": list }, "quarantine on dev");
+    g.onBranch({ "quarantine.txt": list }, "take dev's CI lists");
+    g.git("push", "-q", "origin", "prd/throwaway-x");
+    g.worktree();
+    g.commit(
+      { "quarantine.txt": `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\n` },
+      "dev edits the list",
+    );
+    g.git("push", "-q", "origin", "dev");
+  };
+  /** origin's pre-receive hook on the branch's pushes: counts each, then runs FAILS. */
+  const hook = (/** @type {any} */ g, /** @type {string} */ fails) => {
+    const hits = join(g.root, "push-hits");
+    const file = join(g.git("remote", "get-url", "origin"), "hooks", "pre-receive");
+    writeFileSync(
+      file,
+      `#!/usr/bin/env bash\ngrep -q ' refs/heads/prd/throwaway-x$' || exit 0\necho x >> "${hits}"\nn=$(wc -l < "${hits}")\n${fails}\nexit 0\n`,
+    );
+    chmodSync(file, 0o755);
+    return () => (existsSync(hits) ? readFileSync(hits, "utf8").split("\n").filter(Boolean).length : 0);
+  };
+  const land = (/** @type {any} */ g) =>
+    g.land({ requested: g.verdict("green", { commit: "" }) }, [], {
+      PR_HEAD_REMOTE: "1",
+      RISA_PUSH_RETRY_SLEEP: "0",
+    });
+
+  it("tries again after a dropped connection, and the synced tip reaches origin", async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const g = gate({ onTestFinished });
+    takenList(g);
+    const tries = hook(g, `if ((n == 1)); then echo "Connection reset by peer" >&2; exit 1; fi`);
+    const r = await land(g);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain("land syncs prd/throwaway-x");
+    expect(tries()).toBe(2);
+    expect(g.merged()).toBe(true);
+  });
+
+  it("stops after one try on a rejection, naming git's reason, nothing landed", async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const g = gate({ onTestFinished });
+    takenList(g);
+    const tries = hook(g, `echo "the tip is behind: non-fast-forward" >&2; exit 1`);
+    const r = await land(g);
+    expect(r.status).not.toBe(0);
+    expect(tries()).toBe(1);
+    expect(r.stderr).toMatch(/couldn't push it: .*the tip is behind: non-fast-forward/);
+    expect(g.merged()).toBe(false);
+  });
+});
