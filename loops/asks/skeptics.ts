@@ -52,8 +52,9 @@ import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 
-/** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
-export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+/** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). */
+export const planHash = (text: string): string =>
+  createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
@@ -65,7 +66,7 @@ export { skepticDir } from "./card-section.mjs";
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;
 /** The verdicts each kind of skeptic can give. */
-export const VERDICTS = {
+export const VERDICTS: Record<string, string[]> = {
   ask: ["decide", "ask"],
   land: ["go", "no"],
   plan: ["go", "findings", "redesign", "send-back"],
@@ -85,27 +86,27 @@ export const DESIGN_RETIRED = `the design review is retired: a design topic's pl
  * what was wrong: "topic", "stale", "never-list", …), so neither reads the wording.
  */
 export class SkepticError extends Error {
-  /** @param {string} message @param {string | null} [code] */
-  constructor(message, code = null) {
+  code: string | null;
+  constructor(message: string, code: string | null = null) {
     super(message);
-    /** @type {string | null} */
     this.code = code;
   }
 }
 
-/** @param {string | undefined} value RISA_SKEPTIC_MAX_MIN @returns {number} minutes */
-export function maxAgeMin(value) {
+/** VALUE: RISA_SKEPTIC_MAX_MIN; returns minutes. */
+export function maxAgeMin(value: string | undefined): number {
   const n = Number(value);
   return value != null && value !== "" && Number.isFinite(n) && n >= 0 ? n : DEFAULT_MAX_MIN;
 }
 
-/** The hash an ask record is bound to. @param {string} text @param {string[]} [options] */
-export const questionHash = (text, options = []) =>
+/** The hash an ask record is bound to. */
+export const questionHash = (text: string, options: string[] = []): string =>
   createHash("sha256")
     .update(JSON.stringify([text.trim(), options]))
     .digest("hex");
 
-const isAction = (a) => a === "force" || a === "no-review" || /^decline \S+$/.test(a ?? "");
+const isAction = (a: string | null | undefined): boolean =>
+  a === "force" || a === "no-review" || /^decline \S+$/.test(a ?? "");
 
 /** Throws a SkepticError unless the verdict is well formed for its kind. */
 function validate({
@@ -123,7 +124,22 @@ function validate({
   trigger,
   round,
   pass,
-}) {
+}: {
+  kind: string;
+  verdict: string;
+  why: string;
+  option: string | null;
+  tip: string | null;
+  action: string | null;
+  question: string | null;
+  offers: string[];
+  askerClass: "defaults" | "waits" | null;
+  topic: string;
+  slice: string | null;
+  trigger: string | null;
+  round: number | null;
+  pass: number | null;
+}): void {
   if (kind === "design") throw new SkepticError(DESIGN_RETIRED, "retired");
   if (!VERDICTS[kind])
     throw new SkepticError(`unknown kind ${kind} (ask, land, plan, stall, hard or code)`, "kind");
@@ -166,7 +182,7 @@ function validate({
       throw new SkepticError("a plan verdict's pass is 1 or 2: there is no third pass", "pass");
   } else if (pass != null) throw new SkepticError("only a plan verdict has a pass", "stray-pass");
   if (kind === "hard") {
-    if (!TRIGGERS.includes(trigger))
+    if (!TRIGGERS.includes(trigger as string))
       throw new SkepticError(`a hard verdict names its trigger: --trigger ${TRIGGERS.join("|")}`, "trigger");
   } else if (trigger != null) throw new SkepticError("only a hard verdict has a trigger", "stray-trigger");
   if (kind === "ask" || kind === "hard") {
@@ -203,21 +219,21 @@ function validate({
         `a --waits question is the user's: a skeptic can't decide it (answer ${kind === "hard" ? "user" : "ask"})`,
         "never-list",
       );
-    if (!offers.includes(option))
+    if (!offers.includes(option as string))
       throw new SkepticError("decide names one of the question's options", "option");
   } else if (option != null)
     throw new SkepticError("only a decide verdict chooses an option", "stray-option");
 }
 
-const idNumbers = (dir) => {
-  let names;
+const idNumbers = (dir: string): number[] => {
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
-    if (e.code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
-  return names.flatMap((n) => {
+  return names.flatMap((n: string) => {
     const m = ID_FILE.exec(n);
     return m ? [Number(m[1])] : [];
   });
@@ -226,7 +242,32 @@ const idNumbers = (dir) => {
 /** A code finding's levels, as the brief names them. */
 export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
 
-/** @typedef {{ level: string, where: string, what: string, slice?: number }} Finding */
+export type Finding = { level: string; where: string; what: string; slice?: number };
+
+/**
+ * A stored record, as getRecord reads it back: its fields (a plan one adds its pass, a code one
+ * its round and findings), then when it was spent, or null.
+ */
+export type SkepticRecord = {
+  id: string;
+  kind: string;
+  verdict: string;
+  why: string;
+  option: string | null;
+  session: string | null;
+  topic: string;
+  tip: string | null;
+  action: string | null;
+  questionHash: string | null;
+  askerClass: "defaults" | "waits" | null;
+  slice: string | null;
+  trigger: string | null;
+  pass?: number | null;
+  round?: number | null;
+  findings?: Finding[];
+  at: string;
+  usedAt: string | null;
+};
 
 /** A finding line's shape, as the brief asks for it. */
 export const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> [slice <n>:] <what>`;
@@ -245,9 +286,8 @@ const PLACE = "`?(?:[^\\s`:]*/[^\\s`:]*|[^\\s`:/]*\\.[a-z]\\w*)`?(?::\\d+(?:-\\d
  * it doesn't open with one, so an answer with no why loses none (RISA-2755). An optional
  * `slice <n>:` after the place is the finding's slice; an old answer with none still parses
  * (RISA-2117). Pure.
- * @param {string} answer @returns {Finding[]}
  */
-export function parseFindings(answer) {
+export function parseFindings(answer: string): Finding[] {
   const line = new RegExp(
     `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(${PLACE})\\s+(?:slice\\s+(\\d+):\\s*)?(.*\\S)\\s*$`,
     "i",
@@ -261,10 +301,10 @@ export function parseFindings(answer) {
   const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${words})\\b`, "i");
   const rest = answer
     .split("\n")
-    .filter((l) => l.trim())
+    .filter((l: string) => l.trim())
     .slice(1);
   const lines = rest.filter((l) => named.test(l));
-  const findings = lines.flatMap((l) => {
+  const findings: Finding[] = lines.flatMap((l: string): Finding[] => {
     const m = line.exec(l);
     if (!m) return [];
     const where = m[2].replaceAll("`", "").replace(/:$/, "");
@@ -286,9 +326,8 @@ export function parseFindings(answer) {
  * Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none.
  * When the brief listed slices (SLICES, their numbers), each blocker names one of them
  * (RISA-2117); any other finding keeps whatever slice it names (RISA-2878).
- * @param {string} kind @param {string} verdict @param {Finding[]} findings @param {number[] | null} slices
  */
-function checkFindings(kind, verdict, findings, slices) {
+function checkFindings(kind: string, verdict: string, findings: Finding[], slices: number[] | null): void {
   if (kind !== "code" || verdict === "override")
     throw new SkepticError("only a code go or blockers records its findings", "stray-findings");
   if (!Array.isArray(findings) || findings.some((f) => !FINDING_LEVELS.includes(f?.level)))
@@ -311,7 +350,7 @@ function checkFindings(kind, verdict, findings, slices) {
       `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${bare.where} ${bare.what}`,
       "blocker-slice",
     );
-  const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice));
+  const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice as number));
   if (stray)
     throw new SkepticError(
       `${stray.where} names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}`,
@@ -320,7 +359,7 @@ function checkFindings(kind, verdict, findings, slices) {
 }
 
 /** A code record's findings counted, e.g. "2 blockers, 1 follow-up", or "" with none recorded. */
-export function findingCounts(findings) {
+export function findingCounts(findings: Finding[] | null | undefined): string {
   if (!findings) return "";
   if (!findings.length) return "no findings";
   return FINDING_LEVELS.flatMap((level) => {
@@ -333,8 +372,10 @@ export function findingCounts(findings) {
 export const CODE_ROUNDS = [1, 2, 3];
 const ROUND_USAGE = "a code verdict or brief names its round: --round 1, 2 or 3";
 /** The refusal for a round outside CODE_ROUNDS: "round-4" past 3, else "round". */
-export const roundError = (round) =>
-  round > 3 ? new SkepticError(NO_ROUND_4, "round-4") : new SkepticError(ROUND_USAGE, "round");
+export const roundError = (round: number | null | undefined): SkepticError =>
+  round != null && round > 3
+    ? new SkepticError(NO_ROUND_4, "round-4")
+    : new SkepticError(ROUND_USAGE, "round");
 /** A fourth code review round is never run: the user decides (RISA-2916). */
 export const NO_ROUND_4 =
   "there is no round 4: a fix past round-3 blockers is the user's call. Ask the user: land it with --no-review on their word, or close the topic for a replan";
@@ -345,17 +386,34 @@ export const FIX_FIRST =
 
 /**
  * Record a verdict; returns the stored record.
- * @param {string} dir
- * @param {{ kind: string, verdict: string, why: string, topic: string, session?: string | null,
- *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
- *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
- *   trigger?: string | null, round?: number | null, pass?: number | null,
- *   findings?: Finding[] | null, slices?: number[] | null, repo?: string | null, now?: number }} input
- *   pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
+ * @param input pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
  *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one;
  *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits
  */
-export function recordVerdict(dir, input) {
+export function recordVerdict(
+  dir: string,
+  input: {
+    kind: string;
+    verdict: string;
+    why: string;
+    topic: string;
+    session?: string | null;
+    option?: string | null;
+    tip?: string | null;
+    action?: string | null;
+    question?: string | null;
+    offers?: string[];
+    askerClass?: "defaults" | "waits" | null;
+    slice?: string | null;
+    trigger?: string | null;
+    round?: number | null;
+    pass?: number | null;
+    findings?: Finding[] | null;
+    slices?: number[] | null;
+    repo?: string | null;
+    now?: number;
+  },
+): SkepticRecord {
   const {
     kind,
     verdict,
@@ -423,7 +481,7 @@ export function recordVerdict(dir, input) {
       );
     if (!atTip && !below)
       throw new SkepticError(
-        `an override needs a round-2 blockers record for ${topic} at ${tip.slice(0, 7)} or one of its ancestors: none is recorded`,
+        `an override needs a round-2 blockers record for ${topic} at ${(tip as string).slice(0, 7)} or one of its ancestors: none is recorded`,
         "no-blockers",
       );
   }
@@ -437,7 +495,7 @@ export function recordVerdict(dir, input) {
     topic,
     tip,
     action,
-    questionHash: kind === "ask" || kind === "hard" ? questionHash(question, offers) : null,
+    questionHash: kind === "ask" || kind === "hard" ? questionHash(question as string, offers) : null,
     askerClass,
     slice,
     trigger,
@@ -456,7 +514,7 @@ export function recordVerdict(dir, input) {
       linkSync(tmp, join(dir, `${id}.json`));
       return { ...record, usedAt: null };
     } catch (e) {
-      if (e.code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       n++;
     } finally {
       unlinkSync(tmp);
@@ -464,34 +522,34 @@ export function recordVerdict(dir, input) {
   }
 }
 
-const usedAt = (dir, id) => {
+const usedAt = (dir: string, id: string): string | null => {
   try {
     return statSync(join(dir, `${id}.used`)).mtime.toISOString();
   } catch (e) {
-    if (e.code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
 };
 
-/** @param {string} dir @param {string} id @returns {object | null} the record, or null when there's none */
-export function getRecord(dir, id) {
+/** The record, or null when there's none. */
+export function getRecord(dir: string, id: string | null | undefined): SkepticRecord | null {
   if (!ID.test(id ?? "")) return null;
-  let text;
+  let text: string;
   try {
     text = readFileSync(join(dir, `${id}.json`), "utf8");
   } catch (e) {
-    if (e.code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
   try {
-    return { ...JSON.parse(text), usedAt: usedAt(dir, id) };
+    return { ...JSON.parse(text), usedAt: usedAt(dir, id as string) };
   } catch {
     return null;
   }
 }
 
-/** The records, oldest first. @param {string} dir @param {{ topic?: string }} [filter] */
-export function listRecords(dir, { topic } = {}) {
+/** The records, oldest first. */
+export function listRecords(dir: string, { topic }: { topic?: string } = {}): SkepticRecord[] {
   return idNumbers(dir)
     .sort((a, b) => a - b)
     .flatMap((n) => getRecord(dir, `s${n}`) ?? [])
@@ -500,11 +558,27 @@ export function listRecords(dir, { topic } = {}) {
 
 /**
  * A checker's refusal: its code (what was wrong, for callers and tests) and its reason (the sentence
- * the user reads). @param {string} code @param {string} reason
+ * the user reads).
  */
-const no = (code, reason) => ({ ok: false, code, reason });
+const no = (code: string, reason: string): Refusal => ({ ok: false, code, reason });
 
-function checkLand(record, wanted) {
+/** A checker's answer: allowed, or its refusal. */
+type Check = { ok: true } | Refusal;
+type Refusal = { ok: false; code: string; reason: string };
+
+/** What an action asks of a record: `ask` files a question, `decided` a settled one. */
+export type Wanted =
+  | { use: "land"; topic: string; action: string; tip: string }
+  | { use: "ask"; topic: string; questionHash: string; askerClass: "defaults" | "waits"; question?: string }
+  | {
+      use: "decided";
+      topic: string;
+      questionHash: string;
+      chose: string | null;
+      askerClass?: "defaults" | "waits";
+    };
+
+function checkLand(record: SkepticRecord, wanted: Extract<Wanted, { use: "land" }>): Check {
   if (record.kind !== "land") return no("kind", `${record.id} is a ${record.kind} verdict, not a landing's`);
   if (record.action !== wanted.action)
     return no("action", `${record.id} judged "${record.action}", not "${wanted.action}"`);
@@ -518,10 +592,10 @@ function checkLand(record, wanted) {
 }
 
 /** The "question" refusal: the record binds to the exact text and options it was recorded with (RISA-2228). */
-const otherQuestion = (record) =>
+const otherQuestion = (record: SkepticRecord): string =>
   `${record.id} judged another question or other options: a record is bound to the exact --question text and --offer options it was recorded with. Record the skeptic again with the very text and options the ask files (${toolCmd.prd} skeptic record --kind ${record.kind} --question "<that text>" --offer <each option>; for a card, the whole card text, not a label), then file with the new id`;
 
-function checkAsk(record, wanted) {
+function checkAsk(record: SkepticRecord, wanted: Extract<Wanted, { use: "ask" }>): Check {
   if (record.kind === "land")
     return record.verdict === "no"
       ? { ok: true }
@@ -563,7 +637,7 @@ function checkAsk(record, wanted) {
   return { ok: true };
 }
 
-function checkDecided(record, wanted) {
+function checkDecided(record: SkepticRecord, wanted: Extract<Wanted, { use: "decided" }>): Check {
   if ((record.kind !== "ask" && record.kind !== "hard") || record.verdict !== "decide")
     return no("verdict", `${record.id} isn't a decide verdict: only a skeptic's decide files a decision`);
   if (record.askerClass !== "defaults" || wanted.askerClass === "waits")
@@ -576,21 +650,17 @@ function checkDecided(record, wanted) {
 
 /**
  * Does this record allow this action? Pure, given `now` and `maxMin` (their
- * defaults are the clock and RISA_SKEPTIC_MAX_MIN).
- * @param {object | null} record
- * @param {{ use: "land", topic: string, action: string, tip: string }
- *   | { use: "ask", topic: string, questionHash: string, askerClass: "defaults" | "waits",
- *       question?: string }
- *   | { use: "decided", topic: string, questionHash: string, chose: string,
- *       askerClass?: "defaults" | "waits" }} wanted  `ask` files a question, `decided` a settled one
- * @param {{ now?: number, maxMin?: number }} [opts]
- * @returns {{ ok: true } | { ok: false, code: string, reason: string }}
+ * defaults are the clock and RISA_SKEPTIC_MAX_MIN). WANTED: `ask` files a question,
+ * `decided` a settled one.
  */
 export function checkRecord(
-  record,
-  wanted,
-  { now = Date.now(), maxMin = maxAgeMin(process.env.RISA_SKEPTIC_MAX_MIN) } = {},
-) {
+  record: SkepticRecord | null,
+  wanted: Wanted,
+  {
+    now = Date.now(),
+    maxMin = maxAgeMin(process.env.RISA_SKEPTIC_MAX_MIN),
+  }: { now?: number; maxMin?: number } = {},
+): Check {
   if (!record) return no("missing", "no such skeptic record");
   if (record.topic !== wanted.topic)
     return no("topic", `${record.id} is for ${record.topic}, not ${wanted.topic}`);
@@ -602,21 +672,21 @@ export function checkRecord(
   if (wanted.use === "land") return checkLand(record, wanted);
   if (wanted.use === "ask") return checkAsk(record, wanted);
   if (wanted.use === "decided") return checkDecided(record, wanted);
-  return no("use", `unknown use ${wanted.use}`);
+  return no("use", `unknown use ${(wanted as { use: string }).use}`);
 }
 
 /**
  * May a fleet write say `--source fable` on this record? Pure, given `now` and
  * `maxMin`; spends nothing and checks no topic: one filed decision covers every
  * write it needs within its hour.
- * @param {object | null} record
- * @param {{ now?: number, maxMin?: number }} [opts]
- * @returns {{ ok: true } | { ok: false, code: string, reason: string }}
  */
 export function checkFable(
-  record,
-  { now = Date.now(), maxMin = maxAgeMin(process.env.RISA_SKEPTIC_MAX_MIN) } = {},
-) {
+  record: SkepticRecord | null,
+  {
+    now = Date.now(),
+    maxMin = maxAgeMin(process.env.RISA_SKEPTIC_MAX_MIN),
+  }: { now?: number; maxMin?: number } = {},
+): Check {
   if (!record) return no("missing", "no such skeptic record");
   if (record.kind !== "hard")
     return no(
@@ -635,40 +705,45 @@ export function checkFable(
 
 /**
  * Check a record and spend it, for the single-use actions (an ask, a decision).
- * @returns {object} the record; throws a SkepticError with the reason otherwise
+ * Returns the record; throws a SkepticError with the reason otherwise.
  */
-export function useRecord(dir, id, wanted, opts) {
+export function useRecord(
+  dir: string,
+  id: string,
+  wanted: Wanted,
+  opts?: { now?: number; maxMin?: number },
+): SkepticRecord {
   const record = getRecord(dir, id);
   const result = checkRecord(record, wanted, opts);
-  if (!result.ok) throw new SkepticError(result.reason, result.code);
+  if (result.ok === false) throw new SkepticError(result.reason, result.code);
   try {
     closeSync(openSync(join(dir, `${id}.used`), "wx"));
   } catch (e) {
-    if (e.code !== "EEXIST") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     throw new SkepticError(`${id} was already used: each question gets its own skeptic`, "used");
   }
-  return { ...record, usedAt: usedAt(dir, id) };
+  return { ...(record as SkepticRecord), usedAt: usedAt(dir, id) };
 }
 
 // A plan's draft begins at its start stamp (`plan-start-<topic>` beside the records,
 // machine local as they are): markPlanStart writes it when a planner's start newly sets
 // the row's `draft`, so a replan's draft never counts the first plan's verdicts.
-const planStartFile = (dir, topic) => join(dir, `plan-start-${topic}`);
+const planStartFile = (dir: string, topic: string): string => join(dir, `plan-start-${topic}`);
 
-/** Stamp the time TOPIC's draft began. @param {string} dir @param {string} topic @param {number} [now] */
-export function markPlanStart(dir, topic, now = Date.now()) {
+/** Stamp the time TOPIC's draft began. */
+export function markPlanStart(dir: string, topic: string, now: number = Date.now()): void {
   if (!/^[\w.-]+$/.test(topic ?? "")) throw new SkepticError(`not a topic: ${topic}`, "topic");
   mkdirSync(dir, { recursive: true });
   writeFileSync(planStartFile(dir, topic), new Date(now).toISOString() + "\n");
 }
 
 /** When TOPIC's draft began (ms), or null with no stamp. */
-export function planStartOf(dir, topic) {
+export function planStartOf(dir: string, topic: string): number | null {
   try {
     const at = Date.parse(readFileSync(planStartFile(dir, topic), "utf8").trim());
     return Number.isFinite(at) ? at : null;
   } catch (e) {
-    if (e.code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
 }
@@ -676,9 +751,8 @@ export function planStartOf(dir, topic) {
 /**
  * The topic's newest plan record made after its start stamp (every one with no stamp),
  * used or not and of any age: a plan finish's verdict (landing/plan-finish.ts). Null when none.
- * @param {string} dir @param {string} topic @returns {object | null}
  */
-export function planVerdict(dir, topic) {
+export function planVerdict(dir: string, topic: string): SkepticRecord | null {
   const start = planStartOf(dir, topic);
   const records = listRecords(dir, { topic }).filter(
     (r) => r.kind === "plan" && (start == null || Date.parse(r.at) > start),
@@ -687,41 +761,39 @@ export function planVerdict(dir, topic) {
 }
 
 // The topic's landing mark, as landing/land-skeptic.ts writes it (`.landed-<topic>` beside the records).
-const landedAt = (dir, topic) => {
+const landedAt = (dir: string, topic: string): number => {
   try {
     const at = Date.parse(readFileSync(join(dir, `.landed-${encodeURIComponent(topic)}`), "utf8").trim());
     return Number.isFinite(at) ? at : 0;
   } catch (e) {
-    if (e.code === "ENOENT") return 0;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
     throw e;
   }
 };
 
-/** The topic's code records since its last landing, oldest first. @param {string} dir @param {string} topic */
-export function codeRecordsSince(dir, topic) {
+/** The topic's code records since its last landing, oldest first. */
+export function codeRecordsSince(dir: string, topic: string): SkepticRecord[] {
   const since = landedAt(dir, topic);
   return listRecords(dir, { topic }).filter((r) => r.kind === "code" && Date.parse(r.at) > since);
 }
 
 /** Does commit A descend into B (A an ancestor of B, or B itself) in REPO? Unknown commits: no. */
-const isAncestor = (repo, a, b) =>
+const isAncestor = (repo: string, a: string | null, b: string | null): boolean =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
 
 /**
  * The code review round TIP is on: 2 when the newest code record since the topic's last
  * landing on a tip TIP descends from found blockers (a fix past them), else 1: no such
  * record, or the newest was a go or override, so TIP's later code is a new wave's, reviewed
- * whole (RISA-3079).
- * @param {string} dir @param {string} topic @param {string} tip @param {string} repo a checkout holding the tip
- * @returns {1 | 2}
+ * whole (RISA-3079). REPO: a checkout holding the tip.
  */
-export function codeRound(dir, topic, tip, repo) {
+export function codeRound(dir: string, topic: string, tip: string, repo: string): 1 | 2 {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   return last?.verdict === "blockers" ? 2 : 1;
 }
 
 /** Is the newest code record since the topic's last landing on an ancestor of TIP a go on another tip? */
-const pastGo = (dir, topic, tip, repo) => {
+const pastGo = (dir: string, topic: string, tip: string, repo: string): boolean => {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   return last?.verdict === "go" && last.tip !== tip;
 };
@@ -732,10 +804,8 @@ const pastGo = (dir, topic, tip, repo) => {
  * round-2 blockers since the topic's last landing, codeBriefRefusal), 0 (none: FIX_FIRST)
  * at the newest round-2 blockers tip itself, where no fix is on top yet, and 3 on a tip
  * past it (RISA-3137); else codeRound.
- * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
- * @returns {0 | 1 | 2 | 3 | 4}
  */
-export function codeNextRound(dir, topic, tip, repo) {
+export function codeNextRound(dir: string, topic: string, tip: string, repo: string): 0 | 1 | 2 | 3 | 4 {
   // Read from the refusals themselves, never a copy of their rules: round 4 is what
   // codeRoundRefusal refuses at any --round; round 3 once codeBriefRefusal refuses round 2.
   if (codeRoundRefusal(dir, topic, tip, repo, 1)?.code === "round-4") return 4;
@@ -754,10 +824,14 @@ export function codeNextRound(dir, topic, tip, repo) {
  * last landing on a tip TIP descends from, when that record was a go on another tip not yet
  * on the trunk (TRUNK, a ref in REPO); else null, and the brief starts from the trunk
  * (RISA-3089). Code past a go already has its go: only the code since is reviewed.
- * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
- * @param {string | undefined} trunk @returns {string | null}
  */
-export function codeBriefBase(dir, topic, tip, repo, trunk) {
+export function codeBriefBase(
+  dir: string,
+  topic: string,
+  tip: string,
+  repo: string,
+  trunk: string | undefined,
+): string | null {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   if (last?.verdict !== "go" || last.tip === tip) return null;
   return trunk != null && isAncestor(repo, last.tip, trunk) ? null : last.tip;
@@ -770,7 +844,13 @@ export function codeBriefBase(dir, topic, tip, repo, trunk) {
  * from no round-3 blockers tip. A tip at or past round-3 blockers is round 4 at any --round, the
  * user's call (RISA-2916).
  */
-export function codeRoundRefusal(dir, topic, tip, repo, round) {
+export function codeRoundRefusal(
+  dir: string,
+  topic: string,
+  tip: string,
+  repo: string,
+  round: number | string | null | undefined,
+): SkepticError | null {
   if (Number(round) > 3) return roundError(Number(round));
   // Round-3 blockers at TIP or below it: any further review is round 4, whatever --round says.
   const blocked = codeRecordsSince(dir, topic).filter(
@@ -800,28 +880,27 @@ export function codeRoundRefusal(dir, topic, tip, repo, round) {
 /**
  * A round-2 code brief past two round-2 blockers since the topic's last landing is the
  * coordinator's call, not a third review: the refusal naming its moves, or null.
- * @param {string} dir @param {string} topic
  */
-export function codeBriefRefusal(dir, topic) {
+export function codeBriefRefusal(dir: string, topic: string): string | null {
   const blocked = codeRecordsSince(dir, topic).filter((r) => r.verdict === "blockers" && r.round === 2);
   if (blocked.length < 2) return null;
   return `${topic} has had two round-2 code reviews with blockers since its last landing (${blocked.map((r) => r.id).join(", ")}): no third. The coordinator overrides (${toolCmd.prd} skeptic record --kind code --verdict override --tip <tip> --why "<the urgent item's id>: …") or closes the topic for a replan.`;
 }
 
 /** The records as lines for `skeptic`. */
-export function formatRecords(records) {
+export function formatRecords(records: SkepticRecord[]): string {
   if (!records.length) return "No skeptic verdicts.";
   return records
     .map((r) => {
       const bound =
         r.kind === "land"
-          ? ` ${r.action} @${r.tip.slice(0, 7)}`
+          ? ` ${r.action} @${(r.tip as string).slice(0, 7)}`
           : r.kind === "stall"
             ? ` slice ${r.slice}`
             : r.kind === "hard"
               ? ` ${r.trigger}`
               : r.kind === "code"
-                ? `${r.round ? ` round ${r.round}` : ""} @${r.tip.slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
+                ? `${r.round ? ` round ${r.round}` : ""} @${(r.tip as string).slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
                 : "";
       const chose = r.option ? ` "${r.option}"` : "";
       const used = r.usedAt ? " (used)" : "";
@@ -831,8 +910,12 @@ export function formatRecords(records) {
 }
 
 // A role doc's section (or, with no heading, the whole doc), as `doc <role> [section]` prints it, without its first line.
-/** @param {string} role @param {string | undefined} heading @param {Record<string, any>} config @param {string} root */
-const section = (role, heading, config, root) => {
+const section = (
+  role: string,
+  heading: string | undefined,
+  config: Record<string, any>,
+  root: string,
+): string => {
   try {
     return roleDoc(role, { config, root, section: heading }).split("\n").slice(1).join("\n").trim();
   } catch (e) {
@@ -845,20 +928,23 @@ const section = (role, heading, config, root) => {
  * A backlog/ module, or null when backlog/ isn't beside loops/: the CLIs that load this
  * module also run from a copy of loops/ alone (the tests' temp repos), with no
  * `inbox.planning`. Imported, not required: the store module's graph has a top-level await.
- * @param {string} spec
  */
-const optional = (spec) =>
-  import(spec).catch((e) => {
+const optional = <T>(spec: string): Promise<T | null> =>
+  import(spec).catch((e: { code?: string; message?: unknown }) => {
     if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
     throw e;
   });
-/** The preferences home, or null without backlog/. @type {typeof import("../../backlog/prefs-home.mjs") | null} */
-export const prefsHomeModule = await optional("../../backlog/prefs-home.mjs");
-/** The store module (its StoreError), or null without backlog/. @type {typeof import("../../backlog/inbox-store.mjs") | null} */
-export const storeModule = await optional("../../backlog/inbox-store.mjs");
+/** The preferences home, or null without backlog/. */
+export const prefsHomeModule = await optional<typeof import("../../backlog/prefs-home.mjs")>(
+  "../../backlog/prefs-home.mjs",
+);
+/** The store module (its StoreError), or null without backlog/. */
+export const storeModule = await optional<typeof import("../../backlog/inbox-store.mjs")>(
+  "../../backlog/inbox-store.mjs",
+);
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
-const prefsHome = () => {
+const prefsHome = (): typeof import("../../backlog/prefs-home.mjs") => {
   if (!prefsHomeModule)
     throw new SkepticError(
       "the brief needs the preferences home (backlog/prefs-home.mjs), and it's missing",
@@ -867,11 +953,11 @@ const prefsHome = () => {
   return prefsHomeModule;
 };
 
-const readDoc = (root, file) => {
+const readDoc = (root: string, file: string): string => {
   try {
     return readFileSync(join(root, file), "utf8");
   } catch (e) {
-    if (e.code === "ENOENT")
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
       throw new SkepticError(`the brief needs ${file}, and it's missing`, "doc-missing");
     throw e;
   }
@@ -883,13 +969,17 @@ const readDoc = (root, file) => {
  * preferences doc is read by its home (backlog/prefs-home.mjs: the planning store's
  * copy, fetching first, else the checkout's `paths.preferences`); a store it can't
  * read throws its StoreError. Without backlog/ beside loops/, only a project with no `inbox.planning` reads.
- * @param {string} root the checkout whose docs to read
- * @param {Record<string, any>} [config] its project config (by default, the one in ROOT
+ * @param root the checkout whose docs to read
+ * @param config its project config (by default, the one in ROOT
  *   in either form: configIn; none there, or both, is the loader's ConfigError)
- * @param {import("../../backlog/prefs-home.mjs").ReadOpts} [opts] how the doc's home is
+ * @param opts how the doc's home is
  *   read (`fetch: false`: the store's last fetched copy, no network)
  */
-export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config, opts = {}) {
+export function readRules(
+  root: string,
+  config: Record<string, any> = loadConfig({ path: configIn(root) ?? root }).config,
+  opts: import("../../backlog/prefs-home.mjs").ReadOpts = {},
+): { preferences: string; neverList: string; whatToAsk: string; fixesRules: string; sliceRules: string } {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath)
     throw new SkepticError("the brief needs the preferences doc, and the config names none", "doc-unnamed");
@@ -900,7 +990,7 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
   if (preferences === null)
     throw new SkepticError(`the brief needs ${prefsPath}, and it's missing`, "doc-missing");
   const fixes = readDoc(root, join(config.paths.plans, "fixes-rules.md"));
-  const silence = preferences.split("\n").find((l) => l.includes("**Default on silence:**")) ?? "";
+  const silence = preferences.split("\n").find((l: string) => l.includes("**Default on silence:**")) ?? "";
   const never = /Never \(`--waits`\):\s*(.+?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(silence)?.[1];
   if (!never) throw new SkepticError(`${prefsPath} has no never list to brief from`, "never-list-missing");
   return {
@@ -918,13 +1008,12 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
  * The slice numbers a tip merged, from its merges' subjects (trunk..tip): a
  * `slice/<topic>/<n>` branch merged (never one merged into), or a subject scoped to the
  * topic naming `(slice <n>`. Pure. RISA-2808.
- * @param {string[]} subjects @param {string} topic
  */
-export function mergedSlices(subjects, topic) {
+export function mergedSlices(subjects: string[], topic: string): Set<number> {
   const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const branch = new RegExp(`(?<!into ['"]?)\\bslice/${esc}/(\\d+)\\b`, "g");
   const scoped = new RegExp(`^\\w+\\(${esc}\\)!?:.*\\(slice (\\d+)\\b`);
-  const out = new Set();
+  const out = new Set<number>();
   for (const s of subjects) {
     for (const m of s.matchAll(branch)) out.add(Number(m[1]));
     const m = scoped.exec(s);
@@ -936,19 +1025,17 @@ export function mergedSlices(subjects, topic) {
 /**
  * The subject of a redo's revert commit: sessions/slice-session.ts redo wrote it before its
  * rerun kept the slice's merges (RISA-2851); revertedSlices still reads it in history (RISA-3097). Pure.
- * @param {string} topic @param {number | string} n
  */
-export function rerunRevertSubject(topic, n) {
+export function rerunRevertSubject(topic: string, n: number | string): string {
   return `revert(${topic}): slice ${n} reruns on opus`;
 }
 
 /**
  * The slice numbers a redo reverted, from subjects in rerunRevertSubject's form (RISA-3097). Pure.
- * @param {string[]} subjects @param {string} topic
  */
-export function revertedSlices(subjects, topic) {
+export function revertedSlices(subjects: string[], topic: string): Set<number> {
   const [head, tail] = rerunRevertSubject(topic, "\0").split("\0");
-  const out = new Set();
+  const out = new Set<number>();
   for (const s of subjects) {
     if (!s.startsWith(head) || !s.endsWith(tail)) continue;
     const n = s.slice(head.length, s.length - tail.length);
@@ -961,10 +1048,12 @@ export function revertedSlices(subjects, topic) {
  * What a code blockers record prints after its id: each blocker's slice and model, then the
  * rerun line for each Sonnet slice a blocker names (RISA-2117), which the orchestrator runs as
  * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's. Pure.
- * @param {Finding[]} findings @param {{ n: number, model: string, rerun?: boolean }[]} shown
- * @param {string} topic
  */
-export function blockerLines(findings, shown, topic) {
+export function blockerLines(
+  findings: Finding[],
+  shown: { n: number; model: string; rerun?: boolean }[],
+  topic: string,
+): string[] {
   const modelOf = new Map(shown.map((sl) => [sl.n, sl.model]));
   const label = new Map(shown.map((sl) => [sl.n, sl.rerun ? `${sl.model}, already rerun` : sl.model]));
   const blockers = findings.filter((f) => f.level === "blocker");
@@ -974,7 +1063,7 @@ export function blockerLines(findings, shown, topic) {
       : `blocker ${f.where}: slice ${f.slice}, ${label.get(f.slice) ?? "model unknown"}`,
   );
   const sonnet = [...new Set(blockers.map((f) => f.slice))].filter(
-    (n) => n != null && modelOf.get(n) === "sonnet",
+    (n): n is number => n != null && modelOf.get(n) === "sonnet",
   );
   for (const n of sonnet) lines.push(`${toolCmd.prd} slice ${topic} ${n} --redo code-blocker`);
   return lines;

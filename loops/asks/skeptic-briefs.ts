@@ -1,6 +1,6 @@
 // The skeptics' briefs: each part's words in prompts/code-read/skeptic.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
-// records (skeptics.mjs). asks/skeptic.ts is the command line.
+// records (skeptics.ts). asks/skeptic.ts is the command line.
 import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
@@ -15,8 +15,8 @@ import {
   SkepticError,
   mergedSlices,
   roundError,
-} from "./skeptics.mjs";
-import type { readRules } from "./skeptics.mjs";
+} from "./skeptics.ts";
+import type { readRules } from "./skeptics.ts";
 
 /** The rules a skeptic judges by (readRules). */
 type Rules = ReturnType<typeof readRules>;

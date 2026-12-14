@@ -60,7 +60,7 @@
 //                         per route and not again while it lives (it may hold the ship on purpose;
 //                         its death re-routes); an hour after the second refile, or three hours
 //                         after a route a live coordinator still holds, a signal report
-//                         (signal.mjs, key `ship-v<x>`) and, once it is sent, a duplicate or
+//                         (signal.ts, key `ship-v<x>`) and, once it is sent, a duplicate or
 //                         off, `ship` cleared, so the next proposal starts afresh (a refused or
 //                         failed report keeps `ship`, one line, and the next tick reports again).
 //                         The tag is read on origin (`git ls-remote --tags`: ship tags before it
@@ -101,7 +101,7 @@ import {
   sessionNameOf,
 } from "../sessions/session-requests.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";
-import { signalReport } from "../asks/signal.mjs";
+import { signalReport } from "../asks/signal.ts";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;

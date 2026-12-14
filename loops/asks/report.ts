@@ -16,7 +16,7 @@
 // the evidence or workaround) matches one from the same machine in the last 24 hours
 // sends nothing and prints `already reported <when>` (exit 0). A target that can't be
 // reached is named and exits 1, with nothing filed or logged; the session carries on.
-// A what carrying a machine signal's tag (`[signal <key>]`, signal.mjs) also folds Risa's
+// A what carrying a machine signal's tag (`[signal <key>]`, signal.ts) also folds Risa's
 // running version (its package.json) into the hash: once a day per release, so a signal
 // firing again after a fix ships is heard at once; an untagged hash is as it was.
 //
@@ -58,15 +58,27 @@ export const UPSTREAM_TOPIC = "upstream";
 
 export class ReportError extends Error {}
 
-const fold = (/** @type {string | null | undefined} */ s) => (s ?? "").replace(/\s+/g, " ").trim();
+const fold = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
 /**
  * The report's text, in the one form a backlog session reads: a head line with its
  * kind and reporter, then what, the evidence and the workaround, one line each.
- * @param {{ kind: string, what: string, evidence?: string | null, workaround?: string | null,
- *   session: string, project: string }} report
  */
-export function reportMessage({ kind, what, evidence, workaround, session, project }) {
+export function reportMessage({
+  kind,
+  what,
+  evidence,
+  workaround,
+  session,
+  project,
+}: {
+  kind: string;
+  what: string;
+  evidence?: string | null;
+  workaround?: string | null;
+  session: string;
+  project: string;
+}): string {
   return [
     `Report (${kind}) from ${session} in ${project}`,
     `What: ${fold(what)}`,
@@ -80,11 +92,16 @@ export function reportMessage({ kind, what, evidence, workaround, session, proje
  * the repo in REPOS (the machine config's, each with its loaded config) whose config sets
  * `tool.self`; the own one when CONFIG sets it. Refused, with the reason, when RISA finds
  * no such repo.
- * @param {{ config: Record<string, any>, risa?: boolean,
- *   repos?: { path: string, config: Record<string, any> }[] }} facts
- * @returns {{ project: string, risa: boolean } | { refused: string }}
  */
-export function reportTarget({ config, risa = false, repos = [] }) {
+export function reportTarget({
+  config,
+  risa = false,
+  repos = [],
+}: {
+  config: Record<string, any>;
+  risa?: boolean;
+  repos?: { path: string; config: Record<string, any> }[];
+}): { project: string; risa: boolean } | { refused: string } {
   const own = storeNameOf(config);
   if (!risa || config.tool?.self === true) return { project: own, risa: false };
   const tool = repos.find((r) => r.config?.tool?.self === true);
@@ -96,11 +113,11 @@ export function reportTarget({ config, risa = false, repos = [] }) {
   return { project: storeNameOf(tool.config), risa: true };
 }
 
-/** A machine signal's tag in a text, `[signal <key>]`, the key free of whitespace and `]` (signal.mjs). */
+/** A machine signal's tag in a text, `[signal <key>]`, the key free of whitespace and `]` (signal.ts). */
 export const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
 
 /** Risa's running version: its own package.json's, or null when that can't be read. */
-export function risaVersion() {
+export function risaVersion(): string | null {
   try {
     const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
     return JSON.parse(readFileSync(file, "utf8")).version ?? null;
@@ -112,9 +129,18 @@ export function risaVersion() {
 /**
  * The dedupe hash: kind, what (whitespace folded) and target; a what with a signal tag
  * adds VERSION (else Risa's running one), so a new release reports it again.
- * @param {{ kind: string, what: string, target: string, version?: string | null }} facts
  */
-export function reportHash({ kind, what, target, version }) {
+export function reportHash({
+  kind,
+  what,
+  target,
+  version,
+}: {
+  kind: string;
+  what: string;
+  target: string;
+  version?: string | null;
+}): string {
   const base = `${kind}\n${fold(what)}\n${target}`;
   const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? risaVersion() ?? "unknown"}` : base;
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -122,12 +148,13 @@ export function reportHash({ kind, what, target, version }) {
 
 /**
  * The run log's `report` entry from MACHINE with HASH in the 24 hours before NOW, the
- * latest one, or null.
- * @param {Record<string, any>[]} entries the run log's events
- * @param {{ hash: string, machine: string, now: number }} facts
+ * latest one, or null. ENTRIES: the run log's events.
  */
-export function isDuplicate(entries, { hash, machine, now }) {
-  let hit = null;
+export function isDuplicate(
+  entries: Record<string, any>[],
+  { hash, machine, now }: { hash: string; machine: string; now: number },
+): Record<string, any> | null {
+  let hit: Record<string, any> | null = null;
   for (const e of entries) {
     if (e?.kind !== "report" || e.hash !== hash || e.machine !== machine) continue;
     const at = Date.parse(e.time);
@@ -138,14 +165,14 @@ export function isDuplicate(entries, { hash, machine, now }) {
 }
 
 /** The events in the run log FILE (none when it's missing; bad lines skipped). */
-export function readRunLog(file) {
-  let text;
+export function readRunLog(file: string): Record<string, any>[] {
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch {
     return [];
   }
-  return text.split("\n").flatMap((line) => {
+  return text.split("\n").flatMap((line: string) => {
     if (!line.trim()) return [];
     try {
       return [JSON.parse(line)];
@@ -160,11 +187,17 @@ export function readRunLog(file) {
 const USAGE = `usage: ${toolCmd.prd} report "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]`;
 
 /** The arguments: what, and the flags. */
-export function parseArgs(argv) {
-  const opts = { kind: KINDS[0], evidence: null, workaround: null, risa: false, upstream: false };
-  /** @type {string | null} */ let session = null;
-  /** @type {string | null} */ let main = null;
-  const rest = [];
+export function parseArgs(argv: string[]) {
+  const opts: {
+    kind: string;
+    evidence: string | null;
+    workaround: string | null;
+    risa: boolean;
+    upstream: boolean;
+  } = { kind: KINDS[0], evidence: null, workaround: null, risa: false, upstream: false };
+  let session: string | null = null;
+  let main: string | null = null;
+  const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => {
@@ -189,10 +222,12 @@ export function parseArgs(argv) {
 }
 
 /** The machine config's repos with their configs (a repo whose config won't load is left out). */
-function machineRepos(env) {
+function machineRepos(
+  env: Record<string, string | undefined>,
+): { path: string; config: Record<string, any> }[] {
   const machine = loadMachineConfig({ env });
   if (!machine) return [];
-  return machine.repos.flatMap((r) => {
+  return machine.repos.flatMap((r: { path: string }) => {
     try {
       const path = configIn(r.path) ?? join(r.path, CONFIG_NAME);
       return [{ path: r.path, config: loadConfig({ path, env }).config }];
@@ -203,7 +238,7 @@ function machineRepos(env) {
   });
 }
 
-const real = (/** @type {string} */ p) => {
+const real = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {
@@ -214,14 +249,16 @@ const real = (/** @type {string} */ p) => {
 /**
  * Run `report` with ARGV; returns the lines it prints. Throws a ReportError on a refusal.
  * VERSION stands in for Risa's running one in a signal's hash (tests).
- * @param {string[]} argv
- * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: number,
- *   version?: string | null }} [ctx]
  */
 export function runReport(
-  argv,
-  { env = process.env, cwd = process.cwd(), now = Date.now(), version = null } = {},
-) {
+  argv: string[],
+  {
+    env = process.env,
+    cwd = process.cwd(),
+    now = Date.now(),
+    version = null,
+  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number; version?: string | null } = {},
+): string[] {
   const args = parseArgs(argv);
   const top = checkoutRoot(cwd);
   const main = args.main ?? (top ? (mainOf(top) ?? top) : null);
@@ -248,7 +285,7 @@ export function runReport(
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
     ];
   const text = reportMessage({ ...args, session, project: storeNameOf(config) });
-  const out = [];
+  const out: string[] = [];
   try {
     out.push(send({ main, project: target.project, text, session, env: runEnv }));
   } catch (e) {

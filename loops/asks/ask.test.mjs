@@ -25,7 +25,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { recordVerdict } from "./skeptics.mjs";
+import { recordVerdict } from "./skeptics.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 

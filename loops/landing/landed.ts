@@ -33,7 +33,7 @@
 //     slice table to read. A row's Slice cell is read by its leading number
 //     (`5 Shell and poll hook` is slice 5).
 //   - planLeft(repo, branch, trunk, planText): slicesLeft, less each slice a
-//     landing of the branch brought the trunk (skeptics.mjs mergedSlices over
+//     landing of the branch brought the trunk (skeptics.ts mergedSlices over
 //     its subjects, oldest first, less one a redo's revert took back out since:
 //     RISA-3097, a trimmed row's heading read as unlisted; the history file is
 //     never read), but a
@@ -99,7 +99,7 @@ import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
-import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
+import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -324,7 +324,7 @@ function landedCode(repo: string, branch: string, t: TrunkFacts): boolean {
 
 /**
  * The slice numbers the branch's landings brought the trunk: the commits of each landing
- * (`<merge>^1..<merge>`), oldest first, a slice merge (skeptics.mjs mergedSlices) adding
+ * (`<merge>^1..<merge>`), oldest first, a slice merge (skeptics.ts mergedSlices) adding
  * its slice and a redo's revert (revertedSlices) taking it back out until a later merge.
  */
 function landedSlices(repo: string, branch: string, topic: string, t: TrunkFacts): Set<number> {

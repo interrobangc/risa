@@ -25,7 +25,7 @@ import { cardSection } from "../asks/card-section.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
-import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
+import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const REAL_BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;

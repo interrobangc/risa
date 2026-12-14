@@ -10,7 +10,7 @@
 //   the quarantine and brake lists parse, the quarantine with the project's ids
 //   every role entry's file exists, and every .md beside the preferences doc but
 //     itself is a role's file (additions or replacement)
-//   the skeptic brief's rules read (skeptics.mjs's readRules: the never list found);
+//   the skeptic brief's rules read (skeptics.ts's readRules: the never list found);
 //     with inbox.planning and no repo copy of the preferences doc, the planning
 //     store's last fetched copy (no fetch) is checked instead, and none there (or a
 //     store that can't be read: CI's case) skips the doc's checks
@@ -34,7 +34,7 @@ import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { DocError, roleDoc } from "./prompts/doc.ts";
-import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.mjs";
+import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.ts";
 import { timeGate } from "./time-gate.ts";
 
 const COMMENT = /^\s*(#|$)/;
@@ -129,7 +129,7 @@ export function projectProblems({
   // last fetched copy, read with no fetch (prefs-home.mjs). One there counts as present
   // and gets the brief's check; none there, or a store that can't be read, skips the
   // doc's checks (CI has no fetched copy).
-  // The store's modules: null without backlog/ beside loops/ (skeptics.mjs's optional).
+  // The store's modules: null without backlog/ beside loops/ (skeptics.ts's optional).
   const planning = config.inbox?.planning === true;
   const prefsInRepo = !!paths.preferences && exists(paths.preferences);
   const isStoreError = (e: unknown) => !!storeModule && e instanceof storeModule.StoreError;

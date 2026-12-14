@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { CLAUDE } from "../config/host.ts";
 import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
 import { agentFor, oneShot } from "../sessions/agent-cli.ts";
-import { SkepticError } from "./skeptics.mjs";
+import { SkepticError } from "./skeptics.ts";
 
 /** The brief's closing line: a read-only run can't reach the hub. */
 const NO_HUB =

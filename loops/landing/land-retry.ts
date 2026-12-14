@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Retried landings and repeated rescues report themselves (self-healing): two signals
-// (signal.mjs) read from the run log.
+// (signal.ts) read from the run log.
 //
 //   - landRetries(events, branch): pure; BRANCH's failed attempts since its last
 //     landing: its `land-end` events with `landed` false and a `step` (the landing
@@ -8,7 +8,7 @@
 //     before the journal (a stale skeptic, a failing gate: no step) is the work's fault,
 //     not the machinery's, and doesn't count.
 //   - recordRescue(command, { log, evidence }): appends a `rescue` event (command,
-//     evidence) and, when signal.mjs's rescueDue says so (the third of COMMAND in 7
+//     evidence) and, when signal.ts's rescueDue says so (the third of COMMAND in 7
 //     days), signals `rescue:<command>` as an inefficiency. Never throws.
 //
 //   node landing/land-retry.ts retries <branch>
@@ -25,9 +25,9 @@ import { join } from "node:path";
 import { checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "../config/machine.ts";
-import { readRunLog } from "../asks/report.mjs";
+import { readRunLog } from "../asks/report.ts";
 import { appendEvent } from "./run-log.ts";
-import { rescueDue, signalReport } from "../asks/signal.mjs";
+import { rescueDue, signalReport } from "../asks/signal.ts";
 
 /** Failed attempts that make a landing's start a signal. */
 export const RETRY_DUE_AT = 2;
@@ -52,7 +52,7 @@ export function landRetries(events: Record<string, any>[], branch: string): Atte
 
 /**
  * The signal for BRANCH's ATTEMPTS, or null under RETRY_DUE_AT. Its what names only the
- * last step, so it stays the same as attempts at that step pile up and report.mjs's
+ * last step, so it stays the same as attempts at that step pile up and report.ts's
  * reportHash dedupes it (once a day per release, RISA-1792); the count and each
  * attempt's step and exit go in the evidence.
  */
@@ -69,7 +69,7 @@ export function retrySignal(attempts: ReturnType<typeof landRetries>, branch: st
   };
 }
 
-/** The run log for ENV from CWD: RISA_RUN_LOG, else the main checkout's (as lib.sh's run_log and report.mjs read it). */
+/** The run log for ENV from CWD: RISA_RUN_LOG, else the main checkout's (as lib.sh's run_log and report.ts read it). */
 function logOf(env: Record<string, string | undefined>, cwd: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   const top = checkoutRoot(cwd);

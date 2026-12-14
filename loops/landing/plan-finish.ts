@@ -2,7 +2,7 @@
 // and for a store topic with no plan branch (its planner's checkout is detached at
 // the trunk) in place of one. A row flagged `draft` finishes only on a skeptic's
 // plan pass (skeptic-placement): the topic's newest plan record made since its draft
-// began (skeptics.mjs planVerdict: used or not, of any age) is a pass-1 `go` or
+// began (skeptics.ts planVerdict: used or not, of any age) is a pass-1 `go` or
 // `findings` (applied, then landed), any pass-2 record (the narrow pass after a
 // redesign: there is no third), or a `send-back` with the row flagged `hold` (records
 // written before the one pass) or one an ask used (its `usedAt`: the user was asked, so a
@@ -33,8 +33,8 @@
 //       (no draft, no card, no plans leak to judge) ends its stdout with IDLE_LINE, so
 //       land.sh starts no second process for it (RISA-3465).
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
-//       (skeptics.mjs markPlanStart).
-// The skeptic dir is --skeptic-dir, else skeptics.mjs's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
+//       (skeptics.ts markPlanStart).
+// The skeptic dir is --skeptic-dir, else skeptics.ts's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -51,7 +51,7 @@ import {
   markPlanStart,
   planVerdict,
   skepticDir as defaultSkepticDir,
-} from "../asks/skeptics.mjs";
+} from "../asks/skeptics.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 

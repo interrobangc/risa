@@ -405,7 +405,7 @@ describe("bin/risa's start (RISA-2585)", () => {
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
     stub("loops/asks/message.mjs");
-    stub("loops/asks/report.mjs");
+    stub("loops/asks/report.ts");
     const bin = join(root, "stubs");
     mkdirSync(bin);
     const log = join(root, "node.log");
@@ -457,8 +457,8 @@ describe("bin/risa's start (RISA-2585)", () => {
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);
     const front = f.risa("report", "a", "b");
-    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.mjs", "a", "b"]);
-    expect(front.starts).toEqual(["launch.ts", "report.mjs"]);
+    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.ts", "a", "b"]);
+    expect(front.starts).toEqual(["launch.ts", "report.ts"]);
     const help = f.risa("--help");
     expect(help.status).toBe(0);
     expect(help.starts).toEqual(["launch.ts", "cli.ts"]);
@@ -468,7 +468,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const f = startFixture();
     const r = f.risa("report", "a b\nc", "");
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a b\nc", ""]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {
@@ -476,7 +476,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     writeFileSync(join(f.repo, "loops/landing/pin.ts"), 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
     const r = f.risa("report", "a");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a"]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a"]);
     expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
   });
 });

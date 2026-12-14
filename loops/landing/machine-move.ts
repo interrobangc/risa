@@ -27,7 +27,7 @@
 // machine-wide, `<releases>/.move.json` (`{ version, attempts, at, failures, putOff }`),
 // read and written only under the lock, so every project's dispatcher shares it: a failure
 // counts once an hour per machine, and the third for one version sends one signal report
-// (signal.mjs, key `move-v<x>`).
+// (signal.ts, key `move-v<x>`).
 //
 // Off: `"followReleases": false` in the machine config, `RISA_MOVE=off` for one process; a
 // dry run (the tick doesn't call it) or no hub configured does nothing.
@@ -45,7 +45,7 @@ import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { listReleases, newestRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";
-import { signalReport } from "../asks/signal.mjs";
+import { signalReport } from "../asks/signal.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

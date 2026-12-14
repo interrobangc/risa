@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createMessage, isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.mjs";
-import { reportMessage } from "./report.mjs";
+import { reportMessage } from "./report.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

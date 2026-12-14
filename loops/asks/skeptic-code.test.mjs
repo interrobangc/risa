@@ -16,7 +16,7 @@ import {
   listRecords,
   parseFindings,
   recordVerdict,
-} from "./skeptics.mjs";
+} from "./skeptics.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

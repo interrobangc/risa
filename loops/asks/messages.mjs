@@ -37,7 +37,7 @@
 // (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
 //
-// A report message (isReport: its text opens `Report (<kind>) from `, as report.mjs
+// A report message (isReport: its text opens `Report (<kind>) from `, as report.ts
 // reportMessage writes it) is left to the tender (agent-roles-tender) while both a
 // coordinator and a tender are live and it is under REPORT_MIN minutes old (leftToTender):
 // the mailbox's listing and `messages --wait` (message.mjs) leave it out, marking it
@@ -1006,7 +1006,7 @@ export const REPORT_MIN = 30;
 
 const REPORT_OPENING = /^Report \([^)\n]+\) from /;
 
-/** Whether TEXT is a report message: it opens `Report (<kind>) from ` (report.mjs reportMessage). Pure. @param {unknown} text */
+/** Whether TEXT is a report message: it opens `Report (<kind>) from ` (report.ts reportMessage). Pure. @param {unknown} text */
 export const isReport = (text) => typeof text === "string" && REPORT_OPENING.test(text);
 
 /**
