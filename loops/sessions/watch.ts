@@ -218,6 +218,14 @@ export function readingClock(
   return { clockFrom: from, gapSeconds: gap !== null && gap > sleepGapSec ? gap : null };
 }
 
+/**
+ * Whether a slice's _Status_ row says it is done (handed off or merged), a stale row aside: one
+ * whose branch merged once and moved past that merge since counts for nothing (RISA-2151). Pure.
+ */
+function statusDone(w: { status: string | null; statusStale?: boolean }) {
+  return Boolean(w.status && /handed off|merged/i.test(w.status)) && !w.statusStale;
+}
+
 /** Each slice's _Status_ state from a plan's text: { "<n>": "<state>" }. Pure. */
 export function planStates(text: string) {
   const out: Record<string, string> = {};
@@ -357,18 +365,23 @@ export function watchFacts({
     // A headless session that ended with no final hand-off of HEAD is one too, checked or not
     // (RISA-2752, RISA-2417): its record's stop alone woke no one.
     const checked = head !== null && checks[n]?.checked === head;
+    // A stale row (RISA-2151): handed off or merged, the branch merged once (mergedAt) and its
+    // tip past that merge now (a send-back's fix): the row says nothing of the new commits.
+    const statusStale =
+      /handed off|merged/i.test(plan[n] ?? "") && Boolean(mergedAt[n]) && branchesMerged[n] !== true;
     const handoffMissing =
       (checked || Boolean(f.headless)) &&
       !(h?.final === true && (head === null || h.head === head)) &&
       gone &&
       !job &&
       !wait &&
-      !/handed off|merged/i.test(plan[n] ?? "") &&
+      !statusDone({ status: plan[n] ?? null, statusStale }) &&
       branchesMerged[n] !== true;
     workers.push({
       n,
       name: f.name,
       status: plan[n] ?? null,
+      statusStale,
       // A headless slice whose session is gone has ended, its `ended` written or not (RISA-3016).
       unknown: f.headless && !f.headless.live ? false : f.unknown,
       stopped: f.headless ? headlessGone : !job && !wait && allStopped,
@@ -586,8 +599,7 @@ export function decide({
 
     // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
     // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
-    const handedOff =
-      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const handedOff = h?.final === true || w.branchMerged || statusDone(w);
     const unreadAt = ms(w.unreadSince);
     if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
       const unreadFor = now - unreadAt;
@@ -610,7 +622,7 @@ export function decide({
     }
     if (resend) return result("none", `hand-off of ${String(h?.head ?? "?").slice(0, 7)} already merged`);
 
-    if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
+    if (statusDone(w)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
     if (w.handoffMissing) {
       const restarted = [...(marks[w.n] ?? [])].filter((m) => m.mark === "restarted").pop();
@@ -691,13 +703,7 @@ export function decide({
   // A slice merged or handed off is idle by design, never part of it (RISA-2262).
   const idle = new Set(
     workers
-      .filter(
-        (w) =>
-          (w.status && /handed off|merged/i.test(w.status)) ||
-          w.handoffMerged ||
-          w.branchMerged ||
-          w.handoff?.final === true,
-      )
+      .filter((w) => statusDone(w) || w.handoffMerged || w.branchMerged || w.handoff?.final === true)
       .map((w) => w.n),
   );
   const quiet: { who: string; since: number }[] = out
@@ -1075,7 +1081,7 @@ export function reading({
     only: (name: string) => name === topic || ownSlice.test(name),
     progress: (name: string) => name !== topic,
   });
-  let plan = {};
+  let plan: Record<string, string> = {};
   try {
     plan = planStates(readFileSync(join(loops, topic, "plans", `${topic}-plan.md`), "utf8"));
   } catch (e) {
@@ -1116,6 +1122,16 @@ export function reading({
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
+  // A row saying done on a branch not merged now (RISA-2151): when it merged once, the row is stale.
+  for (const s of slices)
+    if (
+      mergedAt[s.n] === undefined &&
+      branchesMerged[s.n] !== true &&
+      /handed off|merged/i.test(plan[s.n] ?? "")
+    ) {
+      const t = sliceMergedAt(s.dir, topic);
+      if (t !== null) mergedAt[s.n] = iso(t);
+    }
   const mail = readUnreadMail(slices, records, { main: dirname(loops), env, now });
   // The jobs (dispatch/job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.

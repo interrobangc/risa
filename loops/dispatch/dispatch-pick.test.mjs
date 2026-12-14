@@ -15,6 +15,7 @@ import {
   fixesShare,
   formatPick,
   hotCollision,
+  hotKeepers,
   outsideWaits,
   parkedBlock,
   parkedRow,
@@ -27,6 +28,7 @@ import {
   waitedItems,
   worktreeKind,
 } from "./dispatch-pick.mjs";
+import { NEVER_HOT } from "../config/config.mjs";
 import { parseWorktrees } from "../dispatch.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
@@ -815,6 +817,51 @@ describe("rule 5: fixes topics", () => {
       "none",
     );
     expect(go({ rows: [fixes("fixes-ui", 3)], waveGo }).why).toBe("3 waiting fixes");
+  });
+
+  // RISA-2150: a go on fixes-bug-later parked it, its one item left for ddd's loops/prd.sh.
+  describe("the running topics holding hot files, named below the wave minimum (RISA-2150)", () => {
+    const ddd = (hot) => row("ddd", "running", { hot });
+    const facts = (hot, extra = {}) => ({
+      rows: [fixes("fx", 1), ddd(hot)],
+      ...runningFacts(["ddd"]),
+      caps: { prds: 3 },
+      ...extra,
+    });
+
+    it("a row under the minimum names a running topic with hot files, and still waits", () => {
+      const p = go(facts(["loops/prd.sh"]));
+      expect(p.action).toBe("none");
+      expect(whyOf(p, "fx")).toContain("ddd");
+      expect(hotKeepers(facts(["loops/prd.sh"]), "fx")).toEqual(["ddd"]);
+    });
+
+    it("names no holder when the running topic holds none or only never-hot paths", () => {
+      for (const hot of [[], [NEVER_HOT[0]]]) {
+        expect(hotKeepers(facts(hot), "fx")).toEqual([]);
+        expect(whyOf(go(facts(hot)), "fx")).not.toContain("ddd");
+      }
+    });
+
+    it("a go starts it, and its why names the holder", () => {
+      const waveGo = { fx: { by: "user", why: "a go", at: "2026-11-21T11:00:00Z" } };
+      const p = go(facts(["loops/prd.sh"], { waveGo }));
+      expect(p).toMatchObject({ action: "start", topic: "fx" });
+      expect(p.why).toContain("ddd");
+    });
+
+    it("leaves out the topic itself and topics not running", () => {
+      const f = {
+        rows: [
+          fixes("fx", 1, { hot: ["loops/a.ts"] }),
+          row("idle", "planned", { hot: ["loops/b.ts"] }),
+          ddd(["loops/prd.sh"]),
+        ],
+        ...runningFacts(["fx", "ddd"]),
+      };
+      expect(hotKeepers(f, "fx")).toEqual(["ddd"]);
+      expect(hotKeepers(f, "ddd")).toEqual(["fx"]);
+    });
   });
 
   it("fewer than a set minimum waiting never starts, even when nothing else may (RISA-1193)", () => {

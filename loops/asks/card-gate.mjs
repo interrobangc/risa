@@ -29,8 +29,9 @@
 //   - stampCard(dir, ask, { topic, now }): after a verify passed: on an unanswered card,
 //     `planned: { at }`, the ask re-read under its lock (answered meanwhile with anything but
 //     exactly AS_CARDED is { ok: false, reason }); an answered one is left as it is. Either
-//     way every late card of TOPIC (isLateCard) is dismissed: the plan now finished accounts
-//     for them.
+//     way the late cards of TOPIC (isLateCard) listed before the stamp are
+//     dismissed: the plan now finished accounts for them. A card answered after the stamp
+//     stays a late card for the next reader (isListed shows it with its late answer).
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -282,6 +283,11 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
  */
 export function stampCard(dir, ask, { topic, now = Date.now() }) {
   let stamped = false;
+  // Listed before the stamp: a card the stamp itself turns late (answered in the gap) is not
+  // the finished plan's to dismiss (RISA-2132).
+  const late = listAsks(dir)
+    .filter((a) => a.topic === topic && isLateCard(a))
+    .map((a) => a.id);
   if (awaitsAnswer(ask)) {
     /** @type {string | null} */
     let why = null;
@@ -297,9 +303,9 @@ export function stampCard(dir, ask, { topic, now = Date.now() }) {
     if (why) return { ok: false, reason: why };
   }
   const dismissed = [];
-  for (const late of listAsks(dir).filter((a) => a.topic === topic && isLateCard(a))) {
-    dismissAsk(dir, late.id, { now });
-    dismissed.push(late.id);
+  for (const id of late) {
+    dismissAsk(dir, id, { now });
+    dismissed.push(id);
   }
   return { ok: true, stamped, dismissed };
 }

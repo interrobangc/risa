@@ -7,7 +7,15 @@
 // Assertions are on what the command resolves (the role, the headings and sections
 // found, the exit code), never on a doc's wording (RISA-2879).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -436,5 +444,32 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
     expect(heads(text)).toEqual([...heads(generic), "# The sample's slice rules", "## Pilot areas"]);
     for (const heading of ["Sonnet's four tests", "Done referees", "Code checks"])
       expect(sectionOf(text, heading), heading).toBe(sectionOf(generic, heading));
+  });
+});
+
+describe("the coordinator doc (RISA-2111)", () => {
+  const RISA = fileURLToPath(new URL("../..", import.meta.url));
+  const PROMPTS = fileURLToPath(new URL(".", import.meta.url));
+  const names = { tool: { prd: "risa", backlog: "risa backlog" } };
+
+  it("prints with every placeholder filled, and a project's additions merge into it", () => {
+    const plain = roleDoc("coordinator", { config: { roles: {}, ...names }, root: tmp });
+    expect(heads(plain)[0]).toBe("# Coordinator");
+    expect(plain).not.toContain("{{");
+    writeFileSync(
+      join(tmp, "coordinator-additions.md"),
+      "# The sample's coordinator\n\n## Its limits\n\n- never the ledger.\n\n## Its own\n\nMore.\n",
+    );
+    const config = { roles: { coordinator: { additions: "coordinator-additions.md" } }, ...names };
+    const text = roleDoc("coordinator", { config, root: tmp });
+    expect(sectionOf(text, "Its limits")?.trimEnd().endsWith("- never the ledger.")).toBe(true);
+    expect(heads(text).slice(-2)).toEqual(["# The sample's coordinator", "## Its own"]);
+  });
+
+  it("every role with a prompt that Risa's config or knownRoles names has a generic doc", () => {
+    const { config } = loadConfig({ path: join(RISA, "risa.json") });
+    const prompted = knownRoles(config).filter((role) => existsSync(join(PROMPTS, `${role}.md`)));
+    expect(prompted).toContain("coordinator");
+    expect(prompted.filter((role) => !existsSync(join(GENERIC_DIR, `${role}.md`)))).toEqual([]);
   });
 });

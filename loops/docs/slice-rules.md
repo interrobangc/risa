@@ -9,7 +9,7 @@ A slice is planned on Sonnet when all four hold; any doubt is Opus, written down
 1. **Spelled out:** the plan spells out each edit, or the slice repeats a pattern an earlier slice set.
 2. **No judgment about meaning:** the slice touches no no-go area (below).
 3. **A referee:** a done referee (below) says when it is done.
-4. **Small surface:** it fits one context, and no file it edits is another running topic's hot file (`{{backlog}} prd list`).
+4. **Small surface:** it fits one context, and no file it edits is another running topic's hot file (`{{backlog}} prd list --fetch`).
 
 ## No-go areas
 
