@@ -19,9 +19,24 @@ root=$(cd "$(dirname "$self")/.." && pwd)
 # `--no-pin` removed (RISA-3189); the launch itself gets them as typed.
 pre=("$@")
 [[ ${1:-} != --no-pin ]] || pre=("${@:2}")
+# The PATH node's major version, empty when `node -v` fails or says nothing readable.
+node_major() {
+  local v
+  v=$(node -v 2>/dev/null || true)
+  v=${v#v}
+  v=${v%%.*}
+  [[ $v =~ ^[0-9]+$ ]] && printf '%s' "$v" || true
+}
 # `risa install <version>` (loops/landing/install.mjs) goes first, before anything loads a
-# config or follows a pin: it must run in a project whose pinned release is missing.
+# config or follows a pin: it must run in a project whose pinned release is missing. It
+# runs once, on the nvm Node 24 when the PATH's is older (RISA-2147): its .ts steps need
+# one, and a second run after a half-done first (a clone, a relink) would be wrong.
 if [[ ${pre[0]:-} == install ]]; then
+  install_major=$(node_major)
+  if [[ -n $install_major ]] && ((install_major < 24)); then
+    install_dir=$(node "$root/loops/config/host.mjs" node-dir 24 2>/dev/null || true)
+    [[ -z $install_dir ]] || export PATH=$install_dir:$PATH
+  fi
   exec node "$root/loops/landing/install.mjs" "${pre[@]}"
 fi
 # Node's compile cache (RISA-2585): every node this command starts, itself and its
@@ -89,11 +104,9 @@ fi
 [[ -z $launch_err ]] || printf '%s\n' "$launch_err" >&2
 ((launch_rc != 2)) || exit 2
 if ((launch_rc != 0)); then
-  launch_node=$(node -v 2>/dev/null || true)
-  launch_major=${launch_node#v}
-  launch_major=${launch_major%%.*}
-  if [[ $launch_major =~ ^[0-9]+$ ]] && ((launch_major < 24)); then
-    echo "risa: the route lookup needs Node 24 or newer (this is $launch_node)" >&2
+  launch_major=$(node_major)
+  if [[ -n $launch_major ]] && ((launch_major < 24)); then
+    echo "risa: the route lookup needs Node 24 or newer (this is $(node -v))" >&2
   fi
   exit 1
 fi
