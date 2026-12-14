@@ -54,12 +54,25 @@ describe("takeRotateLock", () => {
     expect(existsSync(h.lock)).toBe(false);
   });
 
-  it("takes over a lock older than the stale age, even a live pid's", () => {
+  it("never takes over a live pid's lock by its age", () => {
     const h = home();
     heldBy(h.lock, process.pid);
     const old = (Date.now() - STALE_MS - 60_000) / 1000;
     utimesSync(h.lock, old, old);
-    expect(takeRotateLock({ env: h.env })).not.toBeNull();
+    expect(takeRotateLock({ env: h.env })).toBeNull();
+    expect(existsSync(join(h.lock, HOLDER_FILE))).toBe(true);
+  });
+
+  it("takes over a lock with no holder file only past the stale age", () => {
+    const h = home();
+    mkdirSync(h.lock, { recursive: true });
+    expect(takeRotateLock({ env: h.env })).toBeNull();
+    const old = (Date.now() - STALE_MS - 60_000) / 1000;
+    utimesSync(h.lock, old, old);
+    const lock = takeRotateLock({ env: h.env });
+    expect(lock).not.toBeNull();
+    lock.release();
+    expect(existsSync(h.lock)).toBe(false);
   });
 
   it("a takeover another taker is making refuses: the stale lock stays for it", () => {

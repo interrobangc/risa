@@ -5,7 +5,9 @@
 // takeRotateLock({ env, now }) → { release() }, or null while a live run holds it. The lock
 // is the directory LOCK_DIR under the home (env.HOME, else homedir()), made with mkdirSync
 // (EEXIST: held), holding HOLDER_FILE: { pid, token }. A lock whose pid is gone (kill(pid, 0)
-// throws ESRCH) or whose directory is older than STALE_MS is taken over, only while holding
+// throws ESRCH) is taken over, however young; a live pid's never, however old (a long
+// rotation). Only a lock without a readable HOLDER_FILE (its taker died before writing it)
+// goes by age: older than STALE_MS, it is taken over. A takeover happens only while holding
 // the takeover directory (`<lock>.takeover`, made the same way, itself taken over past
 // TAKEOVER_STALE_MS) and after judging it again there: two takers seeing one stale lock never
 // both hold, the loser's removal can't delete the winner's fresh lock. release() removes
@@ -21,7 +23,7 @@ export const LOCK_DIR = ".risa/hub-url-next.lock";
 /** The holder's file inside it. */
 export const HOLDER_FILE = "holder.json";
 
-/** A lock older than this is taken over: past one rotation's longest wait (120 minutes). */
+/** A lock without a readable holder file older than this is taken over: past one rotation's longest wait (120 minutes). */
 export const STALE_MS = 3 * 60 * 60 * 1000;
 
 /** A takeover directory older than this is a dead taker's: a takeover takes milliseconds. */
@@ -47,7 +49,7 @@ function holderOf(dir: string): { pid?: unknown; token?: unknown } | null {
   }
 }
 
-/** Whether DIR's lock is a dead or a stale holder's, so it can be taken over. */
+/** Whether DIR's lock is a dead holder's, or holderless and stale, so it can be taken over. */
 function takeable(dir: string, now: number) {
   let mtime: number;
   try {
@@ -56,9 +58,9 @@ function takeable(dir: string, now: number) {
     // fallback: removed since the mkdir failed; the retry takes it
     return true;
   }
-  if (now - mtime > STALE_MS) return true;
   const pid = holderOf(dir)?.pid;
-  return Number.isInteger(pid) && (pid as number) > 0 && !alive(pid as number);
+  if (Number.isInteger(pid) && (pid as number) > 0) return !alive(pid as number);
+  return now - mtime > STALE_MS;
 }
 
 /** Whether mkdir made DIR (false: EEXIST). */
