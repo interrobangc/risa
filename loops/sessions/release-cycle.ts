@@ -220,7 +220,7 @@ export function cycleSessions({
     ((pid: number) => {
       const pids = new Set(
         listLandings(landingDir)
-          .map((r: { pid?: unknown }) => Number(r.pid))
+          .map((r) => Number(r.pid))
           .filter((n: number) => Number.isInteger(n) && n > 0),
       );
       try {
