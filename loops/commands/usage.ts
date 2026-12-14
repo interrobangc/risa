@@ -139,6 +139,8 @@ export function usage(n: Names): string {
                               (--item <id>: the item's title and notes are the brief when none is given; a done item, or one
                               a live hotfix claimed, refuses; once the session opens, the item is in progress with a note
                               naming this hotfix; a name of the command's own words or not a worktree name refuses)
+    prototype <name>          a stackless worktree on review/<name> from the trunk, for a design steered in an outside
+                              tool (reused if it exists); prints the opening prompt (risa doc prototype for the rest)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
     rm <name> [--force]       remove a worktree, its stack, its test database and, if merged, its branch
                               (from inside a ${n.prdPrefix} or ${n.planPrefix} worktree, by its own session: then ends it)
