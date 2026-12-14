@@ -64,6 +64,8 @@ const machine = (edit = () => {}) => {
   const file = sampleFoldersConfig(main);
   const config = JSON.parse(readFileSync(file, "utf8"));
   config.name = "bakery";
+  // A no-op install (the fixture's would run pnpm in the worktree's setup step).
+  config.commands.install = "true";
   edit(config);
   writeFileSync(file, JSON.stringify(config, null, 2));
   git(main, "add", "-A");

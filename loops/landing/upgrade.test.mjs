@@ -36,6 +36,8 @@ const project = (edit = () => {}) => {
   const file = sampleFoldersConfig(main);
   const config = JSON.parse(readFileSync(file, "utf8"));
   config.name = "bakery";
+  // A no-op install (the fixture's would run pnpm here); a test sets its own.
+  config.commands.install = "true";
   edit(config);
   writeFileSync(file, JSON.stringify(config, null, 2));
   git(main, "add", "-A");
@@ -57,7 +59,7 @@ const envOf = () =>
 /**
  * upgrade() with fakes; CALLS lists each risa call as `<cmd> <args>`, in order.
  * @param {ReturnType<typeof project>} p
- * @param {{ install?: number, message?: boolean, hookSpawn?: import("./install-hooks.ts").StepSpawn }} [opts]
+ * @param {{ install?: number, message?: boolean, peers?: { name: string }[], land?: (cwd: string) => boolean, hookSpawn?: import("./install-hooks.ts").StepSpawn }} [opts]
  */
 const attempt = async (p, opts = {}) => {
   /** @type {string[]} */
@@ -70,7 +72,7 @@ const attempt = async (p, opts = {}) => {
     env: envOf(),
     out: (l) => lines.push(l),
     err: (l) => lines.push(l),
-    peers: () => [{ name: "pantry" }],
+    peers: () => opts.peers ?? [{ name: "pantry" }],
     ...(opts.hookSpawn ? { hookSpawn: opts.hookSpawn } : {}),
     run: (cmd, args, { cwd, env }) => {
       if (cmd === "risa") {
@@ -81,6 +83,8 @@ const attempt = async (p, opts = {}) => {
           return { ok: exit === 0, code: exit, out: "" };
         }
         if (args[0] === "message" && opts.message === false) return { ok: false, code: 1, out: "no route" };
+        if (args[0] === "land" && opts.land && !opts.land(cwd))
+          return { ok: false, code: 1, out: "check failed" };
         return { ok: true, code: 0, out: "" };
       }
       const r = runGroup(cmd, args, { cwd, env, encoding: "utf8" });
@@ -184,7 +188,7 @@ describe("upgrade", () => {
       },
     });
     expect(code).toBe(0);
-    expect(spawns).toEqual([
+    expect(spawns.filter((s) => s.args[1] !== "true")).toEqual([
       {
         cmd: "bash",
         args: ["-c", hook],
@@ -197,15 +201,16 @@ describe("upgrade", () => {
 
   it("skips the hook when none is configured", async () => {
     const p = project();
-    let spawned = 0;
+    /** @type {string[]} */
+    const spawned = [];
     const { code } = await attempt(p, {
-      hookSpawn: () => {
-        spawned++;
+      hookSpawn: (_cmd, args) => {
+        spawned.push(args[1] ?? "");
         return { status: 0 };
       },
     });
     expect(code).toBe(0);
-    expect(spawned).toBe(0);
+    expect(spawned).toEqual(["true"]);
   });
 
   it("fails at postUpgrade on a timed-out hook, says so, and rolls the worktree and branch back", async () => {
@@ -213,7 +218,10 @@ describe("upgrade", () => {
       c.hooks = { ...c.hooks, postUpgrade: "sleep 9999" };
     });
     const { code, calls, lines } = await attempt(p, {
-      hookSpawn: () => ({ status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) }),
+      hookSpawn: (_cmd, args) =>
+        args[1] === "sleep 9999"
+          ? { status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) }
+          : { status: 0 },
     });
     expect(code).toBe(1);
     expect(lines).toContain("upgrade=failed step=postUpgrade");
@@ -226,6 +234,31 @@ describe("upgrade", () => {
     expect(git(p.main, "rev-parse", "--verify", "--quiet", "refs/heads/hotfix/risa-pin-1.2.3").ok).toBe(
       false,
     );
+  });
+
+  it("runs the config's install in the worktree before the hook and the landing's check (RISA-3914)", async () => {
+    const p = project((c) => {
+      c.commands.install = "touch .risa-types";
+      c.hooks = { ...c.hooks, postUpgrade: "test -e .risa-types" };
+    });
+    writeFileSync(join(p.main, ".gitignore"), ".risa-types\n");
+    git(p.main, "add", "-A");
+    git(p.main, "commit", "-qm", "chore: ignore the types link");
+    git(p.main, "push", "-q", "origin", "dev");
+    const folder = join(p.main, ".loops", "hotfix-risa-pin-1.2.3");
+    const { code, lines } = await attempt(p, { land: () => existsSync(join(folder, ".risa-types")) });
+    expect(lines.join("\n")).not.toMatch(/upgrade=failed/);
+    expect(code).toBe(0);
+    expect(git(folder, "show", "--name-only", "--format=", "HEAD").out).toBe("pinned.txt");
+  });
+
+  it("never messages the project's own mailbox (RISA-3905)", async () => {
+    const p = project();
+    const { code, calls } = await attempt(p, { peers: [{ name: "bakery" }, { name: "pantry" }] });
+    expect(code).toBe(0);
+    expect(calls.filter((c) => c.startsWith("risa message"))).toEqual([
+      "risa message pantry bakery now pins v1.2.3",
+    ]);
   });
 
   it("goes on when install exits 75", async () => {

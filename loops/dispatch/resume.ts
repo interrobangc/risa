@@ -24,7 +24,9 @@ import {
   pinBumpDue,
   pinMarkKey,
   pinName,
+  noticesAside,
 } from "../landing/pin-bump.ts";
+import { listMessages, markDone, ownMailbox } from "../asks/messages.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../cost/usage.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
@@ -97,8 +99,9 @@ function pinRunningWhy(facts: ReturnType<typeof gather>["facts"], name: string, 
  * pause, the work switch, the usage limit and the load gate (pinHeldWhy), and by another pin bump
  * still running (pinRunningWhy), each one line. Nothing is queued, so what opens is the newest
  * safe release at that moment. A failed opening writes no mark (a later tick tries again) and is
- * told to the coordinator once. A down hub logs one line and skips the step. Returns whether it
- * opened one.
+ * told to the coordinator once. A down hub logs one line and skips the step. Each tick first sets
+ * the mailbox's Risa release notices aside (setNoticesAside): this step alone answers them.
+ * Returns whether it opened one.
  */
 export function pinStep(
   p: ReturnType<typeof pathsOf>,
@@ -133,6 +136,7 @@ export function pinStep(
   let version;
   try {
     const newest = newestSafe("risa", list({ env }));
+    setNoticesAside(p, { pin, newest: newest?.version ?? null, env, out, now });
     version = pinBumpDue({
       project,
       pin,
@@ -181,6 +185,42 @@ export function pinStep(
     );
   }
   return true;
+}
+
+/**
+ * Marks done every Risa release notice in the project's own mailbox (pin-bump.ts noticesAside),
+ * one line each naming the release that answers it: the pin bump alone acts on releases, so no
+ * backlog or coordinator session takes a notice, and after an outage none is acted on one by
+ * one (RISA-3910, RISA-3912). An unreadable mailbox is one line; the pin bump goes on.
+ */
+function setNoticesAside(
+  p: ReturnType<typeof pathsOf>,
+  {
+    pin,
+    newest,
+    env,
+    out,
+    now,
+  }: { pin: string; newest: string | null; env: NodeJS.ProcessEnv; out: (l: string) => void; now: number },
+) {
+  const dir = ownMailbox(p.main, env);
+  let aside;
+  try {
+    aside = noticesAside({ messages: listMessages(dir, { now }), pin, newest });
+  } catch (e) {
+    out(`release notices not read: ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+  for (const n of aside) {
+    try {
+      markDone(dir, n.id, now);
+      out(`release notice ${n.id} (v${n.version}) set aside: ${n.why}`);
+    } catch (e) {
+      out(
+        `release notice ${n.id} (v${n.version}) not set aside: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
 }
 
 /** Forgets the failed openings told to the coordinator (tellOnce's `pin:` keys), less KEEP. */
