@@ -27,7 +27,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -106,7 +106,7 @@ const front = (args, extra = {}) =>
 const atOnce = (calls) =>
   Promise.all(
     calls.map(([script, args, extra = {}]) => {
-      const child = spawn(process.execPath, [script, ...args], {
+      const child = spawnGroup(process.execPath, [script, ...args], {
         cwd: root,
         env: { ...env, ...extra },
         stdio: ["ignore", "pipe", "pipe"],
