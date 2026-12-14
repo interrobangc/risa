@@ -44,6 +44,7 @@ const STUB_VERBS = {
   stackReady: "stack ready",
   stackStop: "stack stop",
   stackStart: "stack start",
+  stackReset: "stack reset",
   stackEngine: "stack engine",
   stackLeftovers: "stack leftovers",
   serve: "serve",

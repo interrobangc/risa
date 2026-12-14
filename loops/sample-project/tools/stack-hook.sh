@@ -14,6 +14,8 @@
 #   stack stop DIR | start DIR           stops or starts it, data kept; its facts
 #                                        (start: migrating=yes first; "migrate:<name>"
 #                                        in $SAMPLE_STACK_FAIL fails it after that)
+#   stack reset DIR [--base B]           wipes its data (DIR/.sample-data becomes
+#                                        "reset"), then starts it again; its facts
 #   stack engine [status|start]          running=yes|no, name=Sample engine
 #   stack leftovers [--all] [PROJECT…]   the lines of leftovers (volume=…) but a PROJECT's
 #                                        (named PROJECT or PROJECT_…); engine down: a kept= line
@@ -118,6 +120,11 @@ if [[ $kind == stack ]]; then
       [[ ! -f $st/engine-down ]] || die "start: the engine isn't running"
       echo "migrating=yes"
       fails "migrate:$name" && die "start: the migrate failed for $name"
+      set_running "$proj" yes; cat "$file"
+      ;;
+    reset)
+      [[ -n $proj ]] || die "reset: $name has no stack"
+      echo "reset" > "$dir/.sample-data"
       set_running "$proj" yes; cat "$file"
       ;;
     engine)
