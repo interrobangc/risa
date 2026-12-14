@@ -325,18 +325,21 @@ function landCase(root, onFinished) {
     return e;
   };
   /**
-   * landing/land.sh with EXTRA in its env, async, in a process group of its own killed
-   * when it ends or the case does.
-   * @param {Record<string, string>} extra @param {...string} args
+   * CMD with ARGS, async, in a process group of its own killed when it ends or the case
+   * does, with opts.env (the case's env() unless given) in opts.cwd (the repo unless given).
+   * @param {string} cmd @param {string[]} args
+   * @param {{ env?: Record<string, string | undefined>, cwd?: string }} [opts]
    * @returns {Promise<LandRun>}
    */
-  const landWith = (extra, ...args) =>
+  const run = (cmd, args, opts = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawnGroup(
-        "bash",
-        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args],
-        { cwd: repo, env: env(extra), stdio: ["ignore", "pipe", "pipe"], limit: 300, onFinished },
-      );
+      const child = spawnGroup(cmd, args, {
+        cwd: opts.cwd ?? repo,
+        env: opts.env ?? env(),
+        stdio: ["ignore", "pipe", "pipe"],
+        limit: 300,
+        onFinished,
+      });
       let stdout = "";
       let stderr = "";
       child.stdout?.setEncoding("utf8").on("data", (d) => (stdout += d));
@@ -347,6 +350,14 @@ function landCase(root, onFinished) {
         resolve({ status, stdout, stderr });
       });
     });
+  /**
+   * landing/land.sh with EXTRA in its env (run above).
+   * @param {Record<string, string>} extra @param {...string} args
+   */
+  const landWith = (extra, ...args) =>
+    run("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+      env: env(extra),
+    });
   return {
     root,
     repo,
@@ -354,6 +365,7 @@ function landCase(root, onFinished) {
     git,
     commit,
     env,
+    run,
     landWith,
     /** @param {...string} args */
     land: (...args) => landWith({}, ...args),
