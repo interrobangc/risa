@@ -25,7 +25,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { displayName } from "../sessions/session-names.mjs";
+import { displayName } from "../sessions/session-names.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -33,7 +33,7 @@ import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 export const ADMIRALS = namesOf("backlog");
-/** The name session.sh shows claude for a session (session-names.mjs). */
+/** The name session.sh shows claude for a session (session-names.ts). */
 export const shown = (name, kind, remote) =>
   displayName({ name, kind, remote, project: loadConfig().config.name });
 

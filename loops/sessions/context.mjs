@@ -6,13 +6,13 @@
 // sessionSettings), hooks that run `context.mjs hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
-// feeds the heartbeat (heartbeat.mjs); an orchestrator's SubagentStop writes a subagent
-// slice's hand-off (slice-handoff.mjs runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
+// feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
+// slice's hand-off (slice-handoff.ts runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
 // `$(…)` or a placeholder), and any error in it is swallowed (exit 0, no output). Whose session the hook
-// runs for, a tab's or a headless one's, is heartbeat.mjs sessionPidFor's rule.
+// runs for, a tab's or a headless one's, is heartbeat.ts sessionPidFor's rule.
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
@@ -103,7 +103,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
@@ -133,8 +133,8 @@ import {
   sessionMailbox,
   speakerOf,
 } from "../asks/messages.mjs";
-import { machineFlavor } from "./captain.mjs";
-import { sessionLabel } from "./session-names.mjs";
+import { machineFlavor } from "./captain.ts";
+import { sessionLabel } from "./session-names.ts";
 
 const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
@@ -737,7 +737,7 @@ export function sizeNote(
 // The project's main backlog session (kind `backlog`, named `backlog`) gets the
 // waiting messages of its mailbox (messages.mjs) at its own next tool call, never a
 // subagent's: three at most, then a line naming `messages`. While a coordinator is live
-// (coordinator-live.mjs coordinatorLiveIn, on this sessions folder) it is the mailbox's one
+// (coordinator-live.ts coordinatorLiveIn, on this sessions folder) it is the mailbox's one
 // reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
 // instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
@@ -997,13 +997,13 @@ const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.
 
 /**
  * Whether a coordinator is live in SESSIONS. Loaded when first used (only with mail
- * waiting), as slice-handoff.mjs is; a copy of the scripts without it has none.
+ * waiting), as slice-handoff.ts is; a copy of the scripts without it has none.
  */
 function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
-  /** @type {typeof import("./coordinator-live.mjs")} */
+  /** @type {typeof import("./coordinator-live.ts")} */
   let mod;
   try {
-    mod = require("./coordinator-live.mjs");
+    mod = require("./coordinator-live.ts");
   } catch (e) {
     say("whether a coordinator is live isn't known", e);
     return false;
@@ -1433,8 +1433,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.
     if (input?.hook_event_name === "SubagentStop") {
-      /** @type {typeof import("./slice-handoff.mjs")} */
-      const { runSubagentHandoff } = require("./slice-handoff.mjs");
+      /** @type {typeof import("./slice-handoff.ts")} */
+      const { runSubagentHandoff } = require("./slice-handoff.ts");
       runSubagentHandoff(input, session, name, sessions, now);
     }
   } catch (e) {

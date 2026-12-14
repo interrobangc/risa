@@ -7,7 +7,7 @@
 // fresh headless session of itself rather than handing back to its orchestrator.
 //
 // It acts only for the record of RISA_SESSION_NAME when that is a headless slice whose
-// `sessionId` is the input's `session_id` (heartbeat.mjs sessionPidFor's rule for the
+// `sessionId` is the input's `session_id` (heartbeat.ts sessionPidFor's rule for the
 // pid). A helper's call (an input with `agent_id`) feeds the heartbeat and is never
 // sized here. It never fails the call: any error exits 0 with no output, one line on stderr.
 //
@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
-import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
 import { isHeadless } from "./headless.mjs";
 import { readRecord } from "./sessions.mjs";

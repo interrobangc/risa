@@ -108,7 +108,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isHeadless } from "./headless.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
+import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
@@ -370,7 +370,7 @@ export function chooseCommand({
  * whatever its record says. Both start `--alone start` (RISA-2123): a second start of
  * either exits 3 while the name is live or already starting.
  * The main backlog session (backlog) comes back under a new captain's name
- * (captain.mjs: CAPTAIN, else one unlike its record's remote), which is also
+ * (captain.ts: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
  */
 export function chooseMainCommand({

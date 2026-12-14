@@ -9,7 +9,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {

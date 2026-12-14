@@ -63,7 +63,7 @@
 //                                (RISA-1877; an unresolvable sha refuses);
 //                                a refusal exits 2. A `--by user` from a backlog-kind
 //                                session (RISA_SESSION_NAME, else RISA_SESSION: `backlog`,
-//                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.mjs
+//                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.ts
 //                                coordinatorLiveIn over RISA_SESSIONS_DIR, else the main checkout's records; unreadable:
 //                                none) is refused too (RISA-1779). The record keeps `by` and `for`; a
 //                                coordinator's report names them and is filed a notice
@@ -103,7 +103,7 @@ import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 

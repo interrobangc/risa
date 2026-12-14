@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
-import { sessionPidFor } from "./heartbeat.mjs";
+import { sessionPidFor } from "./heartbeat.ts";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -36,9 +36,9 @@ const LOOPS_COPY = {
     "loops/sessions/headless.mjs",
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
-    "loops/sessions/captain.mjs",
+    "loops/sessions/captain.ts",
     "loops/prompts/flavor-line.ts",
-    "loops/sessions/session-names.mjs",
+    "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],

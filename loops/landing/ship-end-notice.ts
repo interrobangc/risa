@@ -9,7 +9,7 @@
 //   endNoticeText(version)      pure: `ship-v<x-y-z>: v<x> tagged`, the words the coordinator
 //                               read from v0.20.1's ship task
 //   shipEndNotice(version, o)   with a v<version> tag and a coordinator live
-//                               (coordinator-live.mjs coordinatorLiveIn), one message to the
+//                               (coordinator-live.ts coordinatorLiveIn), one message to the
 //                               project's own mailbox (message.mjs deliverLocal, as
 //                               tag-proposal.ts posts); none live: nothing posted, a line said;
 //                               a failed post said aloud (stderr), never thrown: the ship has
@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { deliverLocal } from "../asks/message.mjs";
 import { ownMailbox } from "../asks/messages.mjs";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
 import { shipRequestName } from "./tag-proposal.ts";
 

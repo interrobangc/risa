@@ -1,6 +1,6 @@
-// isFinal (slice-handoff.mjs): which text is a slice's final hand-off.
+// isFinal (slice-handoff.ts): which text is a slice's final hand-off.
 import { describe, expect, it } from "vitest";
-import { handoffSlice, isFinal } from "./slice-handoff.mjs";
+import { handoffSlice, isFinal } from "./slice-handoff.ts";
 
 describe("isFinal", () => {
   it("takes its own hand-off line, case and trailing punctuation aside", () => {

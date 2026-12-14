@@ -7,12 +7,12 @@
 // A live slice is a slice worktree (.loops/<topic>-<n> on a slice branch ending
 // <topic>/<n>) whose headless session (record slice-<topic>-<n>) is live and not
 // ended, or that a live session's subagent works in and hasn't stopped in (its
-// heartbeat, heartbeat.mjs). Every repo the machine config names counts, and the
+// heartbeat, heartbeat.ts). Every repo the machine config names counts, and the
 // repo at --main (the caller's) always does. A slice worktree whose session
 // record outlived its session (ended, or its process gone: a merged slice whose
 // record was never ended, RISA-2378) never counts; it is named as stale, so the
 // wait line can say which to end. A slice that has handed off and waits for its merge
-// (RISA-2380: its final hand-off is in, slice-handoff.mjs readHandoff, and its session's
+// (RISA-2380: its final hand-off is in, slice-handoff.ts readHandoff, and its session's
 // own heartbeat is stopped, with no call or background work out but its own dev server,
 // RISA-2400, or its mail wait, RISA-2577, and no wake since) is
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
@@ -51,12 +51,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { parseEtime, readRecords, recordLive } from "../sessions/sessions.mjs";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
-import { readHandoff } from "../sessions/slice-handoff.mjs";
+import { readHandoff } from "../sessions/slice-handoff.ts";
 import { readBranchMerged } from "../sessions/slice-merged.ts";
 import {
   CLAIM_MS,

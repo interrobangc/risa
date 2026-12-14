@@ -7,7 +7,7 @@
 //   node flavor-line.ts persona <role> <name>   `<rank>\t<name>`; nothing under none
 //   node flavor-line.ts label <role> <name>     `<Rank> <Name>`; nothing under none
 //   node flavor-line.ts line <role> <name>      the prompt's flavor line; nothing under none
-// Each takes the session's persona (captain.mjs's machinePersona): for the backlog
+// Each takes the session's persona (captain.ts's machinePersona): for the backlog
 // role, <name> is its drawn admiral (RISA_CAPTAIN), not a session name to hash; any
 // other role's steps past the names other live sessions on the machine wear.
 import { realpathSync } from "node:fs";
@@ -53,9 +53,9 @@ if (isMain()) {
     process.exit(2);
   }
   // Loaded here, not at the top, and without a top-level await: machine.ts (which
-  // captain.mjs loads) asks flavor.ts for FLAVORS, and an await here would hold
+  // captain.ts loads) asks flavor.ts for FLAVORS, and an await here would hold
   // its import forever. machineFlavor: a config that doesn't load reads as the default.
-  import("../sessions/captain.mjs").then(({ machineFlavor, machinePersona }) => {
+  import("../sessions/captain.ts").then(({ machineFlavor, machinePersona }) => {
     const flavor = machineFlavor();
     const persona = machinePersona(role as string, name, flavor);
     const out =

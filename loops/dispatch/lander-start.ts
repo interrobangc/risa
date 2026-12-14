@@ -31,7 +31,7 @@ import {
 import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/run-log.ts";
-import { readHandoff } from "../sessions/slice-handoff.mjs";
+import { readHandoff } from "../sessions/slice-handoff.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 

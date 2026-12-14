@@ -8,7 +8,7 @@
 // for the no-progress limit), stopped (its stop recorded), unknown (no heartbeat
 // names the worktree). Actions: none, handoff, nudge, restart, skeptic.
 //
-// Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
+// Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.ts
 // readHandoff; none for a slice with no worktree), a headless slice's Stop hook's or,
 // for a subagent slice, its orchestrator's SubagentStop's (RISA-1352). Either is final only
 // with its own `Hand-off: slice <n>` line (RISA-1484; a subagent's also with no background
@@ -161,7 +161,7 @@ import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs"
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
-import { isFinal, readHandoff } from "./slice-handoff.mjs";
+import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";

@@ -59,8 +59,8 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
-import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
-import { COORDINATOR } from "./coordinator-live.mjs";
+import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
+import { COORDINATOR } from "./coordinator-live.ts";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.mjs";
 import { CLAUDE } from "../config/host.ts";
@@ -648,7 +648,7 @@ export function coordinatorText(
 
 /**
  * The session name behind a claude process's backlog Remote Control name, or
- * null. A captain's name (captain.mjs) is the main session's: `backlog`.
+ * null. A captain's name (captain.ts) is the main session's: `backlog`.
  */
 export function backlogRemoteOf(args: string, claude: string = CLAUDE) {
   if (!runs(args, claude)) return null;

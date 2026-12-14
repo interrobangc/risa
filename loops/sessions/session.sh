@@ -21,7 +21,7 @@
 # the foreground (the terminal stays the session's), and keeps
 # .loops/.sessions/<name>.json (sessions.mjs): at start pid, kind, topic,
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
-# claude gets it qualified, session-names.mjs), dir (where it runs), auto and
+# claude gets it qualified, session-names.ts), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
 # conversation id, below), role (--role, a backlog kind's researcher or task:
 # which prompt a rotation renders; written blank on every start without it, so a
@@ -558,12 +558,12 @@ for a in "$@"; do
   case $a in --continue | -c | --resume | -r | --resume=*) handed_field="" ;; esac
 done
 
-# The name the outside sees (session-names.mjs; the only place names are
+# The name the outside sees (session-names.ts; the only place names are
 # qualified): `<name> (<project>)`, led by `<Abbr> <Name> · ` for a persona; the main
 # backlog's shows `backlog (<project>)` and the admiral it was given. It replaces
 # claude's --remote-control name and goes as its --name too, unless the args carry
 # one. The record's remote keeps the name as given.
-# The same draw gives the persona the first record keeps (session-names.mjs start:
+# The same draw gives the persona the first record keeps (session-names.ts start:
 # one stepped off its hash, else none), so the machine's other sessions read the
 # stepped one from the start (RISA-1064).
 display="" persona_field=""
@@ -604,7 +604,7 @@ if [[ -n $remote ]]; then
   set -- "${out[@]}"
 fi
 
-# The main backlog session's display name carries its admiral (captain.mjs, given
+# The main backlog session's display name carries its admiral (captain.ts, given
 # as its --remote-control): the tab's title too, which Claude Code is told not to
 # retitle. A session it starts doesn't inherit that.
 if [[ -n ${RISA_CAPTAIN_TITLE:-} ]]; then unset RISA_CAPTAIN_TITLE CLAUDE_CODE_DISABLE_TERMINAL_TITLE; fi

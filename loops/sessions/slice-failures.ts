@@ -124,7 +124,7 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
   );
 }
 
-/** The hand-off's first two lines for the rerun: the marker alone (slice-handoff.mjs isFinal), then `rerun on opus`. */
+/** The hand-off's first two lines for the rerun: the marker alone (slice-handoff.ts isFinal), then `rerun on opus`. */
 export const rerunHandoff = (n: string | number) => `Hand-off: slice ${n}\nrerun on opus`;
 
 /** A step-up's two lines (slice-step-up.ts): the second names it, so it isn't the two failures'. */

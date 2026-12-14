@@ -17,7 +17,7 @@
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
 //       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
-//       Nothing loaded at the top loads the namer (session-names.mjs; context.mjs, which rotate.ts
+//       Nothing loaded at the top loads the namer (session-names.ts; context.mjs, which rotate.ts
 //       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
@@ -181,7 +181,7 @@ export async function rotationFacts({
 
 /**
  * rotationFacts' last line, `shown`: the display name NAME (a prd session, as its own Remote
- * Control name) wears in PROJECT (session-names.mjs display), empty without a project or on a
+ * Control name) wears in PROJECT (session-names.ts display), empty without a project or on a
  * failure. Loaded only here and last: a namer that fails as it loads (even
  * exiting) costs the name alone, never the facts already written (RISA-1131).
  */
@@ -189,7 +189,7 @@ async function shownFact(name: string, project: string) {
   let shown = "";
   if (project)
     try {
-      const { startNamed } = await import("./session-names.mjs");
+      const { startNamed } = await import("./session-names.ts");
       shown = String(startNamed({ name, kind: "prd", remote: name, project, role: "" }).display);
     } catch {
       // fallback: no name; the lines keep their old wording

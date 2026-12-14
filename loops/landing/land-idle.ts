@@ -52,7 +52,7 @@ import { openQuestions } from "../dispatch/dispatch-pick.mjs";
 import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.ts";
 import type { SessionRecord } from "../sessions/sessions.mjs";

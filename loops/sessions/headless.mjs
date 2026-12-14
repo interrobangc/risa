@@ -34,7 +34,7 @@
 //       and launch's RISA_CONTEXT_LINK: contextLink(here, path), the `risa` the hooks follow)
 //       and PATH of ENV. Only plan, prd, slice, side and hotfix run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
-//       beside BASE's own (`node <loops>/sessions/slice-handoff.mjs`, the hand-off writer)
+//       beside BASE's own (`node <loops>/sessions/slice-handoff.ts`, the hand-off writer)
 //       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook;
 //       under node_modules session.sh's NODE_OPTIONS preloads ts-hook.mjs for it, RISA-2654).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
@@ -209,7 +209,7 @@ const stopHook = (/** @type {string} */ script, /** @type {string[]} */ args = [
 /** A kind's own Stop hook: a slice's hand-off writer (RISA-912), a side's job result writer (RISA-1202). */
 const ownStopHook = (/** @type {string} */ kind) =>
   kind === "slice"
-    ? stopHook("slice-handoff.mjs")
+    ? stopHook("slice-handoff.ts")
     : kind === "side"
       ? stopHook("../dispatch/job-agent.mjs", ["stop-hook"])
       : null;
@@ -455,7 +455,7 @@ function launch(
     file,
     ...rest,
   ];
-  // The record's sessionId is the row's; launchId the env's (RISA-2577; heartbeat.mjs sessionPidFor).
+  // The record's sessionId is the row's; launchId the env's (RISA-2577; heartbeat.ts sessionPidFor).
   const fields = start(name, args, { name: named ? undefined : display }, env);
   return { ...fields, launchId, settingsFile: file };
 }

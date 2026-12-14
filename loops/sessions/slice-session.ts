@@ -113,7 +113,7 @@ import {
   startHolder,
   writeRecord,
 } from "./sessions.mjs";
-import { handoffPath } from "./slice-handoff.mjs";
+import { handoffPath } from "./slice-handoff.ts";
 import {
   codeBlockerBrief,
   REDO_WHYS,

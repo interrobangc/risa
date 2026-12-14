@@ -14,7 +14,7 @@ import {
   topicJob,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
-import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat.mjs";
+import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
