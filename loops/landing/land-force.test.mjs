@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
-import { landDenials } from "./land-denials.mjs";
+import { landDenials } from "./land-denials.ts";
 import { declinesSince, markLanded } from "./land-skeptic.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";

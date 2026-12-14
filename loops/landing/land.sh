@@ -892,7 +892,7 @@ if [[ -z $resume ]]; then
         "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
         *)
           back="${prd_cmd} start $topic"
-          read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+          read -r tail_kind _ < <(node "$(dirname "$0")/landed.ts" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
           ;;
       esac
       case $tail_kind in
@@ -2231,12 +2231,12 @@ mark_topic_done() {
   [[ $branch == "$prd_prefix"* ]] || return 0
   local plan left rows flags items
   plan=$(plan_text plan "${tip:-$branch}") || return 0
-  left=$(node "$(dirname "$0")/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
+  left=$(node "$(dirname "$0")/landed.ts" slices-left /dev/stdin <<< "$plan") || return 0
   [[ -z $left ]] || return 0
   rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
-  flags=$(node "$(dirname "$0")/landed.mjs" done-flags "$topic" <<< "$rows") || return 0
+  flags=$(node "$(dirname "$0")/landed.ts" done-flags "$topic" <<< "$rows") || return 0
   if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-    node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
+    node "$(dirname "$0")/landed.ts" items-left 2>/dev/null); then
     echo "Not marking $topic done: no slice is left, but ${items:-its items (unreadable)} aren't landed"
     return 0
   fi

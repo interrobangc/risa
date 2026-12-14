@@ -20,7 +20,7 @@ import {
   landedTopics,
   withTickMemo,
   workItemsLeft,
-} from "../landing/landed.mjs";
+} from "../landing/landed.ts";
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
@@ -49,7 +49,7 @@ import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { PickSession } from "./dispatch-pick.mjs";
 import type { Drain } from "./drain-core.mjs";
 
-/** A tick's scope for the landed guard's trunk facts (landed.mjs withTickMemo, RISA-3585). */
+/** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
@@ -254,7 +254,7 @@ export function worktreesOf(main: string) {
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landing/landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
+ * Finish's rule (landing/landed.ts workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
  * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
  * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.

@@ -150,7 +150,7 @@ export async function rotationFacts({
   let held = "";
   try {
     // Loaded here, never at the top: rotate-into.sh's start stays light.
-    const { sliceStates } = await import("../landing/landed.mjs");
+    const { sliceStates } = await import("../landing/landed.ts");
     held = (sliceStates(planText) ?? [])
       .filter((r) => /^held\b/i.test(r.state))
       .map((r) => r.slice)
