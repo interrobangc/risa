@@ -432,8 +432,8 @@ function migrationsBrought(h: Here, dir: string, before: string, env: Env): stri
   must(r.status);
   return r.out
     .split("\n")
-    .filter((f) => f.startsWith(`${folder}/`) && !f.slice(folder.length + 1).includes("/"))
-    .map((f) => f.slice(folder.length + 1))
+    .filter((f: string) => f.startsWith(`${folder}/`) && !f.slice(folder.length + 1).includes("/"))
+    .map((f: string) => f.slice(folder.length + 1))
     .filter(isMigration);
 }
 
