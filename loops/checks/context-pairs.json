@@ -45,7 +45,7 @@
     "dispatch -> landing": 24,
     "dispatch -> prompts": 5,
     "dispatch -> sessions": 43,
-    "dispatch -> store": 27,
+    "dispatch -> store": 29,
     "fleet -> asks": 5,
     "fleet -> config": 22,
     "fleet -> cost": 2,
