@@ -1,5 +1,5 @@
 // The bridge to the hub (fleet-state, RISA-1325): callers stay synchronous, so each call
-// is one child process (loops/store/hub-ops.mjs) that connects, runs the named operation and
+// is one child process (loops/store/hub-ops.ts) that connects, runs the named operation and
 // prints its JSON result.
 //
 // hubCall(op, args, { env, timeoutMs, maxBuffer }) returns the operation's result, or throws:
@@ -8,12 +8,12 @@
 // failure as an Error carrying the operation's error name; a result printed past MAXBUFFER
 // is an Error saying so, never a HubDown. The child reads the hub's URL
 // from RISA_HUB_URL in ENV (default: this process's environment).
-// Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.mjs reaches .ts (RISA-2854).
+// Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.ts reaches .ts (RISA-2854).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { HubDown, HubOld } from "./hub-db.ts";
 
-const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
+const HUB_OPS = fileURLToPath(new URL("./hub-ops.ts", import.meta.url));
 const TS_HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
 /** How long one call may take, connect included. */
 export const HUB_TIMEOUT_MS = 30_000;
@@ -21,7 +21,7 @@ export const HUB_TIMEOUT_MS = 30_000;
 export const HUB_MAX_BUFFER = 512 * 1024 * 1024;
 
 /** The child's printed error as the error to throw. */
-function rethrown(error) {
+function rethrown(error: any) {
   const { name = "Error", message = "the hub call failed", schema, lowest } = error ?? {};
   if (name === "HubDown") return new HubDown(message);
   if (name === "HubOld") return new HubOld(schema, lowest);
@@ -29,7 +29,7 @@ function rethrown(error) {
 }
 
 /** The child's one line of JSON, or null. */
-function parsed(stdout) {
+function parsed(stdout: unknown) {
   const line = String(stdout ?? "")
     .trim()
     .split("\n")
@@ -43,25 +43,30 @@ function parsed(stdout) {
 }
 
 /**
- * The child's node arguments: hub-ops.mjs, after the ts-hook preload when FILE (this module)
+ * The child's node arguments: hub-ops.ts, after the ts-hook preload when FILE (this module)
  * sits under a node_modules folder and ENV's NODE_OPTIONS doesn't name the hook.
- * @param {{ env: NodeJS.ProcessEnv, file?: string }} opts
  */
-export function hubOpsArgs({ env, file = fileURLToPath(import.meta.url) }) {
+export function hubOpsArgs({
+  env,
+  file = fileURLToPath(import.meta.url),
+}: {
+  env: NodeJS.ProcessEnv;
+  file?: string;
+}) {
   const hooked = env.NODE_OPTIONS?.includes(TS_HOOK);
   return file.split(/[\\/]/).includes("node_modules") && !hooked ? ["--import", TS_HOOK, HUB_OPS] : [HUB_OPS];
 }
 
-/**
- * Run hub operation OP with ARGS in a child process; its result, or a thrown error.
- * @param {string} op @param {any} [args]
- * @param {{ env?: NodeJS.ProcessEnv, timeoutMs?: number, maxBuffer?: number }} [opts]
- */
+/** Run hub operation OP with ARGS in a child process; its result, or a thrown error. */
 export function hubCall(
-  op,
-  args = null,
-  { env = process.env, timeoutMs = HUB_TIMEOUT_MS, maxBuffer = HUB_MAX_BUFFER } = {},
-) {
+  op: string,
+  args: any = null,
+  {
+    env = process.env,
+    timeoutMs = HUB_TIMEOUT_MS,
+    maxBuffer = HUB_MAX_BUFFER,
+  }: { env?: NodeJS.ProcessEnv; timeoutMs?: number; maxBuffer?: number } = {},
+): any {
   let out;
   try {
     out = execFileSync(process.execPath, hubOpsArgs({ env }), {
@@ -74,7 +79,7 @@ export function hubCall(
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (e) {
-    const err = /** @type {any} */ (e);
+    const err = e as any;
     const v = parsed(err.stdout);
     if (v && !v.ok) throw rethrown(v.error);
     // Past maxBuffer the child is killed too (err.signal set): that is no timeout.

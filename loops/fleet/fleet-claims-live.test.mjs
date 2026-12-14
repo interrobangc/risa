@@ -13,7 +13,7 @@ import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
 import { cacheNote, claimsListed } from "./fleet.mjs";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

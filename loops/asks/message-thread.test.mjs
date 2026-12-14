@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { threadLines } from "./message.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";

@@ -18,14 +18,14 @@
 // - costProjects(): the projects with rows, each once, sorted (cost-measure-4, RISA-1895:
 //   `risa cost --all`).
 //
-// Each is one hub call (loops/store/hub.mjs hubCall into hub-ops.mjs OPS, whose cost.* entries
+// Each is one hub call (loops/store/hub.ts hubCall into hub-ops.ts OPS, whose cost.* entries
 // are COST_OPS here): HubDown when the hub can't be reached, HubOld (naming the migrate
 // command) on a hub below the cost-rows migration, found by its name (costSchema), never its
 // number. On a hub below the cost-kinds migration (costKindsSchema), rows read back with kind
 // and subagent null, a put drops subagent, and a put carrying a kind throws HubOld
 // (cost-measure-3). Nothing falls back to a file. OPTS inject the env (RISA_HUB_URL) or the hub call.
 import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 
 export type CostRow = {
   id: string;
@@ -76,7 +76,7 @@ export const costTopics = (project: string, opts: CostOpts = {}): string[] =>
 /** The projects with rows on the hub, each once, sorted. */
 export const costProjects = (opts: CostOpts = {}): string[] => callOf(opts)("cost.projects", {});
 
-// The operations, run in hub-ops.mjs's child on a connected db.
+// The operations, run in hub-ops.ts's child on a connected db.
 
 const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -214,7 +214,7 @@ async function listProjects(db: any) {
   return rows.map((r: any) => r.project);
 }
 
-/** The cost operations, spread into hub-ops.mjs OPS. */
+/** The cost operations, spread into hub-ops.ts OPS. */
 export const COST_OPS = {
   "cost.put": putRows,
   "cost.rows": listRows,

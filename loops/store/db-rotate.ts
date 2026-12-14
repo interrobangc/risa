@@ -47,7 +47,7 @@ import { checkoutsOf, markerKinds } from "./db-drill.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
 import { connect as connectHub, redact, versionBelow } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { ident, literal } from "./hub-reader.ts";
 import {
   NEXT_KEY,

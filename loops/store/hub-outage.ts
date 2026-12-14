@@ -20,7 +20,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./hub.ts";
 import { cacheDir, hubEnv } from "./live-backend.ts";
 
 /** The state file and the marks folder, in the cache folder. */

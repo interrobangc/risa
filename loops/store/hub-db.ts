@@ -83,7 +83,7 @@ const CONNECT_FAILED =
 
 /**
  * Whether E is a failure to reach the hub (never a query error or an old schema); by its
- * name, as store/hub.mjs rethrows a child's HubDown.
+ * name, as store/hub.ts rethrows a child's HubDown.
  */
 export const connectFailure = (e: unknown) =>
   (e as any)?.name === "HubDown" && CONNECT_FAILED.test(String((e as any)?.message ?? ""));

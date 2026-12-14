@@ -63,7 +63,7 @@ import { fileURLToPath } from "node:url";
 import { configIn, loadConfig } from "../config/config.mjs";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.mjs";
+import { OPS } from "../store/hub-ops.ts";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
 import { machineName } from "./home.mjs";
 import { isMain } from "../shared/is-main.mjs";

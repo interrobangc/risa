@@ -22,7 +22,7 @@ import {
   tidyAsks,
   toPush,
 } from "./asks.mjs";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";

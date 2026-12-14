@@ -905,7 +905,7 @@ const running = (child: ChildProcess | null) =>
 /**
  * Stop the hold child CHILD and wait for its end: SIGTERM ends it between two renewals; one
  * still renewing 5 s on is killed with its process group, so its hub call (a child of its own,
- * loops/store/hub.mjs) never renews after the merge-back's leave: on a PGlite hub that call's
+ * loops/store/hub.ts) never renews after the merge-back's leave: on a PGlite hub that call's
  * close wrote the left entry back (RISA-1745).
  */
 async function stopHold(child: ChildProcess | null) {

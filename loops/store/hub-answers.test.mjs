@@ -15,7 +15,7 @@ import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fle
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.mjs";
 import { fleetOf } from "../fleet/fleet.mjs";
 import { connect } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

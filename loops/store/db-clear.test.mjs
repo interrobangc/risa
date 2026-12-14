@@ -13,7 +13,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
-import { OPS, recordsSchema } from "./hub-ops.mjs";
+import { OPS, recordsSchema } from "./hub-ops.ts";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { VERBS as FLEET_VERBS } from "../fleet/fleet.mjs";

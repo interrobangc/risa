@@ -19,7 +19,7 @@ import {
 } from "../fleet/fleet-machine.mjs";
 import { machineFiles } from "../fleet/fleet.mjs";
 import { HubDown, connect } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

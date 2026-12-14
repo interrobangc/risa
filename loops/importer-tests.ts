@@ -9,7 +9,7 @@
 // Past the slice check's cap (cappedImporters, RISA-2416), only a changed module whose
 // own importers pass the cap (test-temp.mjs, which hundreds import) loses them: the
 // rest keep theirs. Dropping them all once their sum passed it left a 35-importer
-// loops/store/hub-ops.mjs change, beside two smaller ones, with none of its tests.
+// loops/store/hub-ops.ts change, beside two smaller ones, with none of its tests.
 // A file's own importers there are its direct ones, the folder rule's aside (RISA-3838):
 // past the cap with them, a file keeps its direct importers when they alone stay within it,
 // and drops only the tests reaching it by its folder's module. A change to

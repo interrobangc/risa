@@ -1191,7 +1191,7 @@ describe("ask --card with many dead headless records (RISA-3422)", () => {
 const fs = require("node:fs");
 const real = cp.execFileSync;
 cp.execFileSync = function (file, args, opts) {
-  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.mjs")))
+  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.ts")))
     fs.appendFileSync(${JSON.stringify(ops)}, JSON.parse(opts.input).op + "\\n");
   return real.apply(this, arguments);
 };

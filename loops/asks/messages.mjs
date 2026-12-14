@@ -77,7 +77,7 @@ import { basename, dirname, join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
 import { headOf } from "../shared/is-main.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { hubCall } from "../store/hub.mjs";
+import { hubCall } from "../store/hub.ts";
 import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.ts";
 
 /** The longest text a message may carry, and the most the outbox may hold. */

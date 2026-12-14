@@ -4,7 +4,7 @@
 //
 // - asksWaiter({ project, env, connect }): one connection to the hub (connect and listen,
 //   loops/store/hub-db.ts) listening on the `asks` channel, whose payload is the project an ask
-//   was created, changed or archived in (hub-ops.mjs). next(ms) resolves "notified" once a
+//   was created, changed or archived in (hub-ops.ts). next(ms) resolves "notified" once a
 //   notification names PROJECT, "listening" each time a listen starts (the first, and every
 //   reconnect: a change may have been missed), else "timeout" after MS; one waiting for the
 //   next call is kept, so nothing between two calls is lost. A connect or listen that fails

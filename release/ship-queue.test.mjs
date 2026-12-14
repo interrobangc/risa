@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.ts";
-import { runOp } from "../loops/store/hub-ops.mjs";
+import { runOp } from "../loops/store/hub-ops.ts";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
 import { childEnv } from "../loops/test-support/test-env.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
@@ -391,13 +391,13 @@ describe("the ship's hold on a hub", () => {
     const db = await connect(url);
     await migrate(db);
     await db.end();
-    // Every hub call the hold child makes (loops/store/hub-ops.mjs, a child of its own) hangs,
+    // Every hub call the hold child makes (loops/store/hub-ops.ts, a child of its own) hangs,
     // so the hold is still renewing when the merge-back stops it.
     const pids = join(root, "hub-pids");
     put(root, {
       "slow-hub.mjs":
         'import { appendFileSync } from "node:fs";\n' +
-        'if (process.argv[1]?.endsWith("hub-ops.mjs")) {\n' +
+        'if (process.argv[1]?.endsWith("hub-ops.ts")) {\n' +
         "  appendFileSync(process.env.SHIP_SLOW_HUB_PIDS, `${process.pid}\\n`);\n" +
         "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);\n" +
         "}\n",

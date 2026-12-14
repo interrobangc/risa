@@ -8,7 +8,7 @@
 // writes it (markerText); FIRST_MARKER_RELEASE is the first release that reads it, so a
 // cutover waits until every project pins one at least that new.
 //
-// On "hub" the claims go through hubCall (loops/store/hub.mjs), each call through viaHub, which
+// On "hub" the claims go through hubCall (loops/store/hub.ts), each call through viaHub, which
 // keeps a small state file under this machine's ~/.risa: one line is logged per change
 // between reachable and not, and for QUIET_MS after a HubDown a call answers degraded
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
@@ -18,12 +18,12 @@
 // `messages` (the `kind` option); the state file and its quiet period are shared. hubQuiet
 // reads that state for a best-effort call that must never write it (the store's wake-up).
 //
-// Imports no package: hub.mjs loads the database client only inside a call's child.
+// Imports no package: hub.ts loads the database client only inside a call's child.
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./hub.ts";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 
 /** The marker's store name. */

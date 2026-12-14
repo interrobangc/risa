@@ -1,9 +1,9 @@
-// The hub's message operations (loops/store/hub-ops.mjs messages.*) and the database module's
+// The hub's message operations (loops/store/hub-ops.ts messages.*) and the database module's
 // listen (loops/store/hub-db.ts), on one migrated PGlite for the file; the same on a real
 // Postgres when RISA_TEST_PG_URL is set (CI), each such test in a database of its own.
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { connect, migrate } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

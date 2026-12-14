@@ -1,12 +1,12 @@
-// The hub's claims operations (loops/store/hub-ops.mjs) on a fresh hub per case (a database on the test
-// Postgres copied from one migrated template, else in-memory PGlite), and the bridge (loops/store/hub.mjs
+// The hub's claims operations (loops/store/hub-ops.ts) on a fresh hub per case (a database on the test
+// Postgres copied from one migrated template, else in-memory PGlite), and the bridge (loops/store/hub.ts
 // hubCall) through a child process against a hub from freshHub (test-support/test-hub.ts).
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.ts";
-import { OPS } from "./hub-ops.mjs";
-import { hubCall } from "./hub.mjs";
+import { OPS } from "./hub-ops.ts";
+import { hubCall } from "./hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
