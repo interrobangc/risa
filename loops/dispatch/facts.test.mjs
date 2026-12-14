@@ -26,7 +26,7 @@ import {
   worktree,
 } from "./dispatch-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { tickProcesses } from "./facts.ts";
+import { tickProcesses, urgentItemsOf } from "./facts.ts";
 import { landerWork, writeMarker } from "./lander-store.ts";
 
 useDispatchRepo();
@@ -232,5 +232,25 @@ describe("a dispatcher read that fails", () => {
     expect(endSuperseded(pathsOf(main, env), env, "prd-crust", () => {}, refused)).toBe(true);
     expect(said.mock.calls).toEqual([["warning: facts: reading the process list failed: ps refused"]]);
     said.mockRestore();
+  });
+});
+
+describe("urgentItemsOf", () => {
+  const rows = [{ topic: "fixes-urgent", state: "idle" }];
+  const claim = "- 2026-12-02 (agent): Hotfix hotfix-urgent-5 opened by agent";
+
+  it("keeps a done urgent item with a hotfix's claim, its notes too, until its worktree goes (RISA-1746)", () => {
+    const items = [
+      { id: "RISA-5", status: "done", prd: "fixes-urgent", notes: claim },
+      { id: "RISA-6", status: "done", prd: "fixes-urgent", notes: "- 2026-12-02 (agent): fixed" },
+      { id: "RISA-7", status: "done", prd: "fixes-urgent" },
+      { id: "RISA-8", status: "done", prd: "fixes-bug", notes: claim },
+      { id: "RISA-9", status: "live", prd: "fixes-urgent", notes: claim },
+      { id: "RISA-10", status: "triaged", prd: "fixes-urgent", notes: "x" },
+    ];
+    expect(urgentItemsOf(rows, items)).toEqual([
+      { id: "RISA-5", status: "done", notes: claim },
+      { id: "RISA-10", status: "triaged" },
+    ]);
   });
 });

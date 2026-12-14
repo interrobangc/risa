@@ -7,15 +7,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
 import { cacheNote, claimsListed } from "./fleet.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { releaseClaim } from "./claim-release.ts";
+import { HubDown, connect } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -155,5 +159,80 @@ describe("risa fleet claims after the cutover", () => {
       /the claims live on the hub and it can't serve them: nothing dropped; see `risa db status`/,
     );
     expect(JSON.parse(readFileSync(join(cache, CLAIMS_CACHE), "utf8"))).toEqual(LIVE);
+  });
+});
+
+// ---- rm's release of a parked topic's claim (claim-release.ts, RISA-1769) ----------
+
+describe("releaseClaim on a hub", () => {
+  const base = join(root, "release");
+  let url = "";
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
+  /** @type {Record<string, any>} */
+  let config;
+  /** @type {NodeJS.ProcessEnv} */
+  let env;
+  beforeAll(async () => {
+    ({ url, drop: dropHub } = await freshHub(join(base, "hub")));
+    const remote = join(base, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    const clones = join(base, "clones");
+    storeFor(remote, { env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: clones } }).write(
+      MARKER_FILE,
+      () => markerText(["claims"]),
+      "fixture marker",
+      { log: () => {} },
+    );
+    config = { ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), name: "bakery", inbox: { repo: remote } };
+    env = childEnv({
+      PATH: process.env.PATH ?? "",
+      HOME: join(base, "home"),
+      ...IDENTITY,
+      RISA_MACHINE_NAME: "galley",
+      RISA_INBOX_STORE: clones,
+      RISA_HUB_URL: url,
+    });
+  }, scaledWait(60_000));
+  /** Runs FN on the hub, closed after (one process opens a PGlite folder at a time). */
+  const onHub = async (/** @type {(db: any) => Promise<any>} */ fn) => {
+    const db = await connect(url);
+    try {
+      return await fn(db);
+    } finally {
+      await db.end();
+    }
+  };
+  const topicsOnHub = async () =>
+    (await onHub((db) => OPS["claims.list"](db, { project: "bakery" }))).claims.map(
+      (/** @type {any} */ c) => `${c.topic}:${c.machine}:${c.state}`,
+    );
+  const setClaims = (/** @type {any[]} */ claims) =>
+    onHub((db) => OPS["claims.import"](db, { v: 1, claims }));
+
+  it("drops this machine's running claim on the topic, and only that one", async () => {
+    await setClaims([claim("bread-log", "galley"), claim("oven-timer", "galley")]);
+    const got = releaseClaim(base, "bread-log", { env, config });
+    expect(got.err).toEqual([]);
+    expect(got.out).toEqual(["fleet: released bakery/bread-log's claim: rm parked the topic"]);
+    expect(await topicsOnHub()).toEqual(["oven-timer:galley:running"]);
+  });
+
+  it("leaves another machine's running claim, and a landed one, as they were", async () => {
+    await setClaims([claim("bread-log", "pantry"), claim("oven-timer", "galley", { state: "landed" })]);
+    const before = await topicsOnHub();
+    for (const topic of ["bread-log", "oven-timer"])
+      expect(releaseClaim(base, topic, { env, config })).toEqual({ out: [], err: [] });
+    expect(await topicsOnHub()).toEqual(before);
+  });
+
+  it("with no fleet target writes nothing and prints nothing, never asking the hub", async () => {
+    await setClaims([claim("bread-log", "galley")]);
+    const { inbox: _, ...noFleet } = config;
+    expect(releaseClaim(base, "bread-log", { env, config: noFleet, hub: noHub })).toEqual({
+      out: [],
+      err: [],
+    });
+    expect(await topicsOnHub()).toEqual(["bread-log:galley:running"]);
   });
 });

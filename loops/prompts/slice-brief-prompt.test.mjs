@@ -123,3 +123,31 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
     }
   });
 });
+
+// RISA-1749: a helper a slice agent spawns starts in the orchestrator's checkout, so the
+// helper bullet hands it the slice's own worktree.
+describe("a slice's helper brief names its worktree", () => {
+  const worktree = (text) => text.match(/^- Your worktree is (\S+), on branch/m)[1];
+  const helper = (text) => text.split("\n").find((line) => line.includes("Explore helper"));
+  const render = (cases) =>
+    [{ RISA_SLICE_HEADLESS: "1" }, {}].flatMap((env) => renderSections(SAMPLE_CONFIG, { cases, env }));
+
+  it("the helper bullet names the worktree the prompt's first bullet names", () => {
+    const sections = render([
+      ["slice", "T", "1"],
+      ["slice", "T", "1", "--continue"],
+    ]);
+    expect(sections).toHaveLength(4);
+    for (const { text } of sections) expect(helper(text)).toContain(worktree(text));
+  });
+
+  it("a slice in another worktree names its own, not another slice's", () => {
+    const [[t1], [w2]] = [
+      ["T", "1"],
+      ["W", "2"],
+    ].map(([topic, n]) => renderSections(SAMPLE_CONFIG, { cases: [["slice", topic, n]] }));
+    expect(worktree(w2.text)).not.toBe(worktree(t1.text));
+    expect(helper(w2.text)).toContain(worktree(w2.text));
+    expect(helper(w2.text)).not.toContain(worktree(t1.text));
+  });
+});

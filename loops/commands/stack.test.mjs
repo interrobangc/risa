@@ -380,6 +380,91 @@ describe("stack up and down", () => {
   });
 });
 
+describe("stack reset, the calling worktree's own stack only (RISA-1385)", () => {
+  const resets = () => calls().match(/^stack reset .*$/gm) ?? [];
+  const data = (dir) => (existsSync(join(dir, ".sample-data")) ? read(dir, ".sample-data") : null);
+  let own, other, project;
+  beforeAll(() => {
+    own = bare("rs-own", "hotfix/rs-own", "dev");
+    other = bare("rs-other", "hotfix/rs-other", "dev");
+    ok("commands/stack.sh", ["up"], { cwd: own });
+    project = stack(own).match(/^project=(.*)$/m)[1];
+  });
+  afterAll(() => {
+    for (const n of ["rs-own", "rs-other"]) drop(n);
+    setRunning(project, false);
+  });
+
+  it("resets the stack of the worktree it runs in, through the hook, keeping its project", () => {
+    writeFileSync(join(own, ".sample-data"), "stale\n");
+    rmSync(log, { force: true });
+    const r = sh("commands/stack.sh", ["reset"], { cwd: own });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(resets()).toEqual(["stack reset rs-own --base dev"]);
+    expect(data(own)).toBe("reset\n");
+    expect(stack(own)).toMatch(new RegExp(`^project=${project}$`, "m"));
+  });
+
+  it("refuses the main checkout, a name, no stack, another's lease and a remote host, resetting nothing", () => {
+    writeFileSync(join(own, ".sample-data"), "stale\n");
+    const refused = (args, cwd) => {
+      const r = sh("commands/stack.sh", args, { cwd });
+      expect([args, cwd, r.status]).toEqual([args, cwd, 1]);
+      expect(r.stderr).toMatch(/stack reset/);
+    };
+    refused(["reset"], main);
+    refused(["reset", "rs-own"], main);
+    refused(["reset", "rs-own"], own);
+    refused(["reset"], other);
+    // A stack in the other worktree, its slot's lease held by another worktree.
+    const slot = leases().find((s) => read(loops, ".slots", s, "name").trim() === "rs-own");
+    writeFileSync(join(other, ".sample-stack"), `slot=${slot}\nproject=sample-loop${slot}\n`);
+    refused(["reset"], other);
+    rmSync(join(other, ".sample-stack"));
+    // Its own stack, but on another host.
+    const facts = stack(own);
+    writeFileSync(join(own, ".sample-stack"), `${facts}host=db.example.com\n`);
+    try {
+      refused(["reset"], own);
+    } finally {
+      writeFileSync(join(own, ".sample-stack"), facts);
+    }
+    expect(resets()).toEqual([]);
+    expect(data(own)).toBe("stale\n");
+  });
+
+  it("refuses with no stackReset hook, and a failed hook keeps the lease", () => {
+    const raw = JSON.parse(read(env.RISA_CONFIG));
+    delete raw.hooks.stackReset;
+    const config = join(main, ".sample-config-no-reset.json");
+    writeFileSync(config, JSON.stringify(raw));
+    writeFileSync(join(own, ".sample-data"), "stale\n");
+    const none = sh("commands/stack.sh", ["reset"], { cwd: own, env: { RISA_CONFIG: config } });
+    expect(none.status).toBe(1);
+    expect(none.stderr).toMatch(/no stackReset hook in the config/);
+    expect(resets()).toEqual([]);
+    expect(data(own)).toBe("stale\n");
+    expect(calls()).not.toMatch(/^stack (down|up) /m);
+
+    const held = leases().sort();
+    const failed = sh("commands/stack.sh", ["reset"], {
+      cwd: own,
+      env: { SAMPLE_STACK_FAIL: "reset:rs-own" },
+    });
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toMatch(/stack reset failed for rs-own/);
+    expect(leases().sort()).toEqual(held);
+    expect(stack(own)).toMatch(/^project=/m);
+  });
+
+  it("names reset in --help, running no hook", () => {
+    const r = sh("commands/stack.sh", ["reset", "--help"], { cwd: own });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toMatch(/stack\.sh reset/);
+    expect(calls()).toBe("");
+  });
+});
+
 describe("rm.sh", () => {
   it("keeps the worktree when its stack down hook fails", () => {
     ok("commands/new.sh", ["--stack", "slice", "t", "5"]);
