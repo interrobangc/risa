@@ -61,7 +61,7 @@ describe("claim and the commits on main naming an item (RISA-1734)", () => {
   beforeAll(() => {
     const repo = join(root, "claim-repo");
     wt = join(root, "claim-prd");
-    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+    git(root, "init", "-q", "-b", "dev", repo);
     git(repo, "config", "user.email", "test@example.com");
     git(repo, "config", "user.name", "Test");
     git(repo, "config", "commit.gpgsign", "false");
