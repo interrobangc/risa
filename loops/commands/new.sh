@@ -62,7 +62,8 @@
 # `replan` in the registry is refused (RISA-998); a resumed one isn't. At most max_prds (lib.sh: the
 # stored `dispatch --cap`, else RISA_MAX_PRDS, else 4) PRD worktrees exist at once. Tear down with rm.sh <name>.
 # A new slice cut from its prd branch (not --base) behind trunk prints one line naming
-# the count and `sync`, and is cut as it stands (RISA-1471).
+# the count and `sync`, and is cut as it stands (RISA-1471); one with nothing of its own
+# ahead of trunk is fast-forwarded to trunk first, saying so (RISA-2036).
 # A new slice prints one progress line on stderr as each slow step starts (a slot
 # wait, the worktree, the install, a stack, the headless start); stdout is as
 # before (RISA-2288).
@@ -229,6 +230,40 @@ slice_slot_wait() {
   export RISA_SLICE_SLOT_HELD=1
 }
 
+# A new slice cut from its prd branch (not --base) behind trunk says so
+# (RISA-1471): a target only on trunk is missing from it. With nothing of its own
+# ahead, the prd branch is fast-forwarded to trunk first (RISA-2036): in the
+# worktree that has it checked out (a clean one; a dirty one or a failed merge
+# warns instead), else the branch ref moves. With commits ahead it never syncs:
+# that's the orchestrator's call at a wave boundary. No trunk ref prints nothing.
+# It runs before the plan is read (RISA-3860), so a plan changed on trunk gives its
+# Stack, Model, Repo and Slice section from the forwarded tip; once per start.
+forward_prd_base() {
+  local base=${base:-$prd_prefix$topic} behind ahead forwarded="" base_wt plural
+  [[ $kind == slice && -z $base_opt ]] &&
+    git -C "$main" rev-parse --verify --quiet "$trunk^{commit}" >/dev/null || return 0
+  behind=$(git -C "$main" rev-list --count "$base..$trunk" 2>/dev/null || echo 0)
+  ((behind > 0)) || return 0
+  ahead=$(git -C "$main" rev-list --count "$trunk..$base" 2>/dev/null || echo 1)
+  if ((ahead == 0)); then
+    base_wt=$(git -C "$main" worktree list --porcelain 2>/dev/null | awk -v ref="branch refs/heads/$base" '
+      /^worktree / { wt = substr($0, 10) }
+      $0 == ref { print wt; exit }' || true)
+    if [[ -z $base_wt ]]; then
+      git -C "$main" branch -f "$base" "$trunk" >/dev/null && forwarded=1
+    elif [[ -z $(git -C "$base_wt" status --porcelain --untracked-files=no 2>/dev/null) ]] &&
+      git -C "$base_wt" merge --ff-only --quiet "$trunk" >/dev/null 2>&1; then
+      forwarded=1
+    fi
+  fi
+  plural=$( ((behind == 1)) || echo s)
+  if [[ -n $forwarded ]]; then
+    echo "$base was $behind commit$plural behind $trunk with nothing of its own: fast-forwarded to $trunk"
+  else
+    echo "$base is $behind commit$plural behind $trunk: a slice whose target is only on $trunk needs ${prd_cmd} sync in the PRD worktree (or ${prd_cmd} sync --force mid-wave) before a slice is cut; cutting this one from $base as it stands"
+  fi
+}
+
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
@@ -301,6 +336,10 @@ case $kind in
           exit 1
           ;;
       esac
+    fi
+    # A new slice's behind prd branch moves before its plan is read (RISA-3860); a resume never.
+    if [[ -z $plan_file ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n"; then
+      forward_prd_base
     fi
     # The plan's Stack field (`doc planner "The plan's shape"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.
@@ -536,16 +575,8 @@ elif git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
   echo "branch $branch exists: checking it out (base $base ignored)"
   git -C "$main" worktree add "$dir" "$branch"
 else
-  # A new slice cut from its prd branch (not --base) behind trunk says so
-  # (RISA-1471): a target only on trunk is missing from it. It never syncs: that's
-  # the orchestrator's call at a wave boundary. No trunk ref prints nothing.
-  if [[ $kind == slice && -z $base_opt ]] &&
-    git -C "$main" rev-parse --verify --quiet "$trunk^{commit}" >/dev/null; then
-    behind=$(git -C "$main" rev-list --count "$base..$trunk" 2>/dev/null || echo 0)
-    if ((behind > 0)); then
-      echo "$base is $behind commit$( ((behind == 1)) || echo s) behind $trunk: a slice whose target is only on $trunk needs ${prd_cmd} sync in the PRD worktree (or ${prd_cmd} sync --force mid-wave) before a slice is cut; cutting this one from $base as it stands"
-    fi
-  fi
+  # A side's slice (--plan-file) reads the caller's plan, so its forward waits until here.
+  [[ $kind != slice || -z $plan_file ]] || forward_prd_base
   git -C "$main" worktree add -b "$branch" "$dir" "$base"
 fi
 # The run log (landing/run-log.mjs): a slice's start, for the metrics command. Never fails.

@@ -19,9 +19,14 @@ const gate = useGateRepos();
 const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
 
 describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
-  it("green lands, and the report names the tier and the proposal", async ({ expect, onTestFinished }) => {
+  // A verdict for a higher tier than declared (full over components) counts: the one landing
+  // proves both (RISA-3862); an exact-tier green lands in the --no-review case below.
+  it("green at a higher tier than declared lands, and the report names the declared tier and the proposal", async ({
+    expect,
+    onTestFinished,
+  }) => {
     const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("green")));
+    const r = await g.land(g.on(g.verdict("green", { tier: "full", ranTier: "full" })));
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
     expect(r.stdout).toContain("tier components (proposed components: app code");
@@ -232,6 +237,62 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(g.merged()).toBe(false);
   });
 
+  // RISA-1691's sync on a red tip that lacks dev's changes, and RISA-3845's exception: a
+  // failure blame gave the branch that the trunk's comparison run passed (the stub's run
+  // 900) isn't one dev's tip fixed, so land refuses at once, no sync and no second run.
+  /** The branch takes FILES, then dev moves past it in a file the branch doesn't touch. */
+  const behind = (g, files) => {
+    g.onBranch(files, "the branch's test");
+    g.worktree();
+    g.commit({ "web/d.ts": "d" }, "dev's own");
+    g.git("push", "-q", "origin", "dev");
+  };
+  const fails = (file) => ({
+    tests: [{ job: "unit", file, name: "fails" }],
+    files: [file],
+    jobs: ["unit"],
+    unnamedJobs: [],
+  });
+
+  it("file blamed on the branch whose trunk comparison passed refuses with no sync, naming the run", async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const g = gate({ onTestFinished });
+    behind(g, { [TEST]: "t2" });
+    const tip = g.tip;
+    const r = await g.land({ ...g.on(g.verdict("file", { failed: fails(TEST) })), devFails: [] });
+    expect(r.status, out(r)).toBe(2);
+    expect(r.stderr).toContain("(run 900)");
+    expect(out(r)).not.toContain("syncing once");
+    expect(g.git("rev-parse", "prd/throwaway-x")).toBe(tip);
+    expect(g.merged()).toBe(false);
+  });
+
+  it.for([
+    ["no comparison ran (a test file dev lacks)", "web/n.test.ts", {}],
+    [
+      "the comparison failed it too",
+      TEST,
+      { devFails: [failing], brake: { jobs: [], tests: [failing], files: [] } },
+    ],
+  ])(
+    "file on a tip behind dev still syncs once when %s",
+    async ([, file, over], { expect, onTestFinished }) => {
+      const g = gate({ onTestFinished });
+      behind(g, { [file]: "t2" });
+      const { devFails, ...v } = over;
+      const r = await g.land({
+        ...g.on(g.verdict("file", { failed: fails(file), ...v })),
+        devFails: devFails ?? [],
+        requested: g.verdict("infra"),
+      });
+      expect(out(r)).toContain("syncing once");
+      expect(out(r)).not.toContain("so a sync can't fix them");
+      expect(g.merged()).toBe(false);
+    },
+  );
+
   it.for([
     ["infra", 4],
     ["something new", 5],
@@ -292,13 +353,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(out(r)).toContain("no full verdict");
     expect(r.status).toBe(4);
     expect(g.merged()).toBe(false);
-  });
-
-  it("a verdict for a higher tier than declared lands", async ({ expect, onTestFinished }) => {
-    const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("green", { tier: "full", ranTier: "full" })));
-    expect(r.status, out(r)).toBe(0);
-    expect(g.merged()).toBe(true);
   });
 
   it("a tip with docs-only commits since its verdict lands", async ({ expect, onTestFinished }) => {

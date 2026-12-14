@@ -222,6 +222,35 @@ export function outOfCreditsAt(pr) {
   return other.some((t) => t > limit) ? null : limit;
 }
 
+const ASK = /^\s*@codex\s+review\b/i;
+
+/**
+ * When the PR's latest `@codex review` (a comment of anyone's but Codex's own)
+ * came after Codex's last word on it, else null: its last word is its summary's
+ * update (summaryAt) or any later comment or review of its own (its receipt).
+ * Codex's 👀 on the ask is not a word: it only takes the ask up, and its summary
+ * moves within seconds. A clean head asked again reads waiting until Codex
+ * answers (RISA-2072).
+ */
+export function unansweredAskAt(pr, summaryAt) {
+  const ask = nodes(pr.comments)
+    .filter((c) => !isCodex(c.author?.login) && ASK.test(c.body ?? ""))
+    .map((c) => String(c.createdAt ?? ""))
+    .toSorted()
+    .at(-1);
+  if (!ask) return null;
+  const words = [
+    String(summaryAt ?? ""),
+    ...nodes(pr.comments)
+      .filter((c) => isCodex(c.author?.login))
+      .map((c) => String(c.updatedAt ?? c.createdAt ?? "")),
+    ...nodes(pr.reviews)
+      .filter((r) => isCodex(r.author?.login))
+      .map((r) => String(r.submittedAt ?? "")),
+  ];
+  return words.some((t) => t > ask) ? null : ask;
+}
+
 /**
  * Is Codex's state on the head clean: a completed review of headRefOid with
  * has_unresolved_findings false?
@@ -270,7 +299,10 @@ export function openFindings(pr) {
  * from the older review); for "clean" and "waiting" they're empty. A head
  * Codex hasn't reviewed is "out-of-credits" instead of waiting or stale when
  * its usage-limit comment is its latest word (outOfCreditsAt). A clean one
- * is "too-long" (unread names why) when the state isn't read whole. While a review runs,
+ * is "too-long" (unread names why) when the state isn't read whole. A head that would
+ * be clean is "waiting" instead (reviewingSha the head, askedAt the ask) while a later
+ * `@codex review` has no answer from Codex yet (unansweredAskAt): the old clean is no
+ * answer to it, so `review --wait` and land wait out the gap (RISA-2072). While a review runs,
  * reviewedSha is the commit of the review before it. This reads the PR's state
  * only: carried (below) adds the rule that needs the repository.
  */
@@ -299,6 +331,8 @@ export function verdict(json) {
   if (findings.length) return { state: "findings", findings, ...base };
   const unread = unreadPages(pr);
   if (unread) return { state: "too-long", findings, unread, ...base };
+  const askedAt = unansweredAskAt(pr, base.summaryAt);
+  if (askedAt) return { state: "waiting", findings, ...base, reviewingSha: headSha, askedAt };
   return { state: "clean", findings, ...base };
 }
 

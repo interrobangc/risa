@@ -235,6 +235,23 @@ describe("codex-review verdict", () => {
     expect(verdict(pr).state).toBe("clean");
   });
 
+  // RISA-2072: a clean head asked again isn't clean until Codex answers the ask.
+  it("is waiting on a clean head asked again after Codex's last word; an older ask changes nothing", () => {
+    const pr = fixture("clean");
+    expect(verdict(pr).state).toBe("clean");
+    const ask = (createdAt) => ({
+      author: { login: "a-human" },
+      body: "@codex review",
+      createdAt,
+      updatedAt: createdAt,
+    });
+    pr.comments.nodes.push(ask("2026-11-21T05:00:00Z"));
+    expect(verdict(pr)).toMatchObject({ state: "waiting", headSha: FIXED, reviewingSha: FIXED });
+    pr.comments.nodes.pop();
+    pr.comments.nodes.push(ask("2026-11-21T04:00:00Z"));
+    expect(verdict(pr).state).toBe("clean");
+  });
+
   it("accepts the full GraphQL response as well as the pullRequest node", () => {
     expect(verdict({ data: { repository: { pullRequest: fixture("clean") } } }).state).toBe("clean");
   });

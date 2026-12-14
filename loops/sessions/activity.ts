@@ -19,8 +19,8 @@
 //     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
 //     ({ size, limit, hard, over, note } as context.mjs liveSizes reads it: limit and
 //     hard its kind's under the project's config; size, over and note null with no
-//     size record of its pid's). A heartbeat record under another pid is an earlier
-//     session's: none.
+//     size record of its pid's), transcript (its own heartbeat record's transcript file,
+//     or null). A heartbeat record under another pid is an earlier session's: none.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_JOBS_DIR as
 // dispatch/job.mjs):
@@ -203,6 +203,7 @@ export function activityRows(
       subagents,
       jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
       context: contextOf(contextDir, name, record, { config, now }),
+      transcript: typeof beat?.transcript === "string" ? beat.transcript : null,
     };
   });
 }

@@ -34,7 +34,10 @@ function textOf(content: unknown, user: boolean): string {
     .join("\n\n");
 }
 
-/** One transcript line as a typed prompt or the assistant's text, or null. */
+/**
+ * One transcript line as a typed prompt or the assistant's text, or null; its NULs, which
+ * jsonb refuses, dropped before the empty and tag-led checks.
+ */
 function blockOf(line: string): Block | null {
   let value: any;
   try {
@@ -49,8 +52,10 @@ function blockOf(line: string): Block | null {
   const user = type === "user";
   if (user && value.promptSource !== undefined && value.promptSource !== "typed") return null;
   if (user && value.origin?.kind !== undefined && value.origin.kind !== "human") return null;
-  const text = textOf(message?.content, user).trim();
-  if (!text || (user && text.startsWith("<"))) return null;
+  const text = textOf(message?.content, user).replaceAll("\u0000", "").trim();
+  // A tag-led text with neither mark is the system's (a command, a reminder), as RC's entryOf reads it.
+  const unmarked = value.promptSource === undefined && value.origin === undefined;
+  if (!text || (user && unmarked && text.startsWith("<"))) return null;
   const block: Block = { role: type, text, at: typeof value.timestamp === "string" ? value.timestamp : null };
   if (!user && typeof message.id === "string") block.id = message.id;
   return block;
@@ -61,7 +66,7 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /** TEXT cut to CHARS code units, never between a surrogate pair, and fit for jsonb. */
 function cut(text: string, chars: number): string {
-  let kept = text.replaceAll("\u0000", "").slice(0, chars);
+  let kept = text.slice(0, chars);
   if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
   return kept.replace(LONE_SURROGATE, "\uFFFD");
 }

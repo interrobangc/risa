@@ -313,16 +313,13 @@ describe("risa job --at and tick", () => {
     const now = startJob(["--at", "+0m", "--", "bash", "-c", "exit 0"]);
     expect(cli(["wait", now]).status).toBe(0);
     expect(readRecord(dir, now)).toMatchObject({ state: "done", exit: 0 });
-    const soon = startJob([
-      "--at",
-      new Date(Date.now() + 1500).toISOString(),
-      "--",
-      "bash",
-      "-c",
-      "echo ran",
-    ]);
+    // The case sets the lead, not a start's speed under load: the job waits an hour
+    // ahead until it has been read waiting, then its `at` moves to now; the runner
+    // rereads the record each poll and runs it.
+    const soon = startJob(["--at", "+60m", "--", "bash", "-c", "echo ran"]);
     expect(readRecord(dir, soon).state).toBe("waiting");
     expect(cli(["list"]).out).toMatch(new RegExp(`${soon}  waiting until `));
+    writeRecord(dir, { ...readRecord(dir, soon), at: new Date().toISOString() });
     const w = cli(["wait", soon]);
     expect(w.status).toBe(0);
     expect(w.out).toBe("ran\n");

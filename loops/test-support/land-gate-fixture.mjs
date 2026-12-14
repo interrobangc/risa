@@ -175,6 +175,9 @@ function gateCase(root, onFinished) {
         // No trunk watcher while the gate waits: its 1 s ticks outlast the stub's
         // answer, and only the watcher's own test (RISA_LAND_WATCH=1) asks for it.
         RISA_LAND_WATCH: "off",
+        // No 2 s pause between PR head reads after a sync: the stub's head never moves
+        // on its own, so each case that syncs spent its six tries asleep (RISA-3862).
+        RISA_LAND_HEAD_SLEEP: "0",
         ...extra,
       });
     },

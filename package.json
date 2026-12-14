@@ -34,7 +34,7 @@
     "typecheck": "node loops/checks/typecheck.ts",
     "contexts": "node loops/checks/context-report.ts",
     "times:missing": "node ci/test-times.mjs missing",
-    "static": "pnpm format:check && pnpm lint && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts && pnpm times:missing",
+    "static": "node loops/checks/static-all.ts",
     "check": "pnpm docs:budget && pnpm static && pnpm test"
   },
   "devDependencies": {

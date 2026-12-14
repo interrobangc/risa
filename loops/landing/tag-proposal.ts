@@ -20,9 +20,17 @@
 //                         yet", never defaulting, `blocks: "no"`, `push` as `risa ask` sets
 //                         it for a headless asker: "go-between" while one is live, else
 //                         "dispatcher"), kept in the state as `tagProposal: { ask, version,
-//                         ids, at }` (a "Not yet"'s `notYet` kept beside it). It catches its
-//                         own errors (a down hub among them): one line, no state changed, the
-//                         next tick tries again.
+//                         ids, at }` (a "Not yet"'s `notYet` kept beside it). It waits, one
+//                         line, while a ship holds the ship lock (shipHeld: one the dispatcher
+//                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
+//                         release branch not merged back yet; an unread origin doesn't wait). It
+//                         catches its own errors (a down hub among them): one line, no state
+//                         changed, the next tick tries again.
+//   shipHeld(dir)         `{ version, pid }` while DIR's ship lock names a live pid, or a dead
+//                         ship's live `hook=<pid>` (pid: the hook's) (an empty or unparsable lock
+//                         too, as ship.ts takeLock treats it), else null
+//   newestOriginTag(git)  origin's newest `v*` tag (the local tags with no `origin`), null, or
+//                         "unknown" when origin can't be read
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
 //   shipBrief(version, ids, answered)   the brief of the ship task a yes opens, its directive
@@ -241,6 +249,40 @@ function updateStateFile(file: string, fn: StateFn) {
   renameSync(tmp, file);
 }
 
+/** Whether PID names a live process (EPERM: alive, another user's; anything else: dead). */
+const pidLive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * The running ship in DIR (the ships folder): `{ version, pid }` while its `.lock` (ship.ts
+ * takeLock's `<pid> <version> [hook=<pid>]` line) names a live pid, or names a dead ship whose
+ * `hook=<pid>` is live (pid: the hook's; takeLock refuses then too, RISA-1097, RISA-3861); an
+ * empty or unparsable lock is held too (pid 0), as takeLock treats it; a missing lock, or one
+ * whose pid and hook (if any) are dead, is none.
+ */
+export function shipHeld(dir: string): { version: string; pid: number } | null {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, ".lock"), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  const [word = "", version = "?", ...rest] = text.trim().split(/\s+/);
+  const pid = Number(word);
+  if (!Number.isInteger(pid) || pid <= 0) return { version, pid: 0 };
+  if (pidLive(pid)) return { version, pid };
+  // The words after the version, parsed as ship.ts lockHolder does (kept local: no ship.ts import).
+  const hook = Number(/^hook=(\d+)$/.exec(rest.find((w) => w.startsWith("hook=")) ?? "")?.[1] ?? 0);
+  return hook > 0 && pidLive(hook) ? { version, pid: hook } : null;
+}
+
 /** The newest `v*` tag merged into REF, or null. */
 export function newestTag(git: Git, ref: string) {
   const tags = git(["tag", "--list", "v*", "--merged", ref])
@@ -316,9 +358,24 @@ export function tagStep(
   const prior = g.state.tagProposal ?? null;
   if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
+    // A ship the dispatcher didn't route holds the lock: RISA_SHIPS_DIR, else the main checkout's
+    // .loops/.ships (ship.ts's shipsDir rule, not imported: ship.ts imports this module).
+    const ships = env.RISA_SHIPS_DIR || join(env.RISA_MAIN || p.main, ".loops", ".ships");
+    const held = shipHeld(ships);
+    if (held) {
+      out(`tag proposal waits: ship v${held.version.replace(/^v/, "")} is running`);
+      return;
+    }
     const git = opts.git ?? boundedGit(p.main);
     const lastTag = newestTag(git, ref);
     if (!lastTag) return;
+    const onOrigin = newestOriginTag(git);
+    // An unread origin must not mute the proposal for good: one line, and it goes on.
+    if (onOrigin === "unknown") out("tag proposal: origin's tags couldn't be read; proposing from main's");
+    else if (onOrigin && compareVersions(onOrigin, lastTag) > 0) {
+      out(`tag proposal waits: ${onOrigin} is tagged but not on main yet`);
+      return;
+    }
     const config = opts.config ?? loadConfig({ env }).config;
     const ids = backlogIds(config);
     const named = itemsBetween(lastTag, ref, { git, ids });
@@ -415,11 +472,11 @@ export function shipMessage(version: string, brief: string, answered: string | n
 }
 
 /**
- * Whether a `v*` tag at or above VERSION is on origin (`release/ship` tags before it pushes, so
- * a local tag alone isn't a ship), or the local tags with no `origin` remote; "unknown" when
- * origin can't be read, a timed-out lookup included.
+ * Origin's newest `v*` tag (`release/ship` tags before it pushes, so a local tag alone isn't a
+ * ship), or the local tags' with no `origin` remote; null with none; "unknown" when origin
+ * can't be read, a timed-out lookup included.
  */
-function tagged(git: Git, version: string): boolean | "unknown" {
+export function newestOriginTag(git: Git): string | null | "unknown" {
   let refs: string[];
   let hasOrigin = true;
   try {
@@ -438,11 +495,19 @@ function tagged(git: Git, version: string): boolean | "unknown" {
       return "unknown";
     }
   } else refs = git(["tag", "--list", "v*"]).split("\n");
-  const newest = refs
-    .map((t) => t.trim())
-    .filter((t) => versionParts(t))
-    .sort(compareVersions)
-    .at(-1);
+  return (
+    refs
+      .map((t) => t.trim())
+      .filter((t) => versionParts(t))
+      .sort(compareVersions)
+      .at(-1) ?? null
+  );
+}
+
+/** Whether a `v*` tag at or above VERSION is on origin (newestOriginTag), or "unknown". */
+function tagged(git: Git, version: string): boolean | "unknown" {
+  const newest = newestOriginTag(git);
+  if (newest === "unknown") return newest;
   return !!newest && compareVersions(newest, `v${version}`) >= 0;
 }
 

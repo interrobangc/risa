@@ -71,6 +71,8 @@ const idPrefixOf = (config: Record<string, any>) => {
  * account, the release, the usage reading, the open items and the charter, only when
  * the step calls it. Writes the step's state (not on a dry run); returns its lines.
  * toolRoot: the dispatcher's own folder, whose release is the digest's `running`
+ * caps: the caps the pick used (a project rank's lanes and the account budget lower them), so
+ * the digest's cap is the effective one, not the dispatcher's stored one (RISA-2040)
  */
 export function fleetStep(
   p: ReturnType<typeof pathsOf>,
@@ -85,6 +87,7 @@ export function fleetStep(
     account,
     offer = null,
     toolRoot = OWN_ROOT,
+    caps,
   }: {
     fleet: FleetDigest;
     env: NodeJS.ProcessEnv;
@@ -95,6 +98,7 @@ export function fleetStep(
     account: string | null;
     offer?: Offer | null;
     toolRoot?: string;
+    caps?: typeof g.facts.caps;
   },
 ) {
   const config = loadConfig({ env }).config;
@@ -114,7 +118,7 @@ export function fleetStep(
       // checkout's version for a project with no pin (fleet-backlog's move reads this).
       running: runningRelease(toolRoot, env.HOME || homedir()),
       now,
-      facts: g.facts,
+      facts: { ...g.facts, caps: caps ?? g.facts.caps },
       choice,
       usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
       items,

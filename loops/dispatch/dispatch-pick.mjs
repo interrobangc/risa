@@ -44,7 +44,9 @@
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (drain-core.mjs drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
-//      is `done`, no running topic shares a hot-file prefix with it, no
+//      is `done`, no running topic shares a hot-file prefix with it, no earlier
+//      planned topic held back only by a running topic's hot files shares one
+//      with it (that topic reserves them against later rows, RISA-2041), no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
 //      it has no open question (one awaiting an answer; a defaulted one
 //      doesn't count). Never while a planner session for it is live in its
@@ -792,8 +794,64 @@ export function pick(facts) {
   const startBlock = (r) => {
     const why = firstBlock(r);
     const hot = why ? hotHold(r, runningRows) : null;
-    return hot && why !== sharesText(hot) ? `${why}; and it ${sharesText(hot)}` : why;
+    if (hot) return why !== sharesText(hot) ? `${why}; and it ${sharesText(hot)}` : why;
+    const kept = why ? reservedHold(r) : null;
+    return kept && why !== reservedText(kept) ? `${why}; and ${reservedText(kept)}` : why;
   };
+  /**
+   * Why `r` waits on its planner, or null: a plan/<topic> branch worktree blocks (a repo topic's,
+   * or one from before the draft flag); a detached checkout alone doesn't: only its live planner
+   * does. A planner still ending after its folder went (rm, tidy) blocks nothing, as before.
+   * firstBlock and reserving both read it (RISA-3859).
+   * @param {PickRow} r @returns {string | null}
+   */
+  const plannerBlock = (r) => {
+    const plan = planWorktrees.find((w) => w.topic === r.topic && !w.detached);
+    if (plan)
+      return planning(byTopic.get(r.topic)?.state)
+        ? "being planned"
+        : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
+    const checkout = planWorktrees.find((w) => w.topic === r.topic && w.detached);
+    return checkout && sessions.get(checkout.session)?.live
+      ? `its planner ${checkout.session} is live`
+      : null;
+  };
+  /**
+   * The running topic whose hot files hold back `o`, when `o` would start but for them: planned,
+   * not held, no open question, no late answer, no unmet `After` (as firstBlock's head), no plan
+   * worktree or live planner, not under the wave minimum. Such a row reserves its hot files against rows after it (RISA-2041); a row
+   * held for any other reason may never start, so it reserves nothing. A missing slot or the
+   * fixes share doesn't stop it.
+   * @param {PickRow} o
+   */
+  const reserving = (o) =>
+    planned.includes(o) &&
+    !holds(o.topic) &&
+    !flags(o).includes("hold") &&
+    !questionOf(o.topic) &&
+    !lateOf(o.topic) &&
+    !unmet(o).length &&
+    !plannerBlock(o) &&
+    !short(o)
+      ? hotHold(o, runningRows)
+      : null;
+  /**
+   * The earlier reserving row (urgent topic first, then row order, as startPick) whose hot files
+   * collide with `r`'s, or null: `r` would start ahead of it and keep it waiting longer. Never
+   * reaches back: a row is held only by one before it.
+   * @param {PickRow} r @returns {{ topic: string, file: string, by: string } | null}
+   */
+  const reservedHold = (r) => {
+    for (const o of planOrder) {
+      if (o === r || o.topic === r.topic) return null;
+      const by = reserving(o);
+      const file = by && hotCollision(r.hotPaths ?? r.hot, o.hotPaths ?? o.hot);
+      if (by && file) return { topic: o.topic, file, by: by.topic };
+    }
+    return null;
+  };
+  const reservedText = (/** @type {{ topic: string, file: string, by: string }} */ h) =>
+    `its hot file ${h.file} is reserved by ${h.topic}, which waits on ${h.by}`;
   /** The first reason `r` may not start, or null when it may. @param {PickRow} r */
   const firstBlock = (r) => {
     const q = questionOf(r.topic);
@@ -803,18 +861,8 @@ export function pick(facts) {
       return `its card ${late.id} was answered late: "${/** @type {any} */ (late).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
-    // A plan/<topic> branch worktree blocks (a repo topic's, or one from before the draft flag);
-    // a detached checkout alone doesn't: only its live planner does. A planner still ending
-    // after its folder went (rm, tidy) blocks nothing, as before.
-    const plan = planWorktrees.find((w) => w.topic === r.topic && !w.detached);
-    const checkout = planWorktrees.find((w) => w.topic === r.topic && w.detached);
-    if (plan) {
-      const state = byTopic.get(r.topic)?.state;
-      return planning(state)
-        ? "being planned"
-        : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
-    }
-    if (checkout && sessions.get(checkout.session)?.live) return `its planner ${checkout.session} is live`;
+    const planner = plannerBlock(r);
+    if (planner) return planner;
     if (!slotFree)
       return `no free slot (${lanesHeld} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
     if (standing(r) && !urgent(r) && fixesHeld >= share)
@@ -826,6 +874,8 @@ export function pick(facts) {
       return `runs alone, and ${others.join(", ")} ${others.length > 1 ? "are" : "is"} running`;
     const hot = hotHold(r, runningRows);
     if (hot) return sharesText(hot);
+    const kept = reservedHold(r);
+    if (kept) return reservedText(kept);
     // A standing topic whose waiting items all wait outside it (a CI run, a declared wait) has
     // nothing an orchestrator could start now (RISA-1972): no start, only a restart and a close.
     const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
@@ -852,6 +902,8 @@ export function pick(facts) {
     (r) =>
       r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r) && !parkedRow(r),
   );
+  // The start order: the urgent topic first, then row order (startPick's).
+  const planOrder = [...planned.filter(urgent), ...planned.filter((r) => !urgent(r))];
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.

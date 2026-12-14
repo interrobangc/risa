@@ -12,7 +12,10 @@
 // fixes-* prd worktree of a topic in neither place starts its plan in the store as the
 // fixes plan skeleton, saved; one the repo holds pulls nothing, one the store holds (or
 // that to-store moved there) pulls the store's copy (RISA-1233). A new slice cut from a prd branch
-// behind trunk says so in one line, never with --base (RISA-1471). A planner's start
+// behind trunk with commits of its own says so in one line, never with --base (RISA-1471);
+// one with nothing ahead is fast-forwarded first, in its clean worktree if one has it,
+// a dirty one left as it stands with the line (RISA-2036); the plan's fields and section are
+// read after that forward (RISA-3860). A planner's start
 // flags its row draft and stamps the draft's start (a reopen keeps the stamp; a standing
 // row is left as it is); a store topic's planner is detached at the trunk with no plan
 // branch, a repo topic's on plan/<topic>, and rm.sh removes a detached one, refusing
@@ -196,27 +199,137 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  it("says when a new slice's prd branch is behind trunk, never with --base, cutting it either way (RISA-1471)", () => {
+  // Moves dev on by one commit writing FILE, through a throwaway dev worktree.
+  const advanceDev = (file, text) => {
+    const wt = join(root, "dev-wt");
+    git(main, "worktree", "add", "-q", wt, "dev");
+    writeFileSync(join(wt, file), text);
+    git(wt, "add", file);
+    git(wt, "commit", "-q", "-m", `feat: ${file}`);
+    git(main, "worktree", "remove", "--force", wt);
+  };
+  const forwarded = /fast-forwarded to dev/g;
+
+  it("fast-forwards a new slice's prd branch behind trunk with nothing ahead, never with --base (RISA-2036)", () => {
     git(main, "branch", "prd/b", "dev");
-    // Two commits on dev the prd branch hasn't merged (dev isn't checked out here).
-    for (const m of ["feat: one", "feat: two"]) {
-      const c = git(main, "commit-tree", "dev^{tree}", "-p", "dev", "-m", m);
-      git(main, "update-ref", "refs/heads/dev", c);
-    }
-    const behind = /behind dev/;
+    advanceDev("one.txt", "one\n");
+    advanceDev("two.txt", "two\n");
 
     let r = newSlice("b", 1);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("prd/b is 2 commits behind dev:");
-    expect(r.out).toContain("sync --force mid-wave");
-    expect(r.out.match(/behind dev/g)).toHaveLength(1);
-    expect(git(main, "rev-parse", "slice/b/1")).toBe(git(main, "rev-parse", "prd/b"));
-    expect(existsSync(join(loops, "b-1"))).toBe(true);
+    expect(r.out.match(forwarded), r.out).toHaveLength(1);
+    expect(r.out).not.toMatch(/needs .*sync/);
+    const dev = git(main, "rev-parse", "dev");
+    expect(git(main, "rev-parse", "prd/b")).toBe(dev);
+    expect(git(main, "rev-parse", "slice/b/1")).toBe(dev);
 
+    git(main, "branch", "prd/d", "prd/t");
+    const d = git(main, "rev-parse", "prd/d");
     r = newSh("--base", "prd/b", "slice", "d", "1");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toMatch(behind);
-    expect(existsSync(join(loops, "d-1"))).toBe(true);
+    expect(r.out).not.toMatch(/behind dev|fast-forwarded/);
+    expect(git(main, "rev-parse", "prd/d")).toBe(d);
+  });
+
+  it("keeps a prd branch with commits of its own, warning and cutting it as it stands (RISA-1471)", () => {
+    git(main, "branch", "prd/e", "dev");
+    const own = git(main, "commit-tree", "prd/e^{tree}", "-p", "prd/e", "-m", "feat: own");
+    git(main, "update-ref", "refs/heads/prd/e", own);
+    advanceDev("e.txt", "e\n");
+
+    const r = newSlice("e", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("prd/e is 1 commit behind dev:");
+    expect(r.out).toContain("sync --force mid-wave");
+    expect(r.out).not.toMatch(forwarded);
+    expect(git(main, "rev-parse", "prd/e")).toBe(own);
+    expect(git(main, "rev-parse", "slice/e/1")).toBe(own);
+  });
+
+  it("fast-forwards a clean prd worktree in place, and leaves a dirty one as it stands (RISA-2036)", () => {
+    const clean = join(root, "prd-ff");
+    const dirty = join(root, "prd-fg");
+    advanceDev("g.txt", "g\n");
+    for (const [b, wt] of [
+      ["prd/ff", clean],
+      ["prd/fg", dirty],
+    ]) {
+      git(main, "branch", b, "dev");
+      git(main, "worktree", "add", "-q", wt, b);
+    }
+    // The dirty worktree edits a tracked file dev then changes.
+    writeFileSync(join(dirty, "g.txt"), "mine\n");
+    const g = git(main, "rev-parse", "prd/fg");
+    advanceDev("g.txt", "g again\n");
+    const dev = git(main, "rev-parse", "dev");
+
+    let r = newSlice("ff", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out.match(forwarded), r.out).toHaveLength(1);
+    expect(git(clean, "rev-parse", "HEAD")).toBe(dev);
+    expect(readFileSync(join(clean, "g.txt"), "utf8")).toBe("g again\n");
+    expect(git(main, "rev-parse", "slice/ff/1")).toBe(dev);
+
+    r = newSlice("fg", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("prd/fg is 1 commit behind dev:");
+    expect(r.out).not.toMatch(forwarded);
+    expect(git(dirty, "rev-parse", "HEAD")).toBe(g);
+    expect(readFileSync(join(dirty, "g.txt"), "utf8")).toBe("mine\n");
+    expect(git(main, "rev-parse", "slice/fg/1")).toBe(g);
+    expect(existsSync(join(loops, "fg-1"))).toBe(true);
+  });
+
+  // A one-slice plan, its Slice 1 saying Stack: STACK.
+  const plan1 = (stack) => `# Plan\n\n## Slice 1: One\n\nStack: ${stack} · Reads: none · Tests: unit\n`;
+  const stackLine = /plan: slice \d+ says Stack: (\w+)/;
+
+  it("reads a new slice's plan after its prd branch is fast-forwarded: trunk's Stack and Slice section (RISA-3860)", () => {
+    advanceDev("plans/h-plan.md", plan1("no"));
+    git(main, "branch", "prd/h", "dev");
+    advanceDev("plans/h-plan.md", plan1("yes") + SLICE_2);
+    const dev = git(main, "rev-parse", "dev");
+
+    let r = newSh("--no-stack", "slice", "h", "1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out.match(stackLine)?.[1], r.out).toBe("yes");
+    expect(r.out.match(forwarded), r.out).toHaveLength(1);
+    expect(git(main, "rev-parse", "slice/h/1")).toBe(dev);
+
+    // Slice 2's section is only on trunk's plan, not the old prd tip's.
+    advanceDev("plans/i-plan.md", plan1("no"));
+    git(main, "branch", "prd/i", "dev");
+    advanceDev("plans/i-plan.md", plan1("no") + SLICE_2);
+    r = newSlice("i", 2);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("refused");
+    expect(git(main, "rev-parse", "slice/i/2")).toBe(git(main, "rev-parse", "dev"));
+  });
+
+  it("reads the plan from a prd branch that isn't forwarded: commits ahead, or a dirty worktree (RISA-3860)", () => {
+    advanceDev("plans/j-plan.md", plan1("no"));
+    advanceDev("plans/k-plan.md", plan1("no"));
+    git(main, "branch", "prd/j", "dev");
+    const own = git(main, "commit-tree", "prd/j^{tree}", "-p", "prd/j", "-m", "feat: own");
+    git(main, "update-ref", "refs/heads/prd/j", own);
+    const wt = join(root, "prd-k");
+    git(main, "branch", "prd/k", "dev");
+    git(main, "worktree", "add", "-q", wt, "prd/k");
+    const k = git(main, "rev-parse", "prd/k");
+    writeFileSync(join(wt, "plans/k-plan.md"), "mine\n");
+    advanceDev("plans/j-plan.md", plan1("yes"));
+    advanceDev("plans/k-plan.md", plan1("yes"));
+
+    let r = newSh("--no-stack", "slice", "j", "1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out.match(stackLine)?.[1], r.out).toBe("no");
+    expect(git(main, "rev-parse", "prd/j")).toBe(own);
+
+    r = newSh("--no-stack", "slice", "k", "1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out.match(stackLine)?.[1], r.out).toBe("no");
+    expect(git(wt, "rev-parse", "HEAD")).toBe(k);
+    expect(readFileSync(join(wt, "plans/k-plan.md"), "utf8")).toBe("mine\n");
   });
 
   it("says a slice whose merge git couldn't read with the slot wait's lines, once, not on stderr (RISA-2795)", () => {
