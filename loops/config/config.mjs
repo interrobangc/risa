@@ -464,8 +464,14 @@ export function configProblems(raw) {
   if (has.has("inbox.planning") && !has.has("inbox.repo")) problems.push("inbox.planning: needs inbox.repo");
   if (has.get("inbox.planning") === true) {
     const named = typeof storeFile === "string" ? storeFile : `${has.get("name")}.md`;
-    if (named.replace(/\.md$/, "") === "research")
+    const folder = named.replace(/\.md$/, "");
+    if (folder === "research")
       problems.push("inbox.planning: a project named research can't keep its backlog in the store");
+    // Each planning project's landing reports live in to-test-<its folder>.
+    if (folder.startsWith("to-test-"))
+      problems.push(
+        "inbox.planning: a planning folder can't start with to-test-, which a project's landing reports use",
+      );
   }
   const prefixes = found.filter(([key]) => key.startsWith("branches.prefixes.")).map(([, v]) => v);
   if (new Set(prefixes).size !== prefixes.length)
