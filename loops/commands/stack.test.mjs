@@ -421,8 +421,19 @@ describe("stack reset, the calling worktree's own stack only (RISA-1385)", () =>
     writeFileSync(join(other, ".sample-stack"), `slot=${slot}\nproject=sample-loop${slot}\n`);
     refused(["reset"], other);
     rmSync(join(other, ".sample-stack"));
-    // Its own stack, but on another host.
+    // A worktree holding a lease of its own whose stack's facts name another's slot.
     const facts = stack(own);
+    const spare = "18";
+    mkdirSync(join(loops, ".slots", spare), { recursive: true });
+    writeFileSync(join(loops, ".slots", spare, "name"), "rs-other\n");
+    writeFileSync(join(other, ".sample-stack"), facts);
+    try {
+      refused(["reset"], other);
+    } finally {
+      rmSync(join(other, ".sample-stack"));
+      rmSync(join(loops, ".slots", spare), { recursive: true });
+    }
+    // Its own stack, but on another host.
     writeFileSync(join(own, ".sample-stack"), `${facts}host=db.example.com\n`);
     try {
       refused(["reset"], own);
