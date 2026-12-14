@@ -518,9 +518,9 @@ brake_refusal() {
 # sync_clash → after land's sync stops on a conflict in $dir: the trunk commits the
 # branch lacks that touch the conflicted files, as landed (first parent: a merge counts
 # against the trunk before it, which a pathspec log can drop), at most 3, each
-# "<hash> <subject>", " (hotfix)" after one whose subject starts `fix(`, names a merged
-# $hotfix_prefix branch, or whose merged tip a $hotfix_prefix ref points at
-# (RISA-1975). No files, or a log that fails or finds none: nothing.
+# "<hash> <subject>", " (hotfix)" after one whose subject names a merged $hotfix_prefix
+# branch or whose merged tip a $hotfix_prefix ref points at; not by a `fix(` subject,
+# which every fix topic's landing carries (RISA-1975). No files, or a log that fails or finds none: nothing.
 sync_clash() {
   local files=$'\n' f line sha="" subject="" hit="" log out="" n=0
   while IFS= read -r f; do [[ -z $f ]] || files+="$f"$'\n'; done < <(git -C "$dir" diff --name-only --diff-filter=U 2> /dev/null)
@@ -533,7 +533,7 @@ sync_clash() {
     elif [[ -n $line && -n $sha && -z $hit && $files == *$'\n'"$line"$'\n'* ]]; then
       hit=1
       out+="${out:+, }$sha $subject"
-      if [[ $subject == "fix("* || $subject == *"'$hotfix_prefix"* || $subject == *"/$hotfix_prefix"* ]] ||
+      if [[ $subject == *"'$hotfix_prefix"* || $subject == *"/$hotfix_prefix"* ]] ||
         git -C "$main" for-each-ref --points-at "$sha^2" --format='%(refname:lstrip=2)' refs/heads refs/remotes 2> /dev/null |
         grep -q -e "^$hotfix_prefix" -e "^[^/]*/$hotfix_prefix"; then
         out+=" (hotfix)"

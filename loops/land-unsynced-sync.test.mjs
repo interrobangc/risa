@@ -64,6 +64,15 @@ describe("landing/land.sh on an unsynced tip", () => {
     );
   });
 
+  it("names a fix topic's landing without marking it a hotfix", () => {
+    started({ "web/a.ts": "mine", [OWN]: "own" });
+    const sha = commit({ "web/a.ts": "theirs" }, "fix(fixes-x): wave 9 a change to a");
+    git("push", "-q", "origin", "dev");
+    const said = clashOf(go());
+    expect(said).toContain(`${git("rev-parse", "--short", sha)} fix(fixes-x): wave 9 a change to a`);
+    expect(said).not.toContain("(hotfix)");
+  });
+
   it("refuses as before when the conflicted files can't be read", () => {
     started({ "web/a.ts": "mine", [OWN]: "own" });
     toDev({ "web/a.ts": "theirs" });
