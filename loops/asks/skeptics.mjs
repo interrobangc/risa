@@ -517,6 +517,10 @@ function checkLand(record, wanted) {
   return { ok: true };
 }
 
+/** The "question" refusal: the record binds to the exact text and options it was recorded with (RISA-2228). */
+const otherQuestion = (record) =>
+  `${record.id} judged another question or other options: a record is bound to the exact --question text and --offer options it was recorded with. Record the skeptic again with the very text and options the ask files (${toolCmd.prd} skeptic record --kind ${record.kind} --question "<that text>" --offer <each option>; for a card, the whole card text, not a label), then file with the new id`;
+
 function checkAsk(record, wanted) {
   if (record.kind === "land")
     return record.verdict === "no"
@@ -553,8 +557,7 @@ function checkAsk(record, wanted) {
     );
   if (record.verdict !== (record.kind === "hard" ? "user" : "ask"))
     return no("verdict", `${record.id} has no ${record.kind === "hard" ? "user" : "ask"} verdict`);
-  if (record.questionHash !== wanted.questionHash)
-    return no("question", `${record.id} judged another question or other options`);
+  if (record.questionHash !== wanted.questionHash) return no("question", otherQuestion(record));
   if (record.askerClass !== wanted.askerClass)
     return no("class", `${record.id} judged a --${record.askerClass} question, not --${wanted.askerClass}`);
   return { ok: true };
@@ -565,8 +568,7 @@ function checkDecided(record, wanted) {
     return no("verdict", `${record.id} isn't a decide verdict: only a skeptic's decide files a decision`);
   if (record.askerClass !== "defaults" || wanted.askerClass === "waits")
     return no("never-list", "a --waits question is the user's: a skeptic can't decide it");
-  if (record.questionHash !== wanted.questionHash)
-    return no("question", `${record.id} judged another question or other options`);
+  if (record.questionHash !== wanted.questionHash) return no("question", otherQuestion(record));
   if (record.option !== wanted.chose)
     return no("option", `${record.id} chose "${record.option}", not "${wanted.chose}"`);
   return { ok: true };
