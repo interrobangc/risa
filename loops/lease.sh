@@ -115,7 +115,8 @@
 # its place: the checks queued after it don't count it ahead (lease_waiter_ahead),
 # and it waits on, saying why in one line, until a load run ends. Load runs count
 # and claim one at a time (<dir>/.load-run, lease_load_may), so two can't both
-# take the last place. No running load run is stopped, and the load-free and
+# take the last place; one a killed load run left is taken over at once, and a
+# take's tries for it end at its own limit (RISA-3893). No running load run is stopped, and the load-free and
 # short slots go to load runs as to any take.
 #
 # Short checks' own slot (RISA-1561): a take whose expected time is under
@@ -1062,24 +1063,57 @@ lease_load_full() {
 # lease_load_over KIND → true when this take is a load run the limit keeps from
 # the shared slots now.
 lease_load_over() { [[ -n $lease_load_run ]] && lease_load_full "$1"; }
-# lease_load_may KIND → true when this take may claim a shared slot. A load run
-# first takes the load runs' mutex (tries for 5 s), kept through its claim and
-# name file and dropped with the group's (lease_group_unlock), so the count it
-# reads is still right when it claims.
-lease_load_held=""
+# lease_load_may KIND [LIMIT_MS START_MS] → true when this take may claim a
+# shared slot. A load run first takes the load runs' mutex (tries for 5 s, at
+# most until LIMIT_MS after START_MS, always once; RISA-3893), kept through its
+# claim and name file and dropped with the group's (lease_group_unlock), so the
+# count it reads is still right when it claims. lease_load_busy: 1 when another
+# load run kept it.
+lease_load_held="" lease_load_busy=""
 lease_load_may() {
   local m i
+  lease_load_busy=""
   [[ -n $lease_load_run ]] || return 0
   if [[ -z $lease_load_held ]]; then
     lease_dir_to m "$1"
     m+=/.load-run
     for ((i = 0; i < 100; i++)); do
-      lease_mutex_take "$m" && lease_load_held=$m && break
+      lease_load_mutex_take "$m" && lease_load_held=$m && break
+      if [[ -n ${2:-} ]]; then
+        lease_clock
+        ((lease_now_ms - $3 < $2)) || break
+      fi
       sleep 0.05
     done
-    [[ -n $lease_load_held ]] || return 1
+    [[ -n $lease_load_held ]] || { lease_load_busy=1; return 1; }
   fi
   ! lease_load_full "$1"
+}
+# lease_load_mutex_take DIR → take the load runs' mutex DIR (_mkdir_excl) and
+# record this process in it as the file DIR/<pid>. One whose recorded process is
+# gone is taken over at once; one killed before it recorded itself, or whose pid
+# runs as another process, once it is over 30 s old (RISA-3893). Only the taker
+# that removes the recorded file removes the folder, and a new holder's file has
+# another name, so no taker removes a live one's mutex.
+lease_load_mutex_take() {
+  local o t pid=""
+  if ! _mkdir_excl "$1"; then
+    for o in "$1"/*; do [[ ! -e $o ]] || pid=${o##*/}; done
+    if [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null; then
+      lease_mtime_to t "$1"
+      lease_clock
+      ((t > 0 && lease_now - t > 30)) || return 1
+    fi
+    [[ -z $pid ]] || rm "$1/$pid" 2>/dev/null || return 1
+    rmdir "$1" 2>/dev/null || true
+    _mkdir_excl "$1" || return 1
+  fi
+  { : > "$1/$$"; } 2>/dev/null
+}
+# lease_load_unlock → drop the load runs' mutex, if this take holds it still.
+lease_load_unlock() {
+  [[ -z $lease_load_held ]] || { rm "$lease_load_held/$$" && rmdir "$lease_load_held"; } 2>/dev/null || true
+  lease_load_held=""
 }
 # lease_ahead KIND → the first live waiter of KIND ahead of this taker in the
 # queue (lease_waiter_ahead), as its directory; nothing (and false) when none is.
@@ -1436,11 +1470,10 @@ lease_mutex_take() {
   _mkdir_excl "$1"
 }
 # lease_group_unlock → drop the group mutex, if this take holds it, and any
-# second one (lease_other_unlock), and the load runs' (lease_load_may).
+# second one (lease_other_unlock), and the load runs' (lease_load_unlock).
 lease_group_unlock() {
   lease_other_unlock
-  [[ -z $lease_load_held ]] || rmdir "$lease_load_held" 2>/dev/null || true
-  lease_load_held=""
+  lease_load_unlock
   [[ -z $lease_group_held ]] || rmdir "$lease_group_held" 2>/dev/null || true
   lease_group_held=""
 }
@@ -1613,7 +1646,7 @@ lease_wait() {
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
   local all short="" sahead="" sfree after loadfree efree t0 joining="" g key v held
-  local est="" reest_at="" reest grace over="" overtold=""
+  local est="" reest_at="" reest grace over="" overtold="" freed last=""
   lease_queued="" # set once this take waits in the queue (RISA-2611)
   lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
@@ -1703,7 +1736,7 @@ lease_take() {
       fi
     fi
     # A load run over the load runs' limit claims no shared slot (RISA-2611).
-    [[ -n $ahead ]] || ((old > 0)) || ! lease_load_may "$kind" || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
+    [[ -n $ahead ]] || ((old > 0)) || ! lease_load_may "$kind" $((wait_max * 1000)) "$t0" || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
         lease_claim_yields "$kind" lease_ahead_to && continue 2
         lease_waiting_clear
@@ -1760,15 +1793,29 @@ lease_take() {
       lease_held_to held "$kind"
       ((held + old < slots)) || free=""
     fi
-    [[ -n $free && -z $ahead && -z $over ]] && continue # one was just freed: take it at once
+    freed=""
+    [[ -z $free || -n $ahead || -n $over ]] || freed=1 # one was just freed: take it at once
     efree=""
     if [[ -n $loadfree ]]; then
       for ((n = slots + 1; n <= after; n++)); do [[ -d $dir/$n ]] || efree=1; done
-      [[ -n $efree ]] && continue # a load-free one was just freed
+      [[ -z $efree ]] || freed=1 # a load-free one was just freed
     fi
     if [[ -n $short ]]; then
       for ((n = after + 1; n <= all; n++)); do [[ -d $dir/$n ]] || sfree=1; done
-      [[ -n $sfree && -z $sahead ]] && continue # the short checks' own was just freed
+      [[ -z $sfree || -n $sahead ]] || freed=1 # the short checks' own was just freed
+    fi
+    # Past the limit, one last round for the freed slot (a --wait 0 take gets a
+    # stale lease it took over), then it gives up (RISA-3893).
+    if [[ -n $freed ]]; then
+      lease_clock
+      waited=$((lease_now_ms - t0))
+      ((waited < wait_max * 1000)) && continue
+      [[ -n $last ]] || { last=1; continue; }
+      v="a free one went to other takers each time"
+      [[ -z $lease_load_busy ]] || v="another load run held the load runs' lock ($dir/.load-run)"
+      echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)); $v." >&2
+      lease_waiting_clear
+      return 75
     fi
     if [[ -z $announced ]]; then
       lease_waiting_mark "$kind" "$label" # in the queue now: a later taker yields to it
