@@ -145,6 +145,22 @@ describe("at home, the claims on the hub", () => {
       const r = homeStart("crust", c, offered);
       expect(r.start).toBe(false);
       expect(r.why).toMatch(/no claim was written/);
+      expect(r.offer).toEqual(offered);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "an offered topic keeps its offer and `at` inside the quiet period, and past it claims and starts (RISA-1861)",
+    () => {
+      const dir = testTempDir("fleet-outage-state-");
+      const offered = { topic: "crumb", at: AT, needs: [] };
+      const dead = wrapper({ env: envOn(DEAD, HOME), dir, now: T, machine: HOME });
+      expect(homeStart("crumb", dead, offered).offer).toEqual(offered);
+      const quiet = wrapper({ env: envOn(live, HOME), dir, now: T + 10_000, machine: HOME });
+      expect(homeStart("crumb", quiet, offered)).toMatchObject({ start: false, offer: offered });
+      const back = wrapper({ env: envOn(live, HOME), dir, now: T + QUIET_MS + 1_000, machine: HOME });
+      expect(homeStart("crumb", back, offered)).toMatchObject({ start: true, offer: null });
     },
     CASE_MS,
   );

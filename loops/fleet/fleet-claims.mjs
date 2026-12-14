@@ -332,8 +332,9 @@ export function claimsNow({ store, ...opts }) {
 // starts unclaimed when the store can't be reached, as before the claims); a start it
 // can't run (the load gate busy, or the machine's set lane cap full) becomes the offer
 // when its plan file is on origin's trunk, the offer's `at` kept while the topic stays the
-// same. laneStep (the store's edits injected) renews each live lane's claim due for it,
-// marks a gone lane's claim landed when its prd/ branch is merged into origin's trunk and
+// same, and kept while the store gives no answer (the claim throws, or writes no claim:
+// a dead hub or its quiet period), so its age doesn't restart on an outage. laneStep (the
+// store's edits injected) renews each live lane's claim due for it, marks a gone lane's claim landed when its prd/ branch is merged into origin's trunk and
 // drops it otherwise, and drops a landed claim once the home's own row reads done.
 
 /** A live lane's claim is renewed this often. */
@@ -421,7 +422,9 @@ export function homeStep({ project, machine, choice, offered, gate, laneRoom, pu
     const by = holder ? `${holder.machine} holds it since ${holder.at}` : "no claim was written";
     return {
       start: false,
-      offer: null,
+      // No answer from the store (a dead hub, or its quiet period) keeps the offer and its
+      // `at`; another machine's hold drops it (RISA-1861).
+      offer: holder ? null : was,
       why: `claimed elsewhere: ${by}`,
       lines: [`fleet: no start of ${name}: ${by}`],
     };
