@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
@@ -164,9 +164,17 @@ describe("--check given files", () => {
     const wt = worktree();
     writeFileSync(join(wt, "notes.md"), UNFORMATTED);
     git(wt, ["add", "notes.md"]);
-    const ok = spawnSync(process.execPath, [SCRIPT, "--check", "README.md"], { cwd: wt, encoding: "utf8" });
+    const ok = runGroup(process.execPath, [SCRIPT, "--check", "README.md"], {
+      cwd: wt,
+      encoding: "utf8",
+      limit: 60,
+    });
     expect(ok.status).toBe(0);
-    const bad = spawnSync(process.execPath, [SCRIPT, "--check", "notes.md"], { cwd: wt, encoding: "utf8" });
+    const bad = runGroup(process.execPath, [SCRIPT, "--check", "notes.md"], {
+      cwd: wt,
+      encoding: "utf8",
+      limit: 60,
+    });
     expect(bad.status).toBe(1);
   });
 });
