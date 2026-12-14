@@ -59,7 +59,11 @@
 //                                breaking commit since v<last> (tag-proposal.ts
 //                                breakingSince), the item (backlog and archive) and whether
 //                                its id is among the subjects since v<last> (itemsBetween);
-//                                a refusal exits 2. The record keeps `by` and `for`; a
+//                                a refusal exits 2. A `--by user` from a backlog-kind
+//                                session (RISA_SESSION_NAME, else RISA_SESSION: `backlog`,
+//                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.mjs
+//                                coordinatorLiveIn over RISA_SESSIONS_DIR, else the main checkout's records; unreadable:
+//                                none) is refused too (RISA-1779). The record keeps `by` and `for`; a
 //                                coordinator's report names them and is filed a notice
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
@@ -96,7 +100,9 @@ import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
-import { STARTERS, starterProblem } from "./ship-starter.ts";
+import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { sessionsDirOf } from "../sessions/sessions.mjs";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
@@ -441,7 +447,14 @@ async function starterCheck(
     git?: (args: string[]) => string;
   },
 ) {
-  if (by === "user" || !STARTERS.includes(by)) return starterProblem({ by, version });
+  if (by === "user") {
+    // RISA-1779: only a backlog-kind session reads the records, so a user's shell reads none.
+    const session = process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || null;
+    const records = process.env.RISA_SESSIONS_DIR || sessionsDirOf(mainCheckout());
+    const coordinatorLive = backlogSession(session) && coordinatorLiveIn(records);
+    return starterProblem({ by, version, session, coordinatorLive });
+  }
+  if (!STARTERS.includes(by)) return starterProblem({ by, version });
   const record = readRecord(dir, version);
   const tags = git(["tag", "--list", "v*"]).split("\n").filter(Boolean);
   const last = lastShip(tags, finishedVersions(dir), version);

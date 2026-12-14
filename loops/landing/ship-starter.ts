@@ -12,7 +12,10 @@
 //       `Hotfix hotfix-<name> opened by <who>` with <who> not `user`), it is landed, staging,
 //       live or archived (not dropped), and INRANGE (its id among the subjects since v<last>;
 //       the caller passes true when there is no such tag). Any other BY refuses. Every
-//       refusal names the flags.
+//       refusal names the flags. Before `user` passes (RISA-1779): a backlog-kind SESSION
+//       (`backlog`, `backlog-<stamp>`) is refused `--by user` while COORDINATORLIVE: the
+//       coordinator ships, and a backlog session passes the ship on. No session (the user's
+//       terminal) and any other session pass as before.
 //   STARTERS   the starters `--by` knows
 import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.mjs";
 
@@ -50,7 +53,15 @@ export type StarterFacts = {
   inRange?: boolean;
   breaking?: boolean;
   record?: { by?: string; for?: string } | null;
+  /** The caller's session name (RISA_SESSION_NAME, else RISA_SESSION), or null. */
+  session?: string | null;
+  /** Whether a coordinator is live in the project's records. */
+  coordinatorLive?: boolean;
 };
+
+/** Whether SESSION is a backlog-kind session: the main one or a job's `backlog-<stamp>`. */
+export const backlogSession = (session: string | null | undefined) =>
+  session === "backlog" || String(session ?? "").startsWith("backlog-");
 
 /** Why BY may not start this ship, or null when it may. Pure. */
 export function starterProblem({
@@ -62,8 +73,14 @@ export function starterProblem({
   inRange,
   breaking,
   record,
+  session,
+  coordinatorLive,
 }: StarterFacts): string | null {
   const no = (why: string) => `${why}: ${STARTER_RULE}`;
+  if (by === "user" && coordinatorLive && backlogSession(session))
+    return no(
+      "a coordinator is live and ships (a backlog session passes the ship on): `risa message <project> --to coordinator`",
+    );
   if (by === "user") return null;
   if (by !== "coordinator") return no(`${by || "an unnamed starter"} can't start a ship`);
   if (record?.by === "coordinator" && forId && record.for === forId) return null;
