@@ -10,6 +10,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A generic coordinator doc:** the new role doc `coordinator.md` (`risa doc coordinator`, which failed before for want of it) has _What it is_, _Starting it_ and _Its limits_ (the last); a project's `roles.coordinator.additions` now merges into it (RISA-2111)
 - **A handbook for outside-tool prototypes:** the new role doc `prototype.md` (`risa doc prototype`) has _The opening prompt_ and _The freeze prompt_, to paste into a tool such as Codex, and _The hand-off_, what the backlog session does with the frozen prototype (RISA-3775)
 - **`risa prototype <name>`:** one command makes (or reuses) the review worktree `.loops/review-<name>` on `review/<name>` and prints the opening prompt filled in (RISA-3776)
 - **A sample Codex permission profile:** `prototype.md` has a new section, _The Codex permission profile_: a sample for `~/.codex/prototype.config.toml` that lets a project's checks run, and what the sandbox can't do (RISA-3777)
