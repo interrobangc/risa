@@ -897,7 +897,7 @@ describe("message --console to a session (console-direct)", () => {
       expect(calls.length).toBeLessThanOrEqual(3);
       // The one node child is the drain's hub call (hub.ts hubCall's hub-ops.ts), as before:
       // twelve children before (a fetch, ten reads, the hub call), four now.
-      expect(children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
+      expect(children).toEqual([expect.stringMatching(/hub-ops\.ts$/)]);
       expect(calls.length + children.length).toBeLessThanOrEqual(4);
     });
 
@@ -913,7 +913,7 @@ describe("message --console to a session (console-direct)", () => {
       const later = counted(s, "a fictional note after the cutover");
       expect(later.r.status).toBe(0);
       expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note after the cutover" }]);
-      expect(later.children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
+      expect(later.children).toEqual([expect.stringMatching(/hub-ops\.ts$/)]);
     });
   });
 });
