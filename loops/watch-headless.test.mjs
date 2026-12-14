@@ -408,7 +408,9 @@ describe("the command", () => {
     const none = watch("--handoff", "2");
     expect(none.status).toBe(1);
     expect(none.stderr).toMatch(/T-2 has no hand-off/);
-    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    // A --wait with nothing to act on: --timeout 0 reads once, as every poll does, and exits
+    // 75; a longer timeout only repeats that reading on unchanged files (RISA-3852).
+    expect(watch("--wait", "--timeout", "0").status).toBe(75);
     writeHandoff({
       at: new Date().toISOString(),
       head: "abc123",
@@ -416,7 +418,7 @@ describe("the command", () => {
       text: "Hand-off: slice 2\n\nbuilt it",
       final: false,
     });
-    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    expect(watch("--wait", "--timeout", "0").status).toBe(75);
     const atFinal = new Date().toISOString();
     writeHandoff({
       at: atFinal,
@@ -433,7 +435,7 @@ describe("the command", () => {
     const state = JSON.parse(readFileSync(join(watchDir, "T", "state.json"), "utf8"));
     expect(state.handoffs).toEqual({ 2: atFinal });
     // Raised: --wait doesn't return on it again.
-    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    expect(watch("--wait", "--timeout", "0").status).toBe(75);
     const shown = watch("--handoff", "2");
     expect(shown.status).toBe(0);
     expect(shown.stdout).toContain(`at: ${atFinal}`);
