@@ -1544,7 +1544,14 @@ describe("pnpm prd check's check lease", SLOW, () => {
       ];
       const run = () => start(["run", "check", "--label", "pnpm check", "--", ...fake], extra);
       const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
-      const waiting = (r) => r.err.includes("All 2 check leases are taken; waiting");
+      // A waiter announces itself once, by what it saw at its first try: all taken,
+      // or a lease just freed (a racing taker's) with another taker's waiting mark
+      // ahead of it in the queue (RISA-3961: CI's run 0 said the second and the case
+      // waited 20 s for a third "all taken" it never prints).
+      const waiting = (r) =>
+        /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
+          r.err,
+        );
       const settled = (n) => () => lines().length === 2 && runs.filter(waiting).length === n;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
