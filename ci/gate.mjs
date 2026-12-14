@@ -208,9 +208,24 @@ export function branchBrake(v, f) {
 }
 
 /**
+ * The trunk comparison's run when blame gave the branch a failing test that run ran and
+ * passed on the trunk's tip (RISA-3845), else null: a sync of that tip can't fix it, so
+ * land refuses at once instead of RISA-1691's sync. A test file the trunk lacks (absent)
+ * and a job with no file didn't run there; no usable comparison, no run.
+ * @param {Blamed | null} blamed
+ * @returns {string | null}
+ */
+export function trunkPassed(blamed) {
+  if (!blamed || blamed.code !== 2 || blamed.trunkRunId == null || blamed.trunkRunId === "") return null;
+  return blamed.split.branch.some((f) => f.file && !f.absent) ? String(blamed.trunkRunId) : null;
+}
+
+/**
  * @typedef {{ code: number, split: import("./blame.mjs").Split, ids: Map<string, string>,
- *   failures?: { setup?: { job: string, step: string }[] }, runId?: number | string }} Blamed
- *   `failures.setup` and `runId` (splitAgainstDev's) name a code 4's setup failures
+ *   failures?: { setup?: { job: string, step: string }[] }, runId?: number | string,
+ *   trunkRunId?: number | string | null }} Blamed
+ *   `failures.setup` and `runId` (splitAgainstDev's) name a code 4's setup failures;
+ *   `trunkRunId` is the trunk comparison's run, when one was usable
  * @param {{ verdict: any, tier: string, branch: string, touched: string[], blamed?: Blamed | null, fixes?: string[] }} request
  * @returns {{ land: boolean, code: number, lines: string[], fileFlakes: boolean }}
  */

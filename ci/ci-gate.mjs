@@ -16,7 +16,15 @@ import {
   unknown,
   verdictLines,
 } from "./ci-runs.mjs";
-import { carries, decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
+import {
+  carries,
+  decideGate,
+  needsBlame,
+  trunkPassed,
+  trunkVouch,
+  verdictMeets,
+  walkVerdicts,
+} from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
 
 /**
@@ -188,6 +196,8 @@ export async function gate(
   const prior = carried?.verdict;
   const kind = prior?.kind === "flake" && kindOf(verdict) === "green" ? "flake" : kindOf(verdict);
   const past = vouched.length ? ` (carried past ${vouched.map((v) => v.tip.slice(0, 8)).join(", ")})` : "";
+  // A branch failure the trunk's comparison passed: land doesn't sync for it (RISA-3845).
+  const passed = decision.land ? null : trunkPassed(blamed);
   if (out)
     writeFileSync(
       out,
@@ -198,6 +208,7 @@ export async function gate(
         `commit=${verdict.commit}`,
         `run=${prior ? `${verdict.runId},${prior.runId}` : verdict.runId}`,
         `flakes=${decision.fileFlakes || (decision.land && (prior?.flaky ?? []).length > 0) ? 1 : 0}`,
+        ...(passed ? [`trunkPassed=${passed}`] : []),
       ].join("\n")}\n`,
     );
   return decision.code;

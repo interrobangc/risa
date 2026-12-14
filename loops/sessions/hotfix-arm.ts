@@ -466,6 +466,21 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
           `${session}'s tab open timed out`,
         ];
         shown("node", hung, h.dir, env);
+        // A timed-out AppleEvent may still open the tab (RISA-1959): a start claim or a live record
+        // within RISA_HOTFIX_TAB_LATE_WAIT seconds (default 10) is that tab, so nothing else starts.
+        const lateSecs = Number(env.RISA_HOTFIX_TAB_LATE_WAIT ?? "10") || 0;
+        const nap = new Int32Array(new SharedArrayBuffer(4));
+        for (const end = Date.now() + lateSecs * 1000; ; Atomics.wait(nap, 0, 0, 200)) {
+          if (sessions(["pending", session]).status === 0 || sessions(["live", session]).status === 0) {
+            put(
+              1,
+              `${session}: iTerm2 didn't answer its tab open in time (-1712), but the tab opened late: confirm ${session} in risa status.\n`,
+            );
+            claim();
+            return 0;
+          }
+          if (Date.now() >= end) break;
+        }
         if (who === "user")
           die(
             `hotfix: iTerm2 didn't answer ${session}'s tab open (AppleEvent timed out, -1712), and a hotfix started --by user needs you at its tab, so nothing started${leftAsItWas}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun`,

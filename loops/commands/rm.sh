@@ -37,8 +37,9 @@
 # Run by its own session from inside the worktree (which rm then ends), a topic it won't
 # mark done (work left, --force too, or a code tail) refuses, removing nothing, and a
 # row it fails to mark exits non-zero with the session left up (RISA-2505).
-# Not marking done for another reason (a code tail, an unreadable registry or item
-# list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
+# A registry or item list it can't read is work left too (RISA-1976): it refuses, removing
+# nothing, unless --force, never deleting a finished topic's branch with its row unmarked.
+# Not marking done for another reason (a code tail, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
 # A standing topic's PRD worktree (a fixes wave) clears its row's hot files
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
@@ -290,6 +291,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     if rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
       rows_read=failed
       echo "Not marking $topic done: ${rows##*$'\n'}"
+      work_left="the PRD registry couldn't be read (${rows##*$'\n'})"
     elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/../landing/landed.mjs" done-flags "$topic" <<<"$rows"); then
       echo "Not marking $topic done: $flags"
     elif [[ -n $left ]]; then
@@ -307,7 +309,9 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
         [[ $swept != "swept: "* || $swept == "swept: none" ]] ||
           echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
       fi
-      item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || item_json=""
+      items_read=1
+      item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || items_read=""
+      [[ -n $items_read ]] || item_json=""
       if ! items=$(node "$(dirname "$0")/../landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
         # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
@@ -316,7 +320,11 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
           parked=1
         else
           echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
-          [[ -z $items ]] || work_left="$items aren't landed yet"
+          if [[ -n $items ]]; then
+            work_left="$items aren't landed yet"
+          elif [[ -z $items_read ]]; then
+            work_left="its items couldn't be read" # RISA-1976: never closed unread
+          fi
         fi
       else
         mark_done=$topic
@@ -626,6 +634,11 @@ fi
 # it isn't ended but told, non-zero (RISA-2505).
 if [[ -n $end_self && -n ${row_left:-} ]]; then
   die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above), so $record isn't ended: mark it with \`cd $main && ${backlog_cmd} prd set $mark_done flags=$flags\`, then \`$(tool_command prd) end\`"
+fi
+# From the main checkout a row left planned exits non-zero too (RISA-1976), so a caller
+# (a lander, a script) never reads a finished topic's removal as its close-out.
+if [[ -z $end_self && -n ${row_left:-} ]]; then
+  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above): mark it with \`cd $main && ${backlog_cmd} prd set $mark_done flags=$flags\`"
 fi
 if [[ -n $end_self ]]; then
   echo "Ending $record (pid $end_self): its worktree is gone, so this was its last step."

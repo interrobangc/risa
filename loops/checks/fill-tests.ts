@@ -19,6 +19,8 @@
 //     first by name, space-separated
 //      node fill-tests.ts --repo DIR --nearest --room R --rest "TESTS" --named "TESTS" < changed-files
 //   → one line: the R of TESTS nearest the change, the same way
+//      node fill-tests.ts --repo DIR --nearest --ranked --room R --rest "TESTS" --named "TESTS" < changed-files
+//   → one line: the R of TESTS nearest the change, nearest first (check-hook.sh's fit_load, RISA-3839)
 import { isMain } from "../shared/is-main.mjs";
 import { boundTests, importerTests, repoTexts, testSeconds } from "../importer-tests.ts";
 
@@ -74,8 +76,18 @@ export function fillTests(
 export function nearestTests(
   changed: string[],
   rest: string[],
-  { tests, modules }: { tests: Source[]; modules: Source[] },
+  sources: { tests: Source[]; modules: Source[] },
   { room, seconds, named = [] }: { room: number; seconds: Record<string, number>; named?: string[] },
+): string[] {
+  return nearestOrder(changed, rest, sources, { seconds, named }).slice(0, Math.max(0, room)).sort();
+}
+
+/** REST, nearest CHANGED first (nearestTests' order; RISA-3839: check-budget.ts fits them in it), ties by name. */
+export function nearestOrder(
+  changed: string[],
+  rest: string[],
+  { tests, modules }: { tests: Source[]; modules: Source[] },
+  { seconds, named = [] }: { seconds: Record<string, number>; named?: string[] },
 ): string[] {
   const hops = testHops(changed, tests, modules);
   for (const t of named) hops.set(t, 1);
@@ -84,7 +96,7 @@ export function nearestTests(
   for (const t of rest)
     rank[t] =
       (changed.some((f) => isOwn(t, f)) ? 0 : (hops.get(t) ?? farthest) * HOP) + (seconds[t] ?? HOP - 1);
-  return boundTests([], rest, room, rank).kept;
+  return [...new Set(rest)].sort((a, b) => rank[a] - rank[b] || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 if (isMain(import.meta.url)) {
@@ -108,8 +120,13 @@ if (isMain(import.meta.url)) {
   const words = (name: string): string[] => (args.includes(name) ? opt(name).split(" ").filter(Boolean) : []);
   const changed = piped.split("\n").filter(Boolean);
   const sources = { tests, modules: modules() };
-  const picked = nearest
-    ? nearestTests(changed, words("--rest"), sources, { room: room!, seconds, named: words("--named") })
-    : fillTests(changed, words("--rest"), sources, { cap: cap!, bound: bound!, room: room!, seconds });
+  const picked = args.includes("--ranked")
+    ? nearestOrder(changed, words("--rest"), sources, { seconds, named: words("--named") }).slice(
+        0,
+        Math.max(0, room!),
+      )
+    : nearest
+      ? nearestTests(changed, words("--rest"), sources, { room: room!, seconds, named: words("--named") })
+      : fillTests(changed, words("--rest"), sources, { cap: cap!, bound: bound!, room: room!, seconds });
   console.log(picked.join(" "));
 }

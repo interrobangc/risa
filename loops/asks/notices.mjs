@@ -32,7 +32,7 @@ import { age } from "./asks.mjs";
 export const DEFAULT_MINUTES = 60;
 export const MAX_MINUTES = 24 * 60;
 /** The longest line a notice may carry. */
-export const MAX_TEXT = 200;
+export const MAX_TEXT = 400;
 
 const ID_FILE = /^n(\d+)\.json$/;
 /** The high-water marks (one empty file per number); `.seq`, a file holding one number, is the old form, read only. */

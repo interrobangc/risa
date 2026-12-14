@@ -6,7 +6,8 @@
 // start to read; the stub's `stop` ends the old one. A tab record's rotation
 // is rotate-into.test.mjs's. A rotation whose tab iTerm2 doesn't answer (RISA-2298: a
 // stand-in osascript failing -1712) starts headless when it runs through, and stops loudly
-// when it needs someone at its tab; the host is marked hung, with one notice.
+// when it needs someone at its tab; the host is marked hung, with one notice. A tab that still
+// opens late (RISA-1959) is waited for, and nothing starts beside it.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +30,7 @@ import {
   run,
   tabEnv,
   until,
+  waitSecs,
 } from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -226,6 +228,7 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
       RISA_CLAUDE_BIN: hstub,
       RISA_MACHINE_CONFIG: machine,
       RISA_HEADLESS_WAIT: "2",
+      RISA_ROTATE_TAB_LATE_WAIT: "1",
     };
 
     const { s, pid } = await liveSession({ auto: true });
@@ -265,5 +268,39 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
     process.kill(asks.pid, "SIGTERM");
     await asks.s.done;
     expect(pid).not.toBe(asks.pid);
+  });
+  it("a tab that opens late is waited for: no headless rotate-into beside it, one rotation (RISA-1959)", async () => {
+    // -1712, then the late tab's rotate-into marking the record rotating a second on.
+    const lateBin = join(root, "late-bin");
+    mkdirSync(lateBin, { recursive: true });
+    const mark = `const f = ${JSON.stringify(join(sessions, "prd-w.json"))}, fs = require("fs"); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), rotating: true }))`;
+    writeFileSync(
+      join(lateBin, "osascript"),
+      `#!/usr/bin/env bash\ncat > /dev/null\n(sleep 1; node -e '${mark}') </dev/null >/dev/null 2>&1 &\necho 'execution error: iTerm got an error: AppleEvent timed out. (-1712)' >&2\nexit 1\n`,
+    );
+    chmodSync(join(lateBin, "osascript"), 0o755);
+    const runLog = join(root, "late-run-log.jsonl");
+    const { s, pid } = await liveSession({ auto: true });
+    const r = run("commands/cli.ts", ["rotate", "w"], {
+      ...tabEnv,
+      PATH: `${lateBin}:${tabEnv.PATH}`,
+      RISA_NOTICES_DIR: join(root, "late-notices"),
+      RISA_CLAUDE_BIN: hstub,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ROTATE_TAB_LATE_WAIT: waitSecs(5),
+      RISA_RUN_LOG: runLog,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(join(sessions, "prd-w.rotate.log"))).toBe(false);
+    const rotations = readFileSync(runLog, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "rotate");
+    expect(rotations.map((e) => e.outcome)).toEqual(["opened"]);
+    expect(calls().some((a) => a[0] === "--bg")).toBe(false);
+    expect(record("prd-w")).toMatchObject({ pid, rotating: true });
+    process.kill(pid, "SIGTERM");
+    await s.done;
   });
 });
