@@ -574,7 +574,7 @@ describe("the read views", () => {
     );
     const { createReader } = await import("../../types/hub-read.mjs");
     const got = await createReader((text) => db.query(text)).session_tails();
-    expect(got.map(({ seen_at, ...r }) => r)).toEqual([
+    expect(got.map((r) => ({ ...r, seen_at: undefined }))).toEqual([
       { machine: "oven", key: "bakery/bakery-baker", project: "bakery", session: "bakery-baker", turns },
       { machine: "oven", key: "bakery/bakery-odd", project: null, session: null, turns: [] },
     ]);
