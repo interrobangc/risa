@@ -35,15 +35,15 @@
 // requires it when first used, and the CLI imports the rest (dispatch/drain-core.mjs's planOf and
 // drainSettings among them, injected into accountStatus).
 //
-//   node account.mjs [status] [--json]   each account (the current one marked), its plan
+//   node account.ts [status] [--json]   each account (the current one marked), its plan
 //                                        and drain line, its merged usage reading, and each
 //                                        repo pinned by its own claudeConfigDir
-//   node account.mjs setup <name>        link backup account NAME's folder to the main
-//                                        one's shared entries (account-links.mjs); prints
+//   node account.ts setup <name>        link backup account NAME's folder to the main
+//                                        one's shared entries (account-links.ts); prints
 //                                        every row that isn't already linked
-//   node account.mjs use <name>          make NAME current with no swap step (no `from`): the
+//   node account.ts use <name>          make NAME current with no swap step (no `from`): the
 //                                        running sessions stay where they are
-//   node account.mjs swap [<name>] [--why <text>]
+//   node account.ts swap [<name>] [--why <text>]
 //                                        make NAME current (no name: the other account with
 //                                        the lowest reading, swapTarget); the sessions still
 //                                        on the old one are told to hand off by the context
@@ -64,26 +64,40 @@ import { dirname, join, resolve, sep } from "node:path";
 import { branchKinds, toolCmd } from "./config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.ts";
+import type { Machine, MachineAccount } from "./machine.ts";
+import type { mergeReadings } from "../cost/usage.ts";
+import type { Budgets } from "../fleet/fleet-budget.mjs";
+import type { MachineRecord } from "../fleet/fleet-machine.mjs";
 
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./host.ts")} the host layer, loaded when first used */
-const hostLayer = () => require("./host.ts");
+/** The host layer, loaded when first used. */
+const hostLayer = (): typeof import("./host.ts") => require("./host.ts");
 
 /** The state file's name, beside the machine config. */
 export const ACCOUNT_STATE_NAME = "account.json";
 
-/**
- * @typedef {import("./machine.ts").MachineAccount} Account
- * @typedef {{ account: string, from?: string | null, at?: string, why?: string, auto?: boolean,
- *   resetsAt?: string | number | null, left?: Record<string, string | number | null> }} AccountState
- *   left: each account an automatic swap left, by name, with its reset (autoSwapState)
- */
+type Env = Record<string, string | undefined>;
+export type Account = MachineAccount;
+/** left: each account an automatic swap left, by name, with its reset (autoSwapState) */
+export type AccountState = {
+  account: string;
+  from?: string | null;
+  at?: string;
+  why?: string;
+  auto?: boolean;
+  resetsAt?: string | number | null;
+  left?: Record<string, string | number | null>;
+};
+/** An account's merged usage reading (usage.ts mergeReadings). */
+export type AccountReading = ReturnType<typeof mergeReadings>;
+type Readings = Record<string, AccountReading | null | undefined>;
+/** An account's plan (dispatch/drain-core.mjs planOf). */
+type Plan = { key: string; label: string };
 
 /**
  * Where the state file is, or null when RISA_ACCOUNT_STATE is set empty (none).
- * @param {Record<string, string | undefined>} [env]
  */
-export function accountStatePath(env = process.env) {
+export function accountStatePath(env: Env = process.env): string | null {
   if (env.RISA_ACCOUNT_STATE !== undefined)
     return env.RISA_ACCOUNT_STATE ? resolve(env.RISA_ACCOUNT_STATE) : null;
   return join(env.HOME || homedir(), MACHINE_DIR, ACCOUNT_STATE_NAME);
@@ -91,10 +105,8 @@ export function accountStatePath(env = process.env) {
 
 /**
  * The state file's contents, or null when there is none or it isn't a state.
- * @param {string | null} file
- * @returns {AccountState | null}
  */
-export function readAccountState(file) {
+export function readAccountState(file: string | null): AccountState | null {
   if (!file) return null;
   try {
     const s = JSON.parse(readFileSync(file, "utf8"));
@@ -106,9 +118,8 @@ export function readAccountState(file) {
 
 /**
  * Write STATE to FILE: a temp file beside it, renamed in.
- * @param {string} file @param {AccountState} state
  */
-export function writeAccountState(file, state) {
+export function writeAccountState(file: string, state: AccountState): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
@@ -120,15 +131,13 @@ export function writeAccountState(file, state) {
  * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
  * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
  * this a record's account outranks the current one (host.ts claudeChoiceFor), and the lane
- * reopens on the old account. Each record rewritten atomically. The names cleared.
- * @param {string | null} dir @param {string} account @param {string} at an ISO time
- * @returns {string[]}
+ * reopens on the old account. Each record rewritten atomically. AT is an ISO time. The names
+ * cleared.
  */
-export function clearLaneAccounts(dir, account, at) {
+export function clearLaneAccounts(dir: string | null, account: string, at: string): string[] {
   if (!dir || !existsSync(dir)) return [];
   const swapAt = Date.parse(at);
-  /** @type {string[]} */
-  const cleared = [];
+  const cleared: string[] = [];
   for (const f of readdirSync(dir).sort()) {
     if (!f.endsWith(".json") || f.startsWith(".")) continue;
     const file = join(dir, f);
@@ -158,11 +167,18 @@ export function clearLaneAccounts(dir, account, at) {
  * folder is DIR, the folder the slice runs under (sessions/slice-session.ts configDirFor, the one
  * place that chooses it); null when neither names a listed one (the slice opens as any
  * session does). Folders compare through host.ts accountKey.
- * @param {{ accounts: Account[], prd?: Record<string, any> | null, dir?: string | null,
- *   env?: Record<string, string | undefined> }} at
- * @returns {Account | null}
  */
-export function sliceAccount({ accounts, prd, dir, env = process.env }) {
+export function sliceAccount({
+  accounts,
+  prd,
+  dir,
+  env = process.env,
+}: {
+  accounts: Account[];
+  prd?: Record<string, unknown> | null;
+  dir?: string | null;
+  env?: Env;
+}): Account | null {
   if (!accounts.length) return null;
   const named = typeof prd?.account === "string" ? accounts.find((a) => a.name === prd.account) : undefined;
   if (named) return named;
@@ -175,41 +191,39 @@ export function sliceAccount({ accounts, prd, dir, env = process.env }) {
 /**
  * The current account: the state's when ACCOUNTS lists it, else the first; null with no
  * accounts. Pure.
- * @param {Account[]} accounts @param {AccountState | null} state
- * @returns {Account | null}
  */
-export const currentAccount = (accounts, state) =>
+export const currentAccount = (accounts: Account[], state: AccountState | null): Account | null =>
   accounts.find((a) => a.name === state?.account) ?? accounts[0] ?? null;
 
 /**
  * The current account of MACHINE, its state file read now (host.ts claudeChoiceFor's).
- * @param {import("./machine.ts").Machine | null} machine
  */
-export const currentAccountOf = (machine, env = process.env) =>
+export const currentAccountOf = (machine: Machine | null, env: Env = process.env): Account | null =>
   currentAccount(accountsOf(machine), readAccountState(accountStatePath(env)));
 
 /**
  * How used READING (an account's merged usage, usage.mjs mergeReadings) is: its fullest
  * plan window that hasn't reset by NOW, in percent; null when nothing is known.
- * @param {any} reading @param {number} now
  */
-export function readingPercent(reading, now) {
-  const windows = [reading?.fiveHour, reading?.sevenDay].filter(
-    (w) => typeof w?.percent === "number" && !(w.resetsAt != null && w.resetsAt <= now),
+export function readingPercent(reading: AccountReading | null | undefined, now: number): number | null {
+  const percents = [reading?.fiveHour, reading?.sevenDay].flatMap((w) =>
+    w && typeof w.percent === "number" && !(w.resetsAt != null && w.resetsAt <= now) ? [w.percent] : [],
   );
-  return windows.length ? Math.max(...windows.map((w) => w.percent)) : null;
+  return percents.length ? Math.max(...percents) : null;
 }
 
 /**
  * The account a swap moves to. Pure. NAME given: that account, when listed and not the
  * current one. No name: the other account with the lowest reading (readingPercent); an
  * account with none counts as usable, as if unused (0), and a tie keeps the list's order.
- * @param {Account[]} accounts @param {Account | null} current
- * @param {Record<string, any>} readings each account's merged reading, by name
- * @param {{ name?: string | null, now: number }} opts
- * @returns {{ account: Account } | { error: string }}
+ * READINGS: each account's merged reading, by name.
  */
-export function swapTarget(accounts, current, readings, { name = null, now }) {
+export function swapTarget(
+  accounts: Account[],
+  current: Account | null,
+  readings: Readings,
+  { name = null, now }: { name?: string | null; now: number },
+): { account: Account } | { error: string } {
   if (!accounts.length) return { error: "the machine config names no accounts" };
   if (name) {
     const named = accounts.find((a) => a.name === name);
@@ -228,18 +242,19 @@ export function swapTarget(accounts, current, readings, { name = null, now }) {
 export const SWAP_PERCENT = 99;
 
 /** The swap line from ENV (RISA_USAGE_SWAP), else SWAP_PERCENT. */
-export function swapPercent(/** @type {Record<string, string | undefined>} */ env = process.env) {
+export function swapPercent(env: Env = process.env): number {
   const n = Number(env.RISA_USAGE_SWAP);
   return env.RISA_USAGE_SWAP && Number.isFinite(n) && n > 0 ? n : SWAP_PERCENT;
 }
 
 /**
- * @typedef {{ usage: any, line: number }} AccountDrain an account's merged reading (usage.mjs
- *   mergeReadings, read through host.ts accountKey) and its own drain line (dispatch/drain-core.mjs drainSettings)
+ * An account's merged reading (usage.mjs mergeReadings, read through host.ts accountKey) and
+ * its own drain line (dispatch/drain-core.mjs drainSettings)
  */
+export type AccountDrain = { usage: AccountReading | null | undefined; line: number };
 
 /** A time the state file holds (an ISO string or ms), in ms; null when none. */
-const msOf = (/** @type {unknown} */ t) => {
+const msOf = (t: unknown): number | null => {
   const n = typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
   return Number.isFinite(n) ? n : null;
 };
@@ -247,13 +262,10 @@ const msOf = (/** @type {unknown} */ t) => {
 /**
  * The accounts automatic swaps left whose reset is still ahead at NOW, by name, with that
  * reset (ms): STATE's `left`, and its older form (`from` and `resetsAt` with `auto`). Pure.
- * @param {AccountState | null} state @param {number} now
- * @returns {Record<string, number>}
  */
-export function leftAccounts(state, now) {
-  /** @type {Record<string, number>} */
-  const out = {};
-  const add = (/** @type {string} */ name, /** @type {unknown} */ t) => {
+export function leftAccounts(state: AccountState | null, now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (name: string, t: unknown) => {
     const ms = msOf(t);
     if (ms !== null && now < ms) out[name] = Math.max(out[name] ?? ms, ms);
   };
@@ -262,6 +274,15 @@ export function leftAccounts(state, now) {
   if (state?.auto && state.from) add(state.from, state.resetsAt);
   return out;
 }
+
+/** What an automatic swap is judged on. */
+type SwapFacts = {
+  accounts: Account[];
+  current: Account | null;
+  drains: Record<string, AccountDrain | undefined>;
+  state: AccountState | null;
+  now: number;
+};
 
 /** The stall error an account swap's end writes (dispatch/drain-core.mjs SWAP_ERROR): no limit of its own. */
 const SWAP_STALL = "swap";
@@ -272,18 +293,15 @@ const SWAP_STALL = "swap";
  * under its own drain line, or unknown, with no rate-limit stall holding in it (whatever its
  * percent), and not one an automatic swap left (leftAccounts) before its reset. Null when
  * none is usable. Pure.
- * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
- *   state: AccountState | null, now: number }} facts
- * @returns {Account | null}
  */
-export function usableTarget({ accounts, current, drains, state, now }) {
+export function usableTarget({ accounts, current, drains, state, now }: SwapFacts): Account | null {
   const left = leftAccounts(state, now);
   const usable = accounts.filter((a) => {
     if (a.name === current?.name) return false;
     if (Object.hasOwn(left, a.name)) return false;
     const d = drains[a.name];
     const stalls = Array.isArray(d?.usage?.stalled) ? d.usage.stalled : [];
-    if (stalls.some((/** @type {any} */ s) => s?.error !== SWAP_STALL)) return false;
+    if (stalls.some((s) => s?.error !== SWAP_STALL)) return false;
     const p = readingPercent(d?.usage, now);
     return p === null || !d || p < d.line;
   });
@@ -301,18 +319,19 @@ export function usableTarget({ accounts, current, drains, state, now }) {
 /**
  * One account's reading for headroomAccount: the local merged reading (READING), or the
  * newest machine record's entry for NAME in FLEET when that record is newer than the local
- * reading (or the local one knows nothing) and its reset hasn't passed. Pure.
- * @param {string} name @param {any} reading
- * @param {Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>} fleet @param {number} now
- * @returns {{ percent: number | null, stalled: boolean, from: string | null }} from: the
- *   machine whose record gave it, null for the local reading
+ * reading (or the local one knows nothing) and its reset hasn't passed. `from`: the machine
+ * whose record gave it, null for the local reading. Pure.
  */
-function headroomReading(name, reading, fleet, now) {
+function headroomReading(
+  name: string,
+  reading: AccountReading | null | undefined,
+  fleet: Record<string, MachineRecord>,
+  now: number,
+): { percent: number | null; stalled: boolean; from: string | null } {
   const localAt = reading?.known ? msOf(reading.at) : null;
-  /** @type {{ at: number, machine: string, entry: any } | null} */
-  let best = null;
+  let best: { at: number; machine: string; entry: MachineRecord["accounts"][number] } | null = null;
   for (const [machine, r] of Object.entries(fleet ?? {})) {
-    const entry = (r?.accounts ?? []).find((/** @type {any} */ a) => a?.name === name);
+    const entry = (r?.accounts ?? []).find((a) => a?.name === name);
     const at = msOf(r?.at);
     if (!entry || at === null) continue;
     const resets = msOf(entry.resetsAt);
@@ -331,10 +350,21 @@ function headroomReading(name, reading, fleet, now) {
   const stalls = Array.isArray(reading?.stalled) ? reading.stalled : [];
   return {
     percent: readingPercent(reading, now),
-    stalled: stalls.some((/** @type {any} */ s) => s?.error !== SWAP_STALL),
+    stalled: stalls.some((s) => s?.error !== SWAP_STALL),
     from: null,
   };
 }
+
+/** What headroomAccount reads of each account, by name. */
+type HeadroomFacts = {
+  accounts: Account[];
+  readings?: Readings;
+  fleet?: Record<string, MachineRecord>;
+  budgets?: Budgets | null;
+  lanesByAccount?: Record<string, number>;
+  drains?: Record<string, number | AccountDrain | undefined>;
+  now: number;
+};
 
 /**
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
@@ -346,12 +376,6 @@ function headroomReading(name, reading, fleet, now) {
  * the local one (READINGS: each account's merged reading, by name) when newer. An account
  * with no reading sorts after every known one; a tie keeps the config's order. Null with
  * no accounts, or when every one is passed over.
- * @param {{ accounts: Account[], readings?: Record<string, any>,
- *   fleet?: Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("../fleet/fleet-budget.mjs").Budgets | null,
- *   lanesByAccount?: Record<string, number>,
- *   drains?: Record<string, number | AccountDrain | undefined>, now: number }} facts
- * @returns {{ account: Account, why: string } | null}
  */
 export function headroomAccount({
   accounts,
@@ -361,10 +385,9 @@ export function headroomAccount({
   lanesByAccount = {},
   drains = {},
   now,
-}) {
+}: HeadroomFacts): { account: Account; why: string } | null {
   if (!accounts?.length) return null;
-  /** @type {string[]} */
-  const passed = [];
+  const passed: string[] = [];
   const usable = [];
   for (const [i, a] of accounts.entries()) {
     const r = headroomReading(a.name, readings[a.name], fleet, now);
@@ -395,6 +418,9 @@ export function headroomAccount({
   return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
 }
 
+/** A lane's move: its session, the account it leaves and the one it takes, and when (ISO). */
+type LaneChange = { name: string; from: string; account: string; accountAt: string };
+
 /**
  * The lane's account (fleet-placement, RISA-1194): each live managed lane in LANES (its
  * session's name and its record's `account`) whose account, listed in ACCOUNTS, is at or
@@ -405,13 +431,6 @@ export function headroomAccount({
  * other. ONTO (an account name; the machine-locked mode's default account) restricts the
  * targets to that one: a lane on it already, or with it unusable, stays. Unset, as above. A
  * lane with no record account, or one not listed, is left as it is. Pure.
- * @param {{ lanes: { name: string, account?: unknown }[], accounts: Account[],
- *   readings?: Record<string, any>, fleet?: Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("../fleet/fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
- *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number,
- *   onto?: string }} facts
- * @returns {{ changes: { name: string, from: string, account: string, accountAt: string }[],
- *   lines: string[] }}
  */
 export function laneAccountStep({
   lanes,
@@ -424,14 +443,15 @@ export function laneAccountStep({
   swapLine,
   now,
   onto,
-}) {
-  /** @type {{ name: string, from: string, account: string, accountAt: string }[]} */
-  const changes = [];
-  /** @type {string[]} */
-  const lines = [];
+}: HeadroomFacts & {
+  lanes: { name: string; account?: unknown }[];
+  swapLine: number;
+  onto?: string;
+}): { changes: LaneChange[]; lines: string[] } {
+  const changes: LaneChange[] = [];
+  const lines: string[] = [];
   if (!accounts?.length) return { changes, lines };
-  /** @type {Record<string, number>} */
-  const count = { ...(lanesByAccount ?? {}) };
+  const count: Record<string, number> = { ...(lanesByAccount ?? {}) };
   if (!lanesByAccount)
     for (const l of lanes) if (typeof l.account === "string") count[l.account] = (count[l.account] ?? 0) + 1;
   for (const lane of lanes) {
@@ -456,11 +476,21 @@ export function laneAccountStep({
     changes.push({ name: lane.name, from: from.name, account: to, accountAt: new Date(now).toISOString() });
     const why = r.stalled
       ? `${from.name} stalled`
-      : `${from.name} at ${Math.round(/** @type {number} */ (r.percent))}%, at or over the swap line ${swapLine}%`;
+      : `${from.name} at ${Math.round(r.percent as number)}%, at or over the swap line ${swapLine}%`;
     lines.push(`${lane.name}: account ${from.name} -> ${to} (${why}; ${to} ${pick.why})`);
   }
   return { changes, lines };
 }
+
+/** The automatic swap's decision: the account moved to, the one left, and that one's reset (ms). */
+type SwapDecision = {
+  swap: Account;
+  from: string;
+  why: string;
+  window: string;
+  percent: number;
+  resetsAt: number | null;
+};
 
 /**
  * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
@@ -468,28 +498,34 @@ export function laneAccountStep({
  * window (not yet reset), and a usable target (usableTarget): the swap, its `why` (the window
  * and the percent), and the old account's reset (the latest of the windows over the line;
  * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
- * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
- *   state: AccountState | null, now: number, swapLine: number }} facts
- * @returns {{ swap: Account, from: string, why: string, window: string, percent: number,
- *   resetsAt: number | null } | null}
  */
-export function autoSwapDecision({ accounts, current, drains, state, now, swapLine }) {
+export function autoSwapDecision({
+  accounts,
+  current,
+  drains,
+  state,
+  now,
+  swapLine,
+}: SwapFacts & { swapLine: number }): SwapDecision | null {
   if (!current || accounts.length < 2) return null;
   const usage = drains[current.name]?.usage;
-  /** @type {[string, any][]} */
   const windows = [
-    ["5h", usage?.fiveHour],
-    ["7d", usage?.sevenDay],
+    { label: "5h", w: usage?.fiveHour },
+    { label: "7d", w: usage?.sevenDay },
   ];
-  const over = windows.filter(
-    ([, w]) =>
-      typeof w?.percent === "number" && w.percent >= swapLine && !(w.resetsAt != null && w.resetsAt <= now),
+  const over = windows.flatMap(({ label, w }) =>
+    w != null &&
+    typeof w.percent === "number" &&
+    w.percent >= swapLine &&
+    !(w.resetsAt != null && w.resetsAt <= now)
+      ? [{ label, w }]
+      : [],
   );
   if (!over.length) return null;
   const target = usableTarget({ accounts, current, drains, state, now });
   if (!target) return null;
-  const [window, w] = over.reduce((a, b) => (b[1].percent > a[1].percent ? b : a));
-  const resets = over.map(([, x]) => x.resetsAt).filter((t) => typeof t === "number");
+  const { label: window, w } = over.reduce((a, b) => (b.w.percent > a.w.percent ? b : a));
+  const resets = over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number");
   const percent = Math.round(w.percent);
   return {
     swap: target,
@@ -506,14 +542,10 @@ export function autoSwapDecision({ accounts, current, drains, state, now, swapLi
  * `from`, `at`, `why`, `auto: true`, the old account's reset as `resetsAt`, and `left`: every
  * account an automatic swap left whose reset is still ahead (STATE's, leftAccounts), the old one
  * added with its reset (none known: not held back) and the new one dropped. Pure.
- * @param {AccountState | null} state
- * @param {NonNullable<ReturnType<typeof autoSwapDecision>>} decision @param {number} now
- * @returns {AccountState}
  */
-export function autoSwapState(state, decision, now) {
+export function autoSwapState(state: AccountState | null, decision: SwapDecision, now: number): AccountState {
   const resetsAt = decision.resetsAt === null ? null : new Date(decision.resetsAt).toISOString();
-  /** @type {Record<string, string>} */
-  const left = {};
+  const left: Record<string, string> = {};
   for (const [name, ms] of Object.entries(leftAccounts(state, now)))
     if (name !== decision.swap.name) left[name] = new Date(ms).toISOString();
   if (resetsAt !== null && decision.from !== decision.swap.name) left[decision.from] = resetsAt;
@@ -531,16 +563,19 @@ export function autoSwapState(state, decision, now) {
 /**
  * The line that tells a session still on account FROM that the machine moved to TO, and
  * how a session of KIND hands off; null for a kind with no hand-off here (a loop, a
- * hand-opened session). Pure but for the configured names.
- * @param {string} kind the session record's: prd, plan, backlog or inbox
- * @param {string} topic a prd's or planner's topic
- * @param {string} from @param {string} to
- * @param {{ inbox?: string, lane?: boolean, store?: boolean }} [opts] INBOX: the inbox session's own rotate
- *   command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
- *   record account moved (laneAccountStep), not the machine's; STORE: a planner's topic
- *   is a store topic (context.mjs storeTopic), saved with `plans save`, not committed
+ * hand-opened session). Pure but for the configured names. KIND: the session record's (prd,
+ * plan, backlog or inbox); TOPIC: a prd's or planner's topic; INBOX: the inbox session's own
+ * rotate command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
+ * record account moved (laneAccountStep), not the machine's; STORE: a planner's topic is a
+ * store topic (context.mjs storeTopic), saved with `plans save`, not committed.
  */
-export function handOffLine(kind, topic, from, to, { inbox, lane = false, store = false } = {}) {
+export function handOffLine(
+  kind: string,
+  topic: string,
+  from: string,
+  to: string,
+  { inbox, lane = false, store = false }: { inbox?: string; lane?: boolean; store?: boolean } = {},
+): string | null {
   const prd = toolCmd.prd;
   const whose = lane ? "this lane's Claude account" : "the machine's Claude account";
   const moved = `Account swap: ${whose} moved from ${from} to ${to}, and this session still runs on ${from}. Hand off now, at the next safe point, without asking; the fresh session opens on ${to}.`;
@@ -569,14 +604,22 @@ export function handOffLine(kind, topic, from, to, { inbox, lane = false, store 
  * `status`'s facts: each account, the current one, and the repos pinned to a folder. An
  * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
  * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
- * @param {{ machine: import("./machine.ts").Machine | null, env?: Record<string, string | undefined>,
- *   usage: (account: string | null) => any,
- *   planOf: (account: string | null) => { key: string, label: string } | null,
- *   drainSettings: (env: Record<string, string | undefined>, plan: { key: string, label: string } | null) =>
- *     { drain: number, line: string | null } }} facts USAGE: an account's merged reading
- *   (usage.mjs readUsage); PLANOF and DRAINSETTINGS: dispatch/drain-core.mjs's (the CLI loads them)
+ * USAGE: an account's merged reading (usage.mjs readUsage); PLANOF and DRAINSETTINGS:
+ * dispatch/drain-core.mjs's (the CLI loads them).
  */
-export function accountStatus({ machine, env = process.env, usage, planOf, drainSettings }) {
+export function accountStatus({
+  machine,
+  env = process.env,
+  usage,
+  planOf,
+  drainSettings,
+}: {
+  machine: Machine | null;
+  env?: Env;
+  usage: (account: string | null) => AccountReading;
+  planOf: (account: string | null) => Plan | null;
+  drainSettings: (env: Env, plan: Plan | null) => { drain: number; line: string | null };
+}) {
   const accounts = accountsOf(machine);
   const file = accountStatePath(env);
   const state = readAccountState(file);
@@ -608,11 +651,12 @@ export function accountStatus({ machine, env = process.env, usage, planOf, drain
 }
 
 /**
- * `status`'s lines. Pure.
- * @param {ReturnType<typeof accountStatus>} s
- * @param {(u: any) => string} usageLine an account's merged reading in words
+ * `status`'s lines, USAGELINE giving an account's merged reading in words. Pure.
  */
-export function statusText(s, usageLine) {
+export function statusText(
+  s: ReturnType<typeof accountStatus>,
+  usageLine: (u: AccountReading) => string,
+): string {
   if (!s.accounts.length)
     return `No accounts: ${s.machine ?? "the machine config"} names none (its "accounts" key), so sessions open on the folder each repo or risa.json names.\n`;
   const lines = [`Accounts (current: ${s.current}; ${s.stateFile ?? "no state file"}):`];
@@ -643,20 +687,19 @@ export function statusText(s, usageLine) {
  * `setup <name>`: link the backup's missing shared entries and print every row that
  * isn't already linked; exit 2 on a refusal (no accounts, an unknown name, the main
  * account, a backup folder that isn't there).
- * @param {import("./machine.ts").Machine | null} machine @param {string} name
  */
-async function setupAccount(machine, name) {
-  const { applyLinks, backupPlan, rowLine } = await import("./account-links.mjs");
+async function setupAccount(machine: Machine | null, name: string): Promise<void> {
+  const { applyLinks, backupPlan, rowLine } = await import("./account-links.ts");
   const p = backupPlan(machine, name);
   if ("error" in p) {
     console.error(`account setup: ${p.error}`);
-    process.exit(2);
+    return process.exit(2);
   }
   if (!existsSync(p.backup)) {
     console.error(
       `account setup: ${name}'s folder ${p.backup} isn't there; sign in on it first (CLAUDE_CONFIG_DIR=${p.backup} claude)`,
     );
-    process.exit(2);
+    return process.exit(2);
   }
   applyLinks(p.plan);
   const shown = p.plan.filter((r) => r.action !== "linked");
@@ -667,11 +710,15 @@ async function setupAccount(machine, name) {
 }
 
 /**
- * `swap`'s lines: the move, and what follows it. Pure.
- * @param {Account} from @param {Account} to @param {string} why
- * @param {{ graceMin?: number }} [opts] the dispatcher's grace (dispatch/drain-core.mjs swapGraceMs), in minutes
+ * `swap`'s lines: the move, and what follows it. GRACEMIN: the dispatcher's grace
+ * (dispatch/drain-core.mjs swapGraceMs), in minutes. Pure.
  */
-export function swapText(from, to, why, { graceMin = 15 } = {}) {
+export function swapText(
+  from: Account,
+  to: Account,
+  why: string,
+  { graceMin = 15 }: { graceMin?: number } = {},
+): string {
   return [
     `Swapped to ${to.name} (${to.dir}) from ${from.name}: ${why}.`,
     `New sessions, and each rotation, open on ${to.name}'s folder (a repo's own claudeConfigDir still wins).`,
@@ -686,10 +733,13 @@ export function swapText(from, to, why, { graceMin = 15 } = {}) {
  * `use <name>`'s state: NAME current, `auto: false` and no `from`, so no swap step runs (the
  * running sessions stay where they are). Refused: no accounts, an unknown name, the current
  * one. Pure.
- * @param {Account[]} accounts @param {Account | null} current @param {string} name @param {number} now
- * @returns {{ account: Account, state: AccountState } | { error: string }}
  */
-export function useState(accounts, current, name, now) {
+export function useState(
+  accounts: Account[],
+  current: Account | null,
+  name: string,
+  now: number,
+): { account: Account; state: AccountState & { at: string } } | { error: string } {
   const r = swapTarget(accounts, current, {}, { name, now });
   if ("error" in r) return r;
   return {
@@ -700,9 +750,8 @@ export function useState(accounts, current, name, now) {
 
 /**
  * `use`'s lines: the move, how to verify it, and what it leaves. Pure but for the configured names.
- * @param {Account | null} from @param {Account} to
  */
-export function useText(from, to) {
+export function useText(from: Account | null, to: Account): string {
   const prd = toolCmd.prd;
   return [
     `Now using ${to.name} (${to.dir})${from ? ` instead of ${from.name}` : ""}: new sessions, and each rotation, open on its folder (a repo's own claudeConfigDir still wins).`,
@@ -713,6 +762,9 @@ export function useText(from, to) {
   ].join("\n");
 }
 
+/** A records' folder, and the repo the machine config lists it under (null: it lists none). */
+type UnpinFolder = { repo: string | null; dir: string };
+
 /**
  * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.mjs
  * defaultDir) first, then each repo the machine config lists (its main checkout's
@@ -722,9 +774,6 @@ export function useText(from, to) {
  * liveDirRefusal reads) only a listed repo inside its temp dir (RISA_TEST_TEMP, else the OS one) joins; RISA_SESSIONS_DIR,
  * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
  * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
- * @param {{ dir: string, machine: import("./machine.ts").Machine | null,
- *   dirOf: (main: string) => string, env?: Record<string, string | undefined>, tmp?: string }} facts
- * @returns {{ repo: string | null, dir: string }[]}
  */
 export function unpinFolders({
   dir,
@@ -732,8 +781,14 @@ export function unpinFolders({
   dirOf,
   env = process.env,
   tmp = env.RISA_TEST_TEMP || tmpdir(),
-}) {
-  const key = (/** @type {string} */ d) => {
+}: {
+  dir: string;
+  machine: Machine | null;
+  dirOf: (main: string) => string;
+  env?: Env;
+  tmp?: string;
+}): UnpinFolder[] {
+  const key = (d: string): string => {
     try {
       return realpathSync(d);
     } catch {
@@ -741,9 +796,8 @@ export function unpinFolders({
     }
   };
   const t = key(tmp);
-  const inTemp = (/** @type {string} */ d) => key(d).startsWith(t.endsWith(sep) ? t : t + sep);
-  /** @type {{ repo: string | null, dir: string }[]} */
-  const out = [{ repo: null, dir }];
+  const inTemp = (d: string) => key(d).startsWith(t.endsWith(sep) ? t : t + sep);
+  const out: UnpinFolder[] = [{ repo: null, dir }];
   for (const r of machine?.repos ?? []) {
     const d = dirOf(r.path);
     if (key(d) === key(dir)) {
@@ -764,15 +818,14 @@ export function unpinFolders({
  * `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused, each folder checked before any
  * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
  * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
- * @param {string} account @param {string} at @param {import("./machine.ts").Machine | null} machine
  */
-async function unpinLanes(account, at, machine) {
-  let folders;
-  let refusals;
+async function unpinLanes(account: string, at: string, machine: Machine | null): Promise<void> {
+  let folders: UnpinFolder[];
+  let refusals: string[];
   try {
     const sessions = await import("../sessions/sessions.mjs");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
-    refusals = folders.map((f) => sessions.liveDirRefusal(f.dir)).filter(Boolean);
+    refusals = folders.flatMap((f) => sessions.liveDirRefusal(f.dir) || []);
   } catch {
     return;
   }
@@ -791,8 +844,8 @@ async function unpinLanes(account, at, machine) {
 }
 
 /** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
-async function main() {
-  const args = process.argv.slice(2);
+async function main(): Promise<void> {
+  const args: string[] = process.argv.slice(2);
   const verb = args[0] && !args[0].startsWith("--") ? args[0] : "status";
   const usage = () => {
     console.error(
@@ -800,8 +853,7 @@ async function main() {
     );
     process.exit(2);
   };
-  /** @type {{ name: string | null, why: string | null }} */
-  const swap = { name: null, why: null };
+  const swap: { name: string | null; why: string | null } = { name: null, why: null };
   if (verb === "swap") {
     for (let i = 1; i < args.length; i++) {
       if (args[i] === "--why") {
@@ -814,13 +866,13 @@ async function main() {
   } else if (verb === "setup" || verb === "use") {
     if (args.length !== 2 || args[1].startsWith("--")) usage();
   } else if (verb !== "status" || args.some((a) => !["status", "--json"].includes(a))) usage();
-  let machine;
+  let machine: Machine | null;
   try {
     machine = loadMachineConfig();
   } catch (e) {
     if (!(e instanceof MachineConfigError)) throw e;
     console.error(`machine config: ${e.problems.join("; ")}`);
-    process.exit(2);
+    return process.exit(2);
   }
   if (verb === "setup") return setupAccount(machine, args[1]);
   if (verb === "use") {
@@ -828,17 +880,17 @@ async function main() {
     const file = accountStatePath();
     if (!file) {
       console.error("account use: RISA_ACCOUNT_STATE is set empty, so there is no state file to write");
-      process.exit(1);
+      return process.exit(1);
     }
     const current = currentAccount(accounts, readAccountState(file));
     const r = useState(accounts, current, args[1], Date.now());
     if ("error" in r) {
       console.error(`account use: ${r.error}`);
-      process.exit(1);
+      return process.exit(1);
     }
     writeAccountState(file, r.state);
     process.stdout.write(useText(current, r.account));
-    await unpinLanes(r.account.name, /** @type {string} */ (r.state.at), machine);
+    await unpinLanes(r.account.name, r.state.at, machine);
     return;
   }
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../cost/usage.mjs");
@@ -853,9 +905,9 @@ async function main() {
           ? "account swap: RISA_ACCOUNT_STATE is set empty, so there is no state file to write"
           : `account swap: ${machine?.path ?? "the machine config"} names no accounts (its "accounts" key)`,
       );
-      process.exit(1);
+      return process.exit(1);
     }
-    const current = /** @type {Account} */ (currentAccount(accounts, readAccountState(file)));
+    const current = currentAccount(accounts, readAccountState(file)) as Account;
     const { accountKey } = hostLayer();
     const readings = Object.fromEntries(
       accounts.map((a) => [a.name, readUsage(dir, { now, account: accountKey(a.dir) })]),
@@ -863,7 +915,7 @@ async function main() {
     const r = swapTarget(accounts, current, readings, { name: swap.name, now });
     if ("error" in r) {
       console.error(`account swap: ${r.error}`);
-      process.exit(1);
+      return process.exit(1);
     }
     const why = swap.why ?? "by hand";
     const at = new Date(now).toISOString();

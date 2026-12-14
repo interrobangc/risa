@@ -24,7 +24,7 @@
 // one of flavor.ts's FLAVORS (`starfleet`, the default, or `none`).
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
-// absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
+// absolute or `~/…`); the first is the main one. account.ts keeps which is current.
 // `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
 // Claude Code background sessions instead of in a tab, a list of `plan`, `prd`,
 // `slice` and `side` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
@@ -83,7 +83,7 @@
 // older git with gitFloorLine's one line; risa's other commands don't check.
 //
 //   node machine.ts check                   the git floor, then loads it, then each
-//                                           backup account's links (account-links.mjs:
+//                                           backup account's links (account-links.ts:
 //                                           missing links and skips are problems, unknown
 //                                           entries notes); prints each problem; exit 2 on
 //                                           a git or config problem, 3 on link problems
@@ -745,9 +745,9 @@ export function main(argv: string[]): void {
       process.exit(2);
     }
     const m = loadOrExit();
-    // A backup account's links (account-links.mjs, loaded here: it imports this module).
+    // A backup account's links (account-links.ts, loaded here: it imports this module).
     if (accountsOf(m).length)
-      void import("./account-links.mjs").then(({ linkProblems }) => {
+      void import("./account-links.ts").then(({ linkProblems }) => {
         const { problems, notes } = linkProblems(m);
         for (const n of notes) console.log(`note: ${n}`);
         for (const p of problems) console.error(p);

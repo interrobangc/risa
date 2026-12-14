@@ -1,4 +1,4 @@
-// Linking a backup account's Claude config folder to the main one (account-links.mjs),
+// Linking a backup account's Claude config folder to the main one (account-links.ts),
 // `risa account setup` and `machine.ts check`'s links. Every folder and machine config
 // here is a temp one; none is the machine's own.
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyLinks, linkPlan, linkProblems, readEntries } from "./account-links.mjs";
+import { applyLinks, linkPlan, linkProblems, readEntries } from "./account-links.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -167,7 +167,7 @@ describe("risa account setup and machine check", () => {
     expect(before.status).toBe(3);
     expect(before.stderr).toMatch(/work: .*settings\.json isn't linked/);
 
-    const setup = run("account.mjs", ["setup", "work"]);
+    const setup = run("account.ts", ["setup", "work"]);
     expect([setup.status, setup.stderr]).toEqual([0, ""]);
     expect(setup.stdout).toMatch(/^link {2}.*\/settings\.json -> /m);
     expect(setup.stdout).toMatch(/^link {2}.*\/projects\/-x\/memory -> /m);
@@ -178,7 +178,7 @@ describe("risa account setup and machine check", () => {
 
     // The skipped skills folder moved aside: check is clean, the stray file a note.
     rmSync(join(f.backup, "skills"), { recursive: true });
-    expect(run("account.mjs", ["setup", "work"]).status).toBe(0);
+    expect(run("account.ts", ["setup", "work"]).status).toBe(0);
     const clean = run("machine.ts", ["check"]);
     expect([clean.status, clean.stderr]).toEqual([0, ""]);
     expect(clean.stdout).toMatch(/^note: accounts: work: unknown {2}.*\/foo\.txt/m);
@@ -188,8 +188,8 @@ describe("risa account setup and machine check", () => {
     expect(broken.status).toBe(3);
     expect(broken.stderr).toMatch(/work: .*settings\.json isn't linked to .*\(risa account setup work\)/);
 
-    expect(run("account.mjs", ["setup", "main"]).stderr).toMatch(/main account/);
-    const unknown = run("account.mjs", ["setup", "nobody"]);
+    expect(run("account.ts", ["setup", "main"]).stderr).toMatch(/main account/);
+    const unknown = run("account.ts", ["setup", "nobody"]);
     expect([unknown.status, unknown.stderr]).toEqual([2, expect.stringMatching(/no account named nobody/)]);
   });
 });

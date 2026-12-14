@@ -252,7 +252,7 @@ export function keepAliveDecision({
 
 /**
  * @typedef {{ accountAt: string | number | null | undefined }} KeepOpenFacts
- *   accountAt: the account state file's `at` (account.mjs)
+ *   accountAt: the account state file's `at` (account.ts)
  */
 
 /**

@@ -1,4 +1,4 @@
-// hooks.mjs, the project's hooks from Node, on configs written to a throwaway
+// hooks.ts, the project's hooks from Node, on configs written to a throwaway
 // folder (RISA_CONFIG): an unset hook, where a hook runs and what it's given,
 // and reading its facts; and that a project with no stackEngine or testDb hook
 // has nothing for recover to start.
@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { fact, factList, runHook } from "./hooks.mjs";
+import { fact, factList, runHook } from "./hooks.ts";
 import { collectFacts } from "../commands/inventory-facts.ts";
 import { inventory } from "../commands/inventory.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";

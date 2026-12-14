@@ -16,7 +16,7 @@
 //       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
 //       undefined: Claude Code's default)
 //   stampAccount(sessions, topic, n, { continuing, configDir, env })  the slice's record
-//       stamped with its orchestrator's account (account.mjs sliceAccount: the prd-<topic>
+//       stamped with its orchestrator's account (account.ts sliceAccount: the prd-<topic>
 //       record's account, else the one whose folder is configDirFor's; RISA-2733), so session.sh's
 //       claude-session opens it, and each --continue and --restart of it, on that folder
 //   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
@@ -100,7 +100,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { isHeadless } from "./headless.mjs";
-import { sliceAccount } from "../config/account.mjs";
+import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";

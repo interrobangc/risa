@@ -610,7 +610,7 @@ describe("pnpm prd rotate", () => {
       const { s, pid } = await liveSession();
       let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
-      // An account swap's hand-off (account.mjs handOffLine).
+      // An account swap's hand-off (account.ts handOffLine).
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");

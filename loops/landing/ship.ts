@@ -8,7 +8,7 @@
 //                                (shipCheck, ship, shipSmoke, shipNotify), then record,
 //                                built in (no hook: recordPhase). Each hook
 //                                is called with the version as its argument and
-//                                RISA_SHIP_VERSION set, through hooks.mjs's startHook.
+//                                RISA_SHIP_VERSION set, through hooks.ts's startHook.
 //                                RISA_SHIP_AT (RISA-1453): --at's sha for every hook;
 //                                without --at, once check has passed with a tip=<sha>
 //                                fact (a resumed record's too), that sha for every
@@ -97,7 +97,7 @@ import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks/asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
-import { startHook } from "../config/hooks.mjs";
+import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.ts";

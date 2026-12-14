@@ -283,7 +283,7 @@ export function limitsOf(
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
-  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
+  // The automatic swap (account.ts autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
     auto = autoSwapOf(p, g, env, acct);
@@ -619,7 +619,7 @@ export function resumeActStep(
 }
 
 /**
- * The lanes' accounts (account.mjs laneAccountStep: a lane whose own account runs dry moves)
+ * The lanes' accounts (account.ts laneAccountStep: a lane whose own account runs dry moves)
  * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
  * Each failure is one line.
  */

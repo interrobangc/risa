@@ -1,4 +1,4 @@
-// The Claude accounts (account.mjs): the current account, its state file, and
+// The Claude accounts (account.ts): the current account, its state file, and
 // `risa account status`. Every machine config, state file, Claude config folder and
 // readings folder here is a temp one; none is the machine's own.
 import { spawnSync } from "node:child_process";
@@ -23,12 +23,12 @@ import {
   useState,
   useText,
   writeAccountState,
-} from "./account.mjs";
+} from "./account.ts";
 import { toolCmd } from "./config.ts";
 import { drainSettings } from "../dispatch/drain-core.mjs";
 import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
+const ACCOUNT = new URL("./account.ts", import.meta.url).pathname;
 const ACCOUNTS = [
   { name: "main", dir: "~/.claude" },
   { name: "work", dir: "/acct/work" },

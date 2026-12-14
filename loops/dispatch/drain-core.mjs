@@ -19,7 +19,7 @@
 //             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
-//             reading's reset time. With a usable backup account (`backup`: account.mjs
+//             reading's reset time. With a usable backup account (`backup`: account.ts
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
 //             the automatic swap moves the work; a stall or overage still limits, and
 //             so does the stop line for a session pinned to its folder (a swap never moves it);
@@ -36,7 +36,7 @@
 // when limited, on that account's numbers, not the dispatcher's.
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
 // side agent, headless or in a tab, ended as a managed one).
-// swapActions (pure): what a tick does after an account swap (account.mjs's state file names
+// swapActions (pure): what a tick does after an account swap (account.ts's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // neither the current account nor its expected one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
@@ -276,7 +276,7 @@ export function drainHolds(drain, topic) {
  *   drain, stop: both windows' lines; lines: each window's (drainSettings'), over them;
  *   allow: the stored allowance (readAllowance): kept only while draining;
  *   line: the drain line named (drainSettings' `line`), in the draining and normal whys;
- *   backup: another account is usable (account.mjs usableTarget): the stop line drains
+ *   backup: another account is usable (account.ts usableTarget): the stop line drains
  * @returns {Drain}
  */
 export function drainDecision(
@@ -582,7 +582,7 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
 
 /**
  * @typedef {{ account: string, from?: string | null, at?: string | number | null }} SwapState
- *   the state file's (account.mjs): the account moved to, the one moved from, when
+ *   the state file's (account.ts): the account moved to, the one moved from, when
  * @typedef {{ holding: boolean, why: string, held: string[], kept: string[], old: Record<string, string | null>,
  *   actions: LimitAction[] }} SwapStep
  *   held: the managed prd/plan sessions and headless slices still on the old account; kept: the

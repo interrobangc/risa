@@ -653,7 +653,7 @@ describe("Claude Code's files", () => {
     expect(at("one")?.dir).toBe("/acct/one");
     expect(at("one", { [CONFIG_DIR_VAR]: "/v" })?.dir).toBe("/v");
     expect(at("per-role", { [CONFIG_DIR_VAR]: "/v" })?.dir).toBe("/v");
-    // session.sh's lines too: the host layer as the CLI loads account.mjs.
+    // session.sh's lines too: the host layer as the CLI loads account.ts.
     const lines = HOST_CLI(["claude-session", "prd", join(root, "per-role")], e);
     expect([lines.stderr, lines.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/work2"]);
     // The main account, at Claude Code's default folder: the variable unset.

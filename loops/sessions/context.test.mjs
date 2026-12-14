@@ -39,7 +39,7 @@ import {
   sessionMailbox,
 } from "../asks/messages.mjs";
 import { toolCmd } from "../config/config.ts";
-import { handOffLine } from "../config/account.mjs";
+import { handOffLine } from "../config/account.ts";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.ts";
 import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
