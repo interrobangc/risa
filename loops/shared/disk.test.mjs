@@ -19,7 +19,8 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim(); // raw-child: moved from loops/ as it was (RISA-3334)
@@ -49,6 +50,19 @@ const sh = (script, args = [], opts = {}) =>
     env: { ...env, ...opts.env },
     input: "",
   });
+/** SCRIPT's stdout, run with no arguments beside the caller's other children (sh is one at a time). */
+const stdoutOf = (script, extra) =>
+  new Promise((done, fail) => {
+    const child = spawnGroup("bash", [join(main, "loops", script)], {
+      cwd: main,
+      env: { ...env, ...extra },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.on("error", fail);
+    child.on("close", () => done(out));
+  });
 const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 const leases = () => (existsSync(join(loops, ".slots")) ? readdirSync(join(loops, ".slots")) : []);
 const LOW = { RISA_FREE_GB: "9" };
@@ -72,6 +86,8 @@ beforeAll(() => {
     ...process.env,
     PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
     NVM_DIR: nvm,
+    // As bin/risa sets it, the fixture's own: the scripts start the same modules again and again.
+    NODE_COMPILE_CACHE: join(root, "node-compile-cache"),
     FAKE_LOG: log,
     TRUNK: "dev",
     RISA_FREE_GB: "",
@@ -107,6 +123,9 @@ beforeAll(() => {
         .map((f) => `commands/${f}`),
     ],
   });
+  // status's parts on the dispatcher, sessions and workers: nine of its node starts, none
+  // of them near the disk line, which commands/ls.sh prints itself (RISA-3873).
+  writeFileSync(join(main, "loops/commands/status-extra.mjs"), "");
   // The stack hooks (serve among them, which commands/browser.sh calls to start and build
   // the check server) on the sample project's stub, logging to FAKE_LOG.
   env.RISA_CONFIG = stubHookConfig(main);
@@ -238,7 +257,7 @@ describe("commands/browser.sh's check build", () => {
     expect(r.stdout).not.toMatch(/■ clean/);
   });
 
-  it("builds and runs the check at the line", { timeout: 60_000 }, () => {
+  it("builds and runs the check at the line", { timeout: scaledWait(60_000) }, () => {
     const r = browser(ROOMY);
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     expect(calls()).toMatch(/serve t-2 --built/);
@@ -247,11 +266,14 @@ describe("commands/browser.sh's check build", () => {
 });
 
 describe("pnpm prd status", () => {
-  it("prints the disk line, flagged when low", () => {
-    const ok = sh("commands/ls.sh", [], { env: { RISA_FREE_GB: "120" } });
-    expect(ok.stdout).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
-    const low = sh("commands/ls.sh", [], { env: LOW });
-    expect(low.stdout).toMatch(
+  it("prints the disk line, flagged when low", async () => {
+    // The whole status, twice, for one line of each: a dozen node starts a run, so both at once.
+    const [ok, low] = await Promise.all([
+      stdoutOf("commands/ls.sh", { RISA_FREE_GB: "120" }),
+      stdoutOf("commands/ls.sh", LOW),
+    ]);
+    expect(ok).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
+    expect(low).toMatch(
       /^disk: 9 GB free \(line 10 GB\) · LOW: new stacks and check builds are refused: pnpm prd reclaim$/m,
     );
   });

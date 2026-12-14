@@ -12,6 +12,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -267,16 +268,17 @@ describe("risa job agent", () => {
     mkdirSync(join(root, "fake"));
     writeFileSync(join(root, "fake/session.sh"), '"$FAKE_CLAUDE" & wait\n');
     // A fake wrapper that writes its claude's record, and records its end 2 s after it exits
-    // (session.sh's end write, slow under load).
+    // (session.sh's end write, slow under load). Whole each time, as sessions.mjs writes it
+    // (a temp file, then mv): the cases poll it, and a write in place reads empty (RISA-3875).
     mkdirSync(join(root, "fake-slow"));
     writeFileSync(
       join(root, "fake-slow/session.sh"),
       `f=$RISA_SESSIONS_DIR/$1.json
 "$FAKE_CLAUDE" & c=$!
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-printf '{"pid":%s,"kind":"side","started":"%s"}' "$c" "$at" > "$f"
+printf '{"pid":%s,"kind":"side","started":"%s"}' "$c" "$at" > "$f.tmp" && mv -f "$f.tmp" "$f"
 wait "$c"; sleep 2
-printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f"
+printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f.tmp" && mv -f "$f.tmp" "$f"
 `,
     );
     writeFileSync(
@@ -355,12 +357,12 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     if (root) removeTemp(root);
   });
 
-  /** The lines of FILE in STATE, as JSON. @param {string} state */
+  /** The finished lines of FILE in STATE, as JSON: one still being appended has no newline yet. @param {string} state */
   const linesOf = (state, /** @type {string} */ file) =>
     existsSync(join(state, file))
       ? readFileSync(join(state, file), "utf8")
           .split("\n")
-          .filter(Boolean)
+          .slice(0, -1)
           .map((l) => JSON.parse(l))
       : [];
   const callsIn = (/** @type {string} */ state) => linesOf(state, "calls");
@@ -411,6 +413,16 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       return id;
     };
     return { jobs, sessions, env, cli, calls, tabs, job, session, startAgent, log };
+  };
+
+  /** Job ID's result left in case C, whole (as the Stop hook writes it): its runner polls for it. */
+  const leaveResult = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) => {
+    const file = resultPath(c.jobs, id);
+    writeFileSync(
+      `${file}.tmp`,
+      JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
+    );
+    renameSync(`${file}.tmp`, file);
   };
 
   const until = async (/** @type {() => unknown} */ ok, ms = scaledWait(15_000)) => {
@@ -534,10 +546,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const c = setup({}, { STUB_TERM_MS: "3000" });
     const id = await c.startAgent();
     const pid = c.session(id).pid;
-    writeFileSync(
-      resultPath(c.jobs, id),
-      JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
-    );
+    leaveResult(c, id);
     await until(() => c.job(id).state === "done");
     expect(alive(pid)).toBe(false);
     // It exited on its own after the TERM, never KILLed.
@@ -599,11 +608,15 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
 
   // ---- the start and every end (RISA-2171, RISA-2178), through a fake opener ----
 
-  // A fake opener's head: its --session and --command, a claim writer and a detached fake wrapper.
+  // A fake opener's head: its --session and --command, a claim writer (whole: a temp file, then mv)
+  // and a detached fake wrapper.
   const PRELUDE = `name="" command=""
 while (($#)); do case $1 in --session) name=$2; shift ;; --command) command=$2; shift ;; esac; shift; done
 mkdir -p "$RISA_SESSIONS_DIR"
-claim() { printf '{"pid":%s,"started":"%s"}' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RISA_SESSIONS_DIR/$name.pending"; }
+claim() {
+  local f=$RISA_SESSIONS_DIR/$name.pending
+  printf '{"pid":%s,"started":"%s"}' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f.tmp" && mv -f "$f.tmp" "$f"
+}
 wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
 `;
   let openers = 0;
@@ -647,10 +660,7 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
     const wrapper = claimOf(c, id);
     await new Promise((r) => setTimeout(r, 1000));
     expect(c.job(id).state).toBe("running");
-    writeFileSync(
-      resultPath(c.jobs, id),
-      JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
-    );
+    leaveResult(c, id);
     await stateIs(c, id, "done");
     await until(() => !alive(wrapper));
   });

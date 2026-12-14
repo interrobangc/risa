@@ -1,27 +1,18 @@
 // landing/land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
 // syncs; test-support/land-unsynced-fixture.mjs).
-import { execFileSync, spawn } from "node:child_process";
+// The cases run concurrently, each on its own copy of the prepared repo (RISA-3867): the first is
+// two CI gates and a sync, which under load ran past the limit of a file's one-at-a-time cases.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 
+import { runShort } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { root, repo, git, commit } from "./test-support/land-fixture.mjs";
-import {
-  OWN,
-  inWt,
-  steps,
-  env,
-  go,
-  toDev,
-  started,
-  atTip,
-  useUnsyncedRepo,
-} from "./test-support/land-unsynced-fixture.mjs";
+import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 
-useUnsyncedRepo();
+const unsynced = useUnsyncedCases();
 
-describe("landing/land.sh on an unsynced tip", () => {
+describe.concurrent("landing/land.sh on an unsynced tip", () => {
   // landing-ci-only: where a sync fixes the drift and a CI tier runs, land syncs the
   // branch itself and the gate tests the synced tip; no local check runs.
   describe("syncing instead of refusing", () => {
@@ -36,35 +27,38 @@ describe("landing/land.sh on an unsynced tip", () => {
       brake: { jobs: [], tests: [], files: [] },
       failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
     });
-    const ciGreen = () =>
-      writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green() }));
-    const synced = () => {
-      expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
-      expect(
-        execFileSync("git", ["-C", repo, "merge-base", "--is-ancestor", "dev", "prd/throwaway-x"]).length,
-      ).toBe(0);
+    const ciGreen = (c) =>
+      writeFileSync(join(c.root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green() }));
+    const synced = (expect, c) => {
+      expect(c.inWt("rev-parse", "HEAD")).toBe(c.git("rev-parse", "prd/throwaway-x"));
+      // Throws unless dev is in the branch.
+      expect(c.git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
     };
 
-    it("syncs and reruns CI when the merged result doesn't typecheck", () => {
-      started({ "web/b.ts": "2", [OWN]: "own" });
-      toDev({ "web/dev.ts": "d" });
-      ciGreen();
-      const r = go({ PR_HEAD_REMOTE: "1", PNPM_FAIL: "1" });
+    it("syncs and reruns CI when the merged result doesn't typecheck", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      c.started({ "web/b.ts": "2", [OWN]: "own" });
+      c.toDev({ "web/dev.ts": "d" });
+      ciGreen(c);
+      const r = await c.go({ PR_HEAD_REMOTE: "1", PNPM_FAIL: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(steps()).toEqual(["typegen", "typecheck"]);
+      expect(c.steps()).toEqual(["typegen", "typecheck"]);
       expect(r.stdout).toContain("the merged result doesn't typecheck): land syncs");
       expect(r.stdout).not.toContain("landed on an unsynced tip");
-      synced();
+      synced(expect, c);
     });
 
-    it("refuses after RISA_LAND_SYNC_MAX syncs", () => {
-      started({ "web/b.ts": "2", [OWN]: "own" });
-      toDev({ "web/package.json": "x" });
-      ciGreen();
-      const r = go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
+    it("refuses after RISA_LAND_SYNC_MAX syncs", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      c.started({ "web/b.ts": "2", [OWN]: "own" });
+      c.toDev({ "web/package.json": "x" });
+      ciGreen(c);
+      const r = await c.go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("land synced it 0 times already");
-      atTip();
+      c.atTip(expect);
     });
 
     // RISA-1765: a conflict only in CHANGELOG.md's Unreleased lines is one sync's
@@ -72,111 +66,97 @@ describe("landing/land.sh on an unsynced tip", () => {
     const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
     const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);
 
-    it("syncs over a conflict only in CHANGELOG's Unreleased lines, and lands", () => {
-      commit({ "CHANGELOG.md": LOG }, "changelog");
-      git("push", "-q", "origin", "dev");
-      started({ "CHANGELOG.md": logWith("- mine"), "web/b.ts": "2", [OWN]: "own" });
-      toDev({ "CHANGELOG.md": logWith("- theirs") });
-      ciGreen();
-      const r = go({ PR_HEAD_REMOTE: "1" });
+    it("syncs over a conflict only in CHANGELOG's Unreleased lines, and lands", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      c.commit({ "CHANGELOG.md": LOG }, "changelog");
+      c.git("push", "-q", "origin", "dev");
+      c.started({ "CHANGELOG.md": logWith("- mine"), "web/b.ts": "2", [OWN]: "own" });
+      c.toDev({ "CHANGELOG.md": logWith("- theirs") });
+      ciGreen(c);
+      const r = await c.go({ PR_HEAD_REMOTE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
-      const landed = git("show", "prd/throwaway-x:CHANGELOG.md");
+      const landed = c.git("show", "prd/throwaway-x:CHANGELOG.md");
       expect(landed).toContain("- mine");
       expect(landed).toContain("- theirs");
       expect(landed).not.toContain("<<<<<<<");
-      synced();
+      synced(expect, c);
     });
 
     // RISA-2250: raises of adjacent docs' budgets conflict only inside BUDGETS, which
     // sync's rebuild settles with each doc's higher budget: land syncs over it too.
-    it("syncs over a conflict only in docs-budget.ts's BUDGETS, and lands", () => {
+    it("syncs over a conflict only in docs-budget.ts's BUDGETS, and lands", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
       const FILE = "loops/docs-budget.ts";
-      const budgets = readFileSync(join(repo, FILE), "utf8");
+      const budgets = readFileSync(join(c.repo, FILE), "utf8");
       const raise = (/** @type {string} */ doc) =>
         budgets.replace(new RegExp(`"${doc}": [^,]+,`), `"${doc}": 1 * 99999,`);
-      commit({ "CHANGELOG.md": LOG }, "changelog");
-      git("push", "-q", "origin", "dev");
-      started({ [FILE]: raise("backlog.md"), "web/b.ts": "2", [OWN]: "own" });
-      toDev({ [FILE]: raise("hotfix.md") });
-      ciGreen();
-      const r = go({ PR_HEAD_REMOTE: "1" });
+      c.commit({ "CHANGELOG.md": LOG }, "changelog");
+      c.git("push", "-q", "origin", "dev");
+      c.started({ [FILE]: raise("backlog.md"), "web/b.ts": "2", [OWN]: "own" });
+      c.toDev({ [FILE]: raise("hotfix.md") });
+      ciGreen(c);
+      const r = await c.go({ PR_HEAD_REMOTE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
-      const landed = git("show", `prd/throwaway-x:${FILE}`);
+      const landed = c.git("show", `prd/throwaway-x:${FILE}`);
       expect(landed).toContain('"backlog.md": 1 * 99999,');
       expect(landed).toContain('"hotfix.md": 1 * 99999,');
-      synced();
+      synced(expect, c);
     });
 
-    it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async () => {
-      started({ "web/b.ts": "2", [OWN]: "own" });
-      ciGreen();
-      const pending = join(root, "pending");
-      const cancels = join(root, "cancels.log");
+    it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      c.started({ "web/b.ts": "2", [OWN]: "own" });
+      ciGreen(c);
+      const pending = join(c.root, "pending");
+      const cancels = join(c.root, "cancels.log");
       writeFileSync(pending, "");
-      const first = git("rev-parse", "prd/throwaway-x");
-      let out = "";
-      const child = spawn(
-        "bash",
-        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
-        {
-          cwd: repo,
-          env: {
-            ...process.env,
-            ...env(),
-            PATH: `${join(root, "bin")}:${process.env.PATH}`,
-            RISA_PR_THROWAWAY: "1",
-            PR_HEAD: first,
-            PR_HEAD_REMOTE: "1",
-            RISA_LAND_WATCH: "1",
-            GH_RUN_PENDING: pending,
-            GH_CANCEL_LOG: cancels,
-          },
-        },
-      );
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (out += d));
-      const code = new Promise((done) => child.on("exit", done));
-      const live = join(root, "fixture.json.902");
+      const first = c.git("rev-parse", "prd/throwaway-x");
+      const landing = c.go({
+        PR_HEAD_REMOTE: "1",
+        RISA_LAND_WATCH: "1",
+        GH_RUN_PENDING: pending,
+        GH_CANCEL_LOG: cancels,
+      });
+      const live = join(c.root, "fixture.json.902");
       await expect
         .poll(() => existsSync(live) && readFileSync(live, "utf8") === first, { timeout: scaledWait(30_000) })
         .toBe(true);
       // A shared file from elsewhere, pushed to origin while the run is in progress.
-      const other = join(root, "other");
-      execFileSync("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
+      const other = join(c.root, "other");
+      const gitIn = (/** @type {string} */ dir, /** @type {string[]} */ ...a) => {
+        const g = runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+        expect(g.status, g.stderr).toBe(0);
+      };
+      gitIn(c.root, "clone", "-q", "-b", "dev", join(c.root, "origin.git"), other);
       mkdirSync(join(other, "web"), { recursive: true });
       writeFileSync(join(other, "web", "b.ts"), "2");
       writeFileSync(join(other, "web", "c.ts"), "c");
-      execFileSync("git", ["-C", other, "add", "-A"]);
-      execFileSync("git", [
-        "-C",
-        other,
-        "-c",
-        "user.email=t@example.com",
-        "-c",
-        "user.name=T",
-        "commit",
-        "-qm",
-        "moved",
-      ]);
-      execFileSync("git", ["-C", other, "push", "-q", "origin", "dev"]);
+      gitIn(other, "add", "-A");
+      gitIn(other, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "moved");
+      gitIn(other, "push", "-q", "origin", "dev");
       // Local dev takes the move (land's sync merges it) without touching
       // origin/dev: land's watcher alone fetches that ref, and a fetch of it here
       // raced the watcher's ("cannot lock ref", RISA-1509). By path, not by the
       // remote's name, so git updates no remote-tracking ref; into a ref of the
       // test's own, not FETCH_HEAD, which the watcher's fetch rewrites.
       const moved = "refs/test/moved";
-      git("fetch", "-q", "--no-write-fetch-head", join(root, "origin.git"), `dev:${moved}`);
-      git("merge", "-q", "--ff-only", moved);
-      expect(await code, out).toBe(0);
+      c.git("fetch", "-q", "--no-write-fetch-head", join(c.root, "origin.git"), `dev:${moved}`);
+      c.git("merge", "-q", "--ff-only", moved);
+      const r = await landing;
+      const out = r.stdout + r.stderr;
+      expect(r.status, out).toBe(0);
       expect(out).toContain("moved under the gate");
       expect(out).toContain("cancelled run 902 on ci/components/prd-throwaway-x");
       expect(out).not.toContain("could not delete");
       expect(readFileSync(cancels, "utf8").trim()).toBe("902");
       expect(out).toContain("land syncs prd/throwaway-x");
       expect(readFileSync(live, "utf8")).not.toBe(first);
-      synced();
+      synced(expect, c);
     });
   });
 
