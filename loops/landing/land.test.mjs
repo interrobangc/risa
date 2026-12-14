@@ -120,10 +120,12 @@ describe.concurrent("land.sh on the PR path", () => {
     expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean/);
   });
 
+  // The PR's head never moves here, so land's five rereads after its push (2 s apart by
+  // default, 10 s of sleep) run with no sleep (RISA-3832).
   it("still needs the PR's head to be the local tip", async (context) => {
     const { expect, branch, landWith } = setup(context);
     branch({ "docs/x.md": "d" });
-    const r = await landWith({ PR_HEAD: "0".repeat(40) });
+    const r = await landWith({ PR_HEAD: "0".repeat(40), RISA_LAND_HEAD_SLEEP: "0" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("local tip");
   });
