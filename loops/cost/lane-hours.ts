@@ -9,10 +9,12 @@
 //     where two messages are more than the gap apart; a run spans its first to its last
 //     message (a lone message: zero long). [{ lane, topic, start, end }] (ms), by lane then
 //     start. Undated rows are skipped.
-//   - laneHours(rows, { kinds, gapMinutes }): those runs' hours per lane, per class
-//     (`hotfix` for a hotfix lane, else KINDS[topic], cost-items.ts's topicKinds; a
+//   - laneHours(rows, { kinds, gapMinutes, since, until }): those runs' hours per lane, per
+//     class (`hotfix` for a hotfix lane, else KINDS[topic], cost-items.ts's topicKinds; a
 //     topic KINDS doesn't name: `fix` for `fixes-*`, else `feature`) and per UTC day (a
-//     run crossing midnight split at it), and the total.
+//     run crossing midnight split at it), and the total. SINCE/UNTIL (UTC days, inclusive)
+//     clip each run to the range and drop one left outside it (RISA-2248): the caller
+//     passes rows from a wider range, so a run crossing the edge is joined whole first.
 
 /** The classes, in report order. */
 export const LANE_CLASSES = ["feature", "design", "fix", "hotfix"] as const;
@@ -72,13 +74,22 @@ const blank = () => ({ feature: 0, design: 0, fix: 0, hotfix: 0 });
 
 export function laneHours(
   rows: LaneRow[],
-  { kinds = {}, gapMinutes = 5 }: { kinds?: Record<string, string>; gapMinutes?: number } = {},
+  {
+    kinds = {},
+    gapMinutes = 5,
+    since,
+    until,
+  }: { kinds?: Record<string, string>; gapMinutes?: number; since?: string; until?: string } = {},
 ) {
+  const lo = since ? Date.parse(`${since}T00:00:00Z`) : -Infinity;
+  const hi = until ? Date.parse(`${until}T00:00:00Z`) + DAY : Infinity;
   const byLane: Record<string, number> = {};
   const byClass = blank();
   const days: Map<string, ReturnType<typeof blank>> = new Map();
   let total = 0;
-  for (const run of workingIntervals(rows, { gapMinutes })) {
+  for (const whole of workingIntervals(rows, { gapMinutes })) {
+    if (whole.end < lo || whole.start >= hi) continue;
+    const run = { ...whole, start: Math.max(whole.start, lo), end: Math.min(whole.end, hi) };
     const cls = classOf(run, kinds);
     const hours = (run.end - run.start) / HOUR;
     byLane[run.lane] = (byLane[run.lane] ?? 0) + hours;

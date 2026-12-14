@@ -105,3 +105,25 @@ describe("laneHours", () => {
     expect(Math.round(laneHours(all).byClass.feature * 60)).toBe(5);
   });
 });
+
+describe("laneHours with a range", () => {
+  // One lane's run across midnight: two minutes each side of it.
+  const run = rows("garden", [
+    at("23:58"),
+    at("23:59"),
+    at("00:00", "2026-03-11"),
+    at("00:02", "2026-03-11"),
+  ]);
+  const minutes = (/** @type {object} */ range) => {
+    const h = laneHours(run, range);
+    return [Math.round((h.byLane.garden ?? 0) * 60), Math.round(h.byClass.feature * 60)];
+  };
+
+  it("counts only the run's part inside the range, and nothing of a run outside it", () => {
+    expect(minutes({ since: "2026-03-11" })).toEqual([2, 2]);
+    expect(minutes({ until: "2026-03-10" })).toEqual([2, 2]);
+    expect(minutes({ since: "2026-03-12" })).toEqual([0, 0]);
+    expect(laneHours(run, { until: "2026-03-09" }).byLane).toEqual({});
+    expect(minutes({})).toEqual([4, 4]);
+  });
+});

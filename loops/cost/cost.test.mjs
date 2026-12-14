@@ -23,6 +23,7 @@ import { loadConfig } from "../config/config.mjs";
 import { projectFolder } from "../config/host.mjs";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
+import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -787,4 +788,67 @@ describe("the report's size and speed numbers (RISA-2923)", () => {
       vi.resetModules();
     }
   });
+});
+
+describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248)", () => {
+  const root = tempDir("cost-items-edge-");
+  const main = join(root, "main.repo");
+  /** @type {NodeJS.ProcessEnv} */
+  let env;
+  afterAll(() => removeTemp(root));
+  const hours = (/** @type {string[]} */ ...range) => {
+    const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", "--items", "--json", ...range], {
+      encoding: "utf8",
+      env,
+      cwd: main,
+    });
+    expect(r).toMatchObject({ status: 0, stderr: "" });
+    return Math.round(JSON.parse(r.stdout).review.featureHours * 60);
+  };
+
+  beforeAll(() => {
+    const items = (/** @type {string} */ name) => `# ${name}\n\n## Items\n`;
+    makeRepo(main, {
+      files: { ...sampleData(), "work/backlog.md": items("Backlog"), "work/archive.md": items("Archive") },
+    });
+    env = {
+      ...process.env,
+      RISA_MAIN: main,
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_CLAUDE_PROJECTS: join(root, "projects"),
+      RISA_HUB_URL: HUB,
+      HOME: root,
+    };
+    mkdirSync(join(root, "projects"), { recursive: true });
+    const project = loadConfig({ path: env.RISA_CONFIG }).config.name;
+    // One run of a feature topic: two minutes before midnight, three after.
+    const times = [
+      "2026-11-21T23:58:00Z",
+      "2026-11-21T23:59:00Z",
+      "2026-11-22T00:01:00Z",
+      "2026-11-22T00:03:00Z",
+    ];
+    putCostRows(
+      project,
+      "orchard",
+      times.map((at, i) => ({
+        id: `e${i}`,
+        line: "orchestration",
+        model: OPUS,
+        input: 1,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        at,
+      })),
+      { env },
+    );
+  }, 60_000);
+
+  it("counts the run's in-range minutes, the whole run cut at the edge", () => {
+    expect(hours("--since", "2026-11-21", "--until", "2026-11-22")).toBe(5);
+    expect(hours("--since", "2026-11-22")).toBe(3);
+    expect(hours("--until", "2026-11-21")).toBe(2);
+    expect(hours("--since", "2026-11-23")).toBe(0);
+  }, 60_000);
 });
