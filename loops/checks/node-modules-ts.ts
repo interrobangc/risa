@@ -73,12 +73,19 @@ const codeOf = (file: string): string =>
     .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
     .join("\n");
 
+const HOOK_LOAD = /\b(?:await\s+import|require)\(\s*["'](\.{1,2}\/[^"']*ts-hook\.mjs)["']/g;
+
 /**
- * Where CODE loads the ts hook, as a door does: an awaited `import(`, or a `require(` in a door
- * that another module loads with require() (tooling-record's); -1 for never.
+ * Where CODE, FILE's (absolute, in REPO), loads the ts hook, as a door does: an awaited
+ * `import(`, or a `require(` in a door that another module loads with require()
+ * (tooling-record's), of a relative path to loops/commands/ts-hook.mjs (ci/'s door names it
+ * from another folder, mjs-to-ts-folders-1); -1 for never.
  */
-const hookAt = (code: string): number =>
-  code.search(/\b(?:await\s+import|require)\(\s*["']\.\/commands\/ts-hook\.mjs["']/);
+const hookAt = (code: string, file: string, repo: string): number => {
+  const hook = join(repo, "loops", "commands", "ts-hook.mjs");
+  for (const m of code.matchAll(HOOK_LOAD)) if (resolve(dirname(file), m[1]!) === hook) return m.index;
+  return -1;
+};
 
 const DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/g;
 /** A relative `require(`, which relativeImports doesn't read. */
@@ -93,7 +100,7 @@ function unhookedImports(file: string, repo: string): string[] {
   const all = relativeImports(file);
   if (DOORS[relative(repo, file)]?.kind !== "node_modules") return all;
   const code = codeOf(file);
-  const hook = hookAt(code);
+  const hook = hookAt(code, file, repo);
   const before = hook < 0 ? code : code.slice(0, hook);
   const required = [...before.matchAll(REQUIRED)].map((m) => m[1]!);
   if (hook < 0) return [...all, ...required];
@@ -204,7 +211,7 @@ export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Fai
   for (const [door, { kind }] of Object.entries(DOORS)) {
     const path = join(repo, door);
     if (kind !== "node_modules" || !existsSync(path) || !existsSync(path.replace(/\.mjs$/, ".ts"))) continue;
-    if (hookAt(codeOf(path)) < 0)
+    if (hookAt(codeOf(path), path, repo) < 0)
       failures.push(
         fail(door, "is a door with no ts hook: Node won't strip its .ts's types under node_modules"),
       );
