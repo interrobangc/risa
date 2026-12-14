@@ -364,7 +364,7 @@ describe("the close-out sweep", () => {
     ids.swp = addItem("swp", "in-progress", "Close-out sweeps this half-done fix");
     ids.other = addItem("elsewhere", "in-progress", "Another topic keeps its own work going");
     ids.triIp = addItem("tri", "in-progress", "Tri topic work underway at close");
-    ids.triT = addItem("tri", "triaged", "Tri topic work not started yet");
+    ids.triT = addItem("tri", "inbox", "Tri topic work not started yet");
     ids.sl = addItem("sl", "in-progress", "Slice-left topic work still running");
   }, scaledWait(60_000));
 
@@ -400,7 +400,7 @@ describe("the close-out sweep", () => {
     expect(item("elsewhere", ids.other).status).toBe("in-progress");
   });
 
-  it("with a triaged item as well, the in-progress one is swept and the topic stays open naming the triaged one", () => {
+  it("with an inbox item as well, the in-progress one is swept and the topic stays open naming the inbox one", () => {
     const d = finish(["tri"]);
     expect(d.status, d.stderr).toBe(0);
     expect(d.stdout).toMatch(new RegExp(`^finish tri: running: .*: ${ids.triT} aren't landed yet`));
@@ -418,7 +418,7 @@ describe("the close-out sweep", () => {
     );
     expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
     expect(item("tri", ids.triIp).status).toBe("landed");
-    expect(item("tri", ids.triT).status).toBe("triaged");
+    expect(item("tri", ids.triT).status).toBe("inbox");
     expect(flagsOf("tri")).toEqual([]);
     expect(existsSync(join(loops, "tri"))).toBe(true);
   });
