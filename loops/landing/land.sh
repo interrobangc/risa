@@ -281,7 +281,9 @@ while (($#)); do
     --skeptic)
       [[ ${2:-} =~ ^s[0-9]+$ ]] || die "--skeptic takes a verdict's id: --skeptic s1"
       skeptics+=" $2"
-      shift 2 ;;
+      shift 2
+      # --skeptic s1 s2: every following verdict id is one more (RISA-2562).
+      while [[ ${1:-} =~ ^s[0-9]+$ ]]; do skeptics+=" $1"; shift; done ;;
     --by-user) byuser=1; shift ;;
     --hot) hot=1; shift ;;
     --by-coordinator) bycoord=1; shift ;;

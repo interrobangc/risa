@@ -134,8 +134,11 @@ function landBranch(/** @type {string} */ tail, /** @type {(topic: string) => st
   const ws = words(tail);
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i];
-    if (VALUED.has(w)) i++;
-    else if (w === "--resume") continue;
+    if (VALUED.has(w)) {
+      i++;
+      // --skeptic s1 s2: land takes every verdict id after the first too (RISA-2562).
+      if (w === "--skeptic") while (/^s\d+$/.test(ws[i + 1] ?? "")) i++;
+    } else if (w === "--resume") continue;
     else if (w.startsWith("-")) continue;
     else if (/^\d*[<>]/.test(w)) break;
     else return w.includes("/") ? w : prdBranch(w);
