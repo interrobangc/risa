@@ -88,7 +88,7 @@
     "test-support -> checks": 3,
     "test-support -> commands": 1,
     "test-support -> config": 6,
-    "test-support -> dispatch": 6,
+    "test-support -> dispatch": 7,
     "test-support -> fleet": 2,
     "test-support -> landing": 3,
     "test-support -> prompts": 1,
