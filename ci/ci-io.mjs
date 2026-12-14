@@ -86,16 +86,30 @@ export const errLines = (/** @type {string} */ stderr) => {
   return `${lines[0]} … ${reason}`;
 };
 
+/**
+ * The env for `git ARGS`: GIT_SSH_DEFAULT only when the operator chose no ssh of their own
+ * (no GIT_SSH_COMMAND, no GIT_SSH, no core.sshCommand in the repo git runs in: `-C DIR`'s,
+ * else the cwd's), since the env var would override them and lose a configured identity.
+ */
+export function gitEnv(/** @type {string[]} */ args, env = process.env) {
+  if (env.GIT_SSH_COMMAND || env.GIT_SSH) return env;
+  const at = args[0] === "-C" ? ["-C", args[1]] : [];
+  const own = spawnSync("git", [...at, "config", "core.sshCommand"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    env,
+  });
+  if ((own.stdout ?? "").trim()) return env;
+  return { ...env, GIT_SSH_COMMAND: GIT_SSH_DEFAULT };
+}
+
 const command = (
   /** @type {string} */ bin,
   /** @type {string[]} */ args,
   /** @type {string=} */ input,
   timeout = 120_000,
 ) => {
-  const env =
-    bin === "git" && !process.env.GIT_SSH_COMMAND
-      ? { ...process.env, GIT_SSH_COMMAND: GIT_SSH_DEFAULT }
-      : process.env;
+  const env = bin === "git" ? gitEnv(args) : process.env;
   const r = spawnSync(bin, args, {
     encoding: "utf8",
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
