@@ -152,6 +152,23 @@ describe("homeStep: the home's start", () => {
   });
 });
 
+describe("homeStep: a claim that writes nothing (RISA-1861)", () => {
+  const offered = { topic: "oven-timer", at: AT, needs: [] };
+  const none = () => ({ holder: null });
+
+  it("keeps an offered topic's offer and `at`; a never-offered topic gets none", () => {
+    const was = step({ claim: none, offered, now: T + 60_000 });
+    expect(was).toMatchObject({ start: false, offer: offered });
+    expect(step({ claim: none }).offer).toBeNull();
+  });
+
+  it("another machine's holder drops the offer, offered or not", () => {
+    const away = claimer({ holder: AWAY }).claim;
+    expect(step({ claim: away, offered }).offer).toBeNull();
+    expect(step({ claim: away }).offer).toBeNull();
+  });
+});
+
 describe("applyClaims at home", () => {
   const claims = (/** @type {string} */ state) => {
     const c = claimTopic(parseClaims(null), { project: PROJECT, topic: "oven-timer", machine: AWAY, at: AT });
