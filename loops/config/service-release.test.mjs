@@ -103,6 +103,45 @@ describe("releaseWorktree", () => {
     expect(existsSync(unit)).toBe(false);
     expect(copies(main)).toEqual([]);
   });
+
+  it("reads the main checkout's config over the worktree's found one (RISA-2020)", async () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    config.name = "stale";
+    delete config.services;
+    const found = join(tree, "risa.json");
+    writeFileSync(found, JSON.stringify(config, null, 2));
+    mkdirSync(join(main, ".git")); // a checkout: its own config is found there
+    const unit = await recordCopy();
+    const host = fakeHost([`${label}.sample-7`]);
+    const lines = releaseWorktree(tree, {
+      main,
+      env: { ...env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found },
+      host,
+    });
+    expect(lines).toEqual(["released web@sample-7: unit removed, port 5300 freed"]);
+    expect(lines.some((l) => l.startsWith("service release:"))).toBe(false);
+    expect(copies(main)).toEqual([]);
+    expect(existsSync(unit)).toBe(false);
+    expect(host.loaded.size).toBe(0);
+  });
+
+  it("reads a pinned RISA_CONFIG over the main checkout's own", async () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    config.name = "pinned";
+    config.services = { web: { command: "pnpm dev" } };
+    const pinned = join(root, "pinned.json");
+    writeFileSync(pinned, JSON.stringify(config, null, 2));
+    await recordCopy();
+    const pinnedLabel = `com.pinned.service-web.sample-7`;
+    const host = fakeHost([`${label}.sample-7`, pinnedLabel]);
+    const lines = releaseWorktree(tree, {
+      main,
+      env: { ...env, RISA_CONFIG: pinned, RISA_CONFIG_FOUND: join(tree, "risa.json") },
+      host,
+    });
+    expect(lines).toEqual(["released web@sample-7: unit removed, port 5300 freed"]);
+    expect([...host.loaded]).toEqual([`${label}.sample-7`]);
+  });
 });
 
 describe("the script", () => {
