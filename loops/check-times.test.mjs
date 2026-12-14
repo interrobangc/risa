@@ -11,7 +11,7 @@ import {
   signalRun,
   summarize,
 } from "./check-times.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "./test-support/test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
   [start, "wt", branch, mode, "why", secs, "10.0", "12.0", exit, run, all].join("\t");
@@ -302,10 +302,10 @@ describe("check signals", () => {
     const file = join(dir, "check-times.log");
     writeFileSync(file, `${log}\n`);
     const script = fileURLToPath(new URL("./check-times.ts", import.meta.url));
-    const r = runGroup(
+    const r = runShort(
       process.execPath,
       [script, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],
-      { encoding: "utf8", limit: 30, env: { ...process.env, RISA_SIGNAL: "off" } },
+      { encoding: "utf8", env: { ...process.env, RISA_SIGNAL: "off" } },
     );
     expect(r.status).toBe(0);
     expect(`${r.stdout}${r.stderr}`).toBe("");
@@ -315,7 +315,7 @@ describe("check signals", () => {
 describe("a failed full check's record (RISA-2173)", () => {
   it("lists the files its Vitest runs name as failing, and the load at start and end", () => {
     const dir = testTempDir("check-times-full");
-    expect(runGroup("git", ["init", "-q", "-b", "prd/alpha", dir], { limit: 30 }).status).toBe(0);
+    expect(runShort("git", ["init", "-q", "-b", "prd/alpha", dir]).status).toBe(0);
     const log = join(dir, "check-times.log");
     const load = join(dir, "load");
     writeFileSync(load, "30 31.5 29\n");

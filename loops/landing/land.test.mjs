@@ -564,13 +564,31 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
     c.expect(c.git("rev-parse", "origin/dev")).toBe(tip(c));
   });
 
-  it("reads a merge that went in behind a 502 as merged, and merges once", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { r, merges } = await landFlaky(c, ["after HTTP 502: Bad Gateway"]);
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(r.stdout).toContain("Landed prd/throwaway-x");
-    c.expect(merges).toHaveLength(1);
-  });
+  // RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
+  // `gh repo view` in every subshell. PATH shims log each start.
+  it(
+    "reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields in one node start and the repo view once",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const log = join(c.root, "starts.log");
+      const node = join(c.root, "bin", "node");
+      writeFileSync(
+        node,
+        `#!/bin/bash\necho "node \${*//$'\\n'/ }" >> "${log}"\nexec "${process.execPath}" "$@"\n`,
+      );
+      chmodSync(node, 0o755);
+      const gh = join(c.root, "bin", "gh");
+      writeFileSync(gh, readFileSync(gh, "utf8").replace("\n", `\necho "gh $1 $2" >> "${log}"\n`));
+      const { r, merges } = await landFlaky(c, ["after HTTP 502: Bad Gateway"]);
+      c.expect(r.status, r.stdout + r.stderr).toBe(0);
+      c.expect(r.stdout).toContain("Landed prd/throwaway-x");
+      c.expect(merges).toHaveLength(1);
+      const starts = readFileSync(log, "utf8").trim().split("\n");
+      c.expect(starts.filter((l) => /^node -e .* (headSha|state|url)$/.test(l))).toHaveLength(1);
+      c.expect(starts.filter((l) => l === "gh repo view")).toHaveLength(1);
+    },
+  );
 
   it("stops at once on a non-transient error, merging nothing", TWO_LANDINGS, async (context) => {
     const c = setup(context);
@@ -611,38 +629,6 @@ describe.concurrent("land.sh's starts on a plan/ landing", () => {
     const count = (name) => starts.filter((s) => s === name).length;
     expect(count("node")).toBeLessThanOrEqual(14);
     expect(count("git")).toBeLessThanOrEqual(22);
-  });
-});
-
-// RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
-// `gh repo view` in every subshell. PATH shims log each start.
-describe.concurrent("land.sh's starts on a prd/ landing", () => {
-  it("reads the PR's fields in one node start and the repo view once", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { expect, branch, root, landWith } = c;
-    branch({ "web/b.ts": "2" });
-    const log = join(root, "starts.log");
-    writeFileSync(
-      join(root, "bin", "node"),
-      `#!/bin/bash\necho "node \${*//$'\\n'/ }" >> "${log}"\nexec "${process.execPath}" "$@"\n`,
-    );
-    chmodSync(join(root, "bin", "node"), 0o755);
-    const gh = join(root, "bin", "gh");
-    writeFileSync(gh, readFileSync(gh, "utf8").replace("\n", `\necho "gh $1 $2" >> "${log}"\n`));
-    const r = await landWith(
-      {
-        RISA_PR_THROWAWAY: "",
-        RISA_NOTICES_DIR: join(root, "notices"),
-        GH_MERGE_LOG: join(root, "merges.log"),
-      },
-      "--force",
-      "--no-review",
-      "--by-user",
-    );
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    const starts = readFileSync(log, "utf8").trim().split("\n");
-    expect(starts.filter((s) => /^node -e .* (headSha|state|url)$/.test(s))).toHaveLength(1);
-    expect(starts.filter((s) => s === "gh repo view")).toHaveLength(1);
   });
 });
 
