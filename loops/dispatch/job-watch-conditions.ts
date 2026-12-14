@@ -7,9 +7,11 @@
 //   commitMet  origin's trunk tip by `git ls-remote`; only when it differs from WAIT_REF
 //              is it fetched, into WAIT_REF (never origin/<trunk>: no opportunistic
 //              remote-tracking update, no FETCH_HEAD), so it can't race a landing's or a
-//              sync's fetch. Met by a commit on WAIT_REF not in `since` whose full SHA
-//              starts with the text (7 to 40 hex characters), or whose subject or body
-//              holds the text as a whole word (RISA-2108, RISA-3253): a boundary is
+//              sync's fetch. Met by a commit on WAIT_REF whose full SHA starts with the
+//              text (7 to 40 hex characters; a SHA needs no `since`, so one already on
+//              the trunk is met at the first check, RISA-2109), or by one not in `since`
+//              whose subject or body holds the text as a whole word (RISA-2108,
+//              RISA-3253): a boundary is
 //              needed only at an end of the text that is a letter, digit or `-`, so
 //              `(fixes-perf)` is met by `feat(fixes-perf): …` (RISA-3663). The log is read
 //              in pages that stay under the runner's OUT_CAP, newest first.
@@ -56,10 +58,11 @@ export const holdsWord = (subject: string, text: string) =>
   ).test(subject);
 
 /**
- * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK, not in SINCE,
- * whose full SHA starts with TEXT (7 to 40 hex characters, any case), or whose subject or
- * body (merge branch names, trailers) holds TEXT as a whole word; null when there is none
- * or a read fails.
+ * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK whose full SHA
+ * starts with TEXT (7 to 40 hex characters, any case; an ancestor of the fetched trunk,
+ * `since` or not: a SHA names one commit, so one already landed is met at once,
+ * RISA-2109), or of a commit not in SINCE whose subject or body (merge branch names,
+ * trailers) holds TEXT as a whole word; null when there is none or a read fails.
  */
 export async function commitMet(
   text: string,
@@ -81,10 +84,24 @@ export async function commitMet(
     ]);
     if (f.code !== 0) return null;
   }
+  const sha = /^[0-9a-f]{7,40}$/i.test(text) ? text.toLowerCase() : null;
+  // A SHA reads its commit straight, with no `since` cut (RISA-2109): one the declarer
+  // already holds is still the commit waited for. Not found (unfetched, ambiguous) or not
+  // on the trunk falls through to the log below.
+  if (sha) {
+    const found = await git(["rev-parse", "--verify", "--quiet", `${sha}^{commit}`]);
+    const full = found.code === 0 ? found.out.trim() : "";
+    if (/^[0-9a-f]{40,}$/.test(full)) {
+      const on = await git(["merge-base", "--is-ancestor", full, WAIT_REF]);
+      if (on.code === 0) {
+        const line = await git(["log", "-1", "--format=%h %s", full, "--"]);
+        if (line.code === 0 && line.out.trim()) return line.out.trim();
+      }
+    }
+  }
   // Paged, newest first, so a page never reaches the runner's cap, which keeps the tail and
   // would drop the newest commits (bodies make 500 commits run past it). A page that does
   // is read again at half the size; a single commit too long reads without its body.
-  const sha = /^[0-9a-f]{7,40}$/i.test(text) ? text.toLowerCase() : null;
   let skip = 0;
   let size = PAGE;
   let withBody = true;
