@@ -25,7 +25,7 @@
 //      node fill-tests.ts --repo DIR --nearest --ranked --room R --rest "TESTS" --named "TESTS" < changed-files
 //   → one line: the R of TESTS nearest the change, nearest first (check-hook.sh's fit_load, RISA-3839);
 //     with --first "TESTS" --base BASE, the changed tests before them (changedOrder), within R too;
-//     exit 2 when git can't read BASE...HEAD
+//     fails when git can't read BASE...HEAD
 import { spawnSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { boundTests, importerTests, parseDiff, repoTexts, testSeconds } from "../importer-tests.ts";
@@ -131,7 +131,7 @@ export function changedOrder(tests: string[], diff: string, seconds: Record<stri
   return [...new Set(tests)].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** REPO's `git diff -U0` of BASE...HEAD for FILES; exits 2, said, when git can't read it. */
+/** REPO's `git diff -U0` of BASE...HEAD for FILES; throws when git can't read it. */
 function diffOf(repo: string, base: string, files: string[]): string {
   const flags = ["-U0", "--no-renames", "--no-prefix", "--no-color", "--no-ext-diff"];
   const r = spawnSync("git", ["-C", repo, "diff", ...flags, `${base}...HEAD`, "--", ...files], {
@@ -139,8 +139,7 @@ function diffOf(repo: string, base: string, files: string[]): string {
     maxBuffer: 64 << 20,
   });
   if (r.status === 0) return r.stdout;
-  console.error(`fill-tests: can't read the changed tests' diff against ${base} (${r.stderr.trim()})`);
-  process.exit(2);
+  throw new Error(`fill-tests: can't read the changed tests' diff against ${base} (${r.stderr.trim()})`);
 }
 
 if (isMain(import.meta.url)) {
