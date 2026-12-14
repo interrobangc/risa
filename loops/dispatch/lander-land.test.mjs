@@ -68,14 +68,15 @@ const PLAN = `# Plan: crust
 
 let projects = 0;
 const NO_PLAN = "no plan for crust in the store or the repo: plans pull crust --new\n";
+const STATUS = { false: [0, "in the repo\n"], true: [1, "unsaved: status\n"], none: [1, NO_PLAN], fail: [2] };
 
 /**
  * A bakery repo whose two slices are merged into prd/crust (in .loops/crust), their worktrees
  * still there, and a wave record with both slices done. EXT: the slices' file extension
  * (".md" makes the wave Markdown only). The project's config is a file RISA_CONFIG names (not
  * a risa.json), with TRUNK (default main) and PLANS (the plans folder, default plans). STORE:
- * the topic's plan is store-backed (`plans status` answers `unsaved: status`; "none": no plan, RISA-3911).
- * @param {{ ext?: string, trunk?: string, plans?: string, store?: boolean | "none" }} [o]
+ * the topic's plan is store-backed (`plans status` answers `unsaved: status`; STATUS's [exit, stdout]: "none" no plan, "fail" stderr only, RISA-3911).
+ * @param {{ ext?: string, trunk?: string, plans?: string, store?: boolean | "none" | "fail" }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-land-");
@@ -164,9 +165,9 @@ function fixture(o = {}) {
     run: (/** @type {string[]} */ args) => {
       runs.push(args);
       const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
-      const no = (/** @type {string} */ stdout) => ({ status: 1, stdout, stderr: "" });
-      if (args[0] === "backlog" && args[1] === "plans" && args[2] === "status")
-        return o.store ? no(o.store === "none" ? NO_PLAN : "unsaved: status\n") : ok("in the repo\n");
+      const [code, said = ""] = STATUS[`${o.store ?? false}`];
+      if (args.slice(0, 3).join(" ") === "backlog plans status")
+        return { status: code, stdout: said, stderr: code > 1 ? "base unreadable" : "" };
       if (args[0] === "backlog" && args[1] === "prd")
         return ok(JSON.stringify({ topic: "crust", flags: ["standing", "lander"] }));
       if (args[0] === "pr") return ok(`pushed prd/crust\nopened ${PR_URL}\n`);
@@ -531,23 +532,23 @@ describe("after the landing", () => {
     const { f } = await landed({ store: true });
     const before = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
     expect(await doJob("crust", "after-land", f.deps)).toBe(0);
-    const saves = f.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save");
-    expect(saves).toHaveLength(1);
-    expect(saves[0].slice(3)).toEqual([
-      "crust",
-      "-m",
-      "docs(crust): wave 1 landed (BAKE-1, BAKE-2)",
-      "--dir",
-      f.topicDir,
+    const saves = f.runs
+      .filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")
+      .map((a) => a.slice(3));
+    expect(saves).toEqual([
+      ["crust", "-m", "docs(crust): wave 1 landed (BAKE-1, BAKE-2)", "--dir", f.topicDir],
     ]);
     expect(gitOut(f.topicDir, ["rev-parse", "HEAD"])).toBe(before);
   }, 60_000);
 
-  it("a status of no plan (a repo plan not yet committed) commits the plan, never plans save (RISA-3911)", async () => {
+  it("a status of no plan (a repo plan not yet committed) commits the plan; a failed status fails the part (RISA-3911)", async () => {
     const { f, sha } = await landed({ store: "none" });
     expect(await doJob("crust", "after-land", f.deps)).toBe(0);
     expect(f.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
     await finished(f, sha);
+    const g = (await landed({ store: "fail" })).f;
+    expect(await doJob("crust", "after-land", g.deps)).toBe(1);
+    expect(g.runs.filter((a) => a.slice(0, 3).join(" ") === "backlog plans save")).toEqual([]);
   }, 60_000);
 
   it("reads the trunk and the plans folder from the config RISA_CONFIG names (RISA-2062)", async () => {

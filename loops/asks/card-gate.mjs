@@ -7,9 +7,11 @@
 //     archived or not). Null when there is none.
 //   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails,
 //     naming why (failReason: the stderr's error line, never a node crash's `node:internal` one).
-//   - hotTopics(rows, own), runningTopics(repo, own): the running topics' hot files, from those
+//   - hotTopics(rows, own, landed), runningTopics(repo, own): the running topics' hot files, from those
 //     rows: check-plan's rule on a draft naming one, and the code review's slice rules
-//     (asks/skeptic.ts). Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/
+//     (asks/skeptic.ts). A topic whose last wave has landed holds no files: its row reads
+//     `running` until `risa rm` drops its worktree (landing/landed.mjs landedTopics, RISA-2502).
+//     Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/
 //     module in its graph (RISA-2870).
 //   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
 //     null: the topic's card still waiting or answered with a go refuses it, unless the row
@@ -39,6 +41,7 @@ import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } fro
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
 import { liveHot, toolCmd } from "../config/config.mjs";
+import { landedTopics } from "../landing/landed.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -125,16 +128,19 @@ export function failReason(stderr) {
  * The rows whose hot files a topic `own` can clash with: running, with hot files, other
  * than `own` and the topics `own`'s row lists in `after` (it starts only once they are
  * done; no own row: none skipped), but never a `standing` one, which is never done
- * (RISA-1737). Pure.
- * @param {PrdRow[]} rows @param {string} own @returns {PrdRow[]}
+ * (RISA-1737). A non-standing topic named in LANDED (landedTopics': its last wave has landed)
+ * holds no files: its row reads `running` until its worktree goes (RISA-2502). Pure.
+ * @param {PrdRow[]} rows @param {string} own @param {Record<string, unknown>} [landed]
+ * @returns {PrdRow[]}
  */
-export function hotTopics(rows, own) {
+export function hotTopics(rows, own, landed = {}) {
   const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
   return rows.filter(
     (x) =>
       x.state === "running" &&
       x.topic !== own &&
       (!after.has(x.topic) || isStanding(x)) &&
+      (isStanding(x) || !Object.hasOwn(landed, x.topic)) &&
       liveHot(x.hot).length,
   );
 }
@@ -144,12 +150,19 @@ export const isStanding = (row) => row.flags?.includes("standing") === true;
 
 /**
  * The running topics `own` can clash with and their hot files (hotTopics), as prdRows
- * reads them in REPO, or why they can't be read (its error's first line, failReason's).
- * @param {string} repo @param {string} own @returns {RunningHot}
+ * reads them in REPO, less those whose last wave has landed (landedTopics on the other
+ * running non-standing rows; an unreadable repo skips none), or why they can't be read
+ * (its error's first line, failReason's). ROWS stands in for prdRows (tests).
+ * @param {string} repo @param {string} own
+ * @param {{ rows?: (repo: string) => unknown[] }} [deps] @returns {RunningHot}
  */
-export function runningTopics(repo, own) {
+export function runningTopics(repo, own, { rows = prdRows } = {}) {
   try {
-    return { ok: true, running: hotTopics(/** @type {PrdRow[]} */ (prdRows(repo)), own) };
+    const all = /** @type {PrdRow[]} */ (rows(repo));
+    const topics = all
+      .filter((x) => x.state === "running" && x.topic !== own && !isStanding(x))
+      .map((x) => x.topic);
+    return { ok: true, running: hotTopics(all, own, landedTopics(repo, topics)) };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     return { ok: false, error: error.trim().split("\n")[0] || "prd list --json failed" };

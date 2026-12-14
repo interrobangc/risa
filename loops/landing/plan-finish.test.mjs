@@ -6,7 +6,7 @@
 // (`planning.card: false`) but one; the gate itself (card-gate.mjs's verify and stamp) is
 // judged on finishPlan with its rows, PRD text and asks folder (a temp files store) injected.
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -23,12 +23,10 @@ import {
 import { storeHooks } from "../asks/asks-store.mjs";
 import { cardSection } from "../asks/card-section.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";
+import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-
-useLandRepo();
 
 const REAL_BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
@@ -87,20 +85,14 @@ const verdict = (v, ago) =>
     now: Date.now() - ago,
   });
 
-beforeEach(() => {
+/** What each landing starts from, made once: the stub backlog committed, and store.git holding the plan. */
+const prepare = () => {
   Object.assign(process.env, IDENTITY);
-  skeptics = join(root, "skeptic");
-  env = {
-    ...process.env,
-    ...IDENTITY,
-    BACKLOG_PICKUP: "off",
-    RISA_INBOX_STORE: join(root, "clones"),
-    RISA_SKEPTIC_DIR: skeptics,
-  };
   commit({ ".gitignore": ".loops/\nto-test/\n", "backlog/backlog.mjs": STUB }, "the stub backlog");
   const store = join(root, "store.git");
-  spawnSync("git", ["init", "-q", "--bare", store]);
-  storeFor(store, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
+  const clones = join(root, "clones-seed");
+  spawnSync("git", ["init", "-q", "--bare", "--template=", store]);
+  storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
     ["fixture/throwaway-x-prd.md", "fixture/throwaway-x-plan.md"],
     () => ({
       "fixture/throwaway-x-prd.md": "# PRD: The store's title\n",
@@ -109,15 +101,31 @@ beforeEach(() => {
     "seed",
     { log: () => {} },
   );
+  rmSync(clones, { recursive: true, force: true });
+};
+const startLanding = () => {
+  skeptics = join(root, "skeptic");
+  env = {
+    ...process.env,
+    ...IDENTITY,
+    BACKLOG_PICKUP: "off",
+    RISA_INBOX_STORE: join(root, "clones"),
+    RISA_SKEPTIC_DIR: skeptics,
+  };
+  const store = join(root, "store.git");
   const cfg = JSON.parse(readFileSync(config, "utf8"));
   writeFileSync(
     config,
     JSON.stringify({ ...cfg, inbox: { repo: store, planning: true }, planning: { card: false } }, null, 2),
   );
   markPlanStart(skeptics, "throwaway-x", Date.now() - 120 * MIN);
-});
+};
 
 describe("finishing a store topic's plan", () => {
+  // Here alone: the two describes below judge finishPlan in this process, with no repo.
+  usePreparedLandRepo(prepare);
+  beforeEach(startLanding);
+
   it("lands a draft with no plan branch on a go older than an hour, clearing draft", () => {
     checkout(null);
     verdict("go", 90 * MIN);

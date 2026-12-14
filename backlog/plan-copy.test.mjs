@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { parse, render } from "./format.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { planIsStored } from "./plan-copy.mjs";
+import { planAnswer } from "./plan-copy.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
@@ -331,7 +331,7 @@ describe("backlog plans pull --new", () => {
     expect(backlog(["plans", "show", "t", "plan"])).toMatchObject({ status: 0, out: PLAN.trim() });
   });
 
-  it("planIsStored is true for status's store answers only, not for a repo plan or no plan (RISA-3911)", () => {
+  it("planAnswer names status's store answers, its repo answers (no plan among them) and nothing else (RISA-3911)", () => {
     const said = (topic) => {
       const r = backlog(["plans", "status", topic]);
       return `${r.out}\n${r.err}`.trim();
@@ -350,8 +350,10 @@ describe("backlog plans pull --new", () => {
     git(dir, "add", "plans/u-plan.md");
     git(dir, "commit", "-q", "-m", "u's plan");
     const repo = said("u");
-    expect([fresh, unsaved, saved].map(planIsStored)).toEqual([true, true, true]);
-    expect([repo, noPlan, ""].map(planIsStored)).toEqual([false, false, false]);
+    expect([fresh, unsaved, saved].map(planAnswer)).toEqual(["store", "store", "store"]);
+    expect([repo, noPlan].map(planAnswer)).toEqual(["repo", "repo"]);
+    // A failed status (no recognised line) is neither: the lander throws, never guesses.
+    expect(["", "error: base unreadable"].map(planAnswer)).toEqual([null, null]);
   });
 
   it("seeds a new fixes topic's plan with the skeleton, unsaved, which save writes (RISA-1233)", () => {

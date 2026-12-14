@@ -194,6 +194,7 @@ describe("settingsFor", () => {
     RISA_FLEET_NOTE: "kept",
     RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
     TMPDIR: "/var/inherited",
+    NODE_COMPILE_CACHE: "/home/fictional/.risa/tmp/plan-T/node-compile-cache",
   };
 
   it("keeps the kind's hooks and status line and carries the env block and its temp folder (RISA-2522), its pid emptied", () => {
@@ -211,6 +212,7 @@ describe("settingsFor", () => {
       RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
       TMPDIR: "/home/fictional/.risa/tmp/plan-T",
       CLAUDE_CODE_TMPDIR: "/home/fictional/.risa/tmp/plan-T",
+      NODE_COMPILE_CACHE: "/home/fictional/.risa/tmp/plan-T/node-compile-cache",
     });
     expect(settingsFor("prd", base, SESSION).env.RISA_SESSION_PID).toBe("");
   });

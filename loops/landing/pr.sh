@@ -168,16 +168,24 @@ if [[ -n $number ]]; then
   url=$(host_cli gh pr view "$number" -R "$repo" --json url -q .url 2>/dev/null)
   echo "updated PR #$number: $url"
 else
+  # reuse_pr WHY → true, with $number and $out (its URL) set, when $branch has an
+  # open PR: a create can succeed despite its error, or a concurrent run can open
+  # it first; reuse that PR, never open a second.
+  reuse_pr() {
+    number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs"
+    [[ -n $number ]] || return 1
+    out=$(host_cli gh pr view "$number" -R "$repo" --json url -q .url 2>/dev/null)
+    echo "PR #$number $1"
+  }
   until gh_once pr create -R "$repo" --base "$trunk" --head "$branch" --title "$msg" --body "$body"; do
+    # Another run opened it between the lookup and this create (RISA-2462).
+    if grep -qi "pull request already exists" <<<"$err"; then
+      reuse_pr "was opened by another run" && break
+      die "couldn't open a PR from $branch into $trunk"
+    fi
     retry_after "$try" || die "couldn't open a PR from $branch into $trunk"
     try=$((try + 1))
-    # A create can succeed despite its error: reuse that PR, never open a second.
-    number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs"
-    if [[ -n $number ]]; then
-      out=$(host_cli gh pr view "$number" -R "$repo" --json url -q .url 2>/dev/null)
-      echo "PR #$number was opened despite GitHub's error"
-      break
-    fi
+    reuse_pr "was opened despite GitHub's error" && break
   done
   url=$out
   echo "opened $url"
