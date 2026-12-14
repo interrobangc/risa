@@ -13,7 +13,7 @@
 # inherited) and the memory sync, which needs that account's folder. The command gets
 # RISA_SESSION_NAME, never RISA_CONTEXT_HOOK. Not with --headless, which is claude's own launch.
 #
-# --alone (a slice's launcher, RISA-3511): exit 3, starting nothing, while the name has a live
+# --alone (a slice's launcher, RISA-3511; the opener's tender and coordinator, RISA-2123): exit 3, starting nothing, while the name has a live
 # session, another start or (but for the rotation's own start) a rotation under way, whenever
 # it began: asked once the start claim is held (sessions.mjs claim --alone).
 #

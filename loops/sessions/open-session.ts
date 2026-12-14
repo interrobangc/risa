@@ -23,11 +23,16 @@
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
-//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] --alone start -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
 //   - the coordinator (the project's standing session, kind and name
 //     `coordinator`), always fresh in the main checkout under the Remote Control
 //     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
-//       cd <main> && <this checkout>/loops/sessions/session.sh coordinator --kind coordinator [--managed] -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh coordinator --kind coordinator [--managed] --alone start -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
+//     Both start --alone start (RISA-2123): two opens that pass the checks below at once (a
+//     keep-alive or a release cycle's reopen racing a by-hand open, or the opener's tab retry)
+//     start one session, the other's session.sh exiting 3 with nothing started. A rotation
+//     never comes through here (rotate-into.sh runs session.sh itself), and backlog and
+//     recovery sessions, which a rotation may open over a live record, go without it.
 //   - the inbox session, always fresh through the launcher's `risa inbox` (which checks its
 //     bare directory and gives it its settings), in its recorded directory, on
 //     the inbox command's model (Sonnet at low effort) whatever the record says, so
@@ -362,7 +367,8 @@ export function chooseCommand({
  * `tender`, on ENV's RISA_TENDER_MODEL (default sonnet), whatever its record says.
  * The coordinator: the main checkout, Remote Control name `coordinator (<PROJECT>)`
  * (PROJECT: risa.json's name, default the main checkout's folder name), on opus,
- * whatever its record says.
+ * whatever its record says. Both start `--alone start` (RISA-2123): a second start of
+ * either exits 3 while the name is live or already starting.
  * The main backlog session (backlog) comes back under a new captain's name
  * (captain.mjs: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
@@ -431,7 +437,7 @@ export function chooseMainCommand({
     auto: false,
     managed,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""} -- ` +
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} -- ` +
       `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
