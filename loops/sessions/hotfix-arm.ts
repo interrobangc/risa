@@ -40,6 +40,17 @@ class Exit {
   }
 }
 
+const RESERVED = ["list", "help", "rm", "show", "status"];
+
+/**
+ * COMMAND's refusal of NAME (hotfix, prototype), or "": one of the command's own words, or a
+ * name commands/new.sh's worktree rule refuses.
+ */
+export const nameRefusal = (command: string, name: string): string =>
+  RESERVED.includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name)
+    ? `${command}: refused "${name}": a ${command} name is lowercase letters, digits and dashes, starting with a letter or digit, and none of ${RESERVED.join(", ")}`
+    : "";
+
 /** `die`: TEXT on stderr, and the command ends with 1. */
 function die(text: string): never {
   throw new Exit(refuse(text));
@@ -223,10 +234,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   }
   // The name, before any worktree, branch or install (RISA-1654): one of the command's own
   // words (`hotfix list` once made .loops/hotfix-list) or a name commands/new.sh's worktree rule refuses.
-  const nameRule =
-    "a hotfix name is lowercase letters, digits and dashes, starting with a letter or digit, and none of list, help, rm, show, status";
-  if (["list", "help", "rm", "show", "status"].includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name))
-    die(`hotfix: refused "${name}": ${nameRule}`);
+  const badName = nameRefusal("hotfix", name);
+  if (badName) die(badName);
   if (!["user", "coordinator", "tender", "orchestrator", "agent", ""].includes(by))
     die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
   const session = `hotfix-${name}`;
