@@ -32,6 +32,12 @@
 // time-gate.ts: the local measure's, 360 s by default), whichever is lower: a one-line
 // change to a shared test-support module ran 40 tests, 6m46s, past it on a quiet machine
 // where the hard limit let all of them through.
+// Given the picked files (RISA-3839), the fit reads their own seconds in ci/test-times.json,
+// scaled from CI to a local check by one ratio, the samples' seconds a test file over the
+// table's median, and the load scale once; a file the table lacks (or times at 0) costs the
+// samples' rate. The files a check must run (the Check files, the changed tests) always count,
+// then the rest in the order given while the sum fits: 37 files at 11 s a file against a 7.3 s
+// median were fitted 44-49 by the count alone and overran the 360 s cutoff.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -43,6 +49,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { parseLog, prdOf, type Run } from "./check-times.ts";
 import { branchKind } from "./cost/metrics.mjs";
+import { testSeconds } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { gatesFrom, measureForMode, type Gates } from "./time-gate.ts";
 
@@ -165,23 +172,58 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
 }
 
 /**
+ * The test files a check picked, for filesThatFit (RISA-3839): `must`, run whatever the
+ * load; `rest`, nearest the change first; `seconds`, ci/test-times.json's files table.
+ */
+export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number> };
+
+/**
+ * A test file's local seconds from CI's: its table seconds times RATE (the samples' local
+ * seconds a test file) over the table's median, one ratio; RATE for a file the table lacks or
+ * times at 0 or less (a file whose tests CI skips may run here), and for every file of a table
+ * with no positive time.
+ */
+export function localSeconds(seconds: Record<string, number>, rate: number): (file: string) => number {
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+  const ci = median(Object.values(seconds).filter(ok));
+  return (file) => {
+    const s = Object.hasOwn(seconds, file) ? seconds[file] : undefined;
+    return ci !== null && ok(s) ? (s * rate) / ci : rate;
+  };
+}
+
+/**
  * How many test files a check can run within the hard limit (the query's ceiling), or the
  * time gate's cutoff when given and lower (RISA-3835), at the samples' seconds a test file
  * times the load scale (RISA-3535: 78 files at a load of 64 were stopped at the limit, and
- * passed in 9 minutes at 29); at least one. `by` names the limit it fits. Null, so nothing
- * shrinks, with too few samples that logged their files or a load that couldn't be read.
+ * passed in 9 minutes at 29); at least one. Given the picked files (RISA-3839), each costs
+ * its own seconds (localSeconds) times the load scale: `must` all count, then `rest` in order
+ * while the sum fits. `by` names the limit it fits. Null, so nothing shrinks, with too few
+ * samples that logged their files or a load that couldn't be read.
  */
 export function filesThatFit(
   runs: Run[],
   query: BudgetQuery,
   cutoff: number | null = null,
+  picks: Picks | null = null,
 ): { files: number; rate: number; scale: number; limit: number; by: "hard" | "cutoff" } | null {
   if (!query.load || query.load <= 0) return null;
   const { rate, rated, scale } = checkBudget(runs, query);
   if (!rate || rated < (query.minSamples ?? DEFAULTS.minSamples)) return null;
   const by = cutoff !== null && cutoff > 0 && cutoff < query.ceiling ? "cutoff" : "hard";
   const limit = by === "cutoff" ? (cutoff as number) : query.ceiling;
-  return { files: Math.max(1, Math.floor(limit / (rate * scale))), rate, scale, limit, by };
+  const fit = { rate, scale, limit, by } as const;
+  if (!picks) return { files: Math.max(1, Math.floor(limit / (rate * scale))), ...fit };
+  const each = localSeconds(picks.seconds, rate);
+  let spent = picks.must.reduce((sum, f) => sum + each(f) * scale, 0);
+  let files = picks.must.length;
+  for (const f of picks.rest) {
+    const s = each(f) * scale;
+    if (spent + s > limit) break;
+    spent += s;
+    files++;
+  }
+  return { files: Math.max(1, files), ...fit };
 }
 
 /**
@@ -301,10 +343,12 @@ export function budgetBasis(b: Budget): string {
 if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W] [--fit 1]
+  //   [--repo DIR --must "TESTS" --rest "TESTS"]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
   //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff>", the
   //   test files that fit the hard limit or the time gate's cutoff for the mode, the lower
-  //   (filesThatFit), or an empty line.
+  //   (filesThatFit), or an empty line. With --repo, --must and --rest: of those files, each at
+  //   its own seconds in DIR's ci/test-times.json, the --must files first, then the --rest in order.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -347,7 +391,12 @@ if (isMain(import.meta.url)) {
   };
   if (opt.fit)
     void gateCutoff(mode).then((cutoff) => {
-      const f = filesThatFit(runs, query, cutoff);
+      const words = (v: string | undefined) => (v ?? "").split(/\s+/).filter(Boolean);
+      const picks =
+        opt.repo !== undefined
+          ? { must: words(opt.must), rest: words(opt.rest), seconds: testSeconds(opt.repo, () => {}) }
+          : null;
+      const f = filesThatFit(runs, query, cutoff, picks);
       console.log(f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by}` : "");
       process.exit(0);
     });
