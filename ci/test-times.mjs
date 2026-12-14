@@ -49,7 +49,8 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
 
 /**
  * @typedef {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> }} Table
- * @typedef {{ ok: boolean, out: string }} Result
+ * @typedef {{ ok: boolean, out: string, why?: string }} Result
+ *   why: a failed vitest run's cause (spawn error, signal, or exit status and stderr's tail); git and gh leave it unset
  * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, vitest?: (args: string[]) => Result, log: (line: string) => void, root: string, table?: string, narrowedFile?: string }} Deps
  *   vitest: runs `vitest` in the checkout (the file-to-tier map); needed only by a table with tiers
  *   narrowedFile: the narrowed-run list's path (the tier data's narrowedFile); unset reads every run as whole
@@ -520,7 +521,7 @@ function report(
 export function readTierMap(deps) {
   if (!deps.vitest) throw new Error("the table has tiers, but no vitest runner to read the file-to-tier map");
   const r = deps.vitest(LIST_ARGS);
-  if (!r.ok) throw new Error(`vitest ${LIST_ARGS.join(" ")} failed`);
+  if (!r.ok) throw new Error(`vitest ${LIST_ARGS.join(" ")} failed${r.why ? `: ${r.why}` : ""}`);
   return tierMap(r.out, deps.root);
 }
 
@@ -652,10 +653,24 @@ export const vitestIn =
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
-      timeout: 300_000,
+      timeout: VITEST_MS,
     });
-    return { ok: r.status === 0, out: r.stdout ?? "" };
+    const out = r.stdout ?? "";
+    if (r.status === 0) return { ok: true, out };
+    return { ok: false, out, why: vitestWhy(r) };
   };
+
+const VITEST_MS = 300_000;
+
+/** Why a vitest run failed: its spawn error (a timeout named), its kill signal, or its exit status and stderr's tail (RISA-2399). */
+function vitestWhy(/** @type {import("node:child_process").SpawnSyncReturns<string>} */ r) {
+  const code = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code;
+  if (code === "ETIMEDOUT") return `timed out after ${VITEST_MS / 1000} s`;
+  if (r.error) return r.error.message;
+  if (r.signal) return `killed by ${r.signal}`;
+  const tail = (r.stderr ?? "").trim().split("\n").slice(-10).join("\n").trim();
+  return `exit ${r.status}${tail ? `: ${tail}` : ""}`;
+}
 
 if (isMain(import.meta.url)) {
   const io = realIo();
