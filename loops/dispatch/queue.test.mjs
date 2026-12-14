@@ -61,7 +61,7 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   mkdirSync(loops);
   env = { ...process.env, TRUNK: "dev", BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
-}, 60_000);
+});
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const queue = (...args) => {

@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { moveAsks } from "../asks/asks-import.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import {
@@ -40,7 +41,7 @@ let dropHub = async () => {};
 
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
-}, 120_000);
+}, scaledWait(120_000));
 afterAll(async () => {
   await dropHub();
   removeTemp(root);

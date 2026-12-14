@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS, recordsSchema } from "../store/hub-ops.ts";
@@ -173,73 +174,85 @@ describe("fleet machines drop and fleet digest drop", () => {
     });
   }, 60_000);
 
-  it("refuses a kind not on the hub as a store file, calling no hub", () => {
-    const fleet = checkout("git-only", ["claims"], DEAD);
-    for (const args of [
-      ["machines", "drop", "scullery"],
-      ["digest", "drop", "scullery"],
-    ]) {
-      const r = fleet(args);
+  it(
+    "refuses a kind not on the hub as a store file, calling no hub",
+    () => {
+      const fleet = checkout("git-only", ["claims"], DEAD);
+      for (const args of [
+        ["machines", "drop", "scullery"],
+        ["digest", "drop", "scullery"],
+      ]) {
+        const r = fleet(args);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(/store file/);
+        expect(r.stderr).not.toMatch(/hub can't serve/);
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "drops a stale row and keeps a fresh one, leaving claims and the other kind alone",
+    async () => {
+      const fleet = checkout("on-hub", ["claims", "digests", "machines"], url);
+
+      let r = fleet(["machines", "drop", "galley"]);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/store file/);
-      expect(r.stderr).not.toMatch(/hub can't serve/);
-    }
-  }, 60_000);
+      expect(r.stderr).toMatch(/stale limit/);
+      expect(await keys("machine")).toEqual(["galley", "scullery"]);
 
-  it("drops a stale row and keeps a fresh one, leaving claims and the other kind alone", async () => {
-    const fleet = checkout("on-hub", ["claims", "digests", "machines"], url);
+      r = fleet(["machines", "drop", "scullery"]);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/^dropped scullery's machine record; its claims and other rows are left/);
+      expect(await keys("machine")).toEqual(["galley"]);
+      expect(await keys("digest")).toEqual(["bakery", "cellar", "scullery"]);
+      r = fleet(["machines", "--json"]);
+      expect(r.status).toBe(0);
+      expect(JSON.parse(r.stdout).map((/** @type {any} */ m) => m.machine)).toEqual(["galley"]);
 
-    let r = fleet(["machines", "drop", "galley"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/stale limit/);
-    expect(await keys("machine")).toEqual(["galley", "scullery"]);
+      r = fleet(["digest", "drop", "bakery"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/stale limit/);
 
-    r = fleet(["machines", "drop", "scullery"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^dropped scullery's machine record; its claims and other rows are left/);
-    expect(await keys("machine")).toEqual(["galley"]);
-    expect(await keys("digest")).toEqual(["bakery", "cellar", "scullery"]);
-    r = fleet(["machines", "--json"]);
-    expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout).map((/** @type {any} */ m) => m.machine)).toEqual(["galley"]);
+      r = fleet(["digest", "drop", "cellar"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/^dropped cellar's digest/);
+      expect(await keys("digest")).toEqual(["bakery", "scullery"]);
+      r = fleet(["--json"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).not.toMatch(/"cellar"/);
+      const claims = await onHub((db) => OPS["claims.list"](db, {}));
+      expect(claims.claims.map((/** @type {any} */ c) => `${c.project}/${c.topic}`)).toEqual([
+        "cellar/cask-log",
+      ]);
 
-    r = fleet(["digest", "drop", "bakery"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/stale limit/);
+      r = fleet(["digest", "drop", "cellar"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr.trim().split("\n")).toHaveLength(1);
+      expect(r.stderr).toMatch(/the hub holds no digest for cellar/);
 
-    r = fleet(["digest", "drop", "cellar"]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^dropped cellar's digest/);
-    expect(await keys("digest")).toEqual(["bakery", "scullery"]);
-    r = fleet(["--json"]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).not.toMatch(/"cellar"/);
-    const claims = await onHub((db) => OPS["claims.list"](db, {}));
-    expect(claims.claims.map((/** @type {any} */ c) => `${c.project}/${c.topic}`)).toEqual([
-      "cellar/cask-log",
-    ]);
+      r = fleet(["machines", "drop", "scullery"], { RISA_HUB_URL: DEAD });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/hub can't serve the machines/);
+    },
+    scaledWait(120_000),
+  );
 
-    r = fleet(["digest", "drop", "cellar"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr.trim().split("\n")).toHaveLength(1);
-    expect(r.stderr).toMatch(/the hub holds no digest for cellar/);
-
-    r = fleet(["machines", "drop", "scullery"], { RISA_HUB_URL: DEAD });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/hub can't serve the machines/);
-  }, 120_000);
-
-  it("is a usage error with no name or two, and for digest without drop", () => {
-    const fleet = checkout("usage", ["claims", "digests", "machines"], DEAD);
-    for (const args of [
-      ["machines", "drop"],
-      ["machines", "drop", "a", "b"],
-      ["digest", "drop"],
-      ["digest", "drop", "a", "b"],
-      ["digest"],
-      ["digest", "list"],
-    ])
-      expect(fleet(args).status).toBe(2);
-  }, 60_000);
+  it(
+    "is a usage error with no name or two, and for digest without drop",
+    () => {
+      const fleet = checkout("usage", ["claims", "digests", "machines"], DEAD);
+      for (const args of [
+        ["machines", "drop"],
+        ["machines", "drop", "a", "b"],
+        ["digest", "drop"],
+        ["digest", "drop", "a", "b"],
+        ["digest"],
+        ["digest", "list"],
+      ])
+        expect(fleet(args).status).toBe(2);
+    },
+    scaledWait(60_000),
+  );
 });
