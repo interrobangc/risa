@@ -23,7 +23,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 9: a module two others pass on\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 11: a shared test-support module\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
+    "## Slice 11: a shared test-support module\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 12: a Check file, the durations moved\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
@@ -117,6 +118,23 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
     git("add", "-A");
     git("commit", "-qm", "part/t/11");
+    // RISA-3856: slice 12 is slice 3 with durations putting z (far from the change) at 100 s
+    // and hub (a direct importer) at 1 s, the rest at the median.
+    git("checkout", "-q", "-B", "part/t/12", "part/t/3");
+    const six = ["c", "new", "able", "cheap", "deep", "direct"].map((n) => [`src/${n}.test.mjs`, 6]);
+    writeFileSync(
+      join(cap, "ci/test-times.json"),
+      JSON.stringify({
+        files: {
+          ...Object.fromEntries(six),
+          "src/z.test.mjs": 100,
+          "src/user.test.mjs": 100,
+          "src/far.test.mjs": 100,
+          "src/hub.test.mjs": 1,
+        },
+      }),
+    );
+    git("commit", "-qam", "part/t/12");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -276,6 +294,26 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       const r = run(loaded(at));
       expect(r.affected).toEqual(["src/c.test.mjs", ...FULL]);
       expect(r.capped).toBe(false);
+    });
+
+    // Codex's case: 80 s, 12 s of must files, then z at 100 s before hub at 1 s. The unranked
+    // prefix fits the must files alone; ranked nearest-first, hub fits too.
+    it("ranks nearest-first when the unranked prefix fits only the must files (RISA-3856)", () => {
+      rmSync(join(root, "capped"), { force: true });
+      rmSync(join(state, "notes"), { force: true });
+      const list = "src/z.test.mjs,src/hub.test.mjs,src/user.test.mjs,src/far.test.mjs,src/new.test.mjs";
+      const r = on("part/t/12", ["slice", base, "0"], {
+        ...loaded({ load: "10" }),
+        STUB_LIST: `src/c.test.mjs,${list}`,
+      });
+      expect(r.status, r.err).toBe(0);
+      expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs"]);
+      expect(existsSync(join(root, "capped"))).toBe(true);
+      expect(leaves(readFileSync(join(state, "notes"), "utf8"), list).sort()).toEqual([
+        "src/far.test.mjs",
+        "src/user.test.mjs",
+        "src/z.test.mjs",
+      ]);
     });
 
     it("--files counts the tests that fit", () => {
