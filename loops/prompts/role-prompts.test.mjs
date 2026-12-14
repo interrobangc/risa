@@ -89,6 +89,16 @@ describe("the ask format rule", () => {
     expect(slice).toContain("messages --stop`");
   });
 
+  // RISA-2587: lanes and budget move only on the user's order, never the coordinator's own call.
+  it("leaves the coordinator no budget call of its own: a budget or lane share waits for the user's order", () => {
+    const from = /^- \*\*From the backlog session:\*\*[^\n]*/m.exec(outs.get("coordinator") ?? "")?.[0] ?? "";
+    const own = /Yours: ([^;]*);/.exec(from)?.[1] ?? "";
+    expect(own).toContain("rank call the user didn't state");
+    expect(own).not.toContain("budget");
+    expect(from).toContain("a budget or lane-share change");
+    expect(from).toContain("is made only on the user's order, passed on by the backlog session");
+  });
+
   // RISA-1619: the Agent tool runs no shell, so a `$(…)` prompt reaches the agent as text.
   it("tells the orchestrator to brief a slice agent by file, the Agent tool running no shell", () => {
     const wave = /^- Run a wave:[^\n]*/m.exec(outs.get("orchestrator") ?? "")?.[0] ?? "";
