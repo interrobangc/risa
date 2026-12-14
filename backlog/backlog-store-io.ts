@@ -71,6 +71,12 @@ export function parseArgs(argv: string[]): {
   return { pos, opts };
 }
 
+/** The items a command names (each once, normalised); none named: which item? */
+export const ids = (pos: string[]): string[] => {
+  if (!pos.length) throw new fmt.BacklogError(`which item? (${fmt.IDS.prefix}n)`);
+  return [...new Set(pos.map(fmt.normId))];
+};
+
 // ---- reading ----------------------------------------------------------------
 
 /** The exit code for a moved project whose hub is down, too old, or not configured here. */

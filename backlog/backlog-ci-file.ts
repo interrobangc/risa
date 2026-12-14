@@ -1,0 +1,127 @@
+// `risa backlog ci-file [--push]` (RISA-3903): `ci`'s filing, JSON findings on stdin, one
+// commit with the quarantine list (ci/filing.mjs applies them). backlog-cli.ts loads this
+// module only for ci-file, and ci-file loads ci/filing.mjs: every other command works
+// without ci/.
+import { readFileSync } from "node:fs";
+import * as amend from "./amend.mjs";
+import * as fmt from "./format.mjs";
+import * as reg from "./registry.mjs";
+import { branchKinds, liveHot, neverHot } from "../loops/config/config.mjs";
+import { quarantineCheckHook } from "../loops/config/hooks.mjs";
+import { hasContextClaim, hotPrefixes } from "../loops/context-map.ts";
+import { refreshStatuses } from "./backlog-shared.ts";
+import { write } from "./backlog-store-commit.ts";
+import { registryFacts, repoMap } from "./backlog-topics.ts";
+import { by } from "./backlog-filing.ts";
+import type { BacklogRun } from "./backlog-context.ts";
+import type { Opts } from "./backlog-filing.ts";
+
+type Item = import("./format.mjs").Item;
+type Backlog = import("./format.mjs").Backlog;
+
+/** `ci-file`: the findings filed, the quarantine list tidied, one commit; its JSON summary on stdout. */
+export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
+  const filing = await import("../ci/filing.mjs");
+  const { config, mainCheckout, TRUNK, REMOTE, headText, tryGit } = run;
+  const QUARANTINE_REL = run.QUARANTINE_REL as string;
+  const ctx = () => by(run);
+  const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
+  let pushed: boolean | null = null;
+  // The project's own stale-entry check on a would-be list, on the trunk, once per list
+  // (RISA-2702): the hub's second pass asks again for the same text. Its output's tail is
+  // the cause the run prints (the result's refused, failed and stale).
+  const checked = new Map<string, { status: number; detail: string } | null>();
+  const check = (text: string) => {
+    if (!checked.has(text)) {
+      const r = quarantineCheckHook(text, {
+        repo: mainCheckout,
+        ref: `refs/heads/${TRUNK}`,
+        rel: QUARANTINE_REL,
+      });
+      checked.set(text, filing.checkResult(r));
+    }
+    return checked.get(text) ?? null;
+  };
+  /**
+   * The running topic holding an item with the quarantine list among its hot files
+   * (RISA-2658): its flake gets a note, never an entry its sync would conflict on.
+   */
+  const holder = (b: Backlog) => {
+    // A backlog with no PRD table has no running topic.
+    const registry = reg.parseRegistry(b.preamble);
+    const facts = registryFacts(run, b.items);
+    // Only a running topic holds (RISA-3735): an idle row's leftover hot files hold nothing.
+    const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
+      topic: r.topic,
+      state: reg.stateOf(r, facts),
+      hot: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
+    }));
+    const kinds = branchKinds(config);
+    return (it: Parameters<typeof filing.heldBy>[0]) =>
+      filing.heldBy(it, rows, QUARANTINE_REL, kinds.topicOf);
+  };
+  /** The findings applied to B and the trunk HEAD's quarantine list. */
+  const applyCi = (b: Backlog) =>
+    filing.applyFindings(b, headText(QUARANTINE_REL), findings, {
+      add: (f) =>
+        fmt.add(b, {
+          type: "bug",
+          title: f.title,
+          prd: f.prd,
+          status: "triaged",
+          note: f.note,
+          ...ctx(),
+        }),
+      // ci/filing.mjs's items are the backlog's (format.mjs), seen through the fields it reads.
+      note: (it, text) => fmt.addNote(it as Item, { text, ...ctx() }),
+      hasFix: (it, commit) =>
+        tryGit(mainCheckout, "merge-base", "--is-ancestor", `${it.commit}^{commit}`, `${commit}^{commit}`) !==
+        null,
+      check,
+      held: holder(b),
+    });
+  const out = write(
+    run,
+    "ci-file",
+    (r: ReturnType<typeof applyCi>) => {
+      const list = r.filed.map((f) => f.id);
+      return {
+        ids: list,
+        text: list.length ? `${amend.idList(list)}: filed from CI` : "tidy the quarantine",
+      };
+    },
+    (b, c) => {
+      refreshStatuses(run, b);
+      if (!run.QUARANTINE_REL)
+        throw new fmt.BacklogError("ci-file: the project config names no quarantine list");
+      const r = applyCi(b);
+      c.quarantine = r.quarantine;
+      return r;
+    },
+    {
+      // On the hub: the list again inside the trunk lock, on its HEAD's copy, from the
+      // stored backlog (a copy: the items the first pass filed are found, not added).
+      requarantine: (b) => applyCi(structuredClone(b)).quarantine,
+      // Under the lock: never forced, so a diverged origin only leaves it for the next landing.
+      trunk: true,
+      afterCommit: (committed) => {
+        if (!opts.push || !committed) return;
+        pushed =
+          tryGit(mainCheckout, "push", "--quiet", REMOTE, `refs/heads/${TRUNK}:refs/heads/${TRUNK}`) !== null;
+      },
+    },
+  );
+  console.log(
+    JSON.stringify({
+      filed: out.filed,
+      removed: out.removed,
+      pushed,
+      missed: out.missed,
+      refused: out.refused,
+      failed: out.failed,
+      stale: out.stale,
+      unchecked: out.unchecked,
+      held: out.held,
+    }),
+  );
+}
