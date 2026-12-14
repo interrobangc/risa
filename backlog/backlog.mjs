@@ -256,6 +256,8 @@ const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
 const REMOTE = process.env.BACKLOG_REMOTE ?? "origin";
+/** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.mjs claimedBy). */
+const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 const REL = config.paths.backlog;
 const INBOX_REL = config.paths.inbox;
 /** The project's inbox store and its file there, or null: the trunk inbox. */
@@ -2021,7 +2023,9 @@ function prd(pos, opts) {
       const out = all.filter((r) => !left.includes(r.state));
       // --items: the dispatcher's tick reads its rows and items in this one child (RISA-3725):
       // the open items as `list --json` has them (id, status, prd), an in-progress one with its
-      // notes (a hotfix's claim), and the count `unblock` would look at (its blocked items).
+      // notes (a hotfix's claim), a done one with them only when they hold a claim (its hotfix's
+      // worktree keeps its lane until `risa rm`, RISA-1746), and the count `unblock` would look at
+      // (its blocked items).
       if (opts.json && opts.items) {
         const status = containment(false);
         status.prime(b.items);
@@ -2031,7 +2035,11 @@ function prd(pos, opts) {
             status: status(i),
           }))
           .filter((i) => !["live", "dropped"].includes(i.status))
-          .map(({ notes, ...i }) => (i.status === "in-progress" && notes ? { ...i, notes } : i));
+          .map(({ notes, ...i }) =>
+            notes && (i.status === "in-progress" || (i.status === "done" && HOTFIX_CLAIM.test(notes)))
+              ? { ...i, notes }
+              : i,
+          );
         const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
         // --digest (RISA-3734): the fleet digest's items in the same read, and the ids it only
         // takes the highest of (RISA-1763): the archive's items stay out, over half the list.

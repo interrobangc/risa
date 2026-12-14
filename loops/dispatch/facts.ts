@@ -21,7 +21,7 @@ import {
   withTickMemo,
   workItemsLeft,
 } from "../landing/landed.mjs";
-import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../config/host.mjs";
@@ -310,7 +310,8 @@ export type TickItem = { id: string; status: string; prd?: string; notes?: strin
 
 /**
  * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
- * claim, urgent-hotfix.mjs), from ITEMS (the tick's one backlog read, RISA-3725), when ROWS has
+ * claim, urgent-hotfix.mjs), and its done ones whose notes hold a claim, with them (the hotfix's
+ * worktree keeps its lane until `risa rm`, RISA-1746), from ITEMS (the tick's one backlog read, RISA-3725), when ROWS has
  * its row and it isn't done; else undefined (the pick reads the row's waiting ids then), as when
  * the backlog's items weren't read. Pure.
  */
@@ -321,9 +322,15 @@ export function urgentItemsOf(
   const row = rows.find((r) => r.topic === URGENT_TOPIC);
   if (!row || row.state === "done" || !items) return undefined;
   return items
-    .filter((i) => i.prd === URGENT_TOPIC && (i.status === "triaged" || i.status === "in-progress"))
+    .filter(
+      (i) =>
+        i.prd === URGENT_TOPIC &&
+        (i.status === "triaged" ||
+          i.status === "in-progress" ||
+          (i.status === "done" && claimedBy(i.notes).length > 0)),
+    )
     .map((i) =>
-      i.status === "in-progress"
+      i.status !== "triaged"
         ? { id: i.id, status: i.status, notes: i.notes ?? "" }
         : { id: i.id, status: i.status },
     );
