@@ -27,6 +27,7 @@ import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -40,7 +41,7 @@ let HUB = "";
 let dropHub = async () => {};
 beforeAll(async () => {
   ({ url: HUB, drop: dropHub } = await freshHub(hubRoot));
-}, 60_000);
+});
 afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
 
@@ -418,43 +419,51 @@ describe("cost.ts report and ledger", () => {
     p1: ["planning", false],
   };
 
-  it("writeLedger puts the topic's rows on a hub below cost-kinds, without their marks", async () => {
-    const dir = testTempDir("cost-kinds-old-migrations-");
-    for (const f of migrationFiles())
-      if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const hub = await freshHub(join(testTempDir("cost-kinds-old-hub-"), "hub"), undefined, {
-      migrate: false,
-    });
-    onTestFinished(() => hub.drop());
-    const db = await connect(hub.url);
-    try {
-      await migrate(db, { dir });
-    } finally {
-      await db.end();
-    }
-    const old = { ...env, RISA_HUB_URL: hub.url };
-    expect(writeLedger(main, "fixture", "demo", { env: old })).toBe(6);
-    const stored = costRows("fixture", { topic: "demo" }, { env: old });
-    expect(stored.map((r) => [r.id, r.line, r.subagent]).sort()).toEqual(
-      Object.entries(marks).map(([id, [line]]) => [id, line, null]),
-    );
-  }, 60_000);
+  it(
+    "writeLedger puts the topic's rows on a hub below cost-kinds, without their marks",
+    async () => {
+      const dir = testTempDir("cost-kinds-old-migrations-");
+      for (const f of migrationFiles())
+        if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+      const hub = await freshHub(join(testTempDir("cost-kinds-old-hub-"), "hub"), undefined, {
+        migrate: false,
+      });
+      onTestFinished(() => hub.drop());
+      const db = await connect(hub.url);
+      try {
+        await migrate(db, { dir });
+      } finally {
+        await db.end();
+      }
+      const old = { ...env, RISA_HUB_URL: hub.url };
+      expect(writeLedger(main, "fixture", "demo", { env: old })).toBe(6);
+      const stored = costRows("fixture", { topic: "demo" }, { env: old });
+      expect(stored.map((r) => [r.id, r.line, r.subagent]).sort()).toEqual(
+        Object.entries(marks).map(([id, [line]]) => [id, line, null]),
+      );
+    },
+    scaledWait(60_000),
+  );
 
-  it("ledger puts the topic's rows on the hub, writing no file; run again with nothing on disk, keeps them", () => {
-    const project = loadConfig({ env }).config.name;
-    const report = cli("report", "demo");
-    const json = cli("report", "demo", "--json");
-    expect(cli("ledger", "demo")).toMatch(/6 messages/);
-    expect(existsSync(join(main, ".loops/.cost"))).toBe(false);
-    const rows = costRows(project, { topic: "demo" }, { env });
-    expect(Object.fromEntries(rows.map((r) => [r.id, [r.line, r.subagent]]))).toEqual(marks);
-    // The marks change nothing risa cost prints.
-    expect(cli("report", "demo")).toBe(report);
-    expect(cli("report", "demo", "--json")).toBe(json);
-    for (const w of ["demo", "plan-demo"]) rmSync(folderOf(w), { recursive: true });
-    cli("ledger", "demo");
-    expect(costRows(project, { topic: "demo" }, { env })).toEqual(rows);
-  }, 60_000);
+  it(
+    "ledger puts the topic's rows on the hub, writing no file; run again with nothing on disk, keeps them",
+    () => {
+      const project = loadConfig({ env }).config.name;
+      const report = cli("report", "demo");
+      const json = cli("report", "demo", "--json");
+      expect(cli("ledger", "demo")).toMatch(/6 messages/);
+      expect(existsSync(join(main, ".loops/.cost"))).toBe(false);
+      const rows = costRows(project, { topic: "demo" }, { env });
+      expect(Object.fromEntries(rows.map((r) => [r.id, [r.line, r.subagent]]))).toEqual(marks);
+      // The marks change nothing risa cost prints.
+      expect(cli("report", "demo")).toBe(report);
+      expect(cli("report", "demo", "--json")).toBe(json);
+      for (const w of ["demo", "plan-demo"]) rmSync(folderOf(w), { recursive: true });
+      cli("ledger", "demo");
+      expect(costRows(project, { topic: "demo" }, { env })).toEqual(rows);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("cost.ts with a topic named plan-<x> beside <x>", () => {
@@ -586,52 +595,68 @@ describe("risa cost by day and by range, from the hub", () => {
     mkdirSync(join(main, ".loops/.cost"), { recursive: true });
     for (const t of ["tally", "stale"])
       writeFileSync(join(main, ".loops/.cost", `${t}.json`), JSON.stringify({ topic: t, rows: [] }));
-  }, 60_000);
+  });
 
   const input = (/** @type {any} */ report) => report.total.models[OPUS]?.input ?? 0;
 
-  it("--day and --since/--until give exactly the matching rows' totals", () => {
-    expect(input(json("tally", "--day", "2026-11-21"))).toBe(10);
-    expect(input(json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
-    expect(input(json("tally", "--since", "2026-11-22"))).toBe(10100);
-    // An undated row is in no range, --until alone too.
-    expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
-    expect(input(json("tally", "--day", "2026-11-19"))).toBe(0);
-  }, 60_000);
+  it(
+    "--day and --since/--until give exactly the matching rows' totals",
+    () => {
+      expect(input(json("tally", "--day", "2026-11-21"))).toBe(10);
+      expect(input(json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
+      expect(input(json("tally", "--since", "2026-11-22"))).toBe(10100);
+      // An undated row is in no range, --until alone too.
+      expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
+      expect(input(json("tally", "--day", "2026-11-19"))).toBe(0);
+    },
+    scaledWait(60_000),
+  );
 
-  it("counts a live transcript row and a hub row with the same id once", () => {
-    const all = json("tally");
-    expect(all.total.messages).toBe(5);
-    expect(input(all)).toBe(11111);
-  }, 60_000);
+  it(
+    "counts a live transcript row and a hub row with the same id once",
+    () => {
+      const all = json("tally");
+      expect(all.total.messages).toBe(5);
+      expect(input(all)).toBe(11111);
+    },
+    scaledWait(60_000),
+  );
 
-  it("--by-day prints one line per day in order, the undated last, then the not-imported line", () => {
-    const lines = cli("tally", "--by-day").trimEnd().split("\n");
-    expect(lines).toEqual([
-      expect.stringMatching(/^tally 2026-11-20: 1 messages; claude-opus-5-5 input 1,/),
-      expect.stringMatching(/^tally 2026-11-21: 1 messages; claude-opus-5-5 input 10,/),
-      expect.stringMatching(/^tally 2026-11-22: 2 messages; claude-opus-5-5 input 10100,/),
-      expect.stringMatching(/^tally undated: 1 messages; claude-opus-5-5 input 1000,/),
-      "not in the hub yet: stale (risa cost import)",
-    ]);
-    // Every topic in total, in a range: the dated days only.
-    const days = json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
-    expect(days.days.map((/** @type {any} */ d) => [d.day, d.total.messages])).toEqual([
-      ["2026-11-20", 1],
-      ["2026-11-21", 1],
-      ["2026-11-22", 2],
-    ]);
-    expect(days.notImported).toEqual(["stale"]);
-  }, 60_000);
+  it(
+    "--by-day prints one line per day in order, the undated last, then the not-imported line",
+    () => {
+      const lines = cli("tally", "--by-day").trimEnd().split("\n");
+      expect(lines).toEqual([
+        expect.stringMatching(/^tally 2026-11-20: 1 messages; claude-opus-5-5 input 1,/),
+        expect.stringMatching(/^tally 2026-11-21: 1 messages; claude-opus-5-5 input 10,/),
+        expect.stringMatching(/^tally 2026-11-22: 2 messages; claude-opus-5-5 input 10100,/),
+        expect.stringMatching(/^tally undated: 1 messages; claude-opus-5-5 input 1000,/),
+        "not in the hub yet: stale (risa cost import)",
+      ]);
+      // Every topic in total, in a range: the dated days only.
+      const days = json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
+      expect(days.days.map((/** @type {any} */ d) => [d.day, d.total.messages])).toEqual([
+        ["2026-11-20", 1],
+        ["2026-11-21", 1],
+        ["2026-11-22", 2],
+      ]);
+      expect(days.notImported).toEqual(["stale"]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("a dead hub: non-zero exit, the hub-down line, no table", () => {
-    for (const args of [["tally"], ["--by-day"]]) {
-      const r = run(args, { ...env, RISA_HUB_URL: DEAD });
-      expect(r.status).not.toBe(0);
-      expect(r.stdout).toBe("");
-      expect(r.stderr.trim()).toMatch(/^cost: the hub is down, and nothing was reported: .+$/);
-    }
-  }, 60_000);
+  it(
+    "a dead hub: non-zero exit, the hub-down line, no table",
+    () => {
+      for (const args of [["tally"], ["--by-day"]]) {
+        const r = run(args, { ...env, RISA_HUB_URL: DEAD });
+        expect(r.status).not.toBe(0);
+        expect(r.stdout).toBe("");
+        expect(r.stderr.trim()).toMatch(/^cost: the hub is down, and nothing was reported: .+$/);
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("no hub configured: says it needs one, exit non-zero", () => {
     const r = run(["tally"], { ...env, RISA_HUB_URL: "" });
@@ -843,12 +868,16 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
       })),
       { env },
     );
-  }, 60_000);
+  });
 
-  it("counts the run's in-range minutes, the whole run cut at the edge", () => {
-    expect(hours("--since", "2026-11-21", "--until", "2026-11-22")).toBe(5);
-    expect(hours("--since", "2026-11-22")).toBe(3);
-    expect(hours("--until", "2026-11-21")).toBe(2);
-    expect(hours("--since", "2026-11-23")).toBe(0);
-  }, 60_000);
+  it(
+    "counts the run's in-range minutes, the whole run cut at the edge",
+    () => {
+      expect(hours("--since", "2026-11-21", "--until", "2026-11-22")).toBe(5);
+      expect(hours("--since", "2026-11-22")).toBe(3);
+      expect(hours("--until", "2026-11-21")).toBe(2);
+      expect(hours("--since", "2026-11-23")).toBe(0);
+    },
+    scaledWait(60_000),
+  );
 });

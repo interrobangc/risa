@@ -11,6 +11,7 @@ import { projectFolder } from "../config/host.ts";
 import { costRows } from "./hub-cost.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -129,40 +130,48 @@ describe("risa cost import", () => {
       RISA_HUB_URL: hub,
       HOME: root,
     };
-  }, 60_000);
+  });
 
-  it("refuses on a dead hub with the hub-down line, putting nothing", () => {
-    const before = files();
-    const r = cli({ ...env, RISA_HUB_URL: DEAD });
-    expect(r.status).not.toBe(0);
-    expect(r.stdout).toBe("");
-    expect(r.stderr.trim()).toMatch(
-      /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
-    );
-    expect(files()).toEqual(before);
-    expect(costRows("fixture", {}, { env })).toEqual([]);
-  }, 60_000);
+  it(
+    "refuses on a dead hub with the hub-down line, putting nothing",
+    () => {
+      const before = files();
+      const r = cli({ ...env, RISA_HUB_URL: DEAD });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toBe("");
+      expect(r.stderr.trim()).toMatch(
+        /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
+      );
+      expect(files()).toEqual(before);
+      expect(costRows("fixture", {}, { env })).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 
-  it("puts every row under the project, the topic with transcripts dated; a second run changes nothing", () => {
-    const before = files();
-    const first = cli(env);
-    expect(first.stderr).toBe("");
-    expect(first.status).toBe(0);
-    expect(first.stdout).toBe("coffee: 2 rows, 0 dated\ntea: 3 rows, 2 dated\n");
-    const stored = costRows("fixture", {}, { env });
-    expect(stored.map((r) => [r.id, r.topic, r.line, r.at, r.cacheWrite1h])).toEqual([
-      ["c1", "coffee", "orchestration", null, 0],
-      ["c2", "coffee", "planning", null, 0],
-      ["t3", "tea", "orchestration", null, 0],
-      ["t1", "tea", "orchestration", "2026-11-27T22:00:00.000Z", 6],
-      ["t2", "tea", "slice 1", "2026-11-28T01:30:00.000Z", 0],
-    ]);
-    expect(costRows("other", {}, { env })).toEqual([]);
+  it(
+    "puts every row under the project, the topic with transcripts dated; a second run changes nothing",
+    () => {
+      const before = files();
+      const first = cli(env);
+      expect(first.stderr).toBe("");
+      expect(first.status).toBe(0);
+      expect(first.stdout).toBe("coffee: 2 rows, 0 dated\ntea: 3 rows, 2 dated\n");
+      const stored = costRows("fixture", {}, { env });
+      expect(stored.map((r) => [r.id, r.topic, r.line, r.at, r.cacheWrite1h])).toEqual([
+        ["c1", "coffee", "orchestration", null, 0],
+        ["c2", "coffee", "planning", null, 0],
+        ["t3", "tea", "orchestration", null, 0],
+        ["t1", "tea", "orchestration", "2026-11-27T22:00:00.000Z", 6],
+        ["t2", "tea", "slice 1", "2026-11-28T01:30:00.000Z", 0],
+      ]);
+      expect(costRows("other", {}, { env })).toEqual([]);
 
-    const second = cli(env);
-    expect(second.status).toBe(0);
-    expect(second.stdout).toBe(first.stdout);
-    expect(costRows("fixture", {}, { env })).toEqual(stored);
-    expect(files()).toEqual(before);
-  }, 120_000);
+      const second = cli(env);
+      expect(second.status).toBe(0);
+      expect(second.stdout).toBe(first.stdout);
+      expect(costRows("fixture", {}, { env })).toEqual(stored);
+      expect(files()).toEqual(before);
+    },
+    scaledWait(120_000),
+  );
 });
