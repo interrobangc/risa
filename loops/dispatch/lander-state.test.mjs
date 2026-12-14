@@ -154,6 +154,25 @@ describe("digest", () => {
   });
 });
 
+describe("a back wave's digest", () => {
+  it("shows a slice stored working as handed back with nothing open; a live wave's as working (RISA-2373)", () => {
+    const live = newWave({
+      project: "bakery",
+      topic: "crust",
+      wave: 1,
+      slices: [{ n: 1, id: "BAKE-1", title: "loaf 1" }],
+      machine: "oven-a",
+      now: T0,
+    });
+    const back = { ...live, state: "back" };
+    expect(digestJson(back).slices[0].state).toBe("handed back");
+    expect(digestJson(back).open).toEqual([]);
+    expect(digest(back).join("\n")).toMatch(/^slice 1 BAKE-1 "loaf 1": handed back,/m);
+    expect(back.slices[0].state).toBe("working");
+    expect(digestJson(live).slices[0].state).toBe("working");
+  });
+});
+
 describe("fromUserLines", () => {
   it("gives the plan's _From the user_ lines word for word, and none with no _Status_", () => {
     expect(fromUserLines(PLAN)).toEqual(FROM_USER);

@@ -864,6 +864,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
       if (step.ended) {
         delete w.jobs["after-land"];
         w.state = "landed";
+        closeAtEnd(w, at);
         if (step.dropBack || w.backAsked) {
           w.backAsked = null;
           said = "landed; the hand-back asked for is dropped";
@@ -882,6 +883,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
         delete w.jobs["hand-back"];
         w.state = "back";
         w.backAsked = null;
+        closeAtEnd(w, at);
         said = "back";
       } else startJob();
       break;
@@ -889,6 +891,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
       delete w.jobs["hand-back"];
       w.state = "back";
       w.backAsked = null;
+      closeAtEnd(w, at);
       said = `back: ${step.why ?? "the hand-back's job was lost twice"}; Status not written`;
       break;
     case "resolve":
@@ -900,6 +903,34 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
   w.lines.push({ at, slice: step.slice ?? null, step: step.kind, result: said, job: r.job ?? null, ...line });
   if (w.lines.length > LINES_KEPT) w.lines = w.lines.slice(-LINES_KEPT);
   w.lastStepAt = at;
+  return w;
+}
+
+/**
+ * A wave that ends (landed or back) closes every exception still open, `by: "wave-ended"`, its
+ * evidence kept; slices and lines stay as they are, since code reads the stored slice states
+ * (RISA-2373).
+ */
+function closeAtEnd(w: Wave, at: string) {
+  for (const e of w.exceptions)
+    if (e.state === "open") {
+      e.state = "closed";
+      e.by = "wave-ended";
+      e.closedAt = at;
+    }
+}
+
+/**
+ * WAVE with its open exception ID closed as a pass at AT and nothing else changed: a new object.
+ * The wake's resolve takes it on a final wave, where `resolve` refuses (RISA-2563).
+ */
+export function closeEntry(wave: Wave, id: string, at: string): Wave {
+  const w = structuredClone(wave);
+  const ex = w.exceptions.find((e: any) => e.id === id);
+  if (!ex || ex.state !== "open") throw new Error(`no open exception ${id}`);
+  ex.state = "closed";
+  ex.by = "pass";
+  ex.closedAt = at;
   return w;
 }
 
@@ -1017,7 +1048,7 @@ function resolve(w: Wave, step: Step, at: string) {
 // ---- the plan's Status --------------------------------------------------------------
 
 /** A slice's state as the plan's _Status_ table says it. */
-function statusWord(wave: Wave, s: any) {
+export function statusWord(wave: Wave, s: any) {
   if (s.state === "done" || s.state === "merged") return wave.state === "landed" ? "landed" : "merged";
   if (s.state === "dropped") return "dropped";
   return wave.state === "back" ? "handed back" : s.state;
