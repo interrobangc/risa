@@ -1,10 +1,11 @@
 // lease-run.sh (`risa lease run`): a load script under a check lease, with the free
 // cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LIGHT_BUSY_PER_CORE } from "./dispatch/load-gate.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
@@ -125,14 +126,14 @@ describe("risa lease run", SLOW, () => {
 
 // RISA-2611: two `lease run --expect 900` measures once held both check leases for half an hour.
 describe("load runs and the shared check slots", SLOW, () => {
-  // begin(root, name, slots, args) → a process that writes <name>.on once its lease is held and
-  // ends when <name>.go exists; args: the lease command before the `--`.
-  const begin = (root, name, slots, args) => {
+  // begin(root, name, slots, args, env) → a process that writes <name>.on once its lease is held
+  // and ends when <name>.go exists; args: the lease command before the `--`.
+  const begin = (root, name, slots, args, extra = {}) => {
     const at = join(root, name);
     const p = { err: "", on: () => existsSync(`${at}.on`), end: () => writeFileSync(`${at}.go`, "") };
     const script = `: > "${at}.on"; until [[ -e "${at}.go" ]]; do sleep 0.05; done`;
     const child = spawnGroup("bash", [...args, "--label", name, "--", "bash", "-c", script], {
-      env: { ...envFor(root), RISA_CHECK_SLOTS: String(slots), RISA_MACHINE_CONFIG: "" },
+      env: { ...envFor(root), RISA_CHECK_SLOTS: String(slots), RISA_MACHINE_CONFIG: "", ...extra },
       stdio: ["ignore", "ignore", "pipe"],
       limit: 60,
     });
@@ -140,8 +141,9 @@ describe("load runs and the shared check slots", SLOW, () => {
     p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
     return p;
   };
-  const load = (root, name, slots) => begin(root, name, slots, [RUN_SH, "run", "--expect", "900"]);
-  const check = (root, name, slots) => begin(root, name, slots, [LEASE_SH, "run", "check"]);
+  const load = (root, name, slots, extra) =>
+    begin(root, name, slots, [RUN_SH, "run", "--expect", "900"], extra);
+  const check = (root, name, slots, extra) => begin(root, name, slots, [LEASE_SH, "run", "check"], extra);
   const soon = (cond) => until(cond, scaledWait(10_000));
 
   it("leave one of two slots to a check queued after a waiting load run, which runs once the first ends", async () => {
@@ -167,5 +169,124 @@ describe("load runs and the shared check slots", SLOW, () => {
     await soon(one.on);
     one.end();
     expect(await one.exit).toBe(0);
+  });
+
+  // RISA-3923: one load run left every check the other slot, two of them waiting 14 minutes for it.
+  describe("with the load over half the cores", () => {
+    const CORES = 8;
+    const at = (l) => ({ RISA_LEASE_CORES: String(CORES), RISA_LEASE_LOAD: `${l}.00`, RISA_LOAD_BUSY: "" });
+    const LIGHT = at(LIGHT_BUSY_PER_CORE * CORES - 1);
+    const OVER = at(LIGHT_BUSY_PER_CORE * CORES + 1);
+    const STANDS_IN = /took load-free check slot 3, standing in for the load run/;
+    const queued = (p) => soon(() => p.err.includes("Expected wait"));
+    const endAll = async (...all) => {
+      for (const p of all) p.end();
+      expect(await Promise.all(all.map((p) => p.exit))).toEqual(all.map(() => 0));
+    };
+
+    it("one check stands in for the load run; a second check and a second load run wait", async () => {
+      const root = testTempDir("lease-run-standin-");
+      const one = load(root, "one", 2, LIGHT);
+      await soon(one.on);
+      const held = check(root, "held", 2, LIGHT);
+      await soon(held.on);
+      // Both look at the one stand-in at once: only one may take it.
+      const racers = [check(root, "a", 2, LIGHT), check(root, "b", 2, LIGHT)];
+      await soon(() => racers.some((p) => p.on()));
+      const [first, second] = racers[0].on() ? racers : [...racers].reverse();
+      expect(first.err).toMatch(STANDS_IN);
+      await queued(second);
+      const two = load(root, "two", 2, LIGHT);
+      await queued(two);
+      await sleep(1000); // some polls
+      expect([second.on(), two.on()]).toEqual([false, false]);
+      first.end();
+      await soon(second.on); // the stand-in goes to the next check, not to the load run
+      expect(second.err).toMatch(STANDS_IN);
+      expect(two.on()).toBe(false);
+      await endAll(one, held, first, second, two);
+      expect(checkLeases(root)).toEqual([]);
+    });
+
+    it("a check waits with no load run among the holders, or with the load over the light limit", async () => {
+      const root = testTempDir("lease-run-standin-");
+      const none = [check(root, "c1", 2, LIGHT), check(root, "c2", 2, LIGHT)];
+      await soon(() => none.every((p) => p.on()));
+      const third = check(root, "c3", 2, LIGHT);
+      const busy = testTempDir("lease-run-standin-");
+      const one = load(busy, "one", 2, OVER);
+      await soon(one.on);
+      const held = check(busy, "held", 2, OVER);
+      await soon(held.on);
+      const over = check(busy, "over", 2, OVER);
+      await Promise.all([queued(third), queued(over)]);
+      await sleep(1000); // some polls
+      expect([third.on(), over.on()]).toEqual([false, false]);
+      await endAll(...none, third, one, held, over);
+    });
+
+    it("the wait estimate counts an open stand-in", async () => {
+      const root = testTempDir("lease-run-standin-");
+      const long = { ...LIGHT, RISA_LEASE_EXPECT: "600" };
+      const one = load(root, "one", 2, long);
+      await soon(one.on);
+      const held = check(root, "held", 2, long);
+      await soon(held.on);
+      // Reads the load as over the limit, so it stays queued ahead of the next with the stand-in open.
+      const ahead = check(root, "ahead", 2, { ...OVER, RISA_LEASE_EXPECT: "200" });
+      await queued(ahead);
+      const next = check(root, "next", 2, long);
+      await queued(next);
+      // The one ahead takes the open stand-in for its 200 s, slowed a little by the load; the holders have 600.
+      expect(next.err).toMatch(/Expected wait: about 3m\d\ds/);
+      await endAll(one, held, ahead, next);
+    });
+  });
+
+  // RISA-3893: a load run killed while it claimed left .load-run, and the next one tried for it past its --wait.
+  describe("with the mutex a killed load run left", () => {
+    // left(ageSecs, pid) → a lease root whose .load-run is that old, recording pid if given.
+    const left = (ageSecs, pid) => {
+      const root = testTempDir("lease-run-left-");
+      const mutex = join(root, "leases", "check", ".load-run");
+      mkdirSync(mutex, { recursive: true });
+      if (pid) writeFileSync(join(mutex, String(pid)), "");
+      const at = Date.now() / 1000 - ageSecs;
+      utimesSync(mutex, at, at);
+      return root;
+    };
+    const run = (root, wait) =>
+      runGroup("bash", [RUN_SH, "run", "--wait", String(wait), "--", "true"], {
+        env: { ...envFor(root), RISA_CHECK_SLOTS: "2", RISA_MACHINE_CONFIG: "" },
+        encoding: "utf8",
+      });
+    const inKind = (root, ...at) => {
+      const d = join(root, "leases", "check", ...at);
+      return existsSync(d) ? readdirSync(d) : [];
+    };
+
+    it("gives up at its own limit, leaving no mark, mutex or lease of its own", () => {
+      const root = left(0);
+      const r = run(root, 1);
+      expect(r.status).toBe(75);
+      expect(r.stderr).toMatch(/^Gave up after .* another load run held the load runs' lock/m);
+      expect(inKind(root).filter((n) => n !== ".waiting")).toEqual([".load-run"]);
+      expect(inKind(root, ".waiting")).toEqual([]);
+      expect(inKind(root, ".load-run")).toEqual([]);
+    });
+
+    it("runs within its limit once the mutex is stale, and drops it", () => {
+      const root = left(28);
+      expect(run(root, 20).status).toBe(0);
+      expect(inKind(root)).not.toContain(".load-run");
+      expect(checkLeases(root)).toEqual([]);
+    });
+
+    it("takes over at once one whose recorded process is gone", () => {
+      const gone = runGroup("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
+      const root = left(0, gone);
+      expect(run(root, 15).status).toBe(0);
+      expect(inKind(root)).not.toContain(".load-run");
+    });
   });
 });

@@ -17,7 +17,6 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFi
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
-import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -30,15 +29,8 @@ const TWO_LANDINGS = { timeout: scaledWait(2 * BASE.testTimeout) };
 
 const landCase = useLandCases(() => {});
 
-const compileCache = useCompileCache();
-
 /** @param {Pick<import("vitest").TestContext, "expect" | "onTestFinished">} context */
-const setup = (context) => {
-  const c = landCase(context);
-  const cache = compileCache(c.root);
-  const landWith = (extra, ...args) => c.landWith({ ...cache, ...extra }, ...args);
-  return { ...c, expect: context.expect, landWith, land: (...args) => landWith({}, ...args) };
-};
+const setup = (context) => ({ ...landCase(context), expect: context.expect });
 
 /**
  * BODY run in a shell that has lib.sh, async, so the cases beside it go on.

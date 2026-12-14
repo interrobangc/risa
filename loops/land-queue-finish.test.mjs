@@ -2,7 +2,7 @@
 // landing that closes a quarantined item makes its quarantine commit at the head, before
 // it leaves (RISA-1578); a resume that still owes it takes the queue for it, as an
 // ordinary entry; a hot landing that lost the head rejoins without hot (RISA-1583). On
-// test-support/land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue: true })):
+// test-support/land-fixture.mjs's throwaway repo with the queue on a file (usePreparedLandRepo):
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
 // copies the queue file when the quarantine commit arrives.
@@ -23,15 +23,31 @@ import {
   git,
   commit,
   GH_CI,
-  useLandRepo,
+  usePreparedLandRepo,
 } from "./test-support/land-fixture.mjs";
 
-useLandRepo({ queue: true });
+// What every case starts from, made once for the file: the stubs, and the quarantine list
+// committed and pushed to origin's dev.
+usePreparedLandRepo(
+  () => {
+    writeFileSync(join(root, "bin", "gh"), GH);
+    writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+    writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
+    writeFileSync(join(root, "drop.mjs"), DROP);
+    writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+    commit({ [quarantineIn(join(root, "config", "risa.json"))]: LIST }, "chore(backlog): filed from CI");
+    git("push", "-q", "origin", "dev");
+  },
+  { queue: true },
+);
 // One or two landings a test, one after another: four times the base.
-vi.setConfig({
-  testTimeout: scaledWait(4 * BASE.testTimeout),
-  hookTimeout: scaledWait(BASE.hookTimeout),
-});
+const TEST_MS = scaledWait(4 * BASE.testTimeout);
+vi.setConfig({ testTimeout: TEST_MS, hookTimeout: scaledWait(BASE.hookTimeout) });
+/** A landing's or a driver's own limit in seconds, as scaled as its test's and under it. */
+const LIMIT = Math.floor((0.9 * TEST_MS) / 1000);
+/** Tries every EVERY ms that last a minute, scaled: a script's wait on another landing. */
+const tries = (every) => Math.ceil(scaledWait(60_000) / every);
 
 const GH = `#!/usr/bin/env bash
 case "$1 $2" in
@@ -51,7 +67,7 @@ esac
 const WRAP = `import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-for (let i = 0; process.env.GATE_HOLD && !existsSync(process.env.GATE_HOLD) && i < 600; i++) pause(100);
+for (let i = 0; process.env.GATE_HOLD && !existsSync(process.env.GATE_HOLD) && i < ${tries(100)}; i++) pause(100);
 const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...process.argv.slice(2)], { stdio: "inherit" });
 process.exit(r.status ?? 1);
 `;
@@ -82,7 +98,8 @@ const green = {
 };
 
 const project = () => storeNameOf(loadConfig({ env: process.env }).config);
-const quarantine = () => JSON.parse(readFileSync(config, "utf8")).paths.quarantine;
+const quarantineIn = (file) => JSON.parse(readFileSync(file, "utf8")).paths.quarantine;
+const quarantine = () => quarantineIn(config);
 const queue = () => (existsSync(queueFile) ? JSON.parse(readFileSync(queueFile, "utf8")) : null);
 const entries = () => queue()?.entries ?? [];
 const snapshot = () => JSON.parse(readFileSync(join(root, "at-quarantine.json"), "utf8")).entries;
@@ -133,7 +150,7 @@ const land = (args, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env(extra),
-    limit: 90,
+    limit: LIMIT,
   });
 /** A driver script run from the repo, R its root. */
 const drive = (script, extra = {}) =>
@@ -141,12 +158,12 @@ const drive = (script, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env({ R: root, ...extra }),
-    limit: 120,
+    limit: LIMIT,
   });
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
-const until = (cond) => `for _ in $(seq 1 1200); do ${cond} && break; sleep 0.05; done`;
+const until = (cond) => `for _ in $(seq 1 ${tries(50)}); do ${cond} && break; sleep 0.05; done`;
 
 const inDev = (ref, at = "dev") => {
   try {
@@ -176,12 +193,6 @@ const prdBranch = () => {
 };
 
 beforeEach(() => {
-  writeFileSync(join(root, "bin", "gh"), GH);
-  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-  writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
-  writeFileSync(join(root, "drop.mjs"), DROP);
-  writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
-  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
   // Origin copies the queue file as the quarantine commit arrives on its dev.
   const hook = join(root, "origin.git", "hooks", "post-receive");
   writeFileSync(
@@ -194,8 +205,6 @@ done
 `,
   );
   chmodSync(hook, 0o755);
-  commit({ [quarantine()]: LIST }, "chore(backlog): filed from CI");
-  git("push", "-q", "origin", "dev");
 });
 
 describe("landing/land.sh's quarantine commit in the landing queue", () => {

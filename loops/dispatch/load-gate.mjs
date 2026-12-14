@@ -48,6 +48,7 @@ export const TABLE_FILE = "ci/test-times.json";
  * flat 30, whatever the cores, so a 10-core machine started a check at 29.7 that ended at
  * 51.6, and ~0.5 s tests crossed Vitest's 5 s limit. Twice the cores (20 on 10) starts it
  * where the rise a check adds (about 22 there) ends near 42, short tests still under it.
+ * lease.sh reads this line as text (lease_light_x100_to; RISA-3923): keep its form.
  */
 export const LIGHT_BUSY_PER_CORE = 2;
 

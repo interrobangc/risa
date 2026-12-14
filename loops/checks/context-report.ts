@@ -12,11 +12,14 @@
 // or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
 // listed path with no file (each a `contexts:` line, last), a map that can't be read,
-// a path listed twice or a context the map doesn't define. A usage error exits 2.
+// a path listed twice, a context the map doesn't define, or a route in
+// loops/commands/routes.ts naming a context the map doesn't define (RISA-2460).
+// A usage error exits 2.
 // The root is the current folder.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   FOLDERS,
   MAP_PATH,
@@ -25,6 +28,7 @@ import {
   loadMap,
   mapProblems,
   moduleFiles,
+  routeContextProblems,
 } from "../context-map.ts";
 import type { ContextMap } from "../context-map.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -190,9 +194,14 @@ function loadPairs(root: string): Record<string, number> {
 }
 
 /**
- * The command in ROOT: its lines and exit code.
+ * The command in ROOT: its lines and exit code. ROUTES, the command routes (routes.ts's), each
+ * naming a context the map must define.
  */
-export function main(argv: string[], root: string): { lines: string[]; code: number } {
+export function main(
+  argv: string[],
+  root: string,
+  routes: { name: string; context: string }[] = [],
+): { lines: string[]; code: number } {
   if (argv.some((a) => a !== "--all"))
     return { lines: ["usage: node loops/checks/context-report.ts [--all]"], code: 2 };
   let map;
@@ -216,6 +225,8 @@ export function main(argv: string[], root: string): { lines: string[]; code: num
   ];
   if (broken.length) return { lines: broken, code: 1 };
   const lines = reportLines(result, { all: argv.includes("--all") });
+  const badRoutes = routeContextProblems(map, routes);
+  lines.push(...badRoutes);
   const { unlisted, empty, over, under } = judgePairs(result, allowed);
   lines.push(
     ...unlisted.map(
@@ -232,12 +243,17 @@ export function main(argv: string[], root: string): { lines: string[]; code: num
         `contexts: pair ${c.pair} has ${c.count} crossing imports, under its number ${c.ceiling}: lower it to ${c.count} in ${PAIRS_PATH}`,
     ),
   );
-  const failed = [result.unmapped, result.missing, unlisted, empty, over, under].some((l) => l.length);
+  const failed = [result.unmapped, result.missing, badRoutes, unlisted, empty, over, under].some(
+    (l) => l.length,
+  );
   return { lines, code: failed ? 1 : 0 };
 }
 
 if (isMain(import.meta.url)) {
-  const { lines, code } = main(process.argv.slice(2), process.cwd());
+  const root = process.cwd();
+  const routesFile = join(root, "loops", "commands", "routes.ts");
+  const routes = existsSync(routesFile) ? (await import(pathToFileURL(routesFile).href)).routes : [];
+  const { lines, code } = main(process.argv.slice(2), root, routes);
   for (const line of lines) (code === 2 ? console.error : console.log)(line);
   process.exit(code);
 }
