@@ -9,7 +9,7 @@
 // last check under SPACING_MS old, the recorded state, nothing probed. With it over STALE_MS
 // old the count starts over first. Else one probe: HubDown adds a failure (the RAISE_AT-th in
 // a row raises the notice); any answer, HubOld included, clears the count, the notice and the
-// marks folder. Returns { state, raised, cleared }: raised and cleared only on the call that
+// marks folder; any other error is no answer: the count stays. Returns { state, raised, cleared }: raised and cleared only on the call that
 // changed it.
 // line({ env, now }): the notice's text, or null (no hub, no file, under RAISE_AT failures,
 // or a last check over STALE_MS old).
@@ -19,7 +19,7 @@
 // Nothing reads this state to decide what to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HubDown } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { cacheDir, hubEnv } from "./live-backend.mjs";
 
@@ -100,6 +100,8 @@ const defaultProbe = (env: NodeJS.ProcessEnv) => () =>
 
 /** Whether E is a failure to reach the hub. */
 const isDown = (e: unknown) => e instanceof HubDown || (e as any)?.name === "HubDown";
+/** Whether E is the hub's answer that it is too old: an answer all the same. */
+const isOld = (e: unknown) => e instanceof HubOld || (e as any)?.name === "HubOld";
 
 /** Probe the hub at most once per SPACING_MS and record the result. */
 export function check({
@@ -116,16 +118,19 @@ export function check({
   const age = ageOf(state, now);
   if (age >= 0 && age < SPACING_MS) return { state, raised: false, cleared: false };
   if (age > STALE_MS) state = { ...EMPTY };
-  let down = false;
+  let result: "answer" | "down" | "other" = "answer";
   try {
     (probe ?? defaultProbe(env))();
   } catch (e) {
-    down = isDown(e);
+    result = isDown(e) ? "down" : isOld(e) ? "answer" : "other";
   }
   const at = iso(now);
   let raised = false;
   let cleared = false;
-  if (down) {
+  if (result === "other") {
+    // No answer and no failure to reach the hub (a crashed probe child): the count stays.
+    state = { ...state, lastCheck: at };
+  } else if (result === "down") {
     const failures = state.failures + 1;
     const since = state.failures > 0 && state.since ? state.since : at;
     let raisedAt = state.raisedAt;
