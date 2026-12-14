@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentTranscript } from "../sessions/context.mjs";
 import {
@@ -541,8 +541,9 @@ describe("Node", () => {
   it("prints the same folder from host.mjs, which an older Node runs: no .ts import", () => {
     const finder = new URL("./host.mjs", import.meta.url).pathname;
     for (const script of [finder, HOST]) {
-      const r = spawnSync(process.execPath, [script, "node-dir", "24"], {
+      const r = runGroup(process.execPath, [script, "node-dir", "24"], {
         encoding: "utf8",
+        limit: 30,
         env: { ...env, NVM_DIR: nvm },
       });
       expect(r.stdout, script).toBe(`${join(nvm, "versions/node/v24.10.1/bin")}\n`);
