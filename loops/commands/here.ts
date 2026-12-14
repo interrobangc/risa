@@ -198,9 +198,17 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
       out.RISA_CONFIG_FOUND = own;
     }
   }
-  // lib.sh's rule (RISA-1910): another project's `.loops/.sessions` gives way to this repo's.
-  const sessions = out.RISA_SESSIONS_DIR;
-  if (main && sessions?.endsWith("/.loops/.sessions") && !sameFile(sessions, `${main}/.loops/.sessions`))
+  // lib.sh's rule (RISA-1910): with the repo found from here, another project's
+  // `.loops/.sessions` (its owner holds a project config) gives way to this repo's.
+  const sessions = out.RISA_SESSIONS_DIR ?? "";
+  const owner = sessions.slice(0, -"/.loops/.sessions".length);
+  if (
+    from &&
+    main &&
+    sessions.endsWith("/.loops/.sessions") &&
+    (isFile(join(owner, "risa.json")) || isFile(join(owner, ".risa", "config.json"))) &&
+    !sameFile(sessions, `${main}/.loops/.sessions`)
+  )
     out.RISA_SESSIONS_DIR = `${main}/.loops/.sessions`;
   return { main, loops: `${main}/.loops`, env: out };
 }

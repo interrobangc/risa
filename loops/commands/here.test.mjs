@@ -184,14 +184,24 @@ describe("here.ts against lib.sh", () => {
   });
 
   it("a RISA_SESSIONS_DIR from another project's session gives way; a pin and this repo's own stay", () => {
-    const other = join(root, "other/.loops/.sessions");
-    mkdirSync(other, { recursive: true });
+    const other = join(root, "other");
+    mkdirSync(join(other, ".loops/.sessions"), { recursive: true });
+    writeFileSync(join(other, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
     mkdirSync(join(loops, ".sessions"), { recursive: true });
-    const sessions = (v) => same(join(loops, "topic-1"), { extra: { RISA_SESSIONS_DIR: v } });
-    expect(sessions(other)).toContain(`RISA_SESSIONS_DIR=${loops}/.sessions\n`);
-    expect(sessions(join(root, "gone/.loops/.sessions"))).toContain(`RISA_SESSIONS_DIR=${loops}/.sessions\n`);
+    const sessions = (v, extra = {}) =>
+      same(join(loops, "topic-1"), { extra: { RISA_SESSIONS_DIR: v, ...extra } });
+    const otherSessions = join(other, ".loops/.sessions");
+    expect(sessions(otherSessions)).toContain(`RISA_SESSIONS_DIR=${loops}/.sessions\n`);
+    // A temp folder shaped like one, its owner no project: a pin.
+    const temp = join(root, "tmp/t1/.loops/.sessions");
+    mkdirSync(temp, { recursive: true });
+    expect(sessions(temp)).toContain(`RISA_SESSIONS_DIR=${temp}\n`);
     const pin = join(root, "tmp/sessions");
     expect(sessions(pin)).toContain(`RISA_SESSIONS_DIR=${pin}\n`);
+    // An unlisted repo (the tool's own repo stands in): nothing found from here, it stays.
+    expect(sessions(otherSessions, { RISA_MACHINE_CONFIG: "" })).toContain(
+      `RISA_SESSIONS_DIR=${otherSessions}\n`,
+    );
     // This repo's own folder by another name (a symlink to the repo) is the same folder.
     symlinkSync(main, join(root, "link"));
     const own = join(root, "link/.loops/.sessions");
