@@ -116,6 +116,20 @@ describe("the edits", () => {
     expect(two).toEqual(before);
   });
 
+  it("drops with a machine named only that machine's running claim", () => {
+    const mine = drop(claimA.claims, { ...one, machine: "mac-a" });
+    expect(mine.holder?.machine).toBe("mac-a");
+    expect(mine.claims.claims).toEqual([]);
+    const other = drop(claimA.claims, { ...one, machine: "mac-b" });
+    expect(other.claims).toBe(claimA.claims);
+    expect(other.holder).toBe(claimA.holder);
+    const landed = land(claimA.claims, { ...one, machine: "mac-a" });
+    const mineLanded = drop(landed.claims, { ...one, machine: "mac-a" });
+    expect(mineLanded.claims).toBe(landed.claims);
+    expect(mineLanded.holder).toBe(landed.holder);
+    expect(drop(none, { ...one, machine: "mac-a" })).toEqual({ claims: none, holder: null });
+  });
+
   it("stale: running and unrenewed past 20 minutes", () => {
     const c = /** @type {any} */ (claimA.holder);
     expect(STALE_MS).toBe(20 * 60_000);

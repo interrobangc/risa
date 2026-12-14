@@ -14,7 +14,8 @@
 //   again after it lands); it refuses a running one, its claims as given and the holder the
 //   running claim's.
 // - renew (the holder only) sets `renewedAt`; land (the holder only) sets `landed`.
-// - drop (anyone: the user's command, or a failed start's) removes the entry.
+// - drop (anyone: the user's command, or a failed start's) removes the entry; given a
+//   machine (rm's release), only that machine's running claim, else its claims as given.
 //
 // `holder` is the topic's claim after the edit (a drop: the one dropped), or null with none.
 // stale (pure): a running claim unrenewed for STALE_MS. applyClaims (pure) is the home
@@ -148,13 +149,16 @@ export const land = (claims, args) =>
 
 /**
  * PROJECT/TOPIC's claim removed, whoever holds it; the holder is the one dropped (null:
- * there was none, CLAIMS as given). Pure.
- * @param {Claims} claims @param {{ project: string, topic: string }} args
+ * there was none, CLAIMS as given). With MACHINE, only MACHINE's running claim is removed:
+ * any other claim leaves CLAIMS as given, the holder the claim found (as byHolder). Pure.
+ * @param {Claims} claims @param {{ project: string, topic: string, machine?: string, state?: string }} args
  * @returns {Edit}
  */
-export function drop(claims, { project, topic }) {
+export function drop(claims, { project, topic, machine }) {
   const old = claimOf(claims, { project, topic });
   if (!old) return { claims, holder: null };
+  if (machine !== undefined && (old.state !== "running" || old.machine !== machine))
+    return { claims, holder: old };
   return { claims: { v: CLAIMS_V, claims: claims.claims.filter((c) => c !== old) }, holder: old };
 }
 
