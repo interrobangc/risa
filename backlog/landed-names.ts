@@ -21,8 +21,9 @@ const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The commits on REPO's `main` whose subjects name each of IDS as a whole token (`RISA-17`
- * never matches `RISA-173`), newest first, at most three each; ids with none are absent. No
- * `main` ref or a git failure gives an empty map; backlog bookkeeping commits never count: a claim never fails on it.
+ * never matches `RISA-173`), newest first, at most three each; ids with none are absent.
+ * Backlog bookkeeping commits never count. No `main` ref or a git failure gives an empty
+ * map: a claim never fails on it.
  */
 export function landedNames(repo: string, ids: string[]): Map<string, LandedName[]> {
   const found = new Map<string, LandedName[]>();
