@@ -109,8 +109,8 @@ doc_budget_note "$branch" --refuse --merge "$drift_ref" ||
 
 repo=$(gh_repo) || die "gh couldn't name origin's repository (gh auth status?)"
 if [[ ${RISA_PR_THROWAWAY:-} != 1 ]]; then push_trunk; fi
-git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
-  die "couldn't push $branch to origin (it is never forced: if origin's copy has moved, find out why first)"
+git_push_retry -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+  die "couldn't push $branch to origin: $push_err (it is never forced: if origin's copy has moved, find out why first)"
 tip=$(git -C "$main" rev-parse --short "$branch")
 echo "pushed $branch ($tip)"
 

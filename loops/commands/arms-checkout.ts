@@ -29,6 +29,7 @@ import type { Env, Here } from "./here.ts";
 import { CI_LIST_KEYS, getValue } from "../config/config.mjs";
 import { onPath } from "../config/host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
+import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 
 /**
  * The library runner's options: whether the function sits in landing/unsynced.sh too, and whether the
@@ -412,6 +413,42 @@ const sync: Command = (_word, args, h) => {
   }
 };
 
+/**
+ * The migrations a sync brought into DIR: the files between BEFORE and HEAD directly in the
+ * project's migrations folder (`paths.migrations`, else the default; never a subfolder's, as
+ * drizzle's meta/) whose names are migrations by migrationClash's rule, by name (RISA-1622).
+ */
+function migrationsBrought(h: Here, dir: string, before: string, env: Env): string[] {
+  const folder = String(getValue(h.config, "paths.migrations").value || DEFAULT_MIGRATIONS).replace(
+    /\/+$/,
+    "",
+  );
+  const r = run(
+    "git",
+    ["-C", dir, "diff", "--name-only", "--diff-filter=d", before, "HEAD", "--", folder],
+    h.dir,
+    env,
+  );
+  must(r.status);
+  return r.out
+    .split("\n")
+    .filter((f: string) => f.startsWith(`${folder}/`) && !f.slice(folder.length + 1).includes("/"))
+    .map((f: string) => f.slice(folder.length + 1))
+    .filter(isMigration);
+}
+
+/**
+ * The line a sync that brought migrations NAMES prints: the stack trails until the datastore
+ * reset, and serve and browser won't refuse it when the project sets no hooks.migrationsBehind.
+ */
+function trailingLine(h: Here, what: string, names: string[]): string {
+  const guard =
+    getValue(h.config, "hooks.migrationsBehind").value === undefined
+      ? " (the project sets no hooks.migrationsBehind, so serve and browser will not refuse a trailing stack)"
+      : "";
+  return `${what}, which brought migration(s) ${names.join(", ")}: this worktree's stack trails until you run ${configText(h, "commands.datastoreReset")}${guard}; a check run before it fails on the database, not the code. Then: ${configText(h, "tool.prd")} check`;
+}
+
 function syncIn(args: string[], h: Here, env: Env): number {
   const name = hereName(h.dir, h.loops);
   if (!name) return refuse(`run ${configText(h, "tool.prd")} sync inside a PRD's worktree`);
@@ -497,7 +534,10 @@ function syncIn(args: string[], h: Here, env: Env): number {
         die(`the fast-forward of ${branch} to ${trunk} failed`);
       }
       if (moved) planSync("restore");
-      say(`${branch} had nothing unlanded: fast-forwarded it to ${trunk}. No recheck needed`);
+      const brought = migrationsBrought(h, dir, before, env);
+      if (brought.length)
+        say(trailingLine(h, `${branch} had nothing unlanded: fast-forwarded it to ${trunk}`, brought));
+      else say(`${branch} had nothing unlanded: fast-forwarded it to ${trunk}. No recheck needed`);
       return relink();
     }
     if (lists) {
@@ -523,9 +563,12 @@ function syncIn(args: string[], h: Here, env: Env): number {
       );
     const moved = aside();
     merge(`chore(${topic}): merge ${trunk} into ${branch}`, moved);
-    say(
-      `Merged ${trunk} into ${branch}. If seeds or migrations changed: ${configText(h, "commands.datastoreReset")}. Then: ${configText(h, "tool.prd")} check`,
-    );
+    const brought = migrationsBrought(h, dir, before, env);
+    if (brought.length) say(trailingLine(h, `Merged ${trunk} into ${branch}`, brought));
+    else
+      say(
+        `Merged ${trunk} into ${branch}. If seeds or migrations changed: ${configText(h, "commands.datastoreReset")}. Then: ${configText(h, "tool.prd")} check`,
+      );
   }
   return relink();
 }

@@ -217,6 +217,11 @@ describe("backlog plans", () => {
     expect(r.err).toContain("t-plan.md differs from the pull");
     expect(readFileSync(local("plan"), "utf8")).toBe("# Plan: edited\n");
 
+    // u's plan is on the trunk.
+    mkdirSync(join(dir, "plans"), { recursive: true });
+    writeFileSync(join(dir, "plans", "u-plan.md"), "# Plan: u\n");
+    git(dir, "add", "plans/u-plan.md");
+    git(dir, "commit", "-q", "-m", "u's plan");
     expect(backlog(["plans", "pull", "u"])).toMatchObject({
       status: 0,
       out: "nothing to pull: u's plan is in the repo",
@@ -303,11 +308,15 @@ describe("backlog plans pull --new", () => {
     expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({ status: 0, out: "new store topic: t" });
     expect(existsSync(local("prd"))).toBe(false);
     expect(existsSync(local("plan"))).toBe(false);
-    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+    // No file anywhere yet: not saved (RISA-1643).
+    const empty = backlog(["plans", "status", "t"]);
+    expect(empty.status).toBe(0);
+    expect(empty.out).not.toBe("saved");
 
     mkdirSync(join(wt, "plans"), { recursive: true });
-    writeFileSync(local("prd"), PRD);
     writeFileSync(local("plan"), PLAN);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    writeFileSync(local("prd"), PRD);
     expect(git(wt, "status", "--porcelain")).toBe("");
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: prd, plan" });
     const before = storeCommits();
@@ -363,11 +372,11 @@ describe("backlog plans pull --new", () => {
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "in the repo" });
   });
 
-  it("is today's pull without the setting, and plain pull of a topic in neither place pulls nothing", () => {
-    expect(backlog(["plans", "pull", "t"])).toMatchObject({
-      status: 0,
-      out: "nothing to pull: t's plan is in the repo",
-    });
+  it("refuses a plain pull of a topic in neither place, naming --new (RISA-1643); is today's pull without the setting", () => {
+    const r = backlog(["plans", "pull", "t"]);
+    expect(r.status).toBe(1);
+    expect(`${r.out}\n${r.err}`).toContain("--new");
+    expect(`${r.out}\n${r.err}`).not.toContain("nothing to pull");
     expect(existsSync(basePath())).toBe(false);
 
     const config = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
@@ -375,6 +384,10 @@ describe("backlog plans pull --new", () => {
       join(dir, "risa.json"),
       JSON.stringify({ ...config, inbox: { repo: storeRemote } }, null, 2),
     );
+    expect(backlog(["plans", "pull", "t"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: t's plan is in the repo",
+    });
     expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({
       status: 0,
       out: "nothing to pull: t's plan is in the repo",

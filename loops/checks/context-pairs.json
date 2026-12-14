@@ -21,7 +21,7 @@
     "commands -> config": 27,
     "commands -> cost": 1,
     "commands -> dispatch": 11,
-    "commands -> landing": 7,
+    "commands -> landing": 8,
     "commands -> sessions": 9,
     "config -> cost": 1,
     "config -> dispatch": 2,

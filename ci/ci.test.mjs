@@ -436,6 +436,52 @@ describe("ci run", () => {
     });
   });
 
+  // RISA-1681, RISA-1647: a push that drops is tried again; one that still fails says git's reason.
+  describe("a push that fails", () => {
+    /** A world whose push of the ref answers from ERRS in turn (null: it lands). */
+    const flaky = (/** @type {(string | null)[]} */ errs) => {
+      const w = world();
+      const git = w.io.git;
+      /** @type {number[]} */ const sleeps = [];
+      const sleep = w.io.sleep;
+      w.io.sleep = async (ms) => (sleeps.push(ms), sleep(ms));
+      let n = 0;
+      w.io.git = (args) => {
+        if (args[0] !== "push" || args.at(-1)?.startsWith(":")) return git(args);
+        const err = errs[Math.min(n++, errs.length - 1)];
+        if (err === null) return git(args);
+        w.calls.push(`git ${args.join(" ")}`);
+        return { ok: false, out: "", err };
+      };
+      return { w, sleeps };
+    };
+    const DROP = "Connection closed by 140.82.121.3 port 22 … fatal: Could not read from remote repository.";
+    const toRef = (/** @type {any} */ w) =>
+      w.pushes().filter((/** @type {string} */ c) => !c.includes(" origin :refs/"));
+
+    it("is tried again after a drop, a wait apart, and the run goes on", async () => {
+      const { w, sleeps } = flaky([DROP, DROP, null]);
+      expect(await request(w, null)).toBe(EXIT.green);
+      expect(toRef(w)).toHaveLength(3);
+      expect(sleeps.slice(0, 2)).toEqual([2000, 5000]);
+      expect(w.lines).toContain(`pushed ${SHA.slice(0, 8)} to ${REF}`);
+    });
+
+    it("gives up after three tries, the verdict naming git's error", async () => {
+      const { w } = flaky([DROP]);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(toRef(w)).toHaveLength(3);
+      expect(w.lines.at(-1)).toBe(`verdict: unknown (could not push ${REF}: ${DROP})`);
+    });
+
+    it("is tried once when the push is rejected", async () => {
+      const { w } = flaky([`To github.com:o/r.git … ! [rejected] ${SHA}:${REF} (non-fast-forward)`]);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(toRef(w)).toHaveLength(1);
+      expect(w.lines.at(-1)).toContain("non-fast-forward");
+    });
+  });
+
   it("reads an unreachable GitHub as unknown and pushes nothing", async () => {
     const w = world({ reachable: false });
     expect(await request(w)).toBe(EXIT.unknown);

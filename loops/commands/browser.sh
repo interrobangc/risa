@@ -64,7 +64,9 @@
 #
 # Each run holds a browser lease (lease.sh), the directory $main/.loops/.lease/browser/<N>.
 # When every lease is taken it waits, polling every 5 s, and gives up after
-# RISA_BROWSER_WAIT seconds (default 1200). A lease whose holder is gone is
+# RISA_BROWSER_WAIT seconds (default 1200; 3600 inside a check, where
+# RISA_CHECK_STATE is set: check-run.sh leaves the wait out of its budget, and a
+# check's own limit is far past 1200 s; RISA-1710). A lease whose holder is gone is
 # taken over. The lease is released on every exit: success, failure, timeout,
 # Ctrl-C, kill.
 #
@@ -93,7 +95,8 @@
 # they print their last line ($hang_done: "N/M passed", or "errors:"). Their
 # verdict comes from the "N/M passed" line, or "ended" when they print none.
 #
-# Env: RISA_BROWSER_SLOTS (leases, default 2), RISA_BROWSER_WAIT (s),
+# Env: RISA_BROWSER_SLOTS (leases, default 2), RISA_BROWSER_WAIT (s, default
+# 1200, inside a check 3600),
 # RISA_BROWSER_SUITE (the suite, space or comma separated; default the
 # manifest's e2e checks), RISA_BROWSER_SILENCE (s, default 90),
 # RISA_BROWSER_SUITE_CAP (s), RISA_BROWSER_PAUSE (s between suite
@@ -114,7 +117,9 @@ default_cap=600
 # The line each never-exiting check prints last, once its work is done.
 hang_done='^([0-9]+/[0-9]+ passed|errors: )'
 hang_grace=2
-wait_max=${RISA_BROWSER_WAIT:-1200}
+# Inside a check (check-run.sh sets RISA_CHECK_STATE) a take waits an hour by
+# default, the figure RISA-1710's workaround proved; an explicit wait wins.
+if [[ -n ${RISA_CHECK_STATE:-} ]]; then wait_max=${RISA_BROWSER_WAIT:-3600}; else wait_max=${RISA_BROWSER_WAIT:-1200}; fi
 pause=${RISA_BROWSER_PAUSE:-2}
 retry=${RISA_BROWSER_RETRY:-1}
 busy=${RISA_BROWSER_BUSY:-40}
