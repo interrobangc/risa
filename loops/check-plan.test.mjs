@@ -30,7 +30,7 @@ import { commandFiles, commandRoutes } from "./prd-commands.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
-import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
+import { tempDir, removeTemp, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -1385,6 +1385,39 @@ describe("planBudget", () => {
     expect(planBudget(bare).warnings).toEqual([]);
     const tested = budgetPlan(slice(1, " · Blocked by: none · Check: none (docs only)"));
     expect(planBudget(tested).warnings).toEqual([{ slice: 1, text: "Check names 0 test files, not one" }]);
+  });
+
+  it("warns on a prose Check, in place of its file count and tracked-path lines, and lets files, commands and none through (RISA-2154)", () => {
+    const proseText = "Check is prose, neither test files nor a command: name the test file (or Check: none)";
+    const prose = budgetPlan(
+      slice(1, " · Blocked by: none · Check: the land and check-tooling test files you touch"),
+    );
+    const tracked = new Set(["web/a.js"]);
+    expect(planBudget(prose).warnings).toEqual([{ slice: 1, text: proseText }]);
+    expect(planBudget(prose, { tracked }).warnings).toEqual([{ slice: 1, text: proseText }]);
+    const clean = (/** @type {string} */ check, tests = "unit") =>
+      planBudget(
+        budgetPlan(
+          slice(1, ` · Blocked by: none · Check: ${check}`).replace("Tests: unit", `Tests: ${tests}`),
+        ),
+      ).warnings.filter((w) => w.text === proseText);
+    expect(clean("none (docs only)", "none")).toEqual([]);
+    expect(clean("web/a.test.js -t name")).toEqual([]);
+    expect(clean("`pnpm x && (pnpm y)`")).toEqual([]);
+    expect(clean("web/a.test.js")).toEqual([]);
+    for (const check of ["risa types link --check", "pytest -q", "go test ./...", "cargo test"]) {
+      expect(clean(check)).toEqual([]);
+    }
+  });
+
+  it("--plan refuses a plan with a prose Check, the line on stderr (RISA-2154)", () => {
+    const dir = testTempDir("check-plan-prose-");
+    expect(runGroup("git", ["init", "-q", dir], { limit: 20 }).status).toBe(0);
+    const file = join(dir, "sample-plan.md");
+    writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: the test files you touch")));
+    const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir, limit: 30 });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("slice 1: Check is prose, neither test files nor a command");
   });
 
   it("reads waves from Blocked by, then the Status table, then the slices after the last merged one", () => {

@@ -1552,6 +1552,31 @@ function checkIsNone(body: string) {
 }
 
 /**
+ * A word of a Check entry that looks like code (proseCheck): an option (`-q`), a path or
+ * file (`/`, `.`), an assignment (`=`), a backtick or a shell operator (`&&`, `||`, `|`,
+ * `;`, `>`).
+ */
+const CODE_WORD = /^-|[/.=`|;>&]/;
+
+/**
+ * Is a Check entry prose ("the land test files you touch"), neither test files nor a
+ * command? Judged by shape, not by a list of commands (`pytest -q`, `go test ./...`,
+ * `cargo test` are all commands): it opens with no file path (FILE_EXT, `.test.`, a `/`)
+ * and no assignment (`X=1`), has at least 4 words, and none of them looks like code
+ * (CODE_WORD) (RISA-2154).
+ * @param entry one of sliceFields' check entries
+ */
+function proseCheck(entry: string) {
+  const words = entry.trim().split(/\s+/);
+  if (words.length < 4) return false;
+  const first = words[0] as string;
+  if (FILE_EXT.test(first) || first.includes(".test.") || first.includes("/") || /^\w+=/.test(first)) {
+    return false;
+  }
+  return !words.some((w) => CODE_WORD.test(w));
+}
+
+/**
  * The budget warnings for a plan's open slices (openSlices). `errors` are the fields
  * errors sliceFields gives those slices (an unknown Model), its own messages. With
  * `tracked`, a new file two slices of one wave both create is a warning on the later
@@ -1570,6 +1595,7 @@ export function planBudget(
     const f: SliceFields = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
     const files = changedFiles(body, { tracked });
+    const prose = f.check.some(proseCheck);
     // The files the slice creates: its untracked Build names (kept only in a new-file clause)
     // and its Check files marked (new). A side repo's slice names that repo's files.
     const creates =
@@ -1581,7 +1607,7 @@ export function planBudget(
         text: `Build changes ${files.length} files (budget: about ${BUILD_FILES}): split it`,
       });
     // A side repo's slice (Repo: side) names that repo's files: the home list doesn't describe them.
-    if (tracked && !f.repo)
+    if (tracked && !f.repo && !prose)
       for (const file of f.check) {
         // A file with arguments ("a.test.mjs -t name") or a command is not a path to look up.
         if (/\s/.test(file) || NOT_A_FILE.test(file)) continue;
@@ -1594,6 +1620,11 @@ export function planBudget(
         });
       }
     if (!f.given.includes("check")) warnings.push({ slice: n, text: "no Check field (its one test file)" });
+    else if (prose)
+      warnings.push({
+        slice: n,
+        text: "Check is prose, neither test files nor a command: name the test file (or Check: none)",
+      });
     else if (f.check.length !== 1 && !(checkIsNone(body) && !f.tests.length))
       warnings.push({ slice: n, text: `Check names ${f.check.length} test files, not one` });
   }

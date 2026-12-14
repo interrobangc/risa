@@ -114,6 +114,8 @@ export type Deps = {
   limitMark?: (topic: string, n: number) => boolean;
   asks?: (wave: any) => Record<string, any>;
   handlers?: Record<string, Function>;
+  /** Whether wake ID's side session (`side-<id>`) still runs; default: its session record's pid. */
+  sideLive?: (id: string) => boolean;
 };
 
 // ---- the defaults ------------------------------------------------------------------
@@ -361,6 +363,17 @@ function rotatingAt(rec: any, file: string) {
   }
 }
 
+/**
+ * Whether wake ID's side session still runs: the record `risa job agent` writes
+ * (`side-<id>.json`, loops/dispatch/job-agent.mjs) with a live pid (RISA-2172).
+ */
+function sideLiveOf(deps: Deps, id: string) {
+  if (deps.sideLive) return deps.sideLive(id);
+  const dir = deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+  const rec = readJson(join(dir, `side-${id}.json`));
+  return Boolean(rec?.pid && alive(Number(rec.pid)));
+}
+
 /** Whether slice N's session holds a usage stall (the usage module's stalled mark). */
 function limitOf(deps: Deps, topic: string, n: number) {
   if (deps.limitMark) return deps.limitMark(topic, n);
@@ -393,6 +406,11 @@ export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back 
     jobs[rec.id] = f;
     agents[rec.id] = { state: f.state === "live" ? "live" : "ended" };
   }
+  // A wake whose job record ended while its side session still runs is live: a second wake
+  // on the same worktree waits for it, and a hand-back stops it (RISA-2172).
+  for (const ex of wave.exceptions ?? [])
+    for (const id of ex.wakes ?? [])
+      if (id && agents[id]?.state === "ended" && sideLiveOf(deps, id)) agents[id] = { state: "live" };
   const working = wave.slices.filter((s: any) => !["done", "dropped"].includes(s.state));
   const watch = working.length ? await watchOf(deps, topic) : {};
   const slices: Record<number, any> = {};
