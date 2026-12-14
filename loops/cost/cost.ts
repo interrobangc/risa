@@ -1020,15 +1020,22 @@ const readOrEmpty = (file: string) => {
   }
 };
 
+/** DAY (YYYY-MM-DD) moved by N UTC days; undefined stays undefined. */
+const shiftDay = (day: string | undefined, n: number) =>
+  day ? new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10) : undefined;
+
 /**
  * One project's report body: by topic or by day (or --items, this project's only), as
- * printed lines and the JSON body.
+ * printed lines and the JSON body. WIDE: --items' rows for the lane-hours with a range,
+ * collected a day wider each side, so a run crossing the range's edge is joined whole
+ * before laneHours clips it (RISA-2248); without, ROWS.
  */
 function reportBody(
   mainDir: string,
   topic: string | undefined,
   f: Flags,
   { rows, malformed, files }: ReturnType<typeof collect>,
+  wide: Row[] = rows,
 ): { lines: string[]; json: object } {
   const range = { since: f.since, until: f.until };
   if (f.items) {
@@ -1045,7 +1052,7 @@ function reportBody(
       landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
       itemTopic: itemTopics(items, ids),
       kinds,
-      hours: laneHours(rows, { kinds }),
+      hours: laneHours(wide, { kinds, ...range }),
     });
     const churn = churnByTopic({
       runLog: readOrEmpty(runLogPath(process.env, mainDir)),
@@ -1105,13 +1112,20 @@ function printReport(
     process.exit(1);
   }
   const range = { since: f.since, until: f.until };
-  let reports!: { project: string; live: boolean; got: ReturnType<typeof collect> }[];
+  let reports!: { project: string; live: boolean; got: ReturnType<typeof collect>; wide?: Row[] }[];
   let missing!: string[];
   try {
     const projects = f.all ? costProjects({ env: hubEnv(env), hub }) : [f.project ?? current];
     reports = projects.map((project) => {
       const live = project === current;
-      return { project, live, got: collect(mainDir, project, { topic, ...range, env, hub, live }) };
+      const got = collect(mainDir, project, { topic, ...range, env, hub, live });
+      // --items with a range: the lane-hours' rows, a day wider each side (RISA-2248).
+      const wideRange = { since: shiftDay(f.since, -1), until: shiftDay(f.until, 1) };
+      const wide =
+        f.items && (f.since || f.until)
+          ? collect(mainDir, project, { topic, ...wideRange, env, hub, live }).rows
+          : undefined;
+      return { project, live, got, wide };
     });
     missing = notImported(mainDir, current, { env, hub });
   } catch (e) {
@@ -1126,7 +1140,7 @@ function printReport(
   if (f.json) {
     const bodies = reports.map((r) => ({
       ...(f.project || f.all ? { project: r.project, hubOnly: !r.live } : {}),
-      ...reportBody(mainDir, topic, f, r.got).json,
+      ...reportBody(mainDir, topic, f, r.got, r.wide).json,
     }));
     const body = f.all ? { projects: bodies } : bodies[0];
     const extra = sizes ? { ceilings: sizes } : {};
@@ -1136,7 +1150,7 @@ function printReport(
   const lines = reports.flatMap((r) => [
     ...(f.all ? [`== ${r.project} ==`] : []),
     ...(r.live ? [] : [hubOnly(r.project)]),
-    ...reportBody(mainDir, topic, f, r.got).lines,
+    ...reportBody(mainDir, topic, f, r.got, r.wide).lines,
   ]);
   if (f.all && !reports.length) lines.push("cost: no projects with cost rows on the hub");
   if (missing.length) lines.push(`not in the hub yet: ${missing.join(", ")} (risa cost import)`);

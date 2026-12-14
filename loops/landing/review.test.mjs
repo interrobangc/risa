@@ -372,6 +372,19 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
   });
 });
 
+// RISA-2279: Codex's "create an environment" answer starts no review; --wait polled 20 min for one.
+describe("review.sh --wait on a repo with no Codex environment", () => {
+  it("exits 5 at the first read, with no credits mark nor run-log answer; out of credits still exits 4", () => {
+    // A poll past the 1 min deadline ends a wait without a sleep: a 75, not a hang.
+    const wait = (name) => reviewWith({ RISA_REVIEW_POLL: "3600" }, name, "--wait", "1");
+    const r = wait("no-environment");
+    expect(r.status).toBe(5);
+    expect(events()).toEqual([]);
+    expect(existsSync(join(repo, ".loops", ".codex-credits.json"))).toBe(false);
+    expect(wait("out-of-credits").status).toBe(4);
+  });
+});
+
 describe("review.sh --reply (RISA-1596)", () => {
   const ghLog = () => join(root, "gh.log");
   const mutations = () =>

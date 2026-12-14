@@ -386,6 +386,14 @@ const PUSH_BACKOFF_MS = [2000, 5000];
 const TRANSIENT_PUSH =
   /Could not read from remote repository|Connection .*(closed|reset|timed out)|Operation timed out|early EOF|ETIMEDOUT/i;
 
+/**
+ * A push refused by its lease: another call moved the ref since it was read (RISA-2251). Not
+ * `[remote rejected]`, GitHub's own refusal, which reading the ref again can't change.
+ */
+const LEASE_REJECTED = /stale info|fetch first|\[rejected\]/;
+/** Reads of the ref, each with its push, before a refused lease reads as "could not push". */
+const LEASE_TRIES = 3;
+
 /** git ARGS (a push), tried again after a transient failure, up to three times. */
 async function pushRetrying(/** @type {Io} */ io, /** @type {string[]} */ args) {
   for (let i = 0; ; i++) {
@@ -402,14 +410,22 @@ async function pushRetrying(/** @type {Io} */ io, /** @type {string[]} */ args) 
  */
 export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) {
   const ref = ciTiers().ciRefName(tier, branch);
-  const at = remoteSha(io, ref);
-  if (at === null) return unknown(io, "GitHub can't be reached");
-  const before = branchRuns(io, ref);
-  if (before === null) return unknown(io, "GitHub can't be reached");
-
-  let run = at === sha ? before.find((r) => r.headSha === sha && r.status !== "completed") : undefined;
-  if (run) io.log(`${ref} is already running this commit: run ${run.databaseId}`);
-  else {
+  // Read the ref, then push under a lease on what was read. A lease another call's push made
+  // stale (two `ci run`s at once, RISA-2251) reads the ref again and decides afresh: the
+  // loser joins the winner's run of the commit, or moves the ref from where it now is.
+  /** @type {Run | undefined} */ let run;
+  /** @type {Run[]} */ let before;
+  for (let attempt = 1; ; attempt++) {
+    const at = remoteSha(io, ref);
+    if (at === null) return unknown(io, "GitHub can't be reached");
+    const runs = branchRuns(io, ref);
+    if (runs === null) return unknown(io, "GitHub can't be reached");
+    before = runs;
+    run = at === sha ? before.find((r) => r.headSha === sha && r.status !== "completed") : undefined;
+    if (run) {
+      io.log(`${ref} is already running this commit: run ${run.databaseId}`);
+      break;
+    }
     if (at === sha && !deleteRef(io, ref, sha))
       return unknown(io, `could not delete ${ref} to push it again`);
     const expected = at === sha ? "" : at;
@@ -419,9 +435,14 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
       "origin",
       `${sha}:refs/heads/${ref}`,
     ]);
-    if (!pushed.ok) return unknown(io, `could not push ${ref}: ${pushed.err || "git gave no reason"}`);
-    io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
+    if (pushed.ok) break;
+    if (attempt >= LEASE_TRIES || !LEASE_REJECTED.test(pushed.err ?? ""))
+      return unknown(io, `could not push ${ref}: ${pushed.err || "git gave no reason"}`);
+    io.log(`another call moved ${ref}; reading it again`);
+  }
 
+  if (!run) {
+    io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
     const seen = new Set(before.map((r) => r.databaseId));
     run = await newRun(io, ref, sha, seen);
     if (!run) {

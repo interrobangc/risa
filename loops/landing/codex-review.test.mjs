@@ -8,7 +8,8 @@
 // thread resolved, asked again) and stale (one more push, before Codex
 // started on it). out-of-credits is PR #48 (dev into
 // staging): Codex reviewed one head, then answered later pushes with its usage
-// limit comment and marked its summary "failed". too-long is clean with its
+// limit comment and marked its summary "failed"; no-environment is the same PR
+// with Codex's "create an environment for this repo" comment instead. too-long is clean with its
 // threads' page saying there's another (built by hand). The carry rule runs against a
 // throwaway repository, with PR states built by hand in the same shape.
 import { execFileSync } from "node:child_process";
@@ -28,6 +29,7 @@ import {
   carryRefusal,
   carryReport,
   isCodex,
+  noEnvironmentAt,
   outOfCreditsAt,
   verdict,
   verdictLine,
@@ -233,6 +235,39 @@ describe("codex-review verdict", () => {
       createdAt: "2026-11-21T03:00:00Z",
     });
     expect(verdict(pr).state).toBe("clean");
+  });
+
+  // RISA-2279: Codex's "create an environment" comment starts no review; --wait polled it out.
+  it("is no-environment when Codex's environment comment is its latest word, until it is back at work", () => {
+    const pr = fixture("no-environment");
+    pr.reactions.nodes.push({
+      content: "EYES",
+      createdAt: "2026-11-22T06:00:00Z",
+      user: { login: "chatgpt-codex-connector[bot]" },
+    });
+    const v = verdict(pr);
+    expect(v).toMatchObject({
+      state: "no-environment",
+      headSha: "7a205be1d73d85e099e8a70b3e80b03f1372cde5",
+      noEnvironmentAt: "2026-11-22T05:04:50Z",
+    });
+    expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
+    expect(outOfCreditsAt(pr)).toBeNull();
+
+    const back = fixture("no-environment");
+    const summary = back.comments.nodes.find((c) => c.body.includes("codex-review-state:v1"));
+    summary.body = summary.body.replace('"status":"failed"', '"status":"running"');
+    summary.updatedAt = "2026-11-22T06:00:00Z";
+    expect(noEnvironmentAt(back)).toBeNull();
+    expect(verdict(back).state).toBe("waiting");
+
+    const reviewed = fixture("clean");
+    reviewed.comments.nodes.unshift({
+      author: { login: "chatgpt-codex-connector" },
+      body: "To use Codex here, create an environment for this repo.",
+      createdAt: "2026-11-21T03:00:00Z",
+    });
+    expect(verdict(reviewed).state).toBe("clean");
   });
 
   // RISA-2072: a clean head asked again isn't clean until Codex answers the ask.
