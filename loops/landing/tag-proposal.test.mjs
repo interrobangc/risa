@@ -138,7 +138,7 @@ function landed() {
 
 /** A pid no process holds: a child that ran and exited. */
 const deadPid = () =>
-  Number(execFileSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]));
+  Number(execFileSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"])); // raw-child: it exits before the call returns, its pid the dead one under test
 
 describe("shipHeld", () => {
   it("is none with no lock or a dead pid's; names the version for a live pid's or an unparsable lock", () => {
