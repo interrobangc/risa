@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { machineKey, publicKeyOf } from "./envelope.mjs";
+import { machineKey, publicKeyOf } from "./envelope.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // A test's faults for linkSync and unlinkSync; the real ones run when unset.
@@ -21,7 +21,7 @@ afterEach(() => {
   faults.link = faults.unlink = null;
 });
 
-const ENVELOPE = pathToFileURL(join(import.meta.dirname, "envelope.mjs")).href;
+const ENVELOPE = pathToFileURL(join(import.meta.dirname, "envelope.ts")).href;
 const RACERS = 8;
 
 // Each racer, once loaded, marks itself ready and waits until all are; then all make the

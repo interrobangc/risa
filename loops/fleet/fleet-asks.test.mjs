@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
-import { createAsk, getAsk, listAsks, settleAsk } from "../asks/asks.mjs";
+import { createAsk, getAsk, listAsks, settleAsk } from "../asks/asks.ts";
 import {
   FleetError,
   KEEP_MS,

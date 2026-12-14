@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerAsk, getAsk } from "../asks/asks.mjs";
+import { answerAsk, getAsk } from "../asks/asks.ts";
 import { gitInit } from "../test-support/git-init.mjs";
-import { createMessage, listMessages, markDone } from "../asks/messages.mjs";
+import { createMessage, listMessages, markDone } from "../asks/messages.ts";
 import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
 import {
   answerStep,

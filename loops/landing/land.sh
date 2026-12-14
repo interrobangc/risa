@@ -406,14 +406,14 @@ journal_step() {
 journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/null || true; }
 journal_drop() { rm -f "$journal" "$journal_body"; }
 # The landing's start, one process (landing/land-start.ts, RISA-3465): the skeptic records'
-# folder, from its one source (card-section.mjs's skepticDir, RISA-3128); the run log's
+# folder, from its one source (card-section.ts's skepticDir, RISA-3128); the run log's
 # land-start line; the branch's retry signal (land-retry.ts: two or more failed attempts
 # since its last landing report land-retry:<step>; a signal never fails or stops a
 # landing); and whether the landing queue is live (land-queue-wait.ts queueLive, no queue
 # call), read unless this is a resume.
 start_out=$(node "$land_here/land-start.ts" --main "$main" --branch "$branch" --path "$path" \
   --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" ${resume:+--resume} </dev/null 2>/dev/null) ||
-  { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
+  { echo "land: couldn't read the skeptic folder (card-section.ts)" >&2; exit 2; }
 { IFS= read -r skeptic_dir; IFS= read -r queue_live; start_lines=$(cat); } <<< "$start_out" || true
 unset start_out
 trap land_log_end EXIT
@@ -2261,7 +2261,7 @@ announce_checkpoints() {
   ) || return 0
   [[ -n $lines ]] || return 0
   echo "$lines"
-  node "$loops_lib_dir/asks/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+  node "$loops_lib_dir/asks/message.ts" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
     echo "warning: couldn't message the backlog session the checkpoints due above" >&2
   return 0
 }

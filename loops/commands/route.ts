@@ -224,7 +224,9 @@ export function commandLineArgs(line: string, table: Route[] = routes): string |
   if (door) return join(findRoute(door[1], table)?.name ?? door[1], door[2]);
   const files = [...new Set(table.filter((r) => r.kind === "front" || r.kind === "pass").map((r) => r.file))];
   for (const file of files) {
-    const m = new RegExp(`^\\S*node\\s+\\S*/(${escaped(file)})(?=\\s|$)(.*)$`).exec(text);
+    // A `.ts` route file matches its `.mjs` twin too: an older release's processes run that.
+    const path = file.endsWith(".ts") ? `${escaped(file.slice(0, -3))}\\.(?:mjs|ts)` : escaped(file);
+    const m = new RegExp(`^\\S*node\\s+\\S*/(${path})(?=\\s|$)(.*)$`).exec(text);
     if (!m) continue;
     const own = table.filter((r) => (r.kind === "front" || r.kind === "pass") && r.file === file);
     const rest = m[2].trim();

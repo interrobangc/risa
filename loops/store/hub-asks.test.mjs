@@ -23,7 +23,7 @@ afterAll(async () => {
 });
 
 const op = (/** @type {string} */ name, /** @type {any} */ args) => OPS[name](db, args);
-/** A question's document, as asks.mjs files one (without its id). */
+/** A question's document, as asks.ts files one (without its id). */
 const question = (/** @type {string} */ text, over = {}) => ({
   kind: "question",
   session: "prd-pantry",

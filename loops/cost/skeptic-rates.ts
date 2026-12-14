@@ -1,10 +1,10 @@
-// The review rates, from this machine's skeptic records (skeptics.mjs's listRecords):
+// The review rates, from this machine's skeptic records (skeptics.ts's listRecords):
 // since a date, the plan topics, those that took a second plan pass and the rate (its
 // alarm past one in ten), and the code-review overrides counted per ISO week.
 // Pure over the records; readSkepticRates reads a record folder.
 import { existsSync } from "node:fs";
 
-import { listRecords } from "../asks/skeptics.mjs";
+import { listRecords } from "../asks/skeptics.ts";
 
 /** The day skeptic-placement landed: earlier records came from the older reviews. */
 export const RATES_SINCE = "2026-12-06";

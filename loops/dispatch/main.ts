@@ -183,20 +183,20 @@
 // oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
 // start is retried next tick (pushStep). Beside the due defaults, the go-between's
-// fallback (asks-relay; asks.mjs fallbackPushes): a `push: "go-between"` question nobody
+// fallback (asks-relay; asks.ts fallbackPushes): a `push: "go-between"` question nobody
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
-// send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
+// send. After the due defaults, the tidy (asks.ts tidyAsks; a dry run skips it): a report
 // filed RISA_ASK_REPORT_DAYS (2) ago expires, as does one whose topic is done (doneTopicsFor:
 // the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
 // answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
 // live it prints the relay line, and none starts; a stall question addressed to a live
-// tender (asks.mjs TENDER_LINE) starts none either, and logs it as held for the tender.
+// tender (asks.ts TENDER_LINE) starts none either, and logs it as held for the tender.
 //
-// The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
+// The message watcher (message-pickup.ts watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when none is live (.loops/.messages-watch.lock's pid; watcherAction): in home mode
 // when this machine holds the home, and in away mode (`--away`: only messages for this
@@ -303,7 +303,7 @@ import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo 
 import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
-import { createNotice } from "../asks/notices.mjs";
+import { createNotice } from "../asks/notices.ts";
 import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";

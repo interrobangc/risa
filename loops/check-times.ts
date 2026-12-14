@@ -226,7 +226,7 @@ function topFailedFiles(runs: Run[]) {
 }
 
 /**
- * The signals one check run gives (signal.mjs keys, stable text): `check-limit:<mode>`
+ * The signals one check run gives (signal.ts keys, stable text): `check-limit:<mode>`
  * when a limit (budget or silence) stopped it; `flake:<file>` for each flaky test file.
  * A slow run gives none: the time gate warns of a quiet pass past its aim (RISA-1933).
  */
@@ -326,7 +326,7 @@ async function signalsCommand(args: string[]) {
     });
     if (!run) return;
     // Loaded only here: the summary's readers (check-budget.ts, metrics.ts) need none of the report's modules.
-    const { signalReport } = await import("./asks/signal.mjs");
+    const { signalReport } = await import("./asks/signal.ts");
     for (const s of checkSignals(run)) signalReport({ source: "check", ...s });
   } catch {
     // a signal never fails the check

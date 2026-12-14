@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAsk, dismissAsk } from "../asks/asks.mjs";
+import { createAsk, dismissAsk } from "../asks/asks.ts";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.mjs";
 import { KEEP_OPTIONS } from "./keep-alive.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
-import { mailboxDir } from "../asks/messages.mjs";
+import { mailboxDir } from "../asks/messages.ts";
 import {
   root,
   main,

@@ -15,7 +15,7 @@ import {
   markRelayed,
   relayPlan,
   toPush,
-} from "../asks/asks.mjs";
+} from "../asks/asks.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";

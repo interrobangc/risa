@@ -108,7 +108,7 @@ import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } f
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { age, tenderLive } from "../asks/asks.mjs";
+import { age, tenderLive } from "../asks/asks.ts";
 import {
   ASK_AGAIN_MS,
   MessageError,
@@ -133,7 +133,7 @@ import {
   sayDownDue,
   sessionMailbox,
   speakerOf,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
 
@@ -708,38 +708,38 @@ export function sizeNote(
 // ---- messages from other projects (cross-machine-messages) ----
 //
 // The project's main backlog session (kind `backlog`, named `backlog`) gets the
-// waiting messages of its mailbox (messages.mjs) at its own next tool call, never a
+// waiting messages of its mailbox (messages.ts) at its own next tool call, never a
 // subagent's: three at most, then a line naming `messages`. While a coordinator is live
 // (coordinator-live.ts coordinatorLiveIn, on this sessions folder) it is the mailbox's one
 // reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
 // instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
-// The coordinator's hook leaves out a report the tender holds (messages.mjs leftToTender:
+// The coordinator's hook leaves out a report the tender holds (messages.ts leftToTender:
 // a tender live too, its `tender` record on this sessions folder, and the report under
 // RISA_REPORT_MIN or REPORT_MIN minutes old; agent-roles-tender): neither printed, stamped
 // delivered nor counted in the "more waiting" note. Past its window, or with no tender
 // live, it is delivered as any message. A tender record that can't be read holds nothing
 // back. The backlog session's hook is unchanged but for its own folder (below).
 //
-// The main backlog session's own folder (messages.mjs backlogMailbox; RISA-1761: the live
+// The main backlog session's own folder (messages.ts backlogMailbox; RISA-1761: the live
 // coordinator's sends to its own project, the wakes of waits the backlog session declared)
 // is read first, whether a coordinator is live or not: the backlog session alone reads it.
 // Its messages are stamped delivered and done at once (no `messages --done` id, so none
 // collides with the project mailbox's); the project mailbox's wait for a later call.
-// A console message that verifies (messages.mjs's verifyConsole) is the user's word,
+// A console message that verifies (messages.ts's verifyConsole) is the user's word,
 // under its own header; one that doesn't is a peer's, marked an unverified claim.
 //
 // Any other recorded session (console-direct: an orchestrator, a planner, a slice with
 // its own record, a second backlog session) gets, at its own next call, the console and peer
-// messages waiting in its own mailbox (messages.mjs sessionMailbox), in sessionNote:
+// messages waiting in its own mailbox (messages.ts sessionMailbox), in sessionNote:
 // three at most, each stamped delivered (and shown to it), never done: its
 // `messages --done <id>` closes one (RISA-2493). One reader owns that mailbox: while a
 // `messages --wait` runs under the session's own process (messagesWaitUnder: a
-// `node …/message.mjs messages … --wait` among the record pid's descendants, one ps read,
+// `node …/message.ts messages … --wait` among the record pid's descendants, one ps read,
 // taken only with mail waiting), the hook leaves the mail to the wait, printing and
 // stamping nothing; a ps read that fails counts as no wait. A subagent's call never gets any.
 //
-// In a moved checkout (direct-messaging-3; messages.mjs movedBox) a mailbox is the hub's, and a
+// In a moved checkout (direct-messaging-3; messages.ts movedBox) a mailbox is the hub's, and a
 // list costs a hub call: it is made only with mail due (mailDue: the pickup's note against this
 // session's cursor), after the checks that need no mail (is this session its reader now), each
 // call within hubLimit's time. The cursor moves (dealtWith) only once nothing listed waits for
@@ -921,7 +921,7 @@ export function noteGroups(
   };
 }
 
-/** How a session answers a peer's message (message.mjs reply): linked to it, the original done once sent. */
+/** How a session answers a peer's message (message.ts reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
 
@@ -1001,7 +1001,7 @@ function coordinatorLiveAt(sessions: string, now: number) {
   return mod.coordinatorLiveIn(sessions, now);
 }
 
-/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.mjs reportMinOf). */
+/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.ts reportMinOf). */
 function reportMinOf(env: NodeJS.ProcessEnv) {
   const v = env.RISA_REPORT_MIN;
   const n = v == null || v === "" ? NaN : Number(v);
@@ -1009,8 +1009,8 @@ function reportMinOf(env: NodeJS.ProcessEnv) {
 }
 
 /**
- * Whether a tender is live in SESSIONS: asks.mjs tenderLive over its `tender` record
- * alone (message.mjs tenderLiveIn); unreadable: none, so nothing is held back.
+ * Whether a tender is live in SESSIONS: asks.ts tenderLive over its `tender` record
+ * alone (message.ts tenderLiveIn); unreadable: none, so nothing is held back.
  */
 function tenderLiveAt(sessions: string, now: number) {
   try {
@@ -1027,11 +1027,11 @@ function tenderLiveAt(sessions: string, now: number) {
 
 /**
  * Start one pickup for MAIN in the background when it has moved and its note is missing or stale
- * (messages.mjs passDue: at most one a minute), so mail arrives with the dispatcher stopped.
+ * (messages.ts passDue: at most one a minute), so mail arrives with the dispatcher stopped.
  */
 function startPass(main: string, env: NodeJS.ProcessEnv, now: number) {
   if (!passDue(mailboxDir(main), now)) return;
-  const args = [join(HERE, "..", "asks", "message-pickup.mjs"), "pass", "--main", main];
+  const args = [join(HERE, "..", "asks", "message-pickup.ts"), "pass", "--main", main];
   const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
   child.on(
     "error",
@@ -1048,7 +1048,7 @@ const say = (what: string, e: unknown) =>
 
 /**
  * say, for a failure over the mailbox DIR: a hub that is down at most once a minute for the whole
- * checkout (messages.mjs sayDownDue, RISA-3540), not at each tool call of each of its sessions.
+ * checkout (messages.ts sayDownDue, RISA-3540), not at each tool call of each of its sessions.
  */
 function sayOf(dir: string, now: number, what: string, e: unknown) {
   if ((e as any)?.name === "HubDown") {
@@ -1275,13 +1275,13 @@ function ownSessionMessages(
 }
 
 /**
- * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.mjs and
+ * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.ts (or an older release's message.mjs) and
  * `messages`, with `--wait` after it. A session whose prompt quotes the command runs claude, not node. Pure.
  */
 export function isMessagesWait(args: string | undefined): boolean {
   const words = (args ?? "").trim().split(/\s+/);
   if (basename(words[0] ?? "") !== "node") return false;
-  const i = words.findIndex((w) => basename(w) === "message.mjs");
+  const i = words.findIndex((w) => ["message.mjs", "message.ts"].includes(basename(w)));
   return i > 0 && words[i + 1] === "messages" && words.slice(i + 2).includes("--wait");
 }
 
@@ -1443,7 +1443,7 @@ export function hookTurn(
   if (!c) return quiet;
   if (c.event !== null && c.event !== "PostToolUse") return quiet;
   // Messages, for the mailbox reader's own call; they never wait on the size step.
-  // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
+  // Shown to this session as a watch's are (messages.ts markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
   const limit = hubLimit();
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid, limit);

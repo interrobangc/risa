@@ -1,11 +1,11 @@
 // The asks queue (fleet-state-3-2, RISA-1826): the only code that reads or writes a queue
-// folder, `.queue` inside an asks folder on the hub (asks-store.mjs's hub form). An ask the
+// folder, `.queue` inside an asks folder on the hub (asks-store.ts's hub form). An ask the
 // hub's create can't reach (HubDown) waits here as one file per entry, `q<n>.json`:
 // { id, key, doc, queuedAt } and, once filed, { hubId, filedAt }, or, once the hub refused
 // it, { refused, refusedAt }.
 //
 // - The id q<n> comes from a high-water mark that only rises (`.seq.d/<n>`, one empty file
-//   per number, as notices.mjs keeps it), so a number is never used twice, even after old
+//   per number, as notices.ts keeps it), so a number is never used twice, even after old
 //   entries are removed. An entry is taken exclusively (link(2) of a fully written temp file).
 // - The key (the machine's name and a random part) goes with the ask to the hub's create,
 //   which returns the ask already stored under it: filing twice gives one ask.
@@ -44,89 +44,100 @@ const ENTRY_FILE = /^q(\d+)\.json$/;
 export class QueueFull extends Error {}
 
 /** Whether E is the hub out of reach or too old: what stops a drain. */
-export const hubOut = (/** @type {any} */ e) => e?.name === "HubDown" || e?.name === "HubOld";
+export const hubOut = (e: any) => e?.name === "HubDown" || e?.name === "HubOld";
 
-const queueOf = (/** @type {string} */ dir) => join(dir, QUEUE);
-const tmpName = (/** @type {string} */ q) =>
-  join(q, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-const gone = (/** @type {string} */ path) => {
+/** One queue file, `q<n>.json`. */
+export interface QueueEntry {
+  id: string;
+  key: string;
+  doc: any;
+  queuedAt: string;
+  hubId?: string;
+  filedAt?: string;
+  refused?: string | null;
+  refusedAt?: string;
+}
+
+const queueOf = (dir: string) => join(dir, QUEUE);
+const tmpName = (q: string) => join(q, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+const gone = (path: string) => {
   try {
     unlinkSync(path);
   } catch (e) {
-    if (/** @type {any} */ (e).code !== "ENOENT") throw e;
+    if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
 };
-const numbersIn = (/** @type {string} */ folder, /** @type {RegExp} */ re) => {
+const numbersIn = (folder: string, re: RegExp): number[] => {
   try {
-    return readdirSync(folder).flatMap((n) => {
+    return readdirSync(folder).flatMap((n: string) => {
       const m = re.exec(n);
       return m ? [Number(m[1])] : [];
     });
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return [];
+    if ((e as { code?: string }).code === "ENOENT") return [];
     throw e;
   }
 };
-const readSeq = (/** @type {string} */ q) => Math.max(0, ...numbersIn(join(q, SEQ_DIR), /^(\d+)$/));
+const readSeq = (q: string) => Math.max(0, ...numbersIn(join(q, SEQ_DIR), /^(\d+)$/));
 /** Raise the mark to at least N; never lowers it (each raise deletes only marks below its own). */
-function raiseSeq(/** @type {string} */ q, /** @type {number} */ n) {
+function raiseSeq(q: string, n: number) {
   const marks = join(q, SEQ_DIR);
   mkdirSync(marks, { recursive: true });
   writeFileSync(join(marks, String(n)), "");
   for (const m of numbersIn(marks, /^(\d+)$/)) if (m < n) gone(join(marks, String(m)));
 }
 
-const readEntry = (/** @type {string} */ q, /** @type {number} */ n) => {
+const readEntry = (q: string, n: number): QueueEntry | null => {
   try {
     return JSON.parse(readFileSync(join(q, `q${n}.json`), "utf8"));
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT" || e instanceof SyntaxError) return null;
+    if ((e as { code?: string }).code === "ENOENT" || e instanceof SyntaxError) return null;
     throw e;
   }
 };
 /** Write ENTRY whole (a temp file renamed over it). */
-const save = (/** @type {string} */ q, /** @type {any} */ entry) => {
+const save = (q: string, entry: QueueEntry) => {
   const tmp = tmpName(q);
   writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);
   renameSync(tmp, join(q, `${entry.id}.json`));
   return entry;
 };
 
-const unfiled = (/** @type {any} */ e) => !e.hubId && e.refused == null;
+const unfiled = (e: QueueEntry) => !e.hubId && e.refused == null;
 
 /**
  * The asks folder DIR's queue entries, oldest first (none when it has no queue).
- * @param {string} dir @returns {any[]}
  */
-export const entries = (dir) => {
+export const entries = (dir: string): QueueEntry[] => {
   const q = queueOf(dir);
   return numbersIn(q, ENTRY_FILE)
     .sort((a, b) => a - b)
     .flatMap((n) => readEntry(q, n) ?? []);
 };
 
-/** Whether DIR's queue holds an entry not yet filed or refused. @param {string} dir */
-export const hasUnfiled = (dir) => entries(dir).some(unfiled);
+/** Whether DIR's queue holds an entry not yet filed or refused. */
+export const hasUnfiled = (dir: string) => entries(dir).some(unfiled);
 
 /**
  * DIR's entry ID (q<n>), or null.
- * @param {string} dir @param {string} id
  */
-export function find(dir, id) {
+export function find(dir: string, id: string) {
   const m = /^q([1-9]\d*)$/.exec(id);
   return m ? readEntry(queueOf(dir), Number(m[1])) : null;
 }
 
-/** A new queue key for MACHINE: its name and a random part. @param {string} machine */
-export const newKey = (machine) => `${machine}-${Math.random().toString(36).slice(2, 12)}`;
+/** A new queue key for MACHINE: its name and a random part. */
+export const newKey = (machine: string) => `${machine}-${Math.random().toString(36).slice(2, 12)}`;
 
 /**
  * Queue DOC (an ask's document) in DIR: the entry, with its new id q<n> and KEY (the one the
  * create that failed already sent, else a new one). Past MAX_UNFILED unfiled entries, QueueFull.
- * @param {string} dir @param {any} doc
- * @param {{ machine: string, key?: string, now?: number }} opts
  */
-export function put(dir, doc, { machine, key = newKey(machine), now = Date.now() }) {
+export function put(
+  dir: string,
+  doc: any,
+  { machine, key = newKey(machine), now = Date.now() }: { machine: string; key?: string; now?: number },
+): QueueEntry {
   const q = queueOf(dir);
   const waiting = entries(dir).filter(unfiled).length;
   if (waiting >= MAX_UNFILED)
@@ -147,7 +158,7 @@ export function put(dir, doc, { machine, key = newKey(machine), now = Date.now()
     try {
       linkSync(tmp, join(q, `${entry.id}.json`));
     } catch (e) {
-      if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+      if ((e as { code?: string }).code !== "EEXIST") throw e;
       n++;
       continue;
     } finally {
@@ -161,9 +172,8 @@ export function put(dir, doc, { machine, key = newKey(machine), now = Date.now()
 /**
  * The document an entry is filed as at AT: asked now, its default moved by as much, the
  * queued time kept beside them, the key carried.
- * @param {any} entry @param {number} at
  */
-export function filedDoc(entry, at) {
+export function filedDoc(entry: QueueEntry, at: number) {
   const doc = entry.doc ?? {};
   const asked = Date.parse(doc.askedAt ?? entry.queuedAt);
   const moved = Number.isNaN(asked) ? 0 : at - asked;
@@ -183,17 +193,17 @@ export function filedDoc(entry, at) {
  * HubDown or HubOld that stopped it, else null. Removes entries filed or refused over KEEP_MS
  * before NOW. CLOCK is read per entry for its filed document and its filing time (each create
  * may take seconds); it defaults to NOW when one is given, else the real clock.
- * @param {string} dir
- * @param {{ create: (doc: any, key: string) => string, now?: number, clock?: () => number }} opts
  */
-export function drain(dir, { create, now, clock }) {
+export function drain(
+  dir: string,
+  { create, now, clock }: { create: (doc: any, key: string) => string; now?: number; clock?: () => number },
+) {
   const read = clock ?? (now == null ? Date.now : () => now);
   const tidyAt = now ?? read();
   const q = queueOf(dir);
-  const filed = [];
-  const refused = [];
-  /** @type {any} */
-  let out = null;
+  const filed: { from: string; to: string }[] = [];
+  const refused: { id: string; message: string }[] = [];
+  let out: Error | null = null;
   for (const entry of entries(dir)) {
     const doneAt = Date.parse(entry.filedAt ?? entry.refusedAt ?? "");
     if (!unfiled(entry)) {
@@ -209,10 +219,10 @@ export function drain(dir, { create, now, clock }) {
       filed.push({ from: entry.id, to });
     } catch (e) {
       if (hubOut(e)) {
-        out = e;
+        out = e as Error;
         continue;
       }
-      const message = String(/** @type {any} */ (e)?.message ?? e);
+      const message = String((e as Error | null)?.message ?? e);
       save(q, { ...entry, refused: message, refusedAt: at });
       refused.push({ id: entry.id, message });
     }

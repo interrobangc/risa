@@ -30,7 +30,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { span } from "../asks/asks.mjs";
+import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";

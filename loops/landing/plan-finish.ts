@@ -2,7 +2,7 @@
 // and for a store topic with no plan branch (its planner's checkout is detached at
 // the trunk) in place of one. A row flagged `draft` finishes only on a skeptic's
 // plan pass (skeptic-placement): the topic's newest plan record made since its draft
-// began (skeptics.mjs planVerdict: used or not, of any age) is a pass-1 `go` or
+// began (skeptics.ts planVerdict: used or not, of any age) is a pass-1 `go` or
 // `findings` (applied, then landed), any pass-2 record (the narrow pass after a
 // redesign: there is no third), or a `send-back` with the row flagged `hold` (records
 // written before the one pass) or one an ask used (its `usedAt`: the user was asked, so a
@@ -17,7 +17,7 @@
 //
 // The card gate (card-gate): after the skeptic's verdict passes, a `draft` row neither
 // `standing` nor `replan`, with `planning.card` not false, needs its PRD as saved to carry
-// a `## Card` section that verifies (card-gate.mjs verifyCard, on the asks folder every asks
+// a `## Card` section that verifies (card-gate.ts verifyCard, on the asks folder every asks
 // reader uses); a draft or `replan` row whose PRD carries one anyway is verified the same
 // way. Unless --check, a verified card is stamped (stampCard: `planned` on an unanswered
 // card, the topic's late cards dismissed) before draft is cleared; a finish stopped between
@@ -33,15 +33,15 @@
 //       (no draft, no card, no plans leak to judge) ends its stdout with IDLE_LINE, so
 //       land.sh starts no second process for it (RISA-3465).
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
-//       (skeptics.mjs markPlanStart).
-// The skeptic dir is --skeptic-dir, else skeptics.mjs's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
+//       (skeptics.ts markPlanStart).
+// The skeptic dir is --skeptic-dir, else skeptics.ts's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.mjs";
-import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.mjs";
+import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.ts";
+import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { formatted, localPath } from "../../backlog/plan-copy.mjs";
@@ -51,7 +51,7 @@ import {
   markPlanStart,
   planVerdict,
   skepticDir as defaultSkepticDir,
-} from "../asks/skeptics.mjs";
+} from "../asks/skeptics.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -144,7 +144,7 @@ export type FinishResult = {
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
  * to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
  * PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
- * asksDir to card-gate.mjs's.
+ * asksDir to card-gate.ts's.
  */
 export function finishPlan({
   topic,

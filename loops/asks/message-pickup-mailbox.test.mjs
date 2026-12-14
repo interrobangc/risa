@@ -1,4 +1,4 @@
-// The pickup of a moved checkout (message-pickup.mjs, direct-messaging-3 slice 4): its project
+// The pickup of a moved checkout (message-pickup.ts, direct-messaging-3 slice 4): its project
 // mailbox holds `.on-hub`, so it files rows into mailboxes on the hub and keeps the note. One
 // freshHub serves the file, a hub call being OPS on one connection in this process; each test
 // has a project, checkout and hub state folder (HOME) of its own. Projects, machines and
@@ -8,11 +8,11 @@ import { mkdirSync, readFileSync, readdirSync, unlinkSync, utimesSync, writeFile
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
-import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.mjs";
-import { put } from "./outbox.mjs";
+import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.ts";
+import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.ts";
+import { put } from "./outbox.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

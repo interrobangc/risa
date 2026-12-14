@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // The signal reporter (self-healing): the one route by which the machinery reports a
 // fault or an inefficiency it sees itself (a lost job, a check past its limit, a land
-// retried, a repeated rescue). A signal is a `risa report` (report.mjs `runReport`, run
+// retried, a repeated rescue). A signal is a `risa report` (report.ts `runReport`, run
 // in-process) to the project's own backlog session, from the session `signal-<source>`,
 // its what and evidence tagged `[signal <key>]` and its evidence naming `Risa <version>`
 // (the running release, its package.json). The tag is how the backlog finds the item
-// again; keys are stable text (no ids, times, branches or machine paths). report.mjs
+// again; keys are stable text (no ids, times, branches or machine paths). report.ts
 // folds the version into a tagged report's dedupe: once a day per release.
 //
 // A signal never throws, never exits non-zero and never waits on its caller: a refusal
@@ -13,15 +13,15 @@
 // `signal` run-log event (key, source, outcome, why) unless one for that key is in the
 // last 24 hours, and returns. RISA_SIGNAL=off turns every signal off.
 //
-//   node signal.mjs <source> <key> "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
+//   node signal.ts <source> <key> "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
 //
 // always exits 0. Pure: signalTag, signalKey, foldLabel, rescueDue.
 import { join } from "node:path";
-import { AskError } from "./asks.mjs";
+import { AskError } from "./asks.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, mainOf } from "../config/machine.ts";
-import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, risaVersion, runReport } from "./report.mjs";
+import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, risaVersion, runReport } from "./report.ts";
 import { appendEvent } from "../landing/run-log.ts";
 
 /** How far back rescues count toward one being due, in ms. */
@@ -31,16 +31,16 @@ export const RESCUE_WINDOW_MS = 7 * 86_400_000;
 export const RESCUE_DUE_AT = 3;
 
 /** KEY as a tag holds it: each run of whitespace or `]` as `-` (the backlog's look-alike search matches `[^\]\s]+`). */
-const cleanKey = (/** @type {string} */ key) =>
+const cleanKey = (key: string): string =>
   String(key ?? "")
     .trim()
     .replace(/[\s\]]+/g, "-");
 
 /** The tag a signal's report carries for KEY. */
-export const signalTag = (/** @type {string} */ key) => `[signal ${cleanKey(key)}]`;
+export const signalTag = (key: string): string => `[signal ${cleanKey(key)}]`;
 
 /** The key in TEXT's signal tag, or null when it has none. */
-export function signalKey(/** @type {string | null | undefined} */ text) {
+export function signalKey(text: string | null | undefined): string | null {
   const m = SIGNAL_TAG.exec(text ?? "");
   return m ? m[1] : null;
 }
@@ -49,7 +49,7 @@ export function signalKey(/** @type {string | null | undefined} */ text) {
  * A label folded to a stable key part: lower case, each run of whitespace as `-`, each word of hex
  * holding a digit (a commit, an id) and each other run of digits as `#`.
  */
-export function foldLabel(/** @type {string | null | undefined} */ text) {
+export function foldLabel(text: string | null | undefined): string {
   return (text ?? "")
     .toLowerCase()
     .trim()
@@ -61,10 +61,9 @@ export function foldLabel(/** @type {string | null | undefined} */ text) {
 /**
  * Whether a rescue by COMMAND is due a signal: its `rescue` events (`command`) in the 7
  * days to NOW number exactly three, so the third reports and the fourth doesn't.
- * @param {Record<string, any>[]} events the run log's events, the new rescue among them
- * @param {string} command @param {number} now
+ * EVENTS: the run log's events, the new rescue among them.
  */
-export function rescueDue(events, command, now) {
+export function rescueDue(events: Record<string, any>[], command: string, now: number): boolean {
   let n = 0;
   for (const e of events) {
     if (e?.kind !== "rescue" || e.command !== command) continue;
@@ -75,7 +74,7 @@ export function rescueDue(events, command, now) {
 }
 
 /** The run log runReport writes for CWD and ENV, or null when there's no checkout. */
-function logFor(env, cwd) {
+function logFor(env: Record<string, string | undefined>, cwd: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   const top = checkoutRoot(cwd);
   if (!top) return null;
@@ -83,7 +82,23 @@ function logFor(env, cwd) {
 }
 
 /** Log a failed signal once per key a day; never throws. */
-function logFailure({ env, cwd, now, key, source, outcome, why }) {
+function logFailure({
+  env,
+  cwd,
+  now,
+  key,
+  source,
+  outcome,
+  why,
+}: {
+  env: Record<string, string | undefined>;
+  cwd: string;
+  now: number;
+  key: string;
+  source: string;
+  outcome: string;
+  why: string;
+}): void {
   try {
     const log = logFor(env, cwd);
     if (!log) return;
@@ -102,15 +117,22 @@ function logFailure({ env, cwd, now, key, source, outcome, why }) {
  * Report a machine signal to the project's own backlog session. Never throws; returns
  * the outcome: off, sent, duplicate (held back by the report's dedupe), refused or error.
  * VERSION stands in for Risa's running one (tests).
- * @param {{ source: string, key: string, kind?: string, what: string, evidence?: string | null }} signal
- * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: number,
- *   version?: string | null }} [ctx]
- * @returns {{ outcome: string, lines: string[] }}
  */
 export function signalReport(
-  { source, key, kind = KINDS[0], what, evidence = null },
-  { env = process.env, cwd = process.cwd(), now = Date.now(), version = null } = {},
-) {
+  {
+    source,
+    key,
+    kind = KINDS[0],
+    what,
+    evidence = null,
+  }: { source: string; key: string; kind?: string; what: string; evidence?: string | null },
+  {
+    env = process.env,
+    cwd = process.cwd(),
+    now = Date.now(),
+    version = null,
+  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number; version?: string | null } = {},
+): { outcome: string; lines: string[] } {
   if (env.RISA_SIGNAL === "off") return { outcome: "off", lines: [] };
   try {
     const tag = signalTag(key);
@@ -138,10 +160,12 @@ export function signalReport(
 const USAGE = `usage: signal <source> <key> "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"]`;
 
 /** The command line's arguments, or null when they don't make a signal. */
-export function parseArgs(/** @type {string[]} */ argv) {
+export function parseArgs(
+  argv: string[],
+): { source: string; key: string; what: string; kind: string; evidence: string | null } | null {
   let kind = KINDS[0];
-  /** @type {string | null} */ let evidence = null;
-  const rest = [];
+  let evidence: string | null = null;
+  const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--kind" && i + 1 < argv.length) kind = argv[++i];

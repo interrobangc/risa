@@ -1,9 +1,9 @@
 // ship-end-notice.ts's shipEndNotice (RISA-3394): a ship ending tagged tells a live
-// coordinator once per version, through the real mailbox writer (messages.mjs createMessage)
+// coordinator once per version, through the real mailbox writer (messages.ts createMessage)
 // on a temp folder; git and the coordinator's liveness injected. Fictional project.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createMessage, listMessages } from "../asks/messages.mjs";
+import { createMessage, listMessages } from "../asks/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { endNoticeStoreId, shipEndNotice } from "./ship-end-notice.ts";
 

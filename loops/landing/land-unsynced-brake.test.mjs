@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/blame.mjs";
-import { createNotice, withdrawNotice } from "../asks/notices.mjs";
+import { createNotice, withdrawNotice } from "../asks/notices.ts";
 import { OWN, useUnsyncedCases } from "../test-support/land-unsynced-fixture.mjs";
 
 const unsynced = useUnsyncedCases();

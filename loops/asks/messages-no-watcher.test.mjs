@@ -1,5 +1,5 @@
 // A message waiting for a project whose pickup watcher isn't running (its dispatcher is
-// stopped: a drain): `risa messages` runs one pickup pass itself (message-pickup.mjs
+// stopped: a drain): `risa messages` runs one pickup pass itself (message-pickup.ts
 // pickupPass, from the hub: its only route), and `message --sent` names the stopped watcher
 // (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
 // (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional.
@@ -11,9 +11,9 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { sentList } from "./message.mjs";
-import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.mjs";
-import { listMessages, mailboxDir } from "./messages.mjs";
+import { sentList } from "./message.ts";
+import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
+import { listMessages, mailboxDir } from "./messages.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** Project sample on machine alpha, its home, its store's marker listing messages; a peer

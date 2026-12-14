@@ -56,7 +56,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { span } from "../asks/asks.mjs";
+import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";

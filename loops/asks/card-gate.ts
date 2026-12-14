@@ -1,6 +1,5 @@
-// The card gate (card-gate): what a plan's finish asks of a topic's card. Plain JavaScript,
-// so landing/plan-finish.ts, which landing/land.sh starts with Node, reaches it without a .ts file; asks/card.ts,
-// which owns the card, re-exports it.
+// The card gate (card-gate): what a plan's finish asks of a topic's card (landing/plan-finish.ts
+// reaches it); asks/card.ts, which owns the card, re-exports it.
 //
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
 //     marked `card` on that topic, archived ones included; with ID, that ask (any question,
@@ -37,9 +36,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
-import { storeFor } from "./asks-store.mjs";
-import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
+import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.ts";
+import { storeFor } from "./asks-store.ts";
+import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.ts";
+import type { Card } from "./card-section.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
@@ -51,16 +51,18 @@ const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
 
 /**
  * The asks folder: RISA_ASKS_DIR, else the main checkout's `.loops/.asks`.
- * @param {Record<string, string | undefined>} [env] @param {string} [cwd] @returns {string}
  */
-export function asksDir(env = process.env, cwd = process.cwd()) {
+export function asksDir(
+  env: Record<string, string | undefined> = process.env,
+  cwd: string = process.cwd(),
+): string {
   if (env.RISA_ASKS_DIR) return env.RISA_ASKS_DIR;
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
   return join(out.split("\n")[0].replace(/^worktree /, ""), ".loops", ".asks");
 }
 
-/** Whether ASK carries the user's go (see the header). @param {any} ask @returns {boolean} */
-export function isGo(ask) {
+/** Whether ASK carries the user's go (see the header). */
+export function isGo(ask: any): boolean {
   return (
     ask.kind === "question" &&
     Boolean(ask.answeredAt) &&
@@ -73,27 +75,23 @@ export function isGo(ask) {
 
 /**
  * The topic's card (newest marked ask of TOPIC, archived ones too), or ask ID; null for none.
- * @param {string} dir @param {string} topic @param {{ id?: string | null }} [opts] @returns {any}
  */
-export function findCard(dir, topic, { id } = {}) {
+export function findCard(dir: string, topic: string, { id }: { id?: string | null } = {}): any {
   if (id) return getAsk(dir, id);
   const cards = listAsks(dir, { all: true }).filter(
-    (/** @type {any} */ a) => a.card === true && a.topic === topic && a.kind === "question",
+    (a: any) => a.card === true && a.topic === topic && a.kind === "question",
   );
-  const num = (/** @type {any} */ a) => Number(a.id.slice(1));
+  const num = (a: any) => Number(a.id.slice(1));
   return (
-    cards.sort(
-      (/** @type {any} */ x, /** @type {any} */ y) =>
-        Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x),
-    )[0] ?? null
+    cards.sort((x: any, y: any) => Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x))[0] ??
+    null
   );
 }
 
 /**
  * The registry's rows (`prd list --json`, run in REPO); throws naming the command when it fails.
- * @param {string} repo @returns {{ topic: string, flags?: string[] }[]}
  */
-export function prdRows(repo) {
+export function prdRows(repo: string): { topic: string; flags?: string[] }[] {
   const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "prd", "list", "--json"], {
     cwd: repo,
     encoding: "utf8",
@@ -109,9 +107,8 @@ export function prdRows(repo) {
  * with the rest of its message, up to the stack's first `at` line (a failed git command's
  * `fatal: …`), joined by `: ` (a node crash's own first line, `node:internal/…`, names no
  * reason, RISA-2853); else the first non-blank line not starting `node:`. Pure.
- * @param {string} stderr @returns {string}
  */
-export function failReason(stderr) {
+export function failReason(stderr: string): string {
   const lines = stderr
     .split("\n")
     .map((l) => l.trim())
@@ -122,8 +119,15 @@ export function failReason(stderr) {
   return lines.slice(at, end < 0 ? undefined : end).join(": ");
 }
 
-/** @typedef {{ topic: string, state: string, hot: string[], after?: string[], flags?: string[] }} PrdRow a registry row, the fields hotTopics reads */
-/** @typedef {{ ok: true, running: PrdRow[] } | { ok: false, error: string }} RunningHot */
+/** A registry row, the fields hotTopics reads. */
+export interface PrdRow {
+  topic: string;
+  state: string;
+  hot: string[];
+  after?: string[];
+  flags?: string[];
+}
+export type RunningHot = { ok: true; running: PrdRow[] } | { ok: false; error: string };
 
 /**
  * The rows whose hot files a topic `own` can clash with: running, with hot files, other
@@ -131,10 +135,8 @@ export function failReason(stderr) {
  * done; no own row: none skipped), but never a `standing` one, which is never done
  * (RISA-1737). A non-standing topic named in LANDED (landedTopics': its last wave has landed)
  * holds no files: its row reads `running` until its worktree goes (RISA-2502). Pure.
- * @param {PrdRow[]} rows @param {string} own @param {Record<string, unknown>} [landed]
- * @returns {PrdRow[]}
  */
-export function hotTopics(rows, own, landed = {}) {
+export function hotTopics(rows: PrdRow[], own: string, landed: Record<string, unknown> = {}): PrdRow[] {
   const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
   return rows.filter(
     (x) =>
@@ -146,20 +148,22 @@ export function hotTopics(rows, own, landed = {}) {
   );
 }
 
-/** Whether a registry row is flagged `standing` (a topic that never closes). @param {{ flags?: string[] }} row */
-export const isStanding = (row) => row.flags?.includes("standing") === true;
+/** Whether a registry row is flagged `standing` (a topic that never closes). */
+export const isStanding = (row: { flags?: string[] }) => row.flags?.includes("standing") === true;
 
 /**
  * The running topics `own` can clash with and their hot files (hotTopics), as prdRows
  * reads them in REPO, less those whose last wave has landed (landedTopics on the other
  * running non-standing rows; an unreadable repo skips none), or why they can't be read
  * (its error's first line, failReason's). ROWS stands in for prdRows (tests).
- * @param {string} repo @param {string} own
- * @param {{ rows?: (repo: string) => unknown[] }} [deps] @returns {RunningHot}
  */
-export function runningTopics(repo, own, { rows = prdRows } = {}) {
+export function runningTopics(
+  repo: string,
+  own: string,
+  { rows = prdRows }: { rows?: (repo: string) => unknown[] } = {},
+): RunningHot {
   try {
-    const all = /** @type {PrdRow[]} */ (rows(repo));
+    const all = rows(repo) as PrdRow[];
     const topics = all
       .filter((x) => x.state === "running" && x.topic !== own && !isStanding(x))
       .map((x) => x.topic);
@@ -172,12 +176,12 @@ export function runningTopics(repo, own, { rows = prdRows } = {}) {
 
 /**
  * Why a second card for TOPIC is refused, or null (see the header).
- * @param {string} dir
- * @param {string} topic
- * @param {{ rows: () => { topic: string, flags?: string[] }[] }} opts
- * @returns {string | null}
  */
-export function secondCard(dir, topic, { rows }) {
+export function secondCard(
+  dir: string,
+  topic: string,
+  { rows }: { rows: () => { topic: string; flags?: string[] }[] },
+): string | null {
   const p = toolCmd.prd;
   const card = findCard(dir, topic);
   if (!card) return null;
@@ -194,22 +198,32 @@ export function secondCard(dir, topic, { rows }) {
     : why;
 }
 
-/** Whether an answered ASK keeps a finished plan standing: exactly AS_CARDED. @param {any} ask */
-const stands = (ask) => !!ask.answeredAt && String(ask.answer ?? "").trim() === AS_CARDED;
+/** Whether an answered ASK keeps a finished plan standing: exactly AS_CARDED. */
+const stands = (ask: any) => !!ask.answeredAt && String(ask.answer ?? "").trim() === AS_CARDED;
 
 /**
  * Verify PRD's `## Card` section against the asks in DIR (see the header). UNWAITEDOK: whether
  * the row carries `no-card-wait`, a boolean or a function read only for a "not waited" line.
  * FORMAT: the saved PRD's formatter, read only when the quote or answer differs from the ask's.
- * @param {string | null} prd
- * @param {{ dir: string, topic: string, unwaitedOk?: boolean | (() => boolean), format?: (md: string) => string | null }} opts
- * @returns {{ ok: true, ask: any } | { ok: false, reason: string }}
  */
-export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
+export function verifyCard(
+  prd: string | null,
+  {
+    dir,
+    topic,
+    unwaitedOk = false,
+    format,
+  }: {
+    dir: string;
+    topic: string;
+    unwaitedOk?: boolean | (() => boolean);
+    format?: (md: string) => string | null;
+  },
+): { ok: true; ask: any } | { ok: false; reason: string } {
   const p = toolCmd.prd;
   const attach = `\`${p} card ${topic}\``;
   const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run ${attach} once it is answered`;
-  const no = (/** @type {string} */ reason) => ({ ok: /** @type {const} */ (false), reason });
+  const no = (reason: string) => ({ ok: false as const, reason });
   if (prd == null) return no(`${topic} has no saved PRD to read its card from: save it, then finish again`);
   if (!sectionOf(prd))
     return no(
@@ -226,8 +240,8 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
     );
   if (ask.kind !== "question")
     return no(`${topic}'s card names ${card.id}, a report, not a question: ${refile}`);
-  /** @type {import("./card-section.mjs").Card | null | undefined} the ask's card as FORMAT writes it */
-  let shaped;
+  /** The ask's card as FORMAT writes it. */
+  let shaped: Card | null | undefined;
   /** Whether FORMAT was given and couldn't run (Prettier missing or failing, RISA-3168). */
   let unformatted = false;
   const asSaved = () => {
@@ -238,21 +252,21 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
     }
     return shaped;
   };
-  const differs = (/** @type {string} */ what, /** @type {string} */ reason) =>
+  const differs = (what: string, reason: string) =>
     no(
       unformatted
         ? `${topic}'s card differs from the ask's ${what}, and Prettier couldn't run to compare them (check it is installed in the repo): run ${again} again`
         : reason,
     );
   /** Whether PART of the quoted card is the ask's, raw or as FORMAT writes it. */
-  const same = (/** @type {(c: any) => string} */ part) => {
+  const same = (part: (c: any) => string) => {
     const quoted = oneLine(part(card));
     if (oneLine(part(ask)) === quoted) return true;
     const saved = asSaved();
     return saved != null && oneLine(part(saved)) === quoted;
   };
-  const text = (/** @type {any} */ c) => c.text;
-  const answer = (/** @type {any} */ c) => c.answer ?? "";
+  const text = (c: any) => c.text;
+  const answer = (c: any) => c.answer ?? "";
   if (!same(text))
     return differs(
       "text",
@@ -293,12 +307,13 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
 }
 
 /**
- * Stamp a verified card (see the header).
- * @param {string} dir @param {any} ask the ask verifyCard returned
- * @param {{ topic: string, now?: number }} opts
- * @returns {{ ok: true, stamped: boolean, dismissed: string[] } | { ok: false, reason: string }}
+ * Stamp a verified card (see the header). ASK is the ask verifyCard returned.
  */
-export function stampCard(dir, ask, { topic, now = Date.now() }) {
+export function stampCard(
+  dir: string,
+  ask: any,
+  { topic, now = Date.now() }: { topic: string; now?: number },
+): { ok: true; stamped: boolean; dismissed: string[] } | { ok: false; reason: string } {
   let stamped = false;
   // Listed before the stamp: a card the stamp itself turns late (answered in the gap) is not
   // the finished plan's to dismiss (RISA-2132).
@@ -306,9 +321,8 @@ export function stampCard(dir, ask, { topic, now = Date.now() }) {
     .filter((a) => a.topic === topic && isLateCard(a))
     .map((a) => a.id);
   if (awaitsAnswer(ask)) {
-    /** @type {string | null} */
-    let why = null;
-    storeFor(dir).change(ask.id, (/** @type {any} */ fresh) => {
+    let why: string | null = null;
+    storeFor(dir).change(ask.id, (fresh: any) => {
       stamped = awaitsAnswer(fresh);
       if (stamped) return { ...fresh, planned: { at: new Date(now).toISOString() } };
       if (!stands(fresh))
@@ -319,7 +333,7 @@ export function stampCard(dir, ask, { topic, now = Date.now() }) {
     });
     if (why) return { ok: false, reason: why };
   }
-  const dismissed = [];
+  const dismissed: string[] = [];
   for (const id of late) {
     dismissAsk(dir, id, { now });
     dismissed.push(id);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { creditsGo, landGo } from "./land-skeptic.ts";
-import { getRecord, recordVerdict } from "../asks/skeptics.mjs";
+import { getRecord, recordVerdict } from "../asks/skeptics.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const TOPIC = "throwaway-x";

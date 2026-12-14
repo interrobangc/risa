@@ -44,7 +44,7 @@
 //                                v<version> tag, the release's hub record (releases.ts
 //                                putRelease: the ids in the commit subjects since the
 //                                previous tag; none: the whole history), then one message
-//                                (message.mjs send) to each project an item's `notify`
+//                                (message.ts send) to each project an item's `notify`
 //                                names. Facts: release=<project>@<version> (<n> items),
 //                                told=<project> (RISA-n, …). No such tag: it records
 //                                nothing (release=none). A throw (a down hub, a refused
@@ -95,7 +95,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
-import { createAsk } from "../asks/asks.mjs";
+import { createAsk } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -488,7 +488,7 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (asks.mjs goBetweenLive over the asks folder's sessions, each read by
+ * while one is live (asks.ts goBetweenLive over the asks folder's sessions, each read by
  * sessions.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
 export async function headlessPush(
@@ -498,7 +498,7 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { factsPaths, goBetweenLive } = await import("../asks/asks.mjs");
+  const { factsPaths, goBetweenLive } = await import("../asks/asks.ts");
   const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const now = Date.now();
   let sessions: { name: string; kind?: string; live: boolean }[] = [];
@@ -569,7 +569,7 @@ export async function recordPhase(
     const all = await items();
     const tell = notices(release, all);
     if (!tell.length) return result();
-    const sendTo = send ?? (await import("../asks/message.mjs")).send;
+    const sendTo = send ?? (await import("../asks/message.ts")).send;
     for (const n of tell) {
       const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
       sendTo({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });

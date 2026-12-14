@@ -15,7 +15,7 @@
 //                         since it (landing/releases.ts itemsBetween) whose item (backlog and archive)
 //                         is a `bug` or has `notify`, each one's landing time (the newest
 //                         first-parent commit on `main` naming it: a slice commit can be days
-//                         older than its landing), then one question (asks.mjs createAsk:
+//                         older than its landing), then one question (asks.ts createAsk:
 //                         topic `risa-tag`, session `dispatch`, options "Tag v<x>" and "Not
 //                         yet", never defaulting, `blocks: "no"`, `push` as `risa ask` sets
 //                         it for a headless asker: "go-between" while one is live, else
@@ -40,12 +40,12 @@
 //                         to the coordinator, and the drafted _Unreleased_ lines quoted in its
 //                         report (the yes tags them unread)
 //   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
-//                         proposal's ask (asks.mjs getAsk). "Not yet" (or a dismissal, or any
+//                         proposal's ask (asks.ts getAsk). "Not yet" (or a dismissal, or any
 //                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
 //                         (coordinator-live.ts coordinatorLiveIn) one message to the project's own
-//                         mailbox (message.mjs deliverLocal, store id
+//                         mailbox (message.ts deliverLocal, store id
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
@@ -60,7 +60,7 @@
 //                         per route and not again while it lives (it may hold the ship on purpose;
 //                         its death re-routes); an hour after the second refile, or three hours
 //                         after a route a live coordinator still holds, a signal report
-//                         (signal.mjs, key `ship-v<x>`) and, once it is sent, a duplicate or
+//                         (signal.ts, key `ship-v<x>`) and, once it is sent, a duplicate or
 //                         off, `ship` cleared, so the next proposal starts afresh (a refused or
 //                         failed report keeps `ship`, one line, and the next tick reports again).
 //                         The tag is read on origin (`git ls-remote --tags`: ship tags before it
@@ -84,7 +84,7 @@ import {
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
-} from "../asks/asks.mjs";
+} from "../asks/asks.ts";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
@@ -92,8 +92,8 @@ import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
-import { deliverLocal } from "../asks/message.mjs";
-import { ownMailbox } from "../asks/messages.mjs";
+import { deliverLocal } from "../asks/message.ts";
+import { ownMailbox } from "../asks/messages.ts";
 import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,
@@ -101,7 +101,7 @@ import {
   sessionNameOf,
 } from "../sessions/session-requests.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";
-import { signalReport } from "../asks/signal.mjs";
+import { signalReport } from "../asks/signal.ts";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;

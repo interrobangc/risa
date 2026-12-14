@@ -165,7 +165,7 @@ fill topic "${2:-<topic>}"
 # prompts, which name a worktree, forbid both (worktree).
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
-# prd message (message.mjs), whose mailbox keeps it until that session reads it
+# prd message (message.ts), whose mailbox keeps it until that session reads it
 # (message-fallback: the orchestrator's, the coordinator's, the backlog's, the tender's and the
 # hotfix's prompts).
 # mail, the mail an addressed session gets (direct-messaging): the orchestrator's, the
@@ -192,7 +192,7 @@ fill topic "${2:-<topic>}"
 #   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
 # report and temp-files: every kind's prompt but the backlog's (the receiver) and the
 # skeptic's (a fresh read) says how to report a fault or inefficiency to the backlog (risa
-# report, report.mjs; RISA-1289), then the temp files line; the backlog's carries the latter
+# report, report.ts; RISA-1289), then the temp files line; the backlog's carries the latter
 # too. Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.

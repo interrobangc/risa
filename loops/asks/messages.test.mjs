@@ -33,9 +33,9 @@ import {
   UNDONE_MIN,
   undoneMinOf,
   verifyConsole,
-} from "./messages.mjs";
-import { age } from "./asks.mjs";
-import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
+} from "./messages.ts";
+import { age } from "./asks.ts";
+import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -100,7 +100,7 @@ describe("the mailbox", () => {
 
   it("gives creates run at once in separate processes distinct ids", async () => {
     const dir = fresh();
-    const script = `import { createMessage } from ${JSON.stringify(join(HERE, "messages.mjs"))};
+    const script = `import { createMessage } from ${JSON.stringify(join(HERE, "messages.ts"))};
       for (let i = 0; i < 5; i++) createMessage(process.argv[1], { from: { project: "fixture", machine: "m" }, to: "sample", text: "t" + i });`;
     const run = () =>
       new Promise((resolve, reject) => {
@@ -355,7 +355,7 @@ describe("console messages", () => {
     for (const input of [JSON.stringify({ ...VECTOR, to: "in box" }), "{ not json", ""]) {
       const r = spawnSync(
         process.execPath,
-        [join(HERE, "message.mjs"), "message", "--console", "--main", root],
+        [join(HERE, "message.ts"), "message", "--console", "--main", root],
         {
           input,
           encoding: "utf8",

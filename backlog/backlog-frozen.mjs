@@ -113,7 +113,7 @@ export const MESSAGE_SHAS = 5;
 /**
  * The message telling the backlog session that the frozen FILE (in the store REPO) changed:
  * the count of COMMITS, the first MESSAGE_SHAS short shas, and the doctor (CMD: the backlog
- * command) for the full list. Short however many commits there are: under messages.mjs
+ * command) for the full list. Short however many commits there are: under messages.ts
  * MAX_TEXT for any repo URL a config takes (RISA-1919).
  * @param {{ repo: string, file: string, commits: FrozenCommit[], cmd?: string }} opts
  */

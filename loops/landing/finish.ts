@@ -684,7 +684,7 @@ async function main() {
     return;
   }
   // A finish by hand is a rescue (landing/land-retry.ts): the third in 7 days reports itself.
-  // Loaded only here (it reaches backlog/ through report.mjs); a rescue record never breaks finish.
+  // Loaded only here (it reaches backlog/ through report.ts); a rescue record never breaks finish.
   if (d.kind === "act")
     try {
       const { recordRescue } = await import("./land-retry.ts");

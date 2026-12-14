@@ -1,4 +1,4 @@
-// The outbox (loops/asks/outbox.mjs) and a send through the hub (loops/asks/message.mjs send with
+// The outbox (loops/asks/outbox.ts) and a send through the hub (loops/asks/message.ts send with
 // `messages` in the store's marker): a temp bare repo standing in for the inbox store, a
 // sender project with `inbox`, a hub (freshHub: a test Postgres database, else a `pglite:`
 // folder) reached through hubCall's child, and
@@ -23,19 +23,19 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { verifyEnvelope } from "./envelope.mjs";
+import { verifyEnvelope } from "./envelope.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
-import { consoleTo, send, sendResult } from "./message.mjs";
-import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.mjs";
-import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
+import { consoleTo, send, sendResult } from "./message.ts";
+import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.ts";
+import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {
@@ -561,7 +561,7 @@ describe("drain", () => {
 });
 
 describe("without node_modules", () => {
-  it("outbox.mjs and what it imports load in a bare folder", () => {
+  it("outbox.ts and what it imports load in a bare folder", () => {
     const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
     const bare = testTempDir("message-outbox-bare-");
     /** @type {Set<string>} */
@@ -576,10 +576,10 @@ describe("without node_modules", () => {
       for (const m of text.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/gms))
         copy(resolve(dirname(file), m[1]));
     };
-    copy(join(repo, "loops/asks/outbox.mjs"));
+    copy(join(repo, "loops/asks/outbox.ts"));
     expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const code = `
-      const { entries, put } = await import(${JSON.stringify(join(bare, "loops/asks/outbox.mjs"))});
+      const { entries, put } = await import(${JSON.stringify(join(bare, "loops/asks/outbox.ts"))});
       put({ id: "mac-a-1-aaaaaa", to: "faraway", sentAt: "2026-11-30T09:00:00.000Z" }, { dir: "box" });
       console.log(JSON.stringify(entries({ dir: "box" }).map((e) => e.id)));`;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {

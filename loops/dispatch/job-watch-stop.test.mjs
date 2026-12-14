@@ -21,7 +21,7 @@ import {
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
-import { listMessages, sessionMailbox } from "../asks/messages.mjs";
+import { listMessages, sessionMailbox } from "../asks/messages.ts";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { recordVerdict } from "../asks/skeptics.mjs";
+import { recordVerdict } from "../asks/skeptics.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { BIN, commands, sliceCriteria } from "./lander-review.ts";

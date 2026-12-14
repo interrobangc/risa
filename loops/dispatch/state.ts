@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.mjs";
+import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { staleCode } from "./base.ts";
 import { pidAlive } from "./dispatch-tick.ts";
@@ -83,9 +83,9 @@ export function newMail(seen: Iterable<string>, undelivered: Iterable<string>) {
 }
 
 /**
- * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.ts ownMailbox),
  * oldest first; null when it can't be read. In a moved checkout they are the pickup's note's
- * (messages.mjs readNote; none yet: null), never a hub call. Each tick lists them (its `mail`), and the
+ * (messages.ts readNote; none yet: null), never a hub call. Each tick lists them (its `mail`), and the
  * loop's sleep wakes on one the tick didn't see.
  */
 let mailTold: string | null = null;

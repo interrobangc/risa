@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
-import { createNotice } from "./asks/notices.mjs";
+import { createNotice } from "./asks/notices.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";

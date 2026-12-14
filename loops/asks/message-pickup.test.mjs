@@ -1,4 +1,4 @@
-// The message pickup (message-pickup.mjs) on its one route, the hub (direct-messaging-2 slice
+// The message pickup (message-pickup.ts) on its one route, the hub (direct-messaging-2 slice
 // 5, RISA-2397): a fake hub call (op, args) holds the rows, signed by a key made here, the
 // mailbox in the test's own main checkout. A temp bare repo stands in for the inbox store where
 // one is read (the pickup pass's homes file, a leftover queue file, the store's head). The
@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { runHook } from "../sessions/context.ts";
-import { readerOf, readerTest, waitForMessages } from "./message.mjs";
+import { readerOf, readerTest, waitForMessages } from "./message.ts";
 import {
   FIRST_SEEN,
   SESSION_KEEP_MS,
@@ -25,8 +25,8 @@ import {
   pickupPass,
   pushReads,
   watchSec,
-} from "./message-pickup.mjs";
-import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
+} from "./message-pickup.ts";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -54,7 +54,7 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
 const PROJECT = "sample";
-const SCRIPT = fileURLToPath(new URL("./message-pickup.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
 /** mac-b's key: every row here is signed by it. */
 const KEY = generateKeyPairSync("ed25519").privateKey;
 
@@ -124,7 +124,7 @@ function send(text, extra = {}, ago = 0) {
 }
 /** One pickup at this machine (the home, unless HOME is false), on the fake hub. */
 const take = (/** @type {any} */ opts = {}) =>
-  /** @type {import("./message-pickup.mjs").PickupResult} */ (
+  /** @type {import("./message-pickup.ts").PickupResult} */ (
     pickup({
       main,
       project: PROJECT,

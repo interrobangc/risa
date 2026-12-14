@@ -10,8 +10,8 @@ import {
   formatAsks,
   isArchivable,
   listAsks,
-} from "../asks/asks.mjs";
-import { storeFor } from "../asks/asks-store.mjs";
+} from "../asks/asks.ts";
+import { storeFor } from "../asks/asks-store.ts";
 import { openQuestions, pick } from "./dispatch-pick.mjs";
 import { topicHeld } from "./dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

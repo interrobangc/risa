@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { answerAsk, createAsk, getAsk, listAsks } from "../asks/asks.mjs";
+import { answerAsk, createAsk, getAsk, listAsks } from "../asks/asks.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import {
   CONTEXT_OPTIONS,

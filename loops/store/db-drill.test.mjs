@@ -12,7 +12,7 @@ import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } fro
 import { connect, migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { markerText } from "./live-backend.ts";
-import { outboxDir, put } from "../asks/outbox.mjs";
+import { outboxDir, put } from "../asks/outbox.ts";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.ts";
 import { tenderFacts } from "../fleet/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";

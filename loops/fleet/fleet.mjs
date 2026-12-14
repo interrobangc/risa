@@ -41,7 +41,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
-import { span } from "../asks/asks.mjs";
+import { span } from "../asks/asks.ts";
 import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
 import {
   FleetError as AnswerError,
@@ -124,7 +124,7 @@ import {
   storeRepoFor,
   unserved,
 } from "./peers.mjs";
-import { checkFable, getRecord } from "../asks/skeptics.mjs";
+import { checkFable, getRecord } from "../asks/skeptics.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;

@@ -1,12 +1,12 @@
 // The skeptics' briefs: each part's words in prompts/code-read/skeptic.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
-// records (skeptics.mjs). asks/skeptic.ts is the command line.
+// records (skeptics.ts). asks/skeptic.ts is the command line.
 import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";
-import type { RunningHot } from "./card-gate.mjs";
-import { cardSection, readCard } from "./card-section.mjs";
+import type { RunningHot } from "./card-gate.ts";
+import { cardSection, readCard } from "./card-section.ts";
 import {
   CODE_ROUNDS,
   DESIGN_RETIRED,
@@ -15,8 +15,8 @@ import {
   SkepticError,
   mergedSlices,
   roundError,
-} from "./skeptics.mjs";
-import type { readRules } from "./skeptics.mjs";
+} from "./skeptics.ts";
+import type { readRules } from "./skeptics.ts";
 
 /** The rules a skeptic judges by (readRules). */
 type Rules = ReturnType<typeof readRules>;
@@ -138,7 +138,7 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
 
 /**
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
- * (card-section.mjs) and the send-back line, or the line saying it has none and when that is right.
+ * (card-section.ts) and the send-back line, or the line saying it has none and when that is right.
  * Its `card`: the card's state ("answered", "not waited"), or "none".
  * @param topic @param prd the topic's PRD text
  */
@@ -239,7 +239,7 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2 or 3: the last round's blockers)
- *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
+ *   code.hot: the running topics' hot files (card-gate.ts's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
  *     tip, when set: codeBriefBase) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)

@@ -12,7 +12,7 @@ import { loadConfig } from "../loops/config/config.ts";
 import { docBudgetHook } from "../loops/config/hooks.ts";
 import { gh } from "../loops/config/host.ts";
 import { flakeTopicFor } from "./blame.mjs";
-import { createNotice, listNotices, withdrawNotice } from "../loops/asks/notices.mjs";
+import { createNotice, listNotices, withdrawNotice } from "../loops/asks/notices.ts";
 import { appendEvent, runLogPath } from "../loops/landing/run-log.ts";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */

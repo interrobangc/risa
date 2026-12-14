@@ -37,22 +37,23 @@ import {
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-/** @typedef {ReturnType<typeof createPrivateKey>} PrivateKey a private key object */
+/** A private key object. */
+type PrivateKey = ReturnType<typeof createPrivateKey>;
 
 /** The key file's name, under ~/.risa. */
 export const KEY_FILE = "machine.key";
 
-/** The key file's path: RISA_MACHINE_KEY, else ~/.risa/machine.key. @param {NodeJS.ProcessEnv} [env] */
-export const keyPath = (env = process.env) =>
+/** The key file's path: RISA_MACHINE_KEY, else ~/.risa/machine.key. */
+export const keyPath = (env: NodeJS.ProcessEnv = process.env): string =>
   env.RISA_MACHINE_KEY || join(env.HOME || homedir(), ".risa", KEY_FILE);
 
-/** The public key's text for PRIVATEKEY (a KeyObject): base64 SPKI DER. @param {PrivateKey} privateKey */
-export const publicKeyOf = (privateKey) =>
+/** The public key's text for PRIVATEKEY (a KeyObject): base64 SPKI DER. */
+export const publicKeyOf = (privateKey: PrivateKey): string =>
   createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
 
-/** PEM's private key, an ed25519 one, else an Error naming FILE. @param {string} pem @param {string} file */
-function parseKey(pem, file) {
-  let key;
+/** PEM's private key, an ed25519 one, else an Error naming FILE. */
+function parseKey(pem: string, file: string): PrivateKey {
+  let key: PrivateKey;
   try {
     key = createPrivateKey(pem);
   } catch (e) {
@@ -68,14 +69,14 @@ function parseKey(pem, file) {
   return key;
 }
 
-/** Whether PID is a live process (one we may not signal is live too). @param {number} pid */
-function alive(pid) {
+/** Whether PID is a live process (one we may not signal is live too). */
+function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH") return false;
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "EPERM") return true;
+    if ((e as NodeJS.ErrnoException).code === "ESRCH") return false;
+    if ((e as NodeJS.ErrnoException).code === "EPERM") return true;
     throw e;
   }
 }
@@ -88,16 +89,15 @@ const hostPart = () => Buffer.from(hostname(), "utf8").toString("hex");
  * its unlink left beside PATH; a live maker's is its own to link and remove (RISA-3019).
  * Another host's is left alone: its pid means nothing in this pid namespace, and a folder
  * RISA_MACHINE_KEY names may be shared (RISA-3025).
- * @param {string} path @param {(pid: number) => boolean} isAlive
  */
-function sweepTemps(path, isAlive) {
+function sweepTemps(path: string, isAlive: (pid: number) => boolean): void {
   const dir = dirname(path);
   const prefix = `${basename(path)}.`;
-  let names;
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return; // no folder: no temp
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return; // no folder: no temp
     throw e;
   }
   for (const name of names) {
@@ -108,25 +108,26 @@ function sweepTemps(path, isAlive) {
     try {
       unlinkSync(join(dir, name));
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e; // ENOENT: another sweep's
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; // ENOENT: another sweep's
     }
   }
 }
 
 /**
  * This machine's key pair, the file made on first use (0600; a racing maker's file kept).
- * @param {NodeJS.ProcessEnv} [env]
- * @param {{ alive?: (pid: number) => boolean }} [opts] whether a pid on this host is live
- * @returns {{ privateKey: PrivateKey, publicKey: string, path: string }}
+ * OPTS.alive: whether a pid on this host is live.
  */
-export function machineKey(env = process.env, opts = {}) {
+export function machineKey(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { alive?: (pid: number) => boolean } = {},
+): { privateKey: PrivateKey; publicKey: string; path: string } {
   const path = keyPath(env);
   sweepTemps(path, opts.alive ?? alive);
-  let pem;
+  let pem: string;
   try {
     pem = readFileSync(path, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     const { privateKey } = generateKeyPairSync("ed25519");
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Written whole to a temp file, then linked into place: a racing reader never sees a
@@ -136,12 +137,12 @@ export function machineKey(env = process.env, opts = {}) {
     try {
       linkSync(temp, path);
     } catch (w) {
-      if (/** @type {NodeJS.ErrnoException} */ (w).code !== "EEXIST") {
+      if ((w as NodeJS.ErrnoException).code !== "EEXIST") {
         // The link's error is the one thrown; a failed cleanup rides on it as `suppressed`.
         try {
           unlinkSync(temp);
         } catch (u) {
-          const link = /** @type {Error & { suppressed?: unknown }} */ (w);
+          const link = w as Error & { suppressed?: unknown };
           link.suppressed = u;
           link.message += ` (and ${temp} stayed: ${u instanceof Error ? u.message : u})`;
         }
@@ -156,12 +157,19 @@ export function machineKey(env = process.env, opts = {}) {
   return { privateKey, publicKey: publicKeyOf(privateKey), path };
 }
 
-/**
- * The signed bytes of RECORD: the project and the full address both ways.
- * @param {{ id: string, from: { project: string, machine: string, session?: string | null },
- *   to: string, session?: string | null, text: string, sentAt: string, inReplyTo?: string | null }} record
- */
-export const envelopeBytes = (record) =>
+/** The fields a signature covers. */
+export type EnvelopeRecord = {
+  id: string;
+  from: { project: string; machine: string; session?: string | null };
+  to: string;
+  session?: string | null;
+  text: string;
+  sentAt: string;
+  inReplyTo?: string | null;
+};
+
+/** The signed bytes of RECORD: the project and the full address both ways. */
+export const envelopeBytes = (record: EnvelopeRecord) =>
   Buffer.from(
     JSON.stringify([
       record.id,
@@ -177,23 +185,20 @@ export const envelopeBytes = (record) =>
     "utf8",
   );
 
-/**
- * RECORD signed by PRIVATEKEY: a copy with `sig`, base64.
- * @template {Parameters<typeof envelopeBytes>[0]} R
- * @param {R} record @param {PrivateKey} privateKey
- * @returns {R & { sig: string }}
- */
-export const signEnvelope = (record, privateKey) => ({
+/** RECORD signed by PRIVATEKEY: a copy with `sig`, base64. */
+export const signEnvelope = <R extends EnvelopeRecord>(
+  record: R,
+  privateKey: PrivateKey,
+): R & { sig: string } => ({
   ...record,
   sig: sign(null, envelopeBytes(record), privateKey).toString("base64"),
 });
 
 /**
  * Whether RECORD's `sig` verifies under PUBLICKEY (publicKeyOf's text); a missing or
- * malformed signature or key does not.
- * @param {any} record @param {string} publicKey
+ * malformed signature or key does not. RECORD comes off the wire: any shape.
  */
-export function verifyEnvelope(record, publicKey) {
+export function verifyEnvelope(record: any, publicKey: string): boolean {
   if (typeof record?.sig !== "string" || !record.sig || typeof publicKey !== "string") return false;
   let key;
   try {

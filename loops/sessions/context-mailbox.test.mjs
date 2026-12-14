@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { publicKeyOf, signEnvelope } from "../asks/envelope.mjs";
+import { publicKeyOf, signEnvelope } from "../asks/envelope.ts";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import {
   ASK_AGAIN_MS,
@@ -22,7 +22,7 @@ import {
   readNote,
   sessionMailbox,
   writeNote,
-} from "../asks/messages.mjs";
+} from "../asks/messages.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";
@@ -30,7 +30,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { hookTurn } from "./context.ts";
+import { hookTurn, isMessagesWait } from "./context.ts";
 import { processOf } from "./sessions.ts";
 
 const spawned = vi.hoisted(() => vi.fn());
@@ -485,4 +485,14 @@ describe("the hook in a moved checkout", () => {
     },
     scaledWait(60_000),
   );
+});
+
+describe("isMessagesWait", () => {
+  it("takes a wait on message.ts and on an older release's message.mjs", () => {
+    expect(isMessagesWait("node /h/loops/asks/message.ts messages --wait --main /m")).toBe(true);
+    expect(
+      isMessagesWait("node /h/.risa/releases/v0.17.1/loops/asks/message.mjs messages --wait --main /m"),
+    ).toBe(true);
+    expect(isMessagesWait("node /h/loops/asks/message.ts messages --done m1")).toBe(false);
+  });
 });

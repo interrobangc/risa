@@ -102,7 +102,7 @@
 # A pass prints only the budget's line, the time gate's lines and the log's path.
 # Quick and full checks print the command's output as it runs.
 # Then its signals (check-times.ts signals: a limit, a slow run, a flake) report
-# themselves (signal.mjs), its own line found by its start and checkout even when
+# themselves (signal.ts), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
 # A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
 # Sonnet slice's second real failure its last line says to hand off with `rerun on opus`,

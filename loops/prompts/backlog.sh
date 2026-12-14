@@ -115,9 +115,9 @@ if [[ -n $peer_list ]]; then
   }
 fi
 # The receiver's rule (self-healing): every other session reports through prd report
-# (report.mjs), in one form; this session files each. In Risa's own repo (tool.self) a
+# (report.ts), in one form; this session files each. In Risa's own repo (tool.self) a
 # Risa fault is filed here like any other; elsewhere it goes up with --risa, unfiled.
-# A signal's [signal <key>] tag (signal.mjs) is how backlog similar finds the item again,
+# A signal's [signal <key>] tag (signal.ts) is how backlog similar finds the item again,
 # so the filing keeps it word for word. In Risa's repo a report from another project adds
 # that project to the item's notify (backlog set notify+=), so the ship's notice tells it.
 [[ $(config_get tool.self 2>/dev/null || true) != true ]] || section self
