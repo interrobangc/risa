@@ -1,15 +1,18 @@
 // hotfix --open's start (hotfix-arm.ts through open-session.sh's launcher, RISA-3909): against a
 // throwaway repo with the scripts copied in, a fake osascript that runs the tab's line in the
 // background as a tab's fresh shell would, and a stand-in claude. Nothing opens a real tab.
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { decide, foreignSessions } from "../commands/launch.ts";
+import { nameRefusal } from "./hotfix-arm.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 // Counts its tabs and runs each one's line in the background, in a group of its own (its pid
 // in $FAKE_STATE/tab-pids), its output in $FAKE_STATE/tab.log. With $FAKE_FRESH the line runs
@@ -30,7 +33,10 @@ set +m
 `;
 
 let root, main, loops, log, state, env;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (cwd, ...a) => {
+  const r = runGroup("git", ["-C", cwd, ...a], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed: ${r.stderr}`);
+};
 const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 const killTabs = () => {
   const f = join(state, "tab-pids");
@@ -86,7 +92,8 @@ beforeAll(() => {
     RISA_OPEN_START_WAIT: "8",
     RISA_OPEN_SETTLE: "1",
   };
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  mkdirSync(main);
+  git(main, "init", "-q", "-b", "dev");
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
@@ -111,7 +118,7 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   for (const name of ["refused", "elsewhere"])
     git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
-}, 60_000);
+});
 afterAll(() => {
   killTabs();
   removeTemp(root);
@@ -125,6 +132,7 @@ beforeEach(() => {
 
 describe("hotfix --open's start (RISA-3909)", () => {
   it("a hotfix whose session stops at once fails at once, naming the session's own error line", () => {
+    expect(nameRefusal("hotfix", "refused")).toBe("");
     const r = hotfixOpen("refused", "exec sleep 60", { FAKE_NO_PROMPT: "1", RISA_OPEN_START_WAIT: "60" });
     expect(r.status, r.stdout).toBe(1);
     // session.sh's own refusal, from its start trace, not only the pid it ran as.
