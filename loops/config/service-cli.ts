@@ -63,7 +63,15 @@
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "./config.mjs";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  checkoutRoot,
+  configIn,
+  configPath,
+  loadConfig,
+  sharedNames,
+} from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";
@@ -139,7 +147,9 @@ export function servicesHere({ env, cwd }: { env: NodeJS.ProcessEnv; cwd: string
   const main = real(mainOf(top) ?? top);
   const here = real(top);
   const worktree = here === main ? null : here;
-  const path = env.RISA_CONFIG || configIn(main) || join(main, CONFIG_NAME);
+  // A found RISA_CONFIG naming another or a removed checkout gives way to CWD's
+  // checkout's (configPath); a pin stays (RISA-1917).
+  const path = env.RISA_CONFIG ? configPath(env, cwd) : configIn(main) || join(main, CONFIG_NAME);
   let config;
   try {
     ({ config } = loadConfig({ path, env }));

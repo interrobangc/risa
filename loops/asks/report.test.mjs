@@ -276,6 +276,16 @@ describe("the CLI", () => {
     });
   });
 
+  it("a found RISA_CONFIG naming a removed worktree reads the main checkout's; a missing pin refuses", () => {
+    const gone = join(sample, ".loops/gone/risa.json");
+    const r = run(sample, ["the worktree is gone"], { RISA_CONFIG: gone, RISA_CONFIG_FOUND: gone });
+    expect(r.status, r.stderr).toBe(0);
+    expect(own()).toHaveLength(1);
+    const pin = run(sample, ["the pin is gone"], { RISA_CONFIG: gone, RISA_CONFIG_FOUND: "" });
+    expect(pin.status).not.toBe(0);
+    expect(pin.stderr).toContain("no project config");
+  });
+
   it("names an unreachable target, exits non-zero and logs nothing", () => {
     // A machine whose only project has no inbox store: the other projects' store is not its.
     const alone = join(root, "alone.json");

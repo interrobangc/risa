@@ -9,7 +9,7 @@
 // Run as a command (it sets up as sourcing lib.sh does, then prints):
 //   node loops/commands/here.ts <fact> [<fact>…]   one fact: its value; several: each
 //                                                   after a line `== <fact>`. Facts: dir,
-//                                                   main, loops, env (the four variables
+//                                                   main, loops, env (the five variables
 //                                                   lib.sh exports, KEY=value), hereName,
 //                                                   hereSession, nodeDir, topicOf=<name>
 import { execFileSync } from "node:child_process";
@@ -68,6 +68,18 @@ const realOr = (path: string): string | null => {
     return realpathSync(path);
   } catch {
     return null;
+  }
+};
+
+/** Bash's `A -ef B`: both exist and are the same file (a missing one: false). */
+const sameFile = (a: string, b: string): boolean => {
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    // fallback: a missing folder is a different one, as bash's -ef
+    return false;
   }
 };
 
@@ -186,6 +198,10 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
       out.RISA_CONFIG_FOUND = own;
     }
   }
+  // lib.sh's rule (RISA-1910): another project's `.loops/.sessions` gives way to this repo's.
+  const sessions = out.RISA_SESSIONS_DIR;
+  if (main && sessions?.endsWith("/.loops/.sessions") && !sameFile(sessions, `${main}/.loops/.sessions`))
+    out.RISA_SESSIONS_DIR = `${main}/.loops/.sessions`;
   return { main, loops: `${main}/.loops`, env: out };
 }
 
@@ -304,7 +320,13 @@ export function here(pwd: string, env: Env, loops: string = LOOPS_DIR): Here {
 }
 
 /** The variables `lib.sh` exports, in order. */
-export const EXPORTS = ["RISA_MAIN", "RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_GONE_CWD"] as const;
+export const EXPORTS = [
+  "RISA_MAIN",
+  "RISA_CONFIG",
+  "RISA_CONFIG_FOUND",
+  "RISA_GONE_CWD",
+  "RISA_SESSIONS_DIR",
+] as const;
 
 /** One fact's printed lines for the command (none: empty). */
 export function factText(fact: string, h: Here): string {
