@@ -46,7 +46,7 @@
 //                                                 (wait-stop.ts, in a process of its own)
 //
 // While no pickup watcher is live for the project (it runs only under the dispatcher: a
-// drain stops it), `messages` and `messages --wait` run one pickup pass first (message-pickup.mjs
+// drain stops it), `messages` and `messages --wait` run one pickup pass first (message-pickup.ts
 // pickupPass, RISA-2567), and the wait another every PICKUP_SEC, so a message queued in the
 // store or on the hub is filed and shows; a pass that can't reach the hub says so on stderr.
 //
@@ -212,7 +212,7 @@ import {
   sessionMailbox,
   speakerOf,
 } from "./messages.mjs";
-import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.mjs";
+import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
 import {

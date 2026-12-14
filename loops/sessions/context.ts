@@ -1031,7 +1031,7 @@ function tenderLiveAt(sessions: string, now: number) {
  */
 function startPass(main: string, env: NodeJS.ProcessEnv, now: number) {
   if (!passDue(mailboxDir(main), now)) return;
-  const args = [join(HERE, "..", "asks", "message-pickup.mjs"), "pass", "--main", main];
+  const args = [join(HERE, "..", "asks", "message-pickup.ts"), "pass", "--main", main];
   const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
   child.on(
     "error",

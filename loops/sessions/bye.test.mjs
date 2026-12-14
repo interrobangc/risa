@@ -442,7 +442,7 @@ beforeAll(() => {
     roots: [
       "loops/commands/cli.ts",
       "loops/sessions/bye.ts",
-      "loops/asks/message-pickup.mjs",
+      "loops/asks/message-pickup.ts",
       ...SESSION_SH.roots,
     ],
     extra: ["sessions/end-session.sh", ...SESSION_SH.extra],

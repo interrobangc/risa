@@ -34,7 +34,7 @@
   "loops/asks/asks-store.mjs": 2,
   "loops/asks/asks.mjs": 3,
   "loops/asks/envelope.mjs": 2,
-  "loops/asks/message-pickup.mjs": 10,
+  "loops/asks/message-pickup.ts": 10,
   "loops/asks/message.mjs": 5,
   "loops/asks/messages.mjs": 1,
   "loops/asks/notice.ts": 5,

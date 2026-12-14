@@ -1,4 +1,4 @@
-// The move of a checkout's mailboxes to the hub (mailbox-move.ts, message-pickup.mjs sweepFiles;
+// The move of a checkout's mailboxes to the hub (mailbox-move.ts, message-pickup.ts sweepFiles;
 // direct-messaging-3 slice 9), on one freshHub reached through hubCall's child. Each test has a
 // checkout, a project and a hub state folder (HOME) of its own. Projects, machines, releases and
 // sessions are fictional; a process table is given, never read.
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tell } from "../dispatch/job-watch.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
-import { pickup, watchLockOf } from "./message-pickup.mjs";
+import { pickup, watchLockOf } from "./message-pickup.ts";
 import { consoleTo, send } from "./message.mjs";
 import {
   ON_HUB,
@@ -181,7 +181,7 @@ describe("risa messages --move", () => {
     const holder = spawnGroup("sleep", ["600"], { stdio: "ignore" });
     try {
       writeFileSync(watchLockOf(main), `${holder.pid}\n`);
-      const args = `node ${join(LOOPS, "asks", "message-pickup.mjs")} watch --main ${main}`;
+      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} watch --main ${main}`;
       const table = () => new Map([[Number(holder.pid), { ppid: 1, args }]]);
       const late = await move({ table, waitMs: 50 });
       expect(late).toMatchObject({ moved: 0, left: ["m1 of the project's mailbox"] });
@@ -246,7 +246,8 @@ describe("a move refused", () => {
   const fails = (/** @type {Error} */ e) => () => {
     throw e;
   };
-  const wait = (/** @type {string} */ loops) => `node ${loops}/message.mjs messages --wait --main /x`;
+  const wait = (/** @type {string} */ loops, ext = "mjs") =>
+    `node ${loops}/message.${ext} messages --wait --main /x`;
   const live = (release = OWN) => session("coordinator", { pid: process.pid, started: STARTED, release });
   /** @type {[string, RegExp, () => any][]} */
   const cases = [
@@ -277,6 +278,32 @@ describe("a move refused", () => {
             new Map(
               Object.entries({ 101: shell, 102: old, 103: mine, 104: stray }).map(([p, r]) => [Number(p), r]),
             ),
+        };
+      },
+    ],
+    // A release after the asks folder's TypeScript runs the .ts files: older than this one still.
+    [
+      "another release's message-pickup.ts watcher",
+      /watcher \(pid \d+\) runs another release .*v0\.1\.0.*message-pickup\.ts.*restart/,
+      () => {
+        writeFileSync(watchLockOf(main), `${process.pid}\n`);
+        const args = `node ${OLD}/message-pickup.ts watch --main ${main}`;
+        return { table: () => new Map([[process.pid, { ppid: 1, args }]]) };
+      },
+    ],
+    [
+      "another release's message.ts wait under a live session",
+      /^coordinator's `messages --wait` \(pid 102\) runs another release .*message\.ts/,
+      () => {
+        live();
+        const shell = { ppid: process.pid, args: "bash" };
+        const old = { ppid: 101, args: wait(OLD, "ts") };
+        return {
+          table: () =>
+            new Map([
+              [101, shell],
+              [102, old],
+            ]),
         };
       },
     ],

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectSessionTmp } from "../commands/tidy-cli.ts";
 import { runningLanes } from "../fleet/fleet-machine.mjs";
-import { liveSessions } from "../asks/message-pickup.mjs";
+import { liveSessions } from "../asks/message-pickup.ts";
 import { processOf, writeRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

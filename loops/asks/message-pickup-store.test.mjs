@@ -14,7 +14,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.ts";
-import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.mjs";
+import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

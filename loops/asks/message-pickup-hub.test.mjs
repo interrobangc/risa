@@ -1,4 +1,4 @@
-// The pickup and the watcher with `messages` on the hub (loops/asks/message-pickup.mjs,
+// The pickup and the watcher with `messages` on the hub (loops/asks/message-pickup.ts,
 // fleet-state-2 slice 5): a temp bare repo stands in for the inbox store (its marker
 // naming `messages`), one in-memory PGlite hub serves the whole file (a hub call here runs
 // OPS on it in this process, as the watcher's injectable hub call allows), and each test
@@ -33,7 +33,7 @@ import {
   hubWatchStep,
   pickup,
   watch,
-} from "./message-pickup.mjs";
+} from "./message-pickup.ts";
 import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

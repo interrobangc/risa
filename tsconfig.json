@@ -73,7 +73,6 @@
     "loops/test-support/git-init.mjs",
     "loops/dispatch/job-agent.mjs",
     "loops/dispatch/job.mjs",
-    "loops/asks/message-pickup.mjs",
     "loops/asks/message.mjs",
     "loops/asks/messages.mjs",
     "loops/test-support/test-progress.mjs",

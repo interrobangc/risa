@@ -8,7 +8,7 @@
 // started by an older release (its record's `release`), as its hook may still read files. Else it
 // writes the marker (messages.mjs writeMarker), and the rest is done under the watcher's lock, so
 // the note keeps one writer: with the lock free this process takes it, sweeps the open files up
-// (message-pickup.mjs sweepFiles) and writes the note; with this release's watcher holding it,
+// (message-pickup.ts sweepFiles) and writes the note; with this release's watcher holding it,
 // that watcher's next pickup does both, and the move waits for it up to WAIT_MS. Run again it
 // moves what is left or was written since.
 //
@@ -28,7 +28,7 @@ import {
   sweepFiles,
   takeWatchLock,
   watchLockOf,
-} from "./message-pickup.mjs";
+} from "./message-pickup.ts";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
 import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
@@ -61,8 +61,8 @@ function otherRelease(args: string, what: RegExp): string | null {
   const script = what.exec(args)?.[1];
   return script && realOr(dirname(script)) !== realOr(join(LOOPS, "asks")) ? script : null;
 }
-const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.mjs)(?=\s|$)/;
-const WAIT = /(?:^|\s)(\S*\/message\.mjs)\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
+const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.(?:mjs|ts))(?=\s|$)/;
+const WAIT = /(?:^|\s)(\S*\/message\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
 
 /**
  * What of MAIN's still reads or writes files as an older release does, a line each with what to
