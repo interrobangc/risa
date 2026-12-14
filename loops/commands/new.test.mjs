@@ -22,7 +22,7 @@
 // over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (test-support/new-sh-fixture.ts).
 // Tests ./new.sh
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -199,14 +199,18 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  // Moves dev on by one commit writing FILE, through a throwaway dev worktree.
+  // Moves dev on by one commit writing FILE: one git process and no checkout of the tool's
+  // repo (no worktree has dev out), so a busy machine's cases keep their time (RISA-3884).
   const advanceDev = (file, text) => {
-    const wt = join(root, "dev-wt");
-    git(main, "worktree", "add", "-q", wt, "dev");
-    writeFileSync(join(wt, file), text);
-    git(wt, "add", file);
-    git(wt, "commit", "-q", "-m", `feat: ${file}`);
-    git(main, "worktree", "remove", "--force", wt);
+    const data = (s) => `data ${Buffer.byteLength(s)}\n${s}\n`;
+    execFileSync("git", ["-C", main, "fast-import", "--quiet", "--date-format=now"], {
+      input: `commit refs/heads/dev
+committer Test <test@example.com> now
+${data(`feat: ${file}`)}from refs/heads/dev^0
+M 100644 inline ${file}
+${data(text)}`,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
   };
   const forwarded = /fast-forwarded to dev/g;
 
@@ -334,23 +338,25 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(git(wt, "rev-parse", "HEAD")).toBe(tip);
   });
 
-  it("reads a new slice's plan after its prd branch is fast-forwarded: trunk's Stack and Slice section (RISA-3860)", () => {
+  // Two cases, so neither holds two slice starts under the limit of a busy machine (RISA-3884).
+  it("reads a new slice's Stack after its prd branch is fast-forwarded: the trunk plan's (RISA-3860)", () => {
     advanceDev("plans/h-plan.md", plan1("no"));
     git(main, "branch", "prd/h", "dev");
     advanceDev("plans/h-plan.md", plan1("yes") + SLICE_2);
     const dev = git(main, "rev-parse", "dev");
 
-    let r = newSh("--no-stack", "slice", "h", "1");
+    const r = newSh("--no-stack", "slice", "h", "1");
     expect(r.status, r.out).toBe(0);
     expect(r.out.match(stackLine)?.[1], r.out).toBe("yes");
     expect(r.out.match(forwarded), r.out).toHaveLength(1);
     expect(git(main, "rev-parse", "slice/h/1")).toBe(dev);
+  });
 
-    // Slice 2's section is only on trunk's plan, not the old prd tip's.
+  it("finds a new slice's section after its prd branch is fast-forwarded: only the trunk's plan has it (RISA-3860)", () => {
     advanceDev("plans/i-plan.md", plan1("no"));
     git(main, "branch", "prd/i", "dev");
     advanceDev("plans/i-plan.md", plan1("no") + SLICE_2);
-    r = newSlice("i", 2);
+    const r = newSlice("i", 2);
     expect(r.status, r.out).toBe(0);
     expect(r.out).not.toContain("refused");
     expect(git(main, "rev-parse", "slice/i/2")).toBe(git(main, "rev-parse", "dev"));
@@ -708,7 +714,9 @@ Which PRDs exist.
     };
     const stamp = (topic) => readFileSync(join(skeptic(), `plan-start-${topic}`), "utf8");
 
-    it("checks a store topic out detached at the trunk, no plan branch, its row a draft, the start stamped; a reopen keeps the stamp", () => {
+    // One story in two cases, so neither holds two planner starts and a removal (RISA-3884).
+    let first;
+    it("checks a store topic out detached at the trunk, no plan branch, its row a draft, the start stamped (RISA-1280)", () => {
       const r = newSh(["plan", "s"], own());
       expect(r.status, r.out).toBe(0);
       const wt = join(loops, "plan-s");
@@ -719,8 +727,11 @@ Which PRDs exist.
       expect(readFileSync(join(wt, "plans/s-prd.md"), "utf8")).toBe(STORE_PRD);
       expect(git(wt, "status", "--porcelain")).toBe("");
       expect(row("s").flags).toContain("draft");
-      const first = stamp("s");
+      first = stamp("s");
+    });
 
+    it("removes a detached checkout, and a reopen keeps the stamp and the one draft flag", () => {
+      const wt = join(loops, "plan-s");
       const gone = rmSh("plan-s");
       expect(gone.status, gone.out).toBe(0);
       expect(existsSync(wt)).toBe(false);
