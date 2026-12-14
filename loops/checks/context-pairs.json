@@ -50,7 +50,7 @@
     "fleet -> cost": 2,
     "fleet -> dispatch": 8,
     "fleet -> prompts": 2,
-    "fleet -> sessions": 8,
+    "fleet -> sessions": 9,
     "fleet -> store": 26,
     "landing -> asks": 19,
     "landing -> checks": 10,

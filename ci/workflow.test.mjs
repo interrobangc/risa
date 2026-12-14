@@ -18,6 +18,7 @@ import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict, verdictLines } from "./ci-runs.mjs";
 import { releasePasses } from "./gate.mjs";
 import { MAX_TESTS, buildVerdict, writeVerdict } from "./write-verdict.mjs";
+import { STATIC_SCRIPTS } from "../loops/checks/static-all.ts";
 
 const root = new URL("../", import.meta.url);
 const workflow = readFileSync(new URL(".github/workflows/ci.yml", root), "utf8");
@@ -213,7 +214,8 @@ describe("the CI workflow's jobs", () => {
     expect(risa.commands.staticCheck).toBe("pnpm static");
     expect(String(scripts.check).split(" && ")).toContain("pnpm static");
     expect(steps("static").some((s) => /\bpnpm static\)/.test(s))).toBe(true);
-    const parts = String(scripts.static).split(" && ");
+    expect(scripts.static).toBe("node loops/checks/static-all.ts");
+    const parts = STATIC_SCRIPTS.map((s) => s.script);
     for (const rule of [
       "docs:headings",
       "lines:check",
@@ -224,7 +226,8 @@ describe("the CI workflow's jobs", () => {
       "format:check",
       "lint",
     ])
-      expect(parts).toContain(`pnpm ${rule}`);
+      expect(parts).toContain(rule);
+    for (const rule of parts) expect(scripts[rule]).toBeTruthy();
   });
 
   it("runs pnpm test's projects in a matrix of 1 to the shard count, never stopping the others", () => {

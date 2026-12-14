@@ -242,6 +242,49 @@ describe("formatOnly (RISA-3204)", () => {
   });
 });
 
+// static-all.ts's output (RISA-3851): a section per script, the failed ones marked,
+// and a last line naming every failed script.
+const staticAll = (sections) =>
+  [
+    ...sections.flatMap(([script, out, code]) => [
+      `── static: ${script} ──`,
+      ...(out ? [out] : []),
+      ...(code ? [`── static: ${script} failed (exit ${code}) ──`] : []),
+    ]),
+    `static failed: ${sections
+      .filter(([, , code]) => code)
+      .map(([script]) => script)
+      .join(", ")}`,
+  ].join("\n");
+const HEADINGS = "loops/docs/orchard.md: heading 'Picking' is gone; add it to CHANGELOG.md's Unreleased";
+
+describe("static-all's output (RISA-3851)", () => {
+  it("gives format and a later failed script's own section, and is not format-only", () => {
+    const output = staticAll([
+      ["format:check", prettier, 1],
+      ["lint", "", 0],
+      ["docs:headings", HEADINGS, 1],
+      ["contexts", "contexts: 9 crossing imports", 0],
+    ]);
+    const lines = digest({ output, step: "static", exit: 1, formatCmd: FORMAT, logPath: LOG });
+    shape(lines, "static", 1);
+    expect(lines).toContain("format:");
+    expect(lines).toContain("docs:headings:");
+    expect(lines).toContain(`  ${HEADINGS}`);
+    expect(lines.join("\n")).not.toMatch(/crossing imports/);
+    expect(formatOnly(output)).toBe(false);
+  });
+
+  it("is format-only when format:check is the one failed script", () => {
+    const output = staticAll([
+      ["format:check", prettier, 1],
+      ["docs:headings", "", 0],
+    ]);
+    expect(formatOnly(output)).toBe(true);
+    expect(digest({ output, exit: 1, logPath: LOG })).not.toContain("format:check:");
+  });
+});
+
 describe("the CLI", () => {
   it("prints the same lines from an output file", () => {
     const dir = testTempDir("check-digest-");
