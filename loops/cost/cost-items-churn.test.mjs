@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.mjs";
-import { formatTopicChurn, topicChurn } from "./cost-items.ts";
+import { costPerItem, formatTopicChurn, topicChurn } from "./cost-items.ts";
 import { putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -34,19 +34,24 @@ const row = (topic, model, input, at = "2026-12-02T10:00:00.000Z") => ({
 });
 
 describe("topicChurn", () => {
-  it("sums a topic's spend over two models, dated and undated, joins churn, sorts by spend", () => {
+  it("sums a topic's dated spend over two models, leaving an undated row out, joins churn, sorts by spend", () => {
+    const rows = [
+      row("alpha", OPUS, 100),
+      row("alpha", HAIKU, 250),
+      row("alpha", HAIKU, 500, null),
+      row("beta", OPUS, 1000),
+      { ...row("", OPUS, 9999) },
+    ];
     const list = topicChurn({
-      rows: [
-        row("alpha", OPUS, 100),
-        row("alpha", HAIKU, 500, null),
-        row("beta", OPUS, 1000),
-        { ...row("", OPUS, 9999) },
-      ],
+      rows,
       churn: { alpha: churnOf({ test: 2 }), gamma: churnOf({ red: 1 }) },
       prices: PRICES,
     });
     expect(list.map((t) => t.topic)).toEqual(["beta", "alpha", "gamma"]);
-    expect(list[1]).toEqual({ topic: "alpha", weighted: 200, ...churnOf({ test: 2 }) });
+    expect(list[1]).toEqual({ topic: "alpha", weighted: 150, ...churnOf({ test: 2 }) });
+    // The topics' spend never tops the report's total for the same rows (RISA-2318).
+    const total = costPerItem({ rows, landed: [], itemTopic: {}, kinds: {}, prices: PRICES }).total.weighted;
+    expect(list.reduce((sum, t) => sum + t.weighted, 0)).toBeLessThanOrEqual(total);
     expect(list[0]).toEqual({ topic: "beta", weighted: 1000, ...churnOf() });
     expect(list[2]).toEqual({ topic: "gamma", weighted: 0, ...churnOf({ red: 1 }) });
   });

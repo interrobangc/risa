@@ -1,11 +1,12 @@
 // format-check.ts, the format step, in a throwaway repo's worktree: an unformatted store
 // plan copy, untracked and listed in the repo's info/exclude, passes the check; a tracked
 // unformatted Markdown file still fails it (RISA-1246). `--write` repeats until the files
-// settle, at most 3 passes, and names a format that never does (RISA-1355).
+// settle, at most 3 passes, and names a format that never does (RISA-1355). The repo's own
+// .gitignore covers Vitest's default JSON output, so the check skips it (RISA-2244).
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
@@ -65,6 +66,41 @@ describe("the format check", () => {
     writeFileSync(join(wt, "draft.md"), UNFORMATTED);
     expect(formatTargets(wt)?.sort()).toEqual(["README.md", "draft.md"]);
     expect(check(wt).status).toBe(1);
+  });
+});
+
+const REPO_GITIGNORE = fileURLToPath(new URL("../../.gitignore", import.meta.url));
+
+/** A repo with this repo's .gitignore (less `.vitest/` when DROP), a formatted file and malformed Vitest JSON output. */
+function vitestOutputRepo(drop = false) {
+  const dir = realpathSync(testTempDir("format-check-vitest-"));
+  git(dir, ["init", "-q", "-b", "main"]);
+  const ignore = readFileSync(REPO_GITIGNORE, "utf8");
+  const kept = drop
+    ? ignore
+        .split("\n")
+        .filter((l) => l.trim() !== ".vitest/")
+        .join("\n")
+    : ignore;
+  expect(kept === ignore).toBe(!drop);
+  writeFileSync(join(dir, ".gitignore"), kept);
+  writeFileSync(join(dir, "README.md"), "# Readme\n");
+  mkdirSync(join(dir, ".vitest", "json"), { recursive: true });
+  writeFileSync(join(dir, ".vitest", "json", "output.json"), '{"numTotalTests": 3,, "testResults": [');
+  return dir;
+}
+
+describe("Vitest's default JSON output (RISA-2244)", () => {
+  it("is ignored by the repo's .gitignore, so the check passes", () => {
+    const dir = vitestOutputRepo();
+    expect(formatTargets(dir)).not.toContain(".vitest/json/output.json");
+    expect(check(dir).status).toBe(0);
+  });
+
+  it("is listed and fails the check without the .vitest/ line", () => {
+    const dir = vitestOutputRepo(true);
+    expect(formatTargets(dir)).toContain(".vitest/json/output.json");
+    expect(check(dir).status).not.toBe(0);
   });
 });
 

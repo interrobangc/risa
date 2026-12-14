@@ -22,6 +22,10 @@
 //     "`x.mjs` (new)", "`x.mjs`, new;" (not ", new `fn`"); so is one its code
 //     writes or makes ("writes `landed.json`", "makes `x.json`", or "`x.json` …
 //     under `<main>/.loops/`", a placeholder or runtime directory, RISA-1428),
+//     or one it moves, renames, splits, extracts, copies or relocates into
+//     ("move `a.mjs` to `b/a.mjs`", "split `a.mjs` into `a1.mjs` and `a2.mjs`",
+//     "`b.mjs` (moved from `a.mjs`)", "`b.mjs`, extracted from": the source
+//     stays checked; a bare "to" with no moving word makes nothing new, RISA-2330),
 //     and with it every mention of that path in the slice; so is a file its
 //     Check field names (either path ending the other at a `/`: its own new
 //     test, RISA-1387) and one an earlier unmerged slice of the plan creates
@@ -78,7 +82,11 @@
 //     "on main", "on the base"): a warning (earlierCommits, RISA-2186).
 //     A path the repo's .gitignore ignores (it or a folder it is under, past a
 //     symlink too: a generated `.risa-types/x.mjs`) is not checked against
-//     <ref>: it prints as "ignored, not checked", one line a slice (RISA-2730).
+//     <ref>: it prints as "ignored, not checked", one line a slice (RISA-2730);
+//     so is one under `node_modules/`, a dependency's installed file, ignored
+//     by the repo or not (RISA-2330). A build output named without its folder
+//     ("`server/index.js` in the build folder") can't be told from a repo path:
+//     it stays a miss; name it with its folder (`build/server/index.js`).
 //     Prints only the misses (a slice's missing paths on one line, a file's
 //     missing symbols on one), the ignored paths, the warnings (each text once, naming every slice
 //     it holds for) and one summary line, never a line per anchor found: exit 0
@@ -116,6 +124,15 @@ const NEW_BEFORE = new RegExp(
   String.raw`\b(?:new|adds?|creates?|introduces?|writes?|makes?)\b(?:(?!${WHERE})[^\`).;]){0,16}$`,
   "i",
 );
+/**
+ * A moving word, then a destination right before a path: "move `a.mjs` to", "split `a.mjs`
+ * into", "rename it as" (at most 40 characters between, each code span counted as `x`,
+ * no sentence end): the destination is created (RISA-2330).
+ */
+const MOVES_BEFORE =
+  /\b(?:mov(?:e|es|ed|ing)|renam(?:e|es|ed|ing)|split(?:s|ting)?|extract(?:s|ed|ing)?|cop(?:y|ies|ied|ying)|relocat(?:e|es|ed|ing))\b(?:[^.;!?]|[.!?](?=\S)){0,40}?\b(?:to|into|as)\s+$/i;
+/** A path's origin right after it: "`x.mjs` (moved from `y.mjs`)", "`x.mjs`, extracted from" (RISA-2330). */
+const MOVED_FROM = /^\s*[(,]\s*(?:moved|renamed|split|extracted|copied|relocated)\s+(?:from|out\s+of)\b/i;
 /**
  * An adding word shortly before a symbol: "new columns `a`", "`x.ts`: add `a`",
  * "`x.ts` gains a new catalog group `g`" (RISA-1597); a list after it is added too.
@@ -262,6 +279,8 @@ export function anchorsOf(body: string, tops: Set<string>) {
         const isNew: boolean =
           NEW_BEFORE.test(line.slice(0, span.start)) ||
           NEW_AFTER.test(line.slice(span.end)) ||
+          MOVES_BEFORE.test(line.slice(0, span.start).replace(/(`+)[^`]+?\1(?!`)/g, "`x`")) ||
+          MOVED_FROM.test(line.slice(span.end)) ||
           UNDER_RUNTIME.test(line.slice(span.end)) ||
           (prevNew && LIST_GAP.test(gap));
         paths.push(rel ? { path, isNew, rel: span.text } : { path, isNew });
@@ -425,7 +444,8 @@ export function checkAnchors({
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;
       if (resolve(path).exists) continue;
-      if (base.ignored(path)) {
+      // a dependency's installed file is never in the base, whatever the repo's .gitignore says (RISA-2330)
+      if (path.split("/")[0] === "node_modules" || base.ignored(path)) {
         if (!ignored.some((g) => g.slice === n && g.path === path)) ignored.push({ slice: n, path });
         continue;
       }

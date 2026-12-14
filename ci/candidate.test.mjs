@@ -135,10 +135,13 @@ afterAll(() => {
   removeTemp(built.fresh);
   removeTemp(built.cut);
 });
-/** Each test of the describe that calls this gets its own copy of TEMPLATE: "fresh" or "cut". */
-const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template) => {
+/**
+ * Each test of the describe that calls this gets its own copy of TEMPLATE: "fresh" or "cut";
+ * with READS, the template itself, for tests that change nothing in it.
+ */
+const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template, { reads = false } = {}) => {
   beforeEach(() => {
-    root = copyFixture(built[template], "risa-candidate-test-", ["repo"]);
+    root = reads ? built[template] : copyFixture(built[template], "risa-candidate-test-", ["repo"]);
     repo = join(root, "repo");
     reset();
     if (template === "cut") prs = built.open.map((p) => ({ ...p }));
@@ -146,7 +149,7 @@ const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template) => {
     expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
   });
   afterEach(() => {
-    removeTemp(root);
+    if (!reads) removeTemp(root);
   });
 };
 
@@ -166,7 +169,7 @@ describe("the fixture", () => {
 
 describe("candidate cut", () => {
   eachOwnRepo("fresh");
-  it("cuts dev's tip with staging merged, the tree exactly dev's, and opens the PR and run", async () => {
+  it("cuts dev's tip with staging merged, the tree exactly dev's, opens the PR and run, and refuses a second", async () => {
     const dev = git(["rev-parse", "dev"]);
     expect(await candidate("cut")).toBe(0);
     const tip = remoteTip(BRANCH);
@@ -180,6 +183,8 @@ describe("candidate cut", () => {
     expect(create?.[create.indexOf("--base") + 1]).toBe("staging");
     expect(create?.[create.indexOf("--head") + 1]).toBe(BRANCH);
     expect(runs).toEqual([{ tier: "candidate", branch: BRANCH, sha: tip, waitMin: null }]);
+    expect(await candidate("cut")).toBe(REFUSED);
+    expect(lines.at(-1)).toContain(`a candidate is open: ${BRANCH}`);
   });
 
   it("merges cleanly over a staging cherry-pick that dev later changed", async () => {
@@ -224,12 +229,6 @@ describe("candidate cut", () => {
     expect(await candidate("cut", side)).toBe(REFUSED);
     expect(lines.join("\n")).toContain("not in dev");
   });
-
-  it("refuses a second candidate", async () => {
-    expect(await candidate("cut")).toBe(0);
-    expect(await candidate("cut")).toBe(REFUSED);
-    expect(lines.at(-1)).toContain(`a candidate is open: ${BRANCH}`);
-  });
 });
 
 it("counts only this repository's rc/ heads as candidates", () => {
@@ -251,8 +250,12 @@ describe("a PR into staging that isn't a candidate", () => {
     expect(ghCalls.filter((c) => c[1] === "create")).toHaveLength(1);
     expect(ghCalls.flat()).not.toContain("115");
   });
+});
 
-  it("alone reads as no open candidate", async () => {
+describe("a PR into staging that isn't a candidate, alone", () => {
+  eachOwnRepo("fresh", { reads: true });
+
+  it("reads as no open candidate", async () => {
     prs = [{ ...HELD }];
     expect(await candidate("status")).toBe(0);
     expect(lines).toContain("no open candidate");
@@ -263,7 +266,7 @@ describe("a PR into staging that isn't a candidate", () => {
 
 describe("candidate fix", () => {
   eachOwnRepo("cut");
-  it("cherry-picks a fix from dev with its trailer and requests a new run", async () => {
+  it("cherry-picks a fix from dev with its trailer and requests a new run, and refuses the same fix twice", async () => {
     const before = remoteTip(BRANCH);
     const fixed = commit("fix(area): a bug", "e.txt", "e\n");
     git(["push", "-q", "origin", "dev"]);
@@ -273,6 +276,8 @@ describe("candidate fix", () => {
     expect(git(["log", "-1", "--format=%B", tip])).toContain(`(cherry picked from commit ${fixed})`);
     expect(runs.at(-1)).toMatchObject({ tier: "candidate", branch: BRANCH, sha: tip });
     expect(git(["worktree", "list"]).split("\n")).toHaveLength(1);
+    expect(await candidate("fix", fixed)).toBe(REFUSED);
+    expect(lines.at(-1)).toContain("already on");
   });
 
   it("takes a landing's merge commit with -m 1", async () => {
@@ -288,29 +293,18 @@ describe("candidate fix", () => {
     expect(git(["log", "-1", "--format=%B", tip])).toContain(`(cherry picked from commit ${landing})`);
   });
 
-  it("refuses a commit that isn't a fix", async () => {
+  it("refuses a commit that isn't a fix, and a fix that isn't in dev", async () => {
     const feature = commit("feat: new work", "h.txt", "h\n");
     git(["push", "-q", "origin", "dev"]);
     const before = remoteTip(BRANCH);
     expect(await candidate("fix", feature)).toBe(REFUSED);
     expect(lines.at(-1)).toContain("only fix commits");
     expect(remoteTip(BRANCH)).toBe(before);
-  });
-
-  it("refuses a fix that isn't in dev", async () => {
     git(["checkout", "-q", "-b", "side"]);
     const side = commit("fix: not landed", "i.txt", "i\n");
     onDev();
     expect(await candidate("fix", side)).toBe(REFUSED);
     expect(lines.at(-1)).toContain("not in dev");
-  });
-
-  it("refuses the same fix twice", async () => {
-    const fixed = commit("fix: once", "j.txt", "j\n");
-    git(["push", "-q", "origin", "dev"]);
-    expect(await candidate("fix", fixed)).toBe(0);
-    expect(await candidate("fix", fixed)).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("already on");
   });
 
   it("aborts a conflict, leaving the candidate and the worktrees as they were", async () => {
@@ -328,7 +322,7 @@ describe("candidate fix", () => {
 });
 
 describe("candidate status", () => {
-  eachOwnRepo("cut");
+  eachOwnRepo("cut", { reads: true });
   it("shows the commit, base and verdict", async () => {
     const dev = git(["rev-parse", "dev"]);
     verdict = { kind: "green" };

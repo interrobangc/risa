@@ -456,4 +456,22 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect(ok(macA, ["bakery"])).toContain("    r5 (project): lanes 2 (opus)");
     expect(ok(macA, ["help"])).toContain("fleet rank drop <id> --source user|opus|fable");
   });
+
+  it("prefer refuses one bare word before any write, and still records and drops a sentence (RISA-2314)", () => {
+    const head = () => execFileSync("git", ["-C", remote, "rev-parse", "main"], { encoding: "utf8" }).trim(); // raw-child: a synchronous rev-parse of the temp store, done before it returns
+    const before = { prefs: ok(macA, ["prefs", "--json"]), head: head() };
+    for (const args of [["list"], ["show"], [" list "], ["list", "--scope", "bakery"], ["dorp", "p1"]]) {
+      const r = macA(["prefer", ...args]);
+      expect(r.status, args.join(" ")).toBe(2);
+      expect(r.stderr).toContain("fleet prefs");
+    }
+    expect(macA(["prefer", " list "]).stderr).toContain('not one word ("list")');
+    const empty = macA(["prefer", ""]);
+    expect(empty.status).toBe(1);
+    expect(empty.stderr).toContain("a preference needs the user's words");
+    expect({ prefs: ok(macA, ["prefs", "--json"]), head: head() }).toEqual(before);
+    const next = `p${JSON.parse(before.prefs).length + 1}`;
+    expect(ok(macA, ["prefer", "Bread first."])).toBe(`recorded ${next} (all): "Bread first."\n`);
+    expect(ok(macA, ["prefer", "drop", next])).toBe(`dropped ${next}: "Bread first."\n`);
+  });
 });
