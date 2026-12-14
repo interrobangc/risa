@@ -71,7 +71,7 @@ beforeAll(async () => {
   await migrate(db);
   for (const machine of ["mac-b", "beta"])
     await OPS["keys.publish"](db, { machine, publicKey: publicKeyOf(KEYS[machine]) });
-}, 60_000);
+});
 afterAll(async () => {
   await db?.end();
 });
@@ -353,29 +353,33 @@ describe("hubWatchStep", () => {
 });
 
 describe("the watcher on the hub", () => {
-  it("delivers a message synced for its project within 3 s, in one process on one PGlite", async () => {
-    const p = project();
-    const lock = join(p.main, ".loops", ".dispatch.lock");
-    writeFileSync(lock, `${process.pid}\n`);
-    const term = process.listeners("SIGTERM");
-    const exits = process.listeners("exit");
-    // The watcher's connection is the shared database; closing it must not close that.
-    const opened = async () => ({ ...db, end: async () => {} });
-    const running = watch({ main: p.main, env: p.env, connect: opened, hub });
-    try {
-      // Let it start and listen before the send.
-      await new Promise((r) => setTimeout(r, 500));
-      const a = record("ring the bell");
-      await sync([a, record("for someone else", "other")]);
-      const by = Date.now() + scaledWait(3000);
-      while (!p.files().length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
-      expect(listMessages(p.box).map((m) => m.storeId)).toEqual([a.id]);
-      expect(await untaken()).not.toContain(a.id);
-    } finally {
-      unlinkSync(lock);
-      await running;
-      for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
-      for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
-    }
-  }, 30_000);
+  it(
+    "delivers a message synced for its project within 3 s, in one process on one PGlite",
+    async () => {
+      const p = project();
+      const lock = join(p.main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      // The watcher's connection is the shared database; closing it must not close that.
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({ main: p.main, env: p.env, connect: opened, hub });
+      try {
+        // Let it start and listen before the send.
+        await new Promise((r) => setTimeout(r, 500));
+        const a = record("ring the bell");
+        await sync([a, record("for someone else", "other")]);
+        const by = Date.now() + scaledWait(3000);
+        while (!p.files().length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+        expect(listMessages(p.box).map((m) => m.storeId)).toEqual([a.id]);
+        expect(await untaken()).not.toContain(a.id);
+      } finally {
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
 });

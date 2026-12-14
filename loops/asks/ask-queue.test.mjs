@@ -39,7 +39,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_MACHINE_NAME", "galley");
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   vi.stubEnv("RISA_NOTICES_DIR", join(root, "no-notices"));
-}, 60_000);
+});
 afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();

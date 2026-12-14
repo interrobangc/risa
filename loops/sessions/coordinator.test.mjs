@@ -22,6 +22,7 @@ import { OPS, notesSchema } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const CLI = fileURLToPath(new URL("./coordinator.ts", import.meta.url));
 const MESSAGE_CLI = fileURLToPath(new URL("../asks/message.ts", import.meta.url));
@@ -58,7 +59,7 @@ let oldHub = "";
 beforeAll(async () => {
   hub = await newHub("hub");
   oldHub = await newHub("old-hub", notesSchema());
-}, 60_000);
+});
 
 /** A project (bakery) with a temp main checkout; run the CLI there with EXTRA env. */
 function project(name = "bakery") {
@@ -201,43 +202,48 @@ describe("notes.* on PGlite", () => {
 });
 
 describe("risa coordinator", () => {
-  it("notes, lists under none then live, removes, and never lists another project's", () => {
-    const p = project();
-    const noted = p.run(["note", "pantry", "waits", "on", "the", "oven", "fix"]);
-    expect(noted.stderr).toBe("");
-    expect(noted.status).toBe(0);
-    const id = Number(noted.stdout.trim().match(/^noted (\d+)$/)?.[1]);
-    expect(id).toBeGreaterThan(0);
+  it(
+    "notes, lists under none then live, removes, and never lists another project's",
+    () => {
+      const p = project();
+      const noted = p.run(["note", "pantry", "waits", "on", "the", "oven", "fix"]);
+      expect(noted.stderr).toBe("");
+      expect(noted.status).toBe(0);
+      const id = Number(noted.stdout.trim().match(/^noted (\d+)$/)?.[1]);
+      expect(id).toBeGreaterThan(0);
 
-    const other = project("pantry");
-    expect(other.run(["note", "pantry's own thread"]).status).toBe(0);
+      const other = project("pantry");
+      expect(other.run(["note", "pantry's own thread"]).status).toBe(0);
 
-    expect(p.run([]).stdout.trim()).toBe("coordinator: none\nnotes: 1 open (--notes to list)");
-    const listed = p.run(["--notes"]);
-    expect(listed.status).toBe(0);
-    const lines = listed.stdout.trim().split("\n");
-    expect(lines[0]).toBe("coordinator: none");
-    expect(lines.slice(1)).toEqual([
-      expect.stringMatching(new RegExp(`^${id}  \\d+s  pantry waits on the oven fix$`)),
-    ]);
+      expect(p.run([]).stdout.trim()).toBe("coordinator: none\nnotes: 1 open (--notes to list)");
+      const listed = p.run(["--notes"]);
+      expect(listed.status).toBe(0);
+      const lines = listed.stdout.trim().split("\n");
+      expect(lines[0]).toBe("coordinator: none");
+      expect(lines.slice(1)).toEqual([
+        expect.stringMatching(new RegExp(`^${id}  \\d+s  pantry waits on the oven fix$`)),
+      ]);
 
-    p.liveRecord();
-    expect(p.run([]).stdout.split("\n")[0]).toBe("coordinator: live");
-    const json = JSON.parse(p.run(["--json"]).stdout);
-    expect(json).toEqual({
-      live: true,
-      notes: [{ id, text: "pantry waits on the oven fix", at: expect.any(String) }],
-    });
+      p.liveRecord();
+      expect(p.run([]).stdout.split("\n")[0]).toBe("coordinator: live");
+      const json = JSON.parse(p.run(["--json"]).stdout);
+      expect(json).toEqual({
+        live: true,
+        notes: [{ id, text: "pantry waits on the oven fix", at: expect.any(String) }],
+      });
 
-    const done = p.run(["done", String(id)]);
-    expect(done.status).toBe(0);
-    expect(done.stdout.trim()).toBe("removed 1 of 1");
-    const again = p.run(["done", String(id)]);
-    expect(again.status).toBe(0);
-    expect(again.stdout.trim()).toBe(`none removed: no open note ${id}`);
-    expect(p.run([]).stdout.trim()).toBe("coordinator: live\nnotes: none");
-    expect(p.run(["--notes", "--json"]).status).toBe(2);
-  }, 90_000); // each CLI run on a PGlite hub opens its folder: about 2 s
+      const done = p.run(["done", String(id)]);
+      expect(done.status).toBe(0);
+      expect(done.stdout.trim()).toBe("removed 1 of 1");
+      const again = p.run(["done", String(id)]);
+      expect(again.status).toBe(0);
+      expect(again.stdout.trim()).toBe(`none removed: no open note ${id}`);
+      expect(p.run([]).stdout.trim()).toBe("coordinator: live\nnotes: none");
+      expect(p.run(["--notes", "--json"]).status).toBe(2);
+    },
+    // each CLI run on a PGlite hub opens its folder: about 2 s
+    scaledWait(90_000),
+  );
 
   it("is none for a live record of another kind", () => {
     const p = project();

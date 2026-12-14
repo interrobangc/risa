@@ -83,7 +83,7 @@ beforeAll(async () => {
   hub = await newHub("hub");
   emptyHub = await newHub("empty-hub");
   rebuilt = await newHub("rebuilt-hub");
-}, 60_000);
+});
 
 let n = 0;
 /** A fictional outbox record to faraway, sent at AT. */

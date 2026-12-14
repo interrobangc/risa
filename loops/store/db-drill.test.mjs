@@ -18,6 +18,7 @@ import { tenderFacts } from "../fleet/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const SECRET = "sea-salt-secret";
 const HUB_HOST = "100.101.102.103";
@@ -37,7 +38,7 @@ beforeAll(async () => {
   live = await connect("pglite:");
   await migrate(live);
   scratch = await connect("pglite:");
-}, 30_000);
+}, scaledWait(30_000));
 
 afterAll(async () => {
   await live?.end();
@@ -541,77 +542,81 @@ const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const PG = SERVER ? findPgTools() : null;
 
 describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
-  it("passes against a migrated database standing for the hub, its dump restored, and leaves no fleet_drill_ database", async () => {
-    const bin = /** @type {string} */ (PG);
-    const pid = randomInt(100_000, 999_999);
-    const urlOf = (/** @type {string} */ n) => {
-      const u = new URL(SERVER);
-      u.pathname = `/${n}`;
-      return u.toString();
-    };
-    // The test server stands for the hub's own: its tools reach it by the test URL's parts.
-    const { database: _, ...server } = urlParts(SERVER);
-    const child = { env: childEnv({ PATH: process.env.PATH, ...pgEnv({ ...server, database: "" }) }) };
-    const hubDb = await freshHub(testTempDir("db-drill-pg-hub-"), SERVER);
-    onTestFinished(hubDb.drop);
-    const hubUrl = hubDb.url;
-    const admin = await connect(SERVER);
-    try {
-      const hub = await connect(hubUrl);
+  it(
+    "passes against a migrated database standing for the hub, its dump restored, and leaves no fleet_drill_ database",
+    async () => {
+      const bin = /** @type {string} */ (PG);
+      const pid = randomInt(100_000, 999_999);
+      const urlOf = (/** @type {string} */ n) => {
+        const u = new URL(SERVER);
+        u.pathname = `/${n}`;
+        return u.toString();
+      };
+      // The test server stands for the hub's own: its tools reach it by the test URL's parts.
+      const { database: _, ...server } = urlParts(SERVER);
+      const child = { env: childEnv({ PATH: process.env.PATH, ...pgEnv({ ...server, database: "" }) }) };
+      const hubDb = await freshHub(testTempDir("db-drill-pg-hub-"), SERVER);
+      onTestFinished(hubDb.drop);
+      const hubUrl = hubDb.url;
+      const admin = await connect(SERVER);
       try {
-        await OPS["claims.edit"](hub, {
-          project: "bakery",
-          edit: "claim",
-          args: { topic: "pastry", machine: MACHINE, account: null, at: new Date().toISOString() },
+        const hub = await connect(hubUrl);
+        try {
+          await OPS["claims.edit"](hub, {
+            project: "bakery",
+            edit: "claim",
+            args: { topic: "pastry", machine: MACHINE, account: null, at: new Date().toISOString() },
+          });
+        } finally {
+          await hub.end();
+        }
+        const { env } = home({ RISA_HUB_URL: hubUrl });
+        expect(dump({ url: hubUrl, dir: dumpsDir(env), tools: bin }).ok).toBe(true);
+        /** @type {string[]} */
+        const lines = [];
+        const code = await drill({
+          url: hubUrl,
+          env,
+          out: (l) => lines.push(l),
+          hubHost: async () => true,
+          pid,
+          makeDb: async (name) => {
+            const r = realRun(join(bin, "createdb"), ["--no-password", name], child);
+            if (r.status !== 0) throw new Error(r.err);
+            return urlOf(name);
+          },
+          dropDb: async (name) => {
+            guardScratch(name);
+            realRun(join(bin, "dropdb"), ["--no-password", "--if-exists", "--force", name], child);
+          },
+          restoreDb: async (name, file) => {
+            const r = realRun(
+              join(bin, "pg_restore"),
+              ["--no-owner", "--no-password", "-d", name, file],
+              child,
+            );
+            return { ok: r.status === 0, line: r.err };
+          },
+          checkouts: [bakery()],
+          worktrees: () => [{ name: "pastry", branch: "prd/pastry", dir: "/fictional/bakery/.loops/pastry" }],
+          rows: () => [{ topic: "pastry", state: "running" }],
+          facts: () => tenderFacts({ env, machine: null, sessions: () => [], accounts: () => [] }),
         });
+        expect(lines.join("\n")).toMatch(
+          /dump: ok \(risa_hub_test_\w+-\d{8}-\d{6}\.dump restored, schema \d+\)/,
+        );
+        expect(lines).toContain("claims: ok (1 of this machine's running claims rebuilt)");
+        expect(code, lines.join("\n")).toBe(0);
+        const left = await admin.query("select datname from pg_database where datname like $1", [
+          `${DRILL_PREFIX}%_${pid}`,
+        ]);
+        expect(left).toEqual([]);
       } finally {
-        await hub.end();
+        await admin.end();
       }
-      const { env } = home({ RISA_HUB_URL: hubUrl });
-      expect(dump({ url: hubUrl, dir: dumpsDir(env), tools: bin }).ok).toBe(true);
-      /** @type {string[]} */
-      const lines = [];
-      const code = await drill({
-        url: hubUrl,
-        env,
-        out: (l) => lines.push(l),
-        hubHost: async () => true,
-        pid,
-        makeDb: async (name) => {
-          const r = realRun(join(bin, "createdb"), ["--no-password", name], child);
-          if (r.status !== 0) throw new Error(r.err);
-          return urlOf(name);
-        },
-        dropDb: async (name) => {
-          guardScratch(name);
-          realRun(join(bin, "dropdb"), ["--no-password", "--if-exists", "--force", name], child);
-        },
-        restoreDb: async (name, file) => {
-          const r = realRun(
-            join(bin, "pg_restore"),
-            ["--no-owner", "--no-password", "-d", name, file],
-            child,
-          );
-          return { ok: r.status === 0, line: r.err };
-        },
-        checkouts: [bakery()],
-        worktrees: () => [{ name: "pastry", branch: "prd/pastry", dir: "/fictional/bakery/.loops/pastry" }],
-        rows: () => [{ topic: "pastry", state: "running" }],
-        facts: () => tenderFacts({ env, machine: null, sessions: () => [], accounts: () => [] }),
-      });
-      expect(lines.join("\n")).toMatch(
-        /dump: ok \(risa_hub_test_\w+-\d{8}-\d{6}\.dump restored, schema \d+\)/,
-      );
-      expect(lines).toContain("claims: ok (1 of this machine's running claims rebuilt)");
-      expect(code, lines.join("\n")).toBe(0);
-      const left = await admin.query("select datname from pg_database where datname like $1", [
-        `${DRILL_PREFIX}%_${pid}`,
-      ]);
-      expect(left).toEqual([]);
-    } finally {
-      await admin.end();
-    }
-  }, 60_000);
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("markerKinds", () => {
