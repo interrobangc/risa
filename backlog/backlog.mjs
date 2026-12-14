@@ -229,7 +229,6 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
-import { landedNames } from "./landed-names.ts";
 import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
 import { withLock as withLockAt } from "./lock.mjs";
@@ -253,6 +252,7 @@ import { quarantineCheckHook } from "../loops/config/hooks.mjs";
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
   await import("../loops/context-map.ts");
+const { landedNames } = await import("./landed-names.ts");
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
