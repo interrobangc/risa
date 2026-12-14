@@ -13,7 +13,7 @@ import {
   hardLimit,
   localSeconds,
 } from "./check-budget.ts";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { runShort, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -302,7 +302,7 @@ describe("filesThatFit by the picked files' own seconds (RISA-3839)", () => {
       mkdirSync(join(root, "ci"));
       writeFileSync(join(root, "ci/test-times.json"), JSON.stringify({ files: seconds }));
       const fit = (...more) =>
-        spawnSync(
+        runShort(
           "node",
           [join(HERE, "check-budget.ts"), "--fit", "1", "--mode", "slice", "--branch", "slice/y/2"].concat([
             "--log",
