@@ -22,7 +22,7 @@
 // over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (test-support/new-sh-fixture.ts).
 // Tests ./new.sh
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { gitInit } from "../test-support/git-init.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const PLAN = `# Plan: T
 
@@ -203,14 +203,15 @@ describe("commands/new.sh slice and the committed plan", () => {
   // repo (no worktree has dev out), so a busy machine's cases keep their time (RISA-3884).
   const advanceDev = (file, text) => {
     const data = (s) => `data ${Buffer.byteLength(s)}\n${s}\n`;
-    execFileSync("git", ["-C", main, "fast-import", "--quiet", "--date-format=now"], {
+    const r = runGroup("git", ["-C", main, "fast-import", "--quiet", "--date-format=now"], {
       input: `commit refs/heads/dev
 committer Test <test@example.com> now
 ${data(`feat: ${file}`)}from refs/heads/dev^0
 M 100644 inline ${file}
 ${data(text)}`,
-      stdio: ["pipe", "pipe", "pipe"],
+      encoding: "utf8",
     });
+    expect(r.status, r.stderr).toBe(0);
   };
   const forwarded = /fast-forwarded to dev/g;
 
