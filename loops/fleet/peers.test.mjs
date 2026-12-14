@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./home.mjs";
+import { HOMES_FILE } from "./home.ts";
 import { peersOf } from "./peers.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";

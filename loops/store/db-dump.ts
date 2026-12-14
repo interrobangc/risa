@@ -42,7 +42,7 @@ import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
-import { machineName } from "../fleet/home.mjs";
+import { machineName } from "../fleet/home.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";

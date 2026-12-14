@@ -46,7 +46,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.ts";
-import { machineName } from "../fleet/home.mjs";
+import { machineName } from "../fleet/home.ts";
 import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.ts";
 import {
   RESULT_PREFIX,

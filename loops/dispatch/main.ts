@@ -216,7 +216,7 @@
 // keepAlive: each kept kind's quick deaths, last open, open ask and stop; inboxReported:
 // the untrusted inbox's report filed; stopped: the last end's pid, time and why;
 // home: for a project with `inbox`, this run's claims, the homes file's last fetch
-// and the reports filed, home.mjs),
+// and the reports filed, home.ts),
 // .dispatch.log (each acting tick, and each idle one whose lines changed, and one
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
@@ -228,7 +228,7 @@
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //
-// Home machines (home.mjs, loaded only for a project with `inbox`; the config file is
+// Home machines (home.ts, loaded only for a project with `inbox`; the config file is
 // stat'd between ticks and read again when it changed, so a move to an inbox store
 // gates from the next tick, RISA-1083): each
 // tick asks it whose home the project is. Another machine's (or unknown yet) makes the
@@ -236,7 +236,7 @@
 // with a line each tick and one report; the inbox kind stays closed unless this repo
 // keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
 //
-// The digest (fleet-digest.mjs, loaded with home.mjs): while this machine holds the
+// The digest (fleet-digest.ts, loaded with home.ts): while this machine holds the
 // project's home, each tick after the pick writes the project's digest to the inbox store
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
@@ -252,7 +252,7 @@
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 //
 // The machine record (fleet-machine.ts, loaded with it): the inbox keeper's dispatcher
-// (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
+// (home.ts inboxKeeper) writes this machine's record to its inbox store when one is due,
 // each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 //
 // The lane's account (account.ts laneAccountStep, RISA-1194): each tick, this repo's live

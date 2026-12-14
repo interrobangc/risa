@@ -704,7 +704,7 @@ related_tests() {
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
 # past the bound, each test left out named. The bound counts a file's whole reach
 # (RISA-3381): its direct importers' tests first, then the cheapest of those reaching it
-# through other modules; a 3-line change to loops/fleet/fleet.mjs ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
+# through other modules; a 3-line change to loops/fleet/fleet.ts ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
 # importer-tests.ts says so and runs the whole list. The guard tests (`guards`) always stay
 # in `narrowed`, whatever the cap or the bound drops from `named` (RISA-2131); only the load
 # drops one (fit_load).

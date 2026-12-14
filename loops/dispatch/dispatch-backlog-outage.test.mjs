@@ -24,7 +24,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { digestOf } from "../fleet/fleet-digest.mjs";
+import { digestOf } from "../fleet/fleet-digest.ts";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
@@ -47,7 +47,7 @@ const NO_HUB =
   "backlog: orchard's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)";
 const down = { STUB_BACKLOG_EXIT: "69", STUB_BACKLOG_ERR: DOWN };
 
-/** A stand-in home.mjs: the home held here. */
+/** A stand-in home.ts: the home held here. */
 const homeHere = {
   homeTick: () => ({
     name: "orchard",

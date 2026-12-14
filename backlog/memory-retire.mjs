@@ -5,7 +5,7 @@
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
-import { machineName } from "../loops/fleet/home.mjs";
+import { machineName } from "../loops/fleet/home.ts";
 import {
   INDEX,
   copiesIn,

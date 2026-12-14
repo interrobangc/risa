@@ -20,9 +20,9 @@
 // whose work switch is off (read as the keeper's is) claims nothing: its homes read as
 // away or unknown, as on any machine that doesn't hold them (RISA-1078).
 //
-//   node home.mjs                      the claims, one a line: name, machine, since
-//   node home.mjs take <project|inbox> moves that home to this machine
-//   node home.mjs inbox-repo           the inbox keeper's main checkout (else the
+//   node home.ts                      the claims, one a line: name, machine, since
+//   node home.ts take <project|inbox> moves that home to this machine
+//   node home.ts inbox-repo           the inbox keeper's main checkout (else the
 //                                      machine config's first repo with inbox); exit 1: none
 import { hostname } from "node:os";
 import { realpathSync } from "node:fs";
@@ -46,17 +46,17 @@ export const INBOX_HOME = "inbox";
 export const REFETCH_MS = 5 * 60_000;
 
 /** This machine's name: RISA_MACHINE_NAME, else the short host name. */
-export const machineName = (env = process.env) =>
+export const machineName = (env: Env = process.env) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
 
-/**
- * The claims in the homes file's text (null: no file yet).
- * @param {string | null} text
- * @returns {Record<string, { machine: string, since?: string }>}
- */
-export function homesOf(text) {
+type Env = Record<string, string | undefined>;
+/** The claims in the homes file: name to its machine and since when. */
+export type Homes = Record<string, { machine: string; since?: string }>;
+
+/** The claims in the homes file's text (null: no file yet). */
+export function homesOf(text: string | null): Homes {
   if (text === null || !text.trim()) return {};
-  let raw;
+  let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (e) {
@@ -66,24 +66,22 @@ export function homesOf(text) {
     throw new StoreError(`${HOMES_FILE}: must hold one JSON object`);
   // An entry without a machine would read as unclaimed, and a claim would take it as held
   // here: the file is unreadable then, as a file that isn't JSON is (RISA-1080).
-  for (const [name, entry] of Object.entries(raw))
+  for (const [name, entry] of Object.entries(raw as Record<string, { machine?: unknown } | null>))
     if (typeof entry?.machine !== "string" || !entry.machine)
       throw new StoreError(`${HOMES_FILE}: ${name} names no machine`);
-  return raw;
+  return raw as Homes;
 }
 
-const homesText = (/** @type {Record<string, unknown>} */ homes) =>
+const homesText = (homes: Record<string, unknown>) =>
   `${JSON.stringify(Object.fromEntries(Object.entries(homes).sort(([a], [b]) => a.localeCompare(b))), null, 2)}\n`;
 
-const stamp = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** @typedef {ReturnType<typeof storeFor>} Store */
+type Store = ReturnType<typeof storeFor>;
+type ClaimOpts = { now?: number; log?: (line: string) => void };
 
-/**
- * The machine NAME's home is, or null when unclaimed.
- * @param {Store} store @param {string} name @param {{ fetch?: boolean }} [opts]
- */
-export function homeOf(store, name, { fetch = true } = {}) {
+/** The machine NAME's home is, or null when unclaimed. */
+export function homeOf(store: Store, name: string, { fetch = true }: { fetch?: boolean } = {}) {
   return homesOf(store.read(HOMES_FILE, { fetch }))[name]?.machine ?? null;
 }
 
@@ -91,15 +89,17 @@ export function homeOf(store, name, { fetch = true } = {}) {
  * Claims NAME for MACHINE when it is unclaimed (or already MACHINE's). Returns the holder
  * after it, and the commit (null: nothing written, held already). Throws a StoreError
  * when the store can't be reached.
- * @param {Store} store @param {string} name @param {string} machine
- * @param {{ now?: number, log?: (line: string) => void }} [opts]
  */
-export function claim(store, name, machine, { now = Date.now(), log } = {}) {
-  /** @type {string} */
-  let holder = machine;
+export function claim(
+  store: Store,
+  name: string,
+  machine: string,
+  { now = Date.now(), log }: ClaimOpts = {},
+) {
+  let holder: string = machine;
   const commit = store.write(
     HOMES_FILE,
-    (text) => {
+    (text: string | null) => {
       const homes = homesOf(text);
       holder = homes[name]?.machine ?? machine;
       if (homes[name]) return text;
@@ -114,15 +114,12 @@ export function claim(store, name, machine, { now = Date.now(), log } = {}) {
 /**
  * Moves NAME's home to MACHINE, whoever held it. Returns the machine it came from
  * (null: unclaimed) and the commit (null: MACHINE's already).
- * @param {Store} store @param {string} name @param {string} machine
- * @param {{ now?: number, log?: (line: string) => void }} [opts]
  */
-export function take(store, name, machine, { now = Date.now(), log } = {}) {
-  /** @type {string | null} */
-  let from = null;
+export function take(store: Store, name: string, machine: string, { now = Date.now(), log }: ClaimOpts = {}) {
+  let from: string | null = null;
   const commit = store.write(
     HOMES_FILE,
-    (text) => {
+    (text: string | null) => {
       const homes = homesOf(text);
       from = homes[name]?.machine ?? null;
       if (from === machine) return text;
@@ -134,7 +131,7 @@ export function take(store, name, machine, { now = Date.now(), log } = {}) {
   return { from, commit };
 }
 
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -145,9 +142,8 @@ const real = (/** @type {string} */ p) => {
 /**
  * The inbox keeper: the machine config's first repo with `inbox` whose work switch is
  * on (read without RISA_WORK_SELF, so a dispatcher and a shell agree), or null.
- * @param {{ env?: Record<string, string | undefined> }} [opts]
  */
-export function inboxKeeper({ env = process.env } = {}) {
+export function inboxKeeper({ env = process.env }: { env?: Env } = {}) {
   const machine = loadMachineConfig({ env });
   const { [WORK_VAR]: _self, ...plain } = env;
   return (
@@ -157,10 +153,13 @@ export function inboxKeeper({ env = process.env } = {}) {
   );
 }
 
-/**
- * @typedef {{ pid?: number, claimed?: string[], fetchedAt?: number,
- *   reported?: Record<string, string> }} HomeState the dispatcher's state's `home`
- */
+/** The dispatcher's state's `home`. */
+export type HomeState = {
+  pid?: number;
+  claimed?: string[];
+  fetchedAt?: number;
+  reported?: Record<string, string>;
+};
 
 /**
  * One dispatcher tick's home facts for the project at MAIN; null for a project
@@ -170,9 +169,6 @@ export function inboxKeeper({ env = process.env } = {}) {
  * the inbox kind's reason to stay closed, from the keeper choice and the inbox home
  * alone (null: this dispatcher keeps it). REPORT files one report
  * (true: filed); `state` is the next `home` state (dry run: unchanged, nothing written).
- * @param {{ main: string, state?: HomeState, now: number, dryRun?: boolean,
- *   env?: Record<string, string | undefined>, pid?: number,
- *   report?: (text: string) => boolean, config?: Record<string, any> }} facts
  */
 export function homeTick({
   main,
@@ -183,6 +179,15 @@ export function homeTick({
   pid = process.pid,
   report,
   config,
+}: {
+  main: string;
+  state?: HomeState;
+  now: number;
+  dryRun?: boolean;
+  env?: Env;
+  pid?: number;
+  report?: (text: string) => boolean;
+  config?: Record<string, any>;
 }) {
   const cfg = config ?? loadConfig({ env }).config;
   const s = inboxStore(cfg);
@@ -198,10 +203,8 @@ export function homeTick({
   const keepsInbox = keeper !== null && real(keeper.main) === real(main);
   const names = keepsInbox ? [name, INBOX_HOME] : [name];
   const fresh = state.pid !== pid;
-  /** @type {string[]} */
-  const claimed = fresh ? [] : [...(state.claimed ?? [])];
-  /** @type {string[]} */
-  const lines = [];
+  const claimed: string[] = fresh ? [] : [...(state.claimed ?? [])];
+  const lines: string[] = [];
   const takeCmd = `${toolCmd.prd} home take`;
   const offWhy = work.on ? null : `the work switch is off (${work.why})`;
   if (offWhy && fresh) lines.push(`home: claims no home for ${name}: ${offWhy}`);
@@ -218,22 +221,19 @@ export function homeTick({
     }
   }
   const due = !reached && (state.fetchedAt === undefined || now - state.fetchedAt >= REFETCH_MS);
-  let homes = {};
+  let homes: Homes = {};
   // A homes file that can't be read or parsed leaves every home unknown, not open: what
   // this run claimed earlier is dropped, so the gate stays shut until a readable file
   // says this machine holds the home (the next tick's claim reads it) (RISA-1080).
-  /** @type {string | null} */
-  let unreadable = null;
+  let unreadable: string | null = null;
   try {
     homes = homesOf(store.read(HOMES_FILE, { fetch: due }));
   } catch (e) {
     unreadable = `the homes file is unreadable (${e instanceof Error ? e.message : e})`;
     for (const n of names) if (claimed.includes(n)) claimed.splice(claimed.indexOf(n), 1);
   }
-  /** @type {Record<string, string>} */
-  const away = {};
-  /** @type {string[]} */
-  const unknown = [];
+  const away: Record<string, string> = {};
+  const unknown: string[] = [];
   for (const n of names) {
     const holder = homes[n]?.machine ?? null;
     if (holder && holder !== me) away[n] = holder;
@@ -249,7 +249,7 @@ export function homeTick({
           ? `${name}'s home isn't claimed here (${offWhy})`
           : `${name}'s home isn't known yet (the inbox store can't be reached)`
       : null;
-  let inboxWhy = null;
+  let inboxWhy: string | null = null;
   if (!keepsInbox) {
     inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
     if (fresh) lines.push(`home: the inbox session is left to ${keeper ? keeper.main : "no repo here"}`);
@@ -268,8 +268,7 @@ export function homeTick({
     );
   if (inboxWhy && keepsInbox) lines.push(`home: ${inboxWhy}: the inbox session isn't kept here`);
 
-  /** @type {Record<string, string>} */
-  const reported = {};
+  const reported: Record<string, string> = {};
   for (const [n, holder] of Object.entries(away)) {
     if (state.reported?.[n] === holder) {
       reported[n] = holder;
@@ -286,8 +285,9 @@ export function homeTick({
       lines.push(`home: reported ${n} is ${holder}'s`);
     }
   }
-  /** @type {HomeState} */
-  const next = dryRun ? state : { pid, claimed, fetchedAt: due || reached ? now : state.fetchedAt, reported };
+  const next: HomeState = dryRun
+    ? state
+    : { pid, claimed, fetchedAt: due || reached ? now : state.fetchedAt, reported };
   // `keepsInbox`: this repo is the inbox keeper (the machine record's writer, fleet-machine.ts).
   return {
     name,
@@ -312,8 +312,7 @@ const isMain = () => {
   }
 };
 
-/** @param {string[]} argv */
-function cli(argv) {
+function cli(argv: string[]) {
   const [verb, ...rest] = argv;
   if (verb === "inbox-repo") {
     const p = inboxKeeper() ?? storeProjects()[0] ?? null;

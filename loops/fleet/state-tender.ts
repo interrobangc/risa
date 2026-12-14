@@ -65,7 +65,7 @@ import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
-import { machineName } from "./home.mjs";
+import { machineName } from "./home.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.ts";

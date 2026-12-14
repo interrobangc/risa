@@ -606,6 +606,6 @@ function startingUnrecorded(sessions: string, recorded: Set<string>) {
     .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
-/** This machine's name, as home.mjs machineName has it (home.mjs is not loaded here). */
+/** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */
 export const machineOf = (env: NodeJS.ProcessEnv) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";

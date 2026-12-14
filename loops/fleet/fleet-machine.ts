@@ -1,7 +1,7 @@
 // The machine record (fleet-placement, RISA-1194): what each machine says it can run, so
 // placement and the user both see the fleet's room. One inbox-store file a machine,
-// `<machine>.machine.json` (`<machine>` home.mjs's machineName), written only by that
-// machine's inbox keeper's dispatcher (home.mjs inboxKeeper). The store module
+// `<machine>.machine.json` (`<machine>` home.ts's machineName), written only by that
+// machine's inbox keeper's dispatcher (home.ts inboxKeeper). The store module
 // (backlog/inbox-store.mjs) does every git step.
 //
 // machineRecordOf (pure) builds it from the facts the tick gathered:

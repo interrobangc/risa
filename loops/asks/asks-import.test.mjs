@@ -15,7 +15,7 @@ import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker } from "./asks-store.ts";
 import { createAsk, getAsk, listAsks } from "./asks.ts";
 import { toolCmd } from "../config/config.ts";
-import { HOMES_FILE } from "../fleet/home.mjs";
+import { HOMES_FILE } from "../fleet/home.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

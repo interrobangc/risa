@@ -19,7 +19,7 @@ import {
   setBudget,
   sharesOf,
 } from "./fleet-budget.ts";
-import { digestOf, digestText } from "./fleet-digest.mjs";
+import { digestOf, digestText } from "./fleet-digest.ts";
 import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -176,7 +176,7 @@ describe("the budgets codec", () => {
 
 // ---- two machines, one account ------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-budget-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
