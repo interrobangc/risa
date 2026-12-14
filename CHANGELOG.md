@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.22.2
+
 ### Changes a project may need to act on
 
 - **`risa machine show` masks passwords:** it masks the hub password, including one holding spaces or URL punctuation, answers `show --help` and runs from the release asked; a session can't print `~/.risa/machine.json` whole, and the guard on that file is tightened. A project does nothing. (RISA-3937)
