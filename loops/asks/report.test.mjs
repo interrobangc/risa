@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { listAsks } from "./asks.mjs";
+import { listAsks } from "./asks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";

@@ -157,7 +157,7 @@ import {
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.ts";
-import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
+import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";

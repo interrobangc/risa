@@ -48,7 +48,7 @@ import {
   withAskLock,
   withSent,
 } from "./asks-store.ts";
-import { factsPaths } from "./asks.mjs";
+import { factsPaths } from "./asks.ts";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
 import { homeOf } from "../fleet/home.mjs";

@@ -1,7 +1,7 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
 // dispatcher's stall session files `for: tender` while a tender is live (ask.ts
 // itself, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
-// (asks.mjs) leave a held question out until its window passes or the tender is gone.
+// (asks.ts) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ import {
   heldForTender,
   listAsks,
   relayPlan,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

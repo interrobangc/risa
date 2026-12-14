@@ -1,4 +1,4 @@
-// The asks store (asks.mjs) against a throwaway directory.
+// The asks store (asks.ts) against a throwaway directory.
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,11 +41,11 @@ import {
   shorten,
   tidyAsks,
   withAskLock,
-} from "./asks.mjs";
+} from "./asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const ASKS = new URL("./asks.mjs", import.meta.url).href;
+const ASKS = new URL("./asks.ts", import.meta.url).href;
 let dir;
 beforeEach(() => (dir = join(testTempDir("asks-test-"), "asks")));
 

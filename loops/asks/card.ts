@@ -33,7 +33,7 @@ import { join, relative, resolve } from "node:path";
 
 import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
-import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.mjs";
+import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import {

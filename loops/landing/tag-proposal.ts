@@ -15,7 +15,7 @@
 //                         since it (landing/releases.ts itemsBetween) whose item (backlog and archive)
 //                         is a `bug` or has `notify`, each one's landing time (the newest
 //                         first-parent commit on `main` naming it: a slice commit can be days
-//                         older than its landing), then one question (asks.mjs createAsk:
+//                         older than its landing), then one question (asks.ts createAsk:
 //                         topic `risa-tag`, session `dispatch`, options "Tag v<x>" and "Not
 //                         yet", never defaulting, `blocks: "no"`, `push` as `risa ask` sets
 //                         it for a headless asker: "go-between" while one is live, else
@@ -40,7 +40,7 @@
 //                         to the coordinator, and the drafted _Unreleased_ lines quoted in its
 //                         report (the yes tags them unread)
 //   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
-//                         proposal's ask (asks.mjs getAsk). "Not yet" (or a dismissal, or any
+//                         proposal's ask (asks.ts getAsk). "Not yet" (or a dismissal, or any
 //                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
@@ -84,7 +84,7 @@ import {
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
-} from "../asks/asks.mjs";
+} from "../asks/asks.ts";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";

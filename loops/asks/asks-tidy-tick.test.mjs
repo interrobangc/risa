@@ -1,6 +1,6 @@
 // The dispatcher's tidy (asks-relay-2): each tick, after the due defaults, a report filed
 // RISA_ASK_REPORT_DAYS (2) ago expires and an ask answered or dismissed
-// RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive (asks.mjs tidyAsks); a dry run writes
+// RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive (asks.ts tidyAsks); a dry run writes
 // nothing, and an archived answer to the dispatcher's own ask is still acted on. Report
 // retirement (self-healing, RISA-1294): a report on a done topic (a row flagged done, or an
 // archived row) expires at once, through tidyAsks, the tick (its rows and the archive file) and
@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, doneTopicsOf, getAsk, tidyAsks } from "./asks.mjs";
+import { createAsk, dismissAsk, doneTopicsOf, getAsk, tidyAsks } from "./asks.ts";
 import {
   T0,
   answer,

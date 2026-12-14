@@ -95,7 +95,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
-import { createAsk } from "../asks/asks.mjs";
+import { createAsk } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -488,7 +488,7 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (asks.mjs goBetweenLive over the asks folder's sessions, each read by
+ * while one is live (asks.ts goBetweenLive over the asks folder's sessions, each read by
  * sessions.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
 export async function headlessPush(
@@ -498,7 +498,7 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { factsPaths, goBetweenLive } = await import("../asks/asks.mjs");
+  const { factsPaths, goBetweenLive } = await import("../asks/asks.ts");
   const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const now = Date.now();
   let sessions: { name: string; kind?: string; live: boolean }[] = [];

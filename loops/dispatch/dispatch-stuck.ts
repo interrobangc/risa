@@ -53,7 +53,7 @@
 // quiet rule alone: one idle on an Agent call whose subagent (its plan skeptic) died
 // without a hand-back has its own unfinished Agent call excused (as above), and its
 // dead subagent's old heartbeat doesn't count. Nothing running under it, and no open
-// question of its topic (its card's `--wait` holds the topic, asks.mjs holdsTopic). Its
+// question of its topic (its card's `--wait` holds the topic, asks.ts holdsTopic). Its
 // question says to tell it to run its plan skeptic again (SendMessage plan-<topic>) and
 // offers STUCK_PLAN_OPTIONS: leave it; no rotation (rotate.sh --mid-wave is an
 // orchestrator's), so any answer leaves it. The notified, reopened and watch-action
@@ -86,7 +86,7 @@
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { awaitsAnswer, holdsTopic } from "../asks/asks.mjs";
+import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState } from "./job.mjs";
 import { live } from "./job-watch-rules.mjs";
@@ -449,7 +449,7 @@ export type StuckAction =
   | { type: "report"; key: string; sessions: string[]; text: string };
 
 /**
- * Whether an ask holds TOPIC for the stall watch (asks.mjs holdsTopic: an unwaited card does
+ * Whether an ask holds TOPIC for the stall watch (asks.ts holdsTopic: an unwaited card does
  * not), other than its own stuck question EXCEPT. Pure.
  */
 export const topicHeld = (asks: any[], topic: string, except?: string) =>

@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAsk, dismissAsk, getAsk } from "../asks/asks.mjs";
+import { createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../asks/notices.mjs";
 import { writeRecord } from "./sessions.ts";

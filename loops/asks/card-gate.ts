@@ -36,7 +36,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
+import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.ts";
 import { storeFor } from "./asks-store.ts";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.ts";
 import type { Card } from "./card-section.ts";

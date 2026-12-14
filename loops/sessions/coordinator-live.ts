@@ -10,7 +10,7 @@ export const COORDINATOR = "coordinator";
 
 /**
  * Whether a coordinator is live: a live session record named `coordinator`, kind
- * `coordinator` (asks.mjs tenderLive's test). Pure.
+ * `coordinator` (asks.ts tenderLive's test). Pure.
  */
 export const coordinatorLive = (
   facts: { sessions?: { name: string; kind?: string; live: boolean }[] } = {},

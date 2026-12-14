@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "./asks-queue.ts";
 import { ON_HUB, drainQueue, storeFor } from "./asks-store.ts";
 import { waitAsk } from "./asks-listen.ts";
-import { answerAsk, createAsk } from "./asks.mjs";
+import { answerAsk, createAsk } from "./asks.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.ts";

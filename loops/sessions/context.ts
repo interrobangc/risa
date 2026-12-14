@@ -108,7 +108,7 @@ import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } f
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { age, tenderLive } from "../asks/asks.mjs";
+import { age, tenderLive } from "../asks/asks.ts";
 import {
   ASK_AGAIN_MS,
   MessageError,
@@ -1009,7 +1009,7 @@ function reportMinOf(env: NodeJS.ProcessEnv) {
 }
 
 /**
- * Whether a tender is live in SESSIONS: asks.mjs tenderLive over its `tender` record
+ * Whether a tender is live in SESSIONS: asks.ts tenderLive over its `tender` record
  * alone (message.mjs tenderLiveIn); unreadable: none, so nothing is held back.
  */
 function tenderLiveAt(sessions: string, now: number) {

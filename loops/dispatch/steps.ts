@@ -3,7 +3,7 @@
 // the session requests, the untrusted inbox's report, and the job tick.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.mjs";
+import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.ts";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
@@ -305,7 +305,7 @@ function watchMarks(file: string) {
 
 /**
  * The push of a headless session's question (RISA-438): the oldest open ask with
- * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
+ * `push: "dispatcher"` and no `pushedAt` (asks.ts toPush) goes through the helper with
  * the line `ask` would have printed (the session's label, topic and text), one a tick;
  * it is marked `pushedAt` once the helper started, and a helper that didn't start is
  * tried again next tick. The tick never runs it while limited (the helper is a claude).

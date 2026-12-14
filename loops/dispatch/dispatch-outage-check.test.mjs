@@ -127,7 +127,7 @@ function markFixture() {
 /** A question about TOPIC, queued in the fixture's folder (the hub down at its create). */
 async function queueQuestion(/** @type {string} */ topic, /** @type {string} */ text) {
   await useHub(dead);
-  const { createAsk } = await import(scripts("asks/asks.mjs"));
+  const { createAsk } = await import(scripts("asks/asks.ts"));
   const a = createAsk(asks, {
     kind: "question",
     topic,

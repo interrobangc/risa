@@ -97,7 +97,7 @@
 // `--done` marks the project mailbox's message of that id, else its own folder's (a peer's
 // message filed there by a CLI send with no `--to`, RISA-2573, that no wait took yet).
 //
-// While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
+// While a coordinator and a tender are both live (coordinatorLiveIn, and asks.ts
 // tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
 // report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
@@ -177,7 +177,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
-import { age, tenderLive } from "./asks.mjs";
+import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
@@ -1388,7 +1388,7 @@ export function callerSession(main, env, cwd = process.cwd()) {
 }
 
 /**
- * Whether a tender is live in the records folder DIR: asks.mjs tenderLive over its
+ * Whether a tender is live in the records folder DIR: asks.ts tenderLive over its
  * `tender` record alone (one process lookup); unreadable: none.
  * @param {string} dir @param {number} [now]
  */

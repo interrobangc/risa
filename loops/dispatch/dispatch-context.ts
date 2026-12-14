@@ -30,7 +30,7 @@
 // entry and dismisses its open question. The entry is `context` in the
 // dispatcher's state; its asks carry the session CONTEXT_SESSION, so the reopen
 // question's matching (session "dispatch") never sees them.
-import { awaitsAnswer } from "../asks/asks.mjs";
+import { awaitsAnswer } from "../asks/asks.ts";
 import { kilo } from "../sessions/context.ts";
 import { commandLineArgs } from "../commands/route.ts";
 

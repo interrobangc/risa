@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatted } from "../../backlog/plan-copy.mjs";
-import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.mjs";
+import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.ts";
 import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.ts";
 import { cardFormatPath } from "../landing/plan-finish.ts";
 import { cardSection } from "./card-section.ts";
