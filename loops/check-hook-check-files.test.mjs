@@ -121,20 +121,20 @@ describe("a slice's Check files and its changed files' affected tests, and its q
   });
 
   it("runs a Check file's quarantined test, with a line, when the slice's Build can't be read", () => {
-    // The fixture's slice-fields.mjs fails --get build and passes the rest to the real one.
-    const real = join(q, "loops/prompts/slice-fields-real.mjs");
-    const wrapper = join(q, "loops/prompts/slice-fields.mjs");
+    // The fixture's slice-fields.ts fails --get build and passes the rest to the real one.
+    const real = join(q, "loops/prompts/slice-fields-real.ts");
+    const wrapper = join(q, "loops/prompts/slice-fields.ts");
     const text = readFileSync(wrapper, "utf8");
     writeFileSync(real, text);
     writeFileSync(
       wrapper,
       [
         'import { spawnSync } from "node:child_process";',
-        'export * from "./slice-fields-real.mjs";',
+        'export * from "./slice-fields-real.ts";',
         "const args = process.argv.slice(2);",
-        'if (process.argv[1]?.endsWith("/slice-fields.mjs")) {',
+        'if (process.argv[1]?.endsWith("/slice-fields.ts")) {',
         '  if (args.includes("build")) process.exit(1);',
-        '  const r = spawnSync(process.execPath, [new URL("./slice-fields-real.mjs", import.meta.url).pathname, ...args], { stdio: "inherit" });',
+        '  const r = spawnSync(process.execPath, [new URL("./slice-fields-real.ts", import.meta.url).pathname, ...args], { stdio: "inherit" });',
         "  process.exit(r.status ?? 1);",
         "}",
         "",

@@ -11,9 +11,9 @@ import {
   sliceFields,
   sliceSections,
   splitList,
-} from "./slice-fields.mjs";
+} from "./slice-fields.ts";
 
-const CLI = new URL("./slice-fields.mjs", import.meta.url).pathname;
+const CLI = new URL("./slice-fields.ts", import.meta.url).pathname;
 
 const plan = `# Plan: Example
 

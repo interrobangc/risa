@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine } from "./flavor-line.ts";
-import { personaFor } from "./flavor.mjs";
+import { personaFor } from "./flavor.ts";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

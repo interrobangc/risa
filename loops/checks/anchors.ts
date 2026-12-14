@@ -9,7 +9,7 @@
 //     tables has a merge SHA, or a State of merged, landed or done, or a
 //     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
 //       - each backticked repo path in its body exists on <ref> (default dev,
-//         else origin/dev): a word with a file extension (`slice-fields.mjs`;
+//         else origin/dev): a word with a file extension (`slice-fields.ts`;
 //         a bare name or a path's tail, `prompts/slice.sh`, matches any file it
 //         ends), or one with a slash whose first part is a top-level entry
 //         (`loops/`);
@@ -51,7 +51,7 @@
 //     one missing from its file passes when `tsconfig.json` on <ref> holds it
 //     (a config key, RISA-2161); a slice merely naming `tsconfig.json` exempts
 //     nothing else. Line-number
-//     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
+//     anchors (`file.mjs ~158`) are warnings (slice-fields.ts lineAnchors):
 //     name the function instead.
 //     Also each backticked identifier not beside a path, when code-shaped
 //     (camelCase, snake_case, a call `fn()` or a dotted name, its last name at
@@ -91,7 +91,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
+import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.ts";
 import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */

@@ -121,7 +121,7 @@ beforeAll(() => {
   copyLoops(main, {
     // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
     roots: [
-      "loops/prompts/slice-fields.mjs",
+      "loops/prompts/slice-fields.ts",
       "loops/config/config.mjs",
       "loops/config/host.mjs",
       "ci/tier-data.mjs",

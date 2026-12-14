@@ -50,7 +50,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
-import { DocError, roleDoc } from "../prompts/doc.mjs";
+import { DocError, roleDoc } from "../prompts/doc.ts";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);

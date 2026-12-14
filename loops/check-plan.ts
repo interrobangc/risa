@@ -44,7 +44,7 @@
 //     Build changes, only those tracked in the plan's repo or named new), with no
 //     `Blocked by` field, naming a file under a running topic's hot files (not
 //     one its row is After), with no Model, or Opus with no `Opus because: <test
-//     number>: <evidence>` line (planRules: drafts only, RISA-2894), and per fields error (an unknown Model, from slice-fields.mjs);
+//     number>: <evidence>` line (planRules: drafts only, RISA-2894), and per fields error (an unknown Model, from slice-fields.ts);
 //     then how its waves were read; exits 1 on any line, else 0
 // The three modes (the project's check hook runs them, through check-hook.sh):
 //   slice  a slice's hand-off: typecheck, lint, format, every unit test, and only
@@ -98,7 +98,7 @@ import {
   sliceFields,
   sliceRows,
   sliceSections,
-} from "./prompts/slice-fields.mjs";
+} from "./prompts/slice-fields.ts";
 import { isMain } from "./shared/is-main.mjs";
 import {
   ROUTES_TS,
@@ -125,7 +125,7 @@ type PackageTexts = Map<string, { base: string | null; head: string | null }>;
 type TestText = { file: string; text: string };
 /** A guard test and the paths it reads (GUARD_TESTS). */
 type GuardTest = { test: string; reads: RegExp; always?: boolean };
-/** A slice's fields, those read here (slice-fields.mjs's sliceFields). */
+/** A slice's fields, those read here (slice-fields.ts's sliceFields). */
 type SliceFields = {
   blockedBy: number[];
   check: string[];
@@ -1214,7 +1214,7 @@ export const planToolingLint = (changed: string[]) => checkPlan().planToolingLin
 // said to be not changed doesn't count, RISA-1386, RISA-1452), one
 // test file named by the slice's Check field, and no Check file shared by two
 // slices of one wave. It only warns: an old plan without Check still passes. A
-// fields line slice-fields.mjs refuses (an unknown Model) is an error.
+// fields line slice-fields.ts refuses (an unknown Model) is an error.
 
 /** Build files past this many warn. */
 export const BUILD_FILES = 4;

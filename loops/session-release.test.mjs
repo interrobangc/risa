@@ -74,7 +74,8 @@ const repo = (/** @type {string} */ dir, /** @type {string} */ name) => {
 /** A tool folder (the scripts session.sh runs) at DIR, with VERSION in its package.json if given. */
 const tool = (/** @type {string} */ dir, /** @type {string | null} */ version) => {
   repo(dir, "tool");
-  if (version) writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "risa", version }));
+  if (version)
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "risa", version, type: "module" }));
   mkdirSync(join(dir, "loops"));
   copyLoops(dir, LOOPS_COPY);
 };

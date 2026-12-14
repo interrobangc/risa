@@ -87,7 +87,6 @@
     "loops/asks/message.mjs",
     "loops/asks/messages.mjs",
     "loops/landing/run-log.mjs",
-    "loops/prompts/slice-fields.mjs",
     "loops/test-support/test-progress.mjs",
     "loops/test-support/test-temp.mjs"
   ]

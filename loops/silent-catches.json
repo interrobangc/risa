@@ -100,7 +100,7 @@
   "loops/package-diff.ts": 3,
   "loops/prd-commands.ts": 1,
   "loops/project-check.ts": 1,
-  "loops/prompts/doc.mjs": 1,
+  "loops/prompts/doc.ts": 1,
   "loops/prompts/flavor-line.ts": 1,
   "loops/prompts/slice-brief.ts": 1,
   "loops/shared/is-main.mjs": 1,
