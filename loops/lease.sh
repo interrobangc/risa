@@ -1071,7 +1071,8 @@ lease_short_ok() {
 # no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
 # load over the cores, each usual time counts as that many times longer (a
 # holder past its usual time still has its slowed time left), and the line says
-# so. A queued check meets no load gate after its turn (RISA-2611). The wait
+# so. A holder past its slowed usual time counts the longer of 60 s and half
+# the time it has run, never none (RISA-1824). A queued check meets no load gate after its turn (RISA-2611). The wait
 # is kept in lease_behind_wait, in seconds (empty when unknown; RISA-3508).
 lease_behind_wait=""
 lease_behind() {
@@ -1101,15 +1102,18 @@ lease_behind() {
     [[ $s =~ ^[0-9]+$ ]] || s=$now
     if [[ $e =~ ^[0-9]+$ ]]; then
       left=$((10#$e * slow / 100 - (now - s)))
-      ((left > 0)) || left=0
+      # Past its slowed usual time, its time left is unknown, not none: one that has run T
+      # counts the longer of 60 s and T/2 more (RISA-1824).
+      if ((left <= 0)); then
+        left=$(((now - s) / 2))
+        ((left >= 60)) || left=60
+      fi
       free+=("$left")
       v1=$(fmt_secs "$e") v2=$(fmt_secs "$left")
-      if ((left > 0 && now - s > 10#$e)); then
+      if ((now - s > 10#$e)); then
         held+="; lease $n, $w (over its usual $v1, $v2 left at this load)"
-      elif ((left > 0)); then
-        held+="; lease $n, $w ($v2 left of its usual $v1)"
       else
-        held+="; lease $n, $w (over its usual $v1)"
+        held+="; lease $n, $w ($v2 left of its usual $v1)"
       fi
     else
       known="" free+=(0)

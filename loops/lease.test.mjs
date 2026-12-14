@@ -1218,6 +1218,51 @@ describe(
       await Promise.all([...held, waiter].map((h) => h.exit));
     });
 
+    // overrun(name, ago) → one solo lease, 100 s usual, rewritten as begun `ago` s back, no load.
+    const overrun = async (name, ago) => {
+      const extra = {
+        [ROOT_VAR]: join(root, name, "leases"),
+        RISA_SOLO_SLOTS: "1",
+        RISA_LEASE_LOAD: "0.5",
+        RISA_LEASE_CORES: "4",
+      };
+      const [holder] = await holdAll("solo", ["over"], { ...extra, [EXPECT_VAR]: "100" });
+      const file = join(holder.path, "name");
+      const now = Math.floor(Date.now() / 1000);
+      writeFileSync(file, readFileSync(file, "utf8").replace(/^started=.*$/m, `started=${now - ago}`));
+      return { extra, holder };
+    };
+    const waitSecs = (p) => {
+      const [, m, s] = /Expected wait: about (\d+)m(\d+)s/.exec(p.err);
+      return Number(m) * 60 + Number(s);
+    };
+
+    it("counts a holder long past its usual time as half its run more, never as free (RISA-1824)", async () => {
+      const { extra, holder } = await overrun("overrun-long", 700);
+      const waiter = start(["hold", "solo", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "60" });
+      await until(() => waiter.err.includes("Expected wait"));
+      // Run 700 s: about 350 s more, not 0m00s.
+      expect(waiter.err).toMatch(/over its usual 1m40s, 5m5\ds left at this load/);
+      expect(waitSecs(waiter)).toBeGreaterThanOrEqual(300);
+      // A taker behind that waiter waits the waiter's minute after the holder's floor figure.
+      const taker = start(["hold", "solo", "--label", "taker"], { ...extra, [EXPECT_VAR]: "60" });
+      await until(() => taker.err.includes("Expected wait"));
+      expect(taker.err).toMatch(/then 1 waiter\(s\) ahead/);
+      expect(waitSecs(taker)).toBeGreaterThanOrEqual(300 + 60);
+      for (const h of [holder, waiter, taker]) h.child.stdin.end();
+      await Promise.all([holder, waiter, taker].map((h) => h.exit));
+    });
+
+    it("counts a holder just past its usual time as at least a minute more (RISA-1824)", async () => {
+      const { extra, holder } = await overrun("overrun-short", 105);
+      const waiter = start(["hold", "solo", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "60" });
+      await until(() => waiter.err.includes("Expected wait"));
+      expect(waiter.err).toMatch(/over its usual 1m40s, 1m00s left at this load/);
+      expect(waitSecs(waiter)).toBeGreaterThanOrEqual(60);
+      for (const h of [holder, waiter]) h.child.stdin.end();
+      await Promise.all([holder, waiter].map((h) => h.exit));
+    });
+
     it("gives a lease run --expect 60 the short checks' slot at once past long holders and long waiters", async () => {
       const extra = { [ROOT_VAR]: join(root, "run-short", "leases") };
       const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: "600" });
