@@ -33,7 +33,7 @@ import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./mess
 import { releaseOf } from "../sessions/release-cycle.mjs";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.mjs";
+import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.ts";
 
 /** How long the move waits for a live watcher's pickup. */
 export const WAIT_MS = 90_000;

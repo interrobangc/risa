@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { coordinatorLive, formatNotes, lastResume } from "./coordinator.mjs";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS, notesSchema } from "../store/hub-ops.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

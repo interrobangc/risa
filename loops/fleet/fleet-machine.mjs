@@ -26,17 +26,17 @@
 // `at` is over 60 minutes old (its machine is off or cut off) is left out, as is one that
 // doesn't parse.
 //
-// On the hub (fleet-state-2-2: `machines` in the store's marker, live-backend.mjs), the
+// On the hub (fleet-state-2-2: `machines` in the store's marker, live-backend.ts), the
 // step writes the record as the `records` row of kind `machine` keyed by the machine
-// (hub-records.mjs putRecord), with no store commit; a hub that can't serve is the failed
+// (hub-records.ts putRecord), with no store commit; a hub that can't serve is the failed
 // write's line, the state unchanged. machinesNow reads the rows (listRecords) and filters
 // them as the files; a hub that can't serve throws HubDown (no fallback). Before that
 // cutover, a step given MIRROR (the dispatcher's) puts the row on a configured hub too
-// after the store write (hub-records.mjs mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
+// after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { listRecords, mirrorLines, putRecord } from "../store/hub-records.mjs";
+import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 import { processProbe, readRecords, recordLive } from "../sessions/sessions.mjs";
 
 /** The record's format version. */
@@ -169,7 +169,7 @@ export function machineDue(state, record, now) {
  *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean,
  *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void,
  *   mirror?: boolean }} opts
- *   hub, env, log: the hub call, its env and the hub's log line (hub-records.mjs), defaulted;
+ *   hub, env, log: the hub call, its env and the hub's log line (hub-records.ts), defaulted;
  *   mirror: before the cutover, put the row on a configured hub too (mirrorLines)
  * @returns {{ lines: string[], state: MachineState }}
  */
@@ -222,7 +222,7 @@ export function machineStep({
   return { lines, state: { at: now, hash: machineHash(record) } };
 }
 
-/** The hub options given, without the ones left unset (hub-records.mjs defaults them). */
+/** The hub options given, without the ones left unset (hub-records.ts defaults them). */
 const hubOpts = (/** @type {Record<string, any>} */ o) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 

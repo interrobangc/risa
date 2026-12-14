@@ -76,9 +76,9 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
 import { headOf } from "../shared/is-main.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.mjs";
-import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.mjs";
+import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.ts";
 
 /** The longest text a message may carry, and the most the outbox may hold. */
 export const MAX_TEXT = 2000;
@@ -245,7 +245,7 @@ export function writeMarker(root, { project, machine, at, floors = false }) {
 
 /**
  * How a call on a moved mailbox reaches the hub: HUB in place of the machine's own, a time
- * limit for the call, and the folder of the shared hub state (live-backend.mjs cacheDir).
+ * limit for the call, and the folder of the shared hub state (live-backend.ts cacheDir).
  * @typedef {{ hub?: (op: string, args?: any, opts?: { timeoutMs: number }) => any, timeoutMs?: number, stateDir?: string }} HubOpts
  */
 

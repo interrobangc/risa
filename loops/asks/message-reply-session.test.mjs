@@ -15,7 +15,7 @@ import { HOMES_FILE } from "../fleet/home.mjs";
 import { callerSession } from "./message.mjs";
 import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 

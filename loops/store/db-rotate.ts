@@ -9,7 +9,7 @@
 // checkoutsOf) must list `machines` in its marker (markerKinds), else `not rotated: machine
 // records aren't on the hub yet (risa db cutover machines)`, exit 1. Then:
 //
-// 1. The password. A staged file (hub-rotate.mjs) that isn't sameServer as `hub.url`
+// 1. The password. A staged file (hub-rotate.ts) that isn't sameServer as `hub.url`
 //    counts as none. With one, its URL is probed: accepted while `hub.url` differs (an
 //    earlier run stopped just after the change), straight to step 4's row, promote and
 //    proof; refused for its password (28P01), its password is taken (a rerun); any other
@@ -28,7 +28,7 @@
 //    SIGINT, SIGHUP and SIGTERM (exit 128 + the signal's number) when it doesn't.
 // 4. `alter role <user> password '<literal>'` through psql on the local socket, on standard
 //    input (RUN); then at once { rotated: <fingerprint> } on the connection already open;
-//    promote (hub-rotate.mjs); a connect with the new URL, the proof. `rotated: <user> on
+//    promote (hub-rotate.ts); a connect with the new URL, the proof. `rotated: <user> on
 //    <n> machines`. Each WITHOUT machine's `tender` record becomes { retired: true }.
 // 5. For the rest of the wait, `switched: <machine>` as each tender fact's `hubNow` carries
 //    the fingerprint; `not switched yet: …` for the rest; exit 0. Closing lines: the
@@ -46,7 +46,7 @@ import { join } from "node:path";
 import { checkoutsOf, markerKinds } from "./db-drill.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
-import { connect as connectHub, redact, versionBelow } from "./hub-db.mjs";
+import { connect as connectHub, redact, versionBelow } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
 import { ident, literal } from "./hub-reader.ts";
 import {
@@ -60,9 +60,9 @@ import {
   stage,
   stagedBase,
   stagedUrl,
-} from "./hub-rotate.mjs";
+} from "./hub-rotate.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.mjs";
-import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
+import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import { releaseOf } from "../fleet/state-tender.ts";
 import { takeRotateLock } from "./rotate-lock.ts";
 import type { Run } from "./db-setup.ts";

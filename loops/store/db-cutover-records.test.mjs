@@ -12,9 +12,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.mjs";
-import { HubDown, connect } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
+import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

@@ -13,7 +13,7 @@ import { HOMES_FILE } from "../fleet/home.mjs";
 import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
 import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.mjs";
 import { put } from "./outbox.mjs";
-import { HubDown, connect } from "../store/hub-db.mjs";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

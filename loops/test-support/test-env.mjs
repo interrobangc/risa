@@ -138,7 +138,7 @@ function gitConfigIn(home, identity) {
  * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. No git repository variable
  * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
- * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.mjs
+ * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.ts
  * cacheDir (the outbox, the hub outage state and its marks) is under it, never the machine's
  * ~/.risa; without it, an inherited value is dropped. An inherited RISA_MAIN is dropped too;
  * with `main`, RISA_MAIN is that folder, or with `main: true` MAIN_IN_HOME under `home` (a

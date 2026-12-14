@@ -1,4 +1,4 @@
-// The switch (loops/store/live-backend.mjs) and the claims routed on it (fleet-claims.mjs): a
+// The switch (loops/store/live-backend.ts) and the claims routed on it (fleet-claims.mjs): a
 // temp bare repo standing in for the inbox store, a hub (freshHub: a test Postgres database,
 // else a `pglite:` folder) reached through hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
 // cache folders; never ~/.risa. All projects, machines and topics are fictional.
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.mjs";
-import { HubDown, connect } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
 import {
   FIRST_MARKER_RELEASE,
@@ -26,7 +26,7 @@ import {
   markerText,
   parseMarker,
   saveClaims,
-} from "./live-backend.mjs";
+} from "./live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -265,7 +265,7 @@ describe("without node_modules", () => {
         copy(resolve(dirname(file), m[1]));
     };
     copy(join(repo, "loops/fleet/fleet-claims.mjs"));
-    expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.mjs");
+    expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const claims = JSON.stringify({ v: 1, claims: [{ ...OVEN, machine: "galley", state: "running" }] });
     const code = `
       const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet/fleet-claims.mjs"))});

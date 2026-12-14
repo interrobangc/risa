@@ -29,7 +29,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
 import { frontDoor } from "../commands/launch.ts";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { mergeCaseClashes } from "./case-clash.ts";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
@@ -48,7 +48,7 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import { readRecord, readRecords, writeRecord } from "../sessions/sessions.mjs";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";

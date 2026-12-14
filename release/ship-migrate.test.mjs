@@ -3,10 +3,10 @@
 // Postgres database, else a PGlite folder) with this
 // checkout standing in for the install. No machine config is read: each case passes one.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.mjs";
+import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.ts";
 import { maskUrl } from "../loops/store/db-cli.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
@@ -171,25 +171,29 @@ describe("the ship's migrate step", () => {
 });
 
 describe("the ship's schema floor", () => {
-  /** An install dir holding hub-db.mjs files at the given `loops/`-relative folders, each exporting its floor. */
+  /** An install dir holding hub-db files at the given `loops/`-relative paths, each exporting its floor. */
   const install = (/** @type {Record<string, number>} */ floors) => {
     const dir = testTempDir("ship-floor-");
-    for (const [folder, n] of Object.entries(floors)) {
-      mkdirSync(join(dir, "loops", folder), { recursive: true });
-      writeFileSync(join(dir, "loops", folder, "hub-db.mjs"), `export const LOWEST_SCHEMA = ${n};\n`);
+    for (const [path, n] of Object.entries(floors)) {
+      mkdirSync(dirname(join(dir, "loops", path)), { recursive: true });
+      writeFileSync(join(dir, "loops", path), `export const LOWEST_SCHEMA = ${n};\n`);
     }
     return dir;
   };
 
-  it("reads loops/store/hub-db.mjs", async () => {
-    expect(await installFloor(install({ store: 7 }))).toBe(7);
+  it("reads loops/store/hub-db.ts", async () => {
+    expect(await installFloor(install({ "store/hub-db.ts": 7 }))).toBe(7);
+  });
+
+  it("reads loops/store/hub-db.mjs from an older release", async () => {
+    expect(await installFloor(install({ "store/hub-db.mjs": 6 }))).toBe(6);
   });
 
   it("reads a flat loops/hub-db.mjs from an older release", async () => {
-    expect(await installFloor(install({ ".": 5 }))).toBe(5);
+    expect(await installFloor(install({ "hub-db.mjs": 5 }))).toBe(5);
   });
 
   it("prefers the store's file when both exist", async () => {
-    expect(await installFloor(install({ store: 7, ".": 5 }))).toBe(7);
+    expect(await installFloor(install({ "store/hub-db.ts": 7, "hub-db.mjs": 5 }))).toBe(7);
   });
 });

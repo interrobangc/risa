@@ -1,7 +1,7 @@
 // The hub-only record kinds (chore-automation): `releases`, `pin-bump` and `usage-notice`
 // rows in the hub's `records` table (loops/store/hub-ops.mjs records.put, records.list).
 //
-// Unlike loops/store/hub-records.mjs, these kinds have no git copy, so no cut-over marker is read:
+// Unlike loops/store/hub-records.ts, these kinds have no git copy, so no cut-over marker is read:
 // every call goes to the hub. Each goes through viaHub for its one log line and its quiet
 // period, and viaHub's `down` answer (a HubDown or a HubOld) is thrown as HubDown. Nothing
 // stands in for a down hub: a writer fails (the ship's record phase) or skips its tick (the
@@ -16,8 +16,8 @@
 //
 // OPTS inject the hub call, the logger, the cache folder (viaHub's state), the clock and the
 // env; callers pass none.
-import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
+import { HubDown } from "./hub-db.ts";
+import { cacheDir, defaultHub, defaultLog, viaHub } from "./live-backend.ts";
 
 export type HubKindOpts = {
   hub?: (op: string, args?: any) => any;

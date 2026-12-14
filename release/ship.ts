@@ -134,7 +134,7 @@ import { ConfigError, configIn, loadConfig } from "../loops/config/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
-import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.mjs";
+import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.ts";
 import {
   QueueDown,
   QueueRefused,
@@ -145,7 +145,7 @@ import {
   place,
   queueLive,
 } from "../loops/landing/land-queue-wait.ts";
-import { thisMachine } from "../loops/store/live-backend.mjs";
+import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.mjs";
 import { gather, send } from "../loops/asks/message.mjs";
 import { storeNameOf } from "../loops/fleet/peers.mjs";
@@ -1297,7 +1297,7 @@ function installRelease(version: string, dir: string, seen: Set<string> = new Se
   if (missing.length) refuse(`${tag}'s ${name} left ${missing.join(", ")} missing: ${tail(r)}`);
 }
 
-/** The hub's schema at URL, through this checkout's hub-db.mjs; HubDown when it can't be reached. */
+/** The hub's schema at URL, through this checkout's hub-db.ts; HubDown when it can't be reached. */
 export async function readHubSchema(url: string) {
   const db = await connect(url);
   try {
@@ -1308,13 +1308,15 @@ export async function readHubSchema(url: string) {
 }
 
 /**
- * The lowest schema the install at DIR needs: its hub-db.mjs's LOWEST_SCHEMA, read from
- * `loops/store/hub-db.mjs` when that exists, else `loops/hub-db.mjs` (an older release),
- * else 0.
+ * The lowest schema the install at DIR needs: its hub-db's LOWEST_SCHEMA, read from
+ * `loops/store/hub-db.ts`, else an older release's `loops/store/hub-db.mjs` or
+ * `loops/hub-db.mjs`, else 0.
  */
 export async function installFloor(dir: string) {
-  const stored = join(dir, "loops", "store", "hub-db.mjs");
-  const file = existsSync(stored) ? stored : join(dir, "loops", "hub-db.mjs");
+  const [typed, stored, flat] = ["store/hub-db.ts", "store/hub-db.mjs", "hub-db.mjs"].map((p) =>
+    join(dir, "loops", p),
+  );
+  const file = [typed, stored].find((p) => existsSync(p)) ?? flat;
   if (!existsSync(file)) return 0;
   return Number((await import(pathToFileURL(file).href)).LOWEST_SCHEMA ?? 0);
 }

@@ -11,7 +11,7 @@
 // Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.mjs reaches .ts (RISA-2854).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HubDown, HubOld } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.ts";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
 const TS_HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));

@@ -6,7 +6,7 @@
 // its close take about a second more of the hook's boot (RISA-2290).
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect, migrate } from "./hub-db.ts";
 import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
 
 const VIEWS = [

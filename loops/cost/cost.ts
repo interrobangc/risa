@@ -64,7 +64,7 @@
 //
 // The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
 // CLI read; the CLI only reads, and writes only the hub's cost rows. The hub is
-// RISA_HUB_URL, else the machine config's hub.url (live-backend.mjs hubEnv); with
+// RISA_HUB_URL, else the machine config's hub.url (live-backend.ts hubEnv); with
 // neither, no hub is configured (the git-only mode), which isn't a down hub.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
@@ -92,7 +92,7 @@ import { laneHours } from "./lane-hours.ts";
 import { claudeProjects, projectFolder } from "../config/host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
-import { hubEnv } from "../store/live-backend.mjs";
+import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.mjs";
 import { tokensOf, unpricedModels } from "./token-price.ts";
 

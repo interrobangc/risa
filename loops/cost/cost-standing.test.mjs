@@ -31,7 +31,7 @@ import { writeLedger } from "./cost.ts";
 import { claudeTag } from "../sessions/heartbeat.mjs";
 import { projectFolder } from "../config/host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.mjs";
 import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

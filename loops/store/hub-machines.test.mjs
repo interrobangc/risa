@@ -18,9 +18,9 @@ import {
   machinesNow,
 } from "../fleet/fleet-machine.mjs";
 import { machineFiles } from "../fleet/fleet.mjs";
-import { HubDown, connect } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";

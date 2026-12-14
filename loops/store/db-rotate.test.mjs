@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POLL_MS, rotate } from "./db-rotate.ts";
 import { URL_FILE } from "./db-setup.ts";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect, migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
 import {
   NEXT_KEY,
@@ -22,10 +22,10 @@ import {
   stage,
   stagedUrl,
   withPassword,
-} from "./hub-rotate.mjs";
-import { markerText } from "./live-backend.mjs";
+} from "./hub-rotate.ts";
+import { markerText } from "./live-backend.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
-import { urlParts } from "./pg-tools.mjs";
+import { urlParts } from "./pg-tools.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { LOCK_DIR, takeRotateLock } from "./rotate-lock.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -516,7 +516,7 @@ describe("risa db rotate as a child", () => {
     writeFileSync(
       file,
       `import { rotate } from ${JSON.stringify(mod("db-rotate.ts"))};
-import { connect } from ${JSON.stringify(mod("./hub-db.mjs"))};
+import { connect } from ${JSON.stringify(mod("./hub-db.ts"))};
 const pg = await connect(process.argv[2]);
 const conn = { ...pg, end: async () => {} };
 let said = false;

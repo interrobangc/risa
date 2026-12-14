@@ -19,7 +19,7 @@ import {
   verifyConsole,
 } from "./messages.mjs";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
-import { connect } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
