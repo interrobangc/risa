@@ -1,9 +1,9 @@
 // The rotation lock (loops/store/rotate-lock.ts, RISA-1625) under a fictional temp home.
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HOLDER_FILE, LOCK_DIR, STALE_MS, takeRotateLock } from "./rotate-lock.ts";
+import { HOLDER_FILE, LOCK_DIR, STALE_MS, TAKEOVER_STALE_MS, takeRotateLock } from "./rotate-lock.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -19,6 +19,42 @@ function home() {
 function heldBy(lock, pid) {
   mkdirSync(lock, { recursive: true });
   writeFileSync(join(lock, HOLDER_FILE), JSON.stringify({ pid, token: "elsewhere" }));
+}
+
+/** A takeover directory beside LOCK, left by a taker that died long ago. */
+function staleGuard(lock) {
+  const guard = `${lock}.takeover`;
+  mkdirSync(guard);
+  const old = (Date.now() - TAKEOVER_STALE_MS - 60_000) / 1000;
+  utimesSync(guard, old, old);
+  return guard;
+}
+
+/** The `<lock>.takeover*` entries beside LOCK. */
+function guards(lock) {
+  return readdirSync(dirname(lock)).filter((n) => n.startsWith(`${basename(lock)}.takeover`));
+}
+
+/** What three processes racing to take LOCK under HOME each said, "held" or "refused". */
+function race(home) {
+  const script = `import { takeRotateLock } from ${JSON.stringify(MODULE)};
+const lock = takeRotateLock({ env: { HOME: process.argv[1] } });
+console.log(lock ? "held" : "refused");
+setTimeout(() => {}, 1500);
+`;
+  return Promise.all(
+    [0, 1, 2].map(
+      () =>
+        new Promise((resolve) => {
+          const child = spawnGroup(process.execPath, ["--input-type=module", "-e", script, home], {
+            limit: 30,
+          });
+          let text = "";
+          child.stdout?.on("data", (d) => (text += d));
+          child.on("exit", () => resolve(text.trim()));
+        }),
+    ),
+  );
 }
 
 /** A pid that has exited. */
@@ -81,36 +117,16 @@ describe("takeRotateLock", () => {
     mkdirSync(`${h.lock}.takeover`);
     expect(takeRotateLock({ env: h.env })).toBeNull();
     expect(existsSync(join(h.lock, HOLDER_FILE))).toBe(true);
+    expect(existsSync(`${h.lock}.takeover`)).toBe(true);
   });
 
   it(
     "two processes racing to take over one stale lock: exactly one holds it",
     async () => {
-      const script = `import { takeRotateLock } from ${JSON.stringify(MODULE)};
-const lock = takeRotateLock({ env: { HOME: process.argv[1] } });
-console.log(lock ? "held" : "refused");
-setTimeout(() => {}, 1500);
-`;
       for (let round = 0; round < 4; round++) {
         const h = home();
         heldBy(h.lock, deadPid());
-        const said = await Promise.all(
-          [0, 1, 2].map(
-            () =>
-              new Promise((resolve) => {
-                const child = spawnGroup(
-                  process.execPath,
-                  ["--input-type=module", "-e", script, h.env.HOME],
-                  {
-                    limit: 30,
-                  },
-                );
-                let text = "";
-                child.stdout?.on("data", (d) => (text += d));
-                child.on("exit", () => resolve(text.trim()));
-              }),
-          ),
-        );
+        const said = await race(h.env.HOME);
         expect(
           said.filter((s) => s === "held"),
           said.join(" "),
@@ -119,6 +135,46 @@ setTimeout(() => {}, 1500);
     },
     scaledWait(60_000),
   );
+
+  it(
+    "processes racing to reclaim one stale takeover directory: exactly one holds the lock",
+    async () => {
+      for (let round = 0; round < 4; round++) {
+        const h = home();
+        heldBy(h.lock, deadPid());
+        staleGuard(h.lock);
+        const said = await race(h.env.HOME);
+        expect(
+          said.filter((s) => s === "held"),
+          said.join(" "),
+        ).toHaveLength(1);
+      }
+    },
+    scaledWait(60_000),
+  );
+
+  it("a dead taker's stale takeover directory is reclaimed, and no takeover entry outlives it", () => {
+    const h = home();
+    heldBy(h.lock, deadPid());
+    staleGuard(h.lock);
+    const lock = takeRotateLock({ env: h.env });
+    expect(lock).not.toBeNull();
+    expect(guards(h.lock)).toEqual([]);
+    lock.release();
+  });
+
+  it("a takeover directory made in the gap before the reclaim's rename goes back, and the reclaim refuses", () => {
+    const h = home();
+    heldBy(h.lock, deadPid());
+    mkdirSync(`${h.lock}.takeover`);
+    // the first two reads (the lock's judgement, the guard's) see the young guard as stale;
+    // the read after the rename sees it as it is, another taker's fresh one
+    let calls = 0;
+    const now = () => (calls++ < 2 ? Date.now() + TAKEOVER_STALE_MS + 60_000 : Date.now());
+    expect(takeRotateLock({ env: h.env, now })).toBeNull();
+    expect(guards(h.lock)).toEqual([`${basename(h.lock)}.takeover`]);
+    expect(existsSync(join(h.lock, HOLDER_FILE))).toBe(true);
+  });
 
   it("leaves a fresh lock a live pid holds", () => {
     const h = home();
