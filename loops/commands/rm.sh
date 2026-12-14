@@ -15,7 +15,8 @@
 # service copies are released
 # (config/service-release.ts: units removed, ports freed, a line each; never fails), and its
 # waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
-# worktree; never fails).
+# worktree; never fails), and a topic closed with only blocked items left drops this machine's
+# running fleet claim on it (fleet/claim-release.ts; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
 # docs past its last landing: landing/landed.mjs), whose plan's _Status_ has no slice
@@ -266,7 +267,7 @@ fi
 # commits past its last landing in the trunk (B-431: the orchestrator's 'landed'
 # status after the final land) counts when they are docs only: a tail that
 # changes only its own plan is dropped, other Markdown is landed below.
-mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left="" undone=""
+mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left="" undone="" parked=""
 if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   topic=${branch#"$prd_prefix"}
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
@@ -312,6 +313,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
         if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/../landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
           echo "Not marking $topic done: $items blocked"
+          parked=1
         else
           echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
           [[ -z $items ]] || work_left="$items aren't landed yet"
@@ -501,6 +503,12 @@ stop_waits() {
 case $record in prd-* | plan-*) stop_waits --stop-for "$record" ;; esac
 [[ $branch != "$slice_prefix"* ]] || stop_waits --stop-from "${real_dir:-$dir}"
 release_services
+# A parked topic's fleet claim (fleet/claim-release.ts, RISA-1769): a topic closed with only
+# blocked items left isn't done, so this machine's running claim on it is dropped, never left
+# for the lane step to land. A topic marked done keeps it (it lands). Never fails the removal.
+if [[ -n $parked && -z $mark_done ]]; then
+  node "$(dirname "$0")/../fleet/claim-release.ts" "$main" "$topic" || echo "rm: couldn't release $topic's claim" >&2
+fi
 if [[ -z $gone ]]; then
   # Git can delete the folder and then fail on its admin folder (`.git/worktrees/<name>`:
   # Directory not empty, a stray write into it, RISA-1958): with the folder gone, a prune
