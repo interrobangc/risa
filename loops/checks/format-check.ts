@@ -20,7 +20,11 @@
 // flips between two forms each pass), so one pass could leave a file `--check` refuses.
 // Still unsettled after 3, it names the unstable state and fails.
 //
-//   node loops/checks/format-check.ts --check|--write
+// Given files, it formats just those, in the cwd, instead of git's list (RISA-2449): landing's
+// context gate checks the context map's format so a tier-none map landing can't merge an
+// unformatted map.
+//
+//   node loops/checks/format-check.ts --check|--write [<file>...]
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -75,18 +79,19 @@ export function prettierFormat(
 }
 
 /**
- * Runs Prettier in MODE over DIR's format targets; its exit code. `--write` repeats while a
- * quiet `--check` still fails, at most MAX_WRITE_PASSES passes (RISA-1355).
- * `format` is the formatter (tests stub it).
+ * Runs Prettier in MODE over DIR's format targets, or over FILES when given (RISA-2449); its
+ * exit code. `--write` repeats while a quiet `--check` still fails, at most MAX_WRITE_PASSES
+ * passes (RISA-1355). `format` is the formatter (tests stub it).
  */
 export function runFormat(
   mode: "--check" | "--write",
   dir: string = process.cwd(),
   format: Formatter = prettierFormat,
+  files: string[] = [],
 ): number {
-  const files = formatTargets(dir);
-  if (files && !files.length) return 0;
-  const targets = files ?? ["."];
+  const listed = files.length ? files : formatTargets(dir);
+  if (listed && !listed.length) return 0;
+  const targets = listed ?? ["."];
   if (mode === "--check") return format("--check", targets, dir);
   for (let pass = 1; pass <= MAX_WRITE_PASSES; pass++) {
     const status = format("--write", targets, dir);
@@ -100,8 +105,8 @@ export function runFormat(
 if (isMain(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "--check" && mode !== "--write") {
-    console.error("usage: node loops/checks/format-check.ts --check|--write");
+    console.error("usage: node loops/checks/format-check.ts --check|--write [<file>...]");
     process.exit(2);
   }
-  process.exit(runFormat(mode));
+  process.exit(runFormat(mode, process.cwd(), prettierFormat, process.argv.slice(3)));
 }
