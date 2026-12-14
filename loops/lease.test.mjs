@@ -58,7 +58,10 @@ beforeAll(() => {
       /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SLOTS_MAX|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT|LEASE_PASS|LEASE_LOAD|LEASE_CORES)$/.test(
         k,
       ) ||
-      /_WAIT$/.test(k)
+      /_WAIT$/.test(k) ||
+      // An outer check's file list: the gate cases' check-run.sh hands it to the load
+      // gate, which skips its wait for short files (RISA-3961: inside a slice check).
+      /^RISA_(CHECK_FILES\w*|CHECK_GATE\w*|LOAD_CHECK_\w+|CHECK_BUDGET_\w+|CHECK_STEPS)$/.test(k)
     )
       delete env[k];
   }
@@ -1544,7 +1547,14 @@ describe("pnpm prd check's check lease", SLOW, () => {
       ];
       const run = () => start(["run", "check", "--label", "pnpm check", "--", ...fake], extra);
       const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
-      const waiting = (r) => r.err.includes("All 2 check leases are taken; waiting");
+      // A waiter announces itself once, by what it saw at its first try: all taken,
+      // or a lease just freed (a racing taker's) with another taker's waiting mark
+      // ahead of it in the queue (RISA-3961: CI's run 0 said the second and the case
+      // waited 20 s for a third "all taken" it never prints).
+      const waiting = (r) =>
+        /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
+          r.err,
+        );
       const settled = (n) => () => lines().length === 2 && runs.filter(waiting).length === n;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
@@ -1569,6 +1579,9 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(lines()).toEqual(["start", "start"]); // nobody ran past the limit while waiting
 
       writeFileSync(go, "");
+      // The three waiters then take in turn: a timeout here says which one stuck.
+      const ended = (r) => r.child.exitCode !== null || r.child.signalCode !== null;
+      await until(() => runs.every(ended), 20_000, state);
       expect(await Promise.all(runs.map((r) => r.exit))).toEqual([0, 0, 0, 0, 0]);
       expect(runs.filter(waiting)).toHaveLength(3);
       let running = 0;
@@ -1580,6 +1593,8 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(most).toBe(2);
       expect(lines()).toHaveLength(10);
     },
+    // Its own limit: up to three 20 s waits (the slowed case), each scaled.
+    scaledWait(80_000),
   );
 });
 
