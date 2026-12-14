@@ -1409,7 +1409,7 @@ describe("planBudget", () => {
 
   it("--plan refuses a plan with a prose Check, the line on stderr (RISA-2154)", () => {
     const dir = testTempDir("check-plan-prose-");
-    execFileSync("git", ["init", "-q", dir]);
+    expect(runGroup("git", ["init", "-q", dir], { limit: 20 }).status).toBe(0);
     const file = join(dir, "sample-plan.md");
     writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: the test files you touch")));
     const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir, limit: 30 });
