@@ -56,7 +56,10 @@
 //                         <x> exists; while none does and the task isn't in hand (its session
 //                         `backlog-ship-v<x-y-z>` live, a request for it pending or opened within
 //                         START_GRACE_MS), it routes again by liveness an hour after the last
-//                         route, at most twice; an hour after the second, a signal report
+//                         route, at most twice, except that a coordinator still live is asked once
+//                         per route and not again while it lives (it may hold the ship on purpose;
+//                         its death re-routes); an hour after the second refile, or three hours
+//                         after a route a live coordinator still holds, a signal report
 //                         (signal.mjs, key `ship-v<x>`) and, once it is sent, a duplicate or
 //                         off, `ship` cleared, so the next proposal starts afresh (a refused or
 //                         failed report keeps `ship`, one line, and the next tick reports again).
@@ -640,13 +643,20 @@ export function answerStep(
         return;
       }
       if (inHand(version)) return;
-      if (now - Date.parse(at) < REFILE_MS) return;
-      if (refiles >= MAX_REFILES) {
+      // A live coordinator has the ask (it may hold the ship on purpose): asked once per route,
+      // never again while it lives; past the whole refile span the signal ends it (RISA-2193).
+      const held = via === "coordinator" && coordinatorLive();
+      if (held && now - Date.parse(at) < (MAX_REFILES + 1) * REFILE_MS) return;
+      if (!held && now - Date.parse(at) < REFILE_MS) return;
+      if (held || refiles >= MAX_REFILES) {
+        const span = held
+          ? `the coordinator held it ${((MAX_REFILES + 1) * REFILE_MS) / 3_600_000} hours`
+          : `${MAX_REFILES + 1} routes`;
         const { outcome } = signal(
           {
             source: "tag",
             key: `ship-v${version}`,
-            what: `the ship of v${version} the user said yes to didn't tag after ${MAX_REFILES + 1} routes`,
+            what: `the ship of v${version} the user said yes to didn't tag after ${span}`,
             evidence: `the last route (${via}${request ? `, request ${request}` : ""}) left no tag v${version} and no ship task in hand`,
           },
           { env, cwd: p.main, now },
@@ -658,7 +668,7 @@ export function answerStep(
         }
         clear(version);
         out(
-          `tag v${version}: no tag after ${MAX_REFILES} refiles; reported, the next proposal starts afresh`,
+          `tag v${version}: no tag after ${held ? span : `${MAX_REFILES} refiles`}; reported, the next proposal starts afresh`,
         );
         return;
       }
