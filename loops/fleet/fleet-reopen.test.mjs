@@ -35,7 +35,7 @@ import {
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { AWAY_MARK, awayFacts } from "./fleet-queue.mjs";
+import { AWAY_MARK, awayFacts } from "./fleet-queue.ts";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 
 describe("awayFacts", () => {

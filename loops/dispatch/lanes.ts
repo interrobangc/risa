@@ -299,7 +299,7 @@ export function laneAccountsTick(
 }
 
 /**
- * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
+ * The tick's machine step (fleet-machine.ts): the inbox keeper's store, and a build that
  * gathers the load gate, the lane cap and running lanes, each account's merged reading over
  * every configured repo's usage folder, the tags and each repo's readiness (last fetched
  * copy), only when the step calls it. Writes the step's state (not on a dry run).
@@ -423,7 +423,7 @@ export function branchMerged(
 }
 
 /**
- * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
+ * The tick's placement (fleet-queue.ts placeTick) on a machine away from the project's home:
  * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
  * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
  * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk

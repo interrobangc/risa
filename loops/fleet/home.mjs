@@ -288,7 +288,7 @@ export function homeTick({
   }
   /** @type {HomeState} */
   const next = dryRun ? state : { pid, claimed, fetchedAt: due || reached ? now : state.fetchedAt, reported };
-  // `keepsInbox`: this repo is the inbox keeper (the machine record's writer, fleet-machine.mjs).
+  // `keepsInbox`: this repo is the inbox keeper (the machine record's writer, fleet-machine.ts).
   return {
     name,
     me,

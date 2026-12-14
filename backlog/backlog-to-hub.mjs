@@ -32,8 +32,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planningStore, storeNameOf } from "../loops/config/config.ts";
-import { digestsNow } from "../loops/fleet/fleet-budget.mjs";
-import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.mjs";
+import { digestsNow } from "../loops/fleet/fleet-budget.ts";
+import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.ts";
 import { versionBelow } from "../loops/store/hub-db.ts";
 import { listRecords } from "../loops/store/hub-records.ts";
 import { runningRelease } from "../loops/landing/pin.ts";
@@ -116,7 +116,7 @@ function knownMachines(store, env) {
  *   digests?: Record<string, any>, machines?: string[], now?: number }} [opts] `hub` injects
  *   the hub (default: hubCall with this machine's hub URL); `running` this command's release
  *   (default: landing/pin.ts runningRelease of the tool's folder); `digests` by project (default:
- *   fleet-budget.mjs digestsNow); `machines` the names the hub knows (default: its machine
+ *   fleet-budget.ts digestsNow); `machines` the names the hub knows (default: its machine
  *   records)
  * @returns {MoveResult}
  */

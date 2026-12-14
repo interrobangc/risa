@@ -66,8 +66,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.ts";
 import type { Machine, MachineAccount } from "./machine.ts";
 import type { mergeReadings } from "../cost/usage.ts";
-import type { Budgets } from "../fleet/fleet-budget.mjs";
-import type { MachineRecord } from "../fleet/fleet-machine.mjs";
+import type { Budgets } from "../fleet/fleet-budget.ts";
+import type { MachineRecord } from "../fleet/fleet-machine.ts";
 
 const require = createRequire(import.meta.url);
 /** The host layer, loaded when first used. */
@@ -370,7 +370,7 @@ type HeadroomFacts = {
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
  * (the machine config's, in its order), those stalled, at or over their drain line (DRAINS,
  * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
- * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.mjs) allows are passed
+ * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.ts) allows are passed
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
  * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
  * the local one (READINGS: each account's merged reading, by name) when newer. An account

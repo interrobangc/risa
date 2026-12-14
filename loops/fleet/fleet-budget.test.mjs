@@ -1,4 +1,4 @@
-// The account budgets (fleet-budget.mjs, RISA-1170): the codec and its refusals as unit
+// The account budgets (fleet-budget.ts, RISA-1170): the codec and its refusals as unit
 // cases; `risa fleet budget` runs as the fleet CLI from two fictional machines (mac-a and
 // mac-b) against a temp bare repo standing in for the inbox store, holding two fictional
 // projects' digests on one account. Temp machine configs and clone folders per machine;
@@ -18,9 +18,9 @@ import {
   renderBudgets,
   setBudget,
   sharesOf,
-} from "./fleet-budget.mjs";
+} from "./fleet-budget.ts";
 import { digestOf, digestText } from "./fleet-digest.mjs";
-import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.mjs";
+import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

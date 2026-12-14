@@ -1,4 +1,4 @@
-// The overlay (RISA-794): a project's ranks (fleet-ranks.json, fleet-records.mjs) applied
+// The overlay (RISA-794): a project's ranks (fleet-ranks.json, fleet-records.ts) applied
 // to the facts the dispatcher's pick reads, on the machine that holds the project's home.
 // The pick itself is not changed: only its facts are.
 //
@@ -14,35 +14,31 @@
 // store's last fetched copy (ranksNow: no network); RISA_FLEET_RANKS=off turns it off.
 
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.mjs";
-import { RANKS_FILE, parseRanks } from "./fleet-records.mjs";
+import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
+import { RANKS_FILE, parseRanks } from "./fleet-records.ts";
+import type { Rank, Ranks } from "./fleet-records.ts";
 
 /** The states a hold rank turns into `hold`: the ones a pick could start or plan. */
 const HOLDABLE = new Set(["planned", "to-write", "replan"]);
 
-/**
- * @typedef {import("./fleet-records.mjs").Rank} Rank
- * @typedef {import("./fleet-records.mjs").Ranks} Ranks
- * @typedef {import("../dispatch/dispatch-pick.mjs").PickFacts} PickFacts
- */
-
-/** `rank r4 (opus)`. @param {Rank} r */
-const nameOf = (r) => `rank ${r.id} (${r.source})`;
+/** `rank r4 (opus)`. */
+const nameOf = (r: Rank) => `rank ${r.id} (${r.source})`;
 
 /**
  * FACTS with PROJECT's RANKS applied: the order, the holds and a lower lane cap. Pure: the
  * rows and caps it changes are copies, and FACTS is never changed. NOTES: one line per effect.
- * @template {PickFacts} F
- * @param {F} facts @param {Ranks | Rank[] | null | undefined} ranks @param {string} project
- * @returns {{ facts: F, notes: string[] }}
  */
-export function applyRanks(facts, ranks, project) {
+export function applyRanks<F extends PickFacts>(
+  facts: F,
+  ranks: Ranks | Rank[] | null | undefined,
+  project: string,
+): { facts: F; notes: string[] } {
   const list = (Array.isArray(ranks) ? ranks : (ranks?.ranks ?? [])).filter((r) => r.project === project);
   const rows = facts.rows ?? [];
   const topics = new Set(rows.map((r) => r.topic));
   const live = list.filter((r) => r.topic === null || topics.has(r.topic));
   if (!live.length) return { facts, notes: [] };
-  /** @type {string[]} */
-  const notes = [];
+  const notes: string[] = [];
 
   // Order: the ordered topic rows first, by their rank's order; the rest as the table has them.
   const orderOf = new Map(
@@ -50,13 +46,9 @@ export function applyRanks(facts, ranks, project) {
   );
   const ordered = rows
     .filter((r) => orderOf.has(r.topic))
-    .sort(
-      (a, b) =>
-        /** @type {number} */ (orderOf.get(a.topic)?.order) -
-        /** @type {number} */ (orderOf.get(b.topic)?.order),
-    );
+    .sort((a, b) => (orderOf.get(a.topic)?.order as number) - (orderOf.get(b.topic)?.order as number));
   for (const r of ordered) {
-    const k = /** @type {Rank} */ (orderOf.get(r.topic));
+    const k = orderOf.get(r.topic) as Rank;
     notes.push(`${nameOf(k)} orders ${r.topic} at ${k.order}: ${k.why}`);
   }
   let next = [...ordered, ...rows.filter((r) => !orderOf.has(r.topic))];
@@ -99,11 +91,14 @@ export function applyRanks(facts, ranks, project) {
 /**
  * The ranks from the store's last fetched copy (no fetch); null with RISA_FLEET_RANKS=off
  * or no ranks file. Throws a FleetError naming the file when it can't be read.
- * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null },
- *   env?: NodeJS.ProcessEnv }} opts
- * @returns {Ranks | null}
  */
-export function ranksNow({ store, env = process.env }) {
+export function ranksNow({
+  store,
+  env = process.env,
+}: {
+  store: { read: (file: string, opts?: { fetch?: boolean }) => string | null };
+  env?: NodeJS.ProcessEnv;
+}): Ranks | null {
   if (env.RISA_FLEET_RANKS === "off") return null;
   const text = store.read(RANKS_FILE, { fetch: false });
   if (text === null || text === undefined) return null;

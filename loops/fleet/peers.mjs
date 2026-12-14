@@ -31,7 +31,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";
 import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.mjs";
-import { BUDGET_FILE, parseBudgets } from "./fleet-budget.mjs";
+import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
@@ -39,7 +39,7 @@ import {
   FleetError as RecordError,
   parseLedger,
   parseRanks,
-} from "./fleet-records.mjs";
+} from "./fleet-records.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { listRecords } from "../store/hub-records.ts";
 import { liveBackend } from "../store/live-backend.ts";
@@ -288,8 +288,8 @@ export function hubDigests(store, env) {
  * @typedef {import("./fleet-digest.mjs").Digest} Digest
  * @typedef {{ store: string | null, projects: Record<string, Digest>, problems: string[],
  *   outside: string[], answers?: Record<string, import("./fleet-asks.mjs").Answers>,
- *   ranks?: import("./fleet-records.mjs").Ranks, ledger?: import("./fleet-records.mjs").Ledger,
- *   budgets?: import("./fleet-budget.mjs").Budgets }} Fleet
+ *   ranks?: import("./fleet-records.ts").Ranks, ledger?: import("./fleet-records.ts").Ledger,
+ *   budgets?: import("./fleet-budget.ts").Budgets }} Fleet
  */
 
 /**

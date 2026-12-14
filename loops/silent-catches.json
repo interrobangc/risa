@@ -94,7 +94,7 @@
   "loops/docs-budget.ts": 2,
   "loops/fleet/fleet-asks.mjs": 1,
   "loops/fleet/fleet-digest.mjs": 1,
-  "loops/fleet/fleet-queue.mjs": 4,
+  "loops/fleet/fleet-queue.ts": 4,
   "loops/fleet/fleet.mjs": 2,
   "loops/fleet/home.mjs": 1,
   "loops/fleet/peers.mjs": 1,

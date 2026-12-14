@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.mjs";
-import { applyRanks } from "../fleet/fleet-overlay.mjs";
+import { applyRanks } from "../fleet/fleet-overlay.ts";
 import {
   T0,
   calls,

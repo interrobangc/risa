@@ -13,24 +13,24 @@
 //
 // The command line is this module's: prd.sh's `fleet)` passes --main (the main
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
-// later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.mjs).
+// later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.ts).
 // `answer`: an answer to a project's ask, through the store (fleet-asks.mjs); the view
 // shows each one not yet applied and each refused one under its project. `rank`,
-// `ranks`, `prefer`, `prefs`: the records (fleet-records.mjs), each write one store write;
+// `ranks`, `prefer`, `prefs`: the records (fleet-records.ts), each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
-// `budget`: the account budgets (fleet-budget.mjs), each write one store write; the view
+// `budget`: the account budgets (fleet-budget.ts), each write one store write; the view
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
 // `ready`: each repo's readiness on this machine (dispatch/ready.mjs). `machines`: each machine's
-// record (fleet-machine.mjs), one past its 60 minutes marked stale, and `machines drop`
+// record (fleet-machine.ts), one past its 60 minutes marked stale, and `machines drop`
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
 // (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write); once the
 // claims live on the hub (live-backend.ts), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
-// (fleet-queue.mjs), from the store's last fetched copy. Once the marker lists `digests`
+// (fleet-queue.ts), from the store's last fetched copy. Once the marker lists `digests`
 // (fleet-state-2-2), the view, the brief and `answer` read the digests from the hub
 // (hub-records.ts listRecords), a status file left in the store ignored; a hub that can't
 // serve them is one line, exit 1 (FleetError), and so is any other HubDown or HubOld the
@@ -55,7 +55,7 @@ import {
   renderAnswers,
   resolveReply,
 } from "./fleet-asks.mjs";
-import { runClaude, writeBrief } from "./fleet-brief.mjs";
+import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {
   BUDGET_FILE,
   accountsOf,
@@ -67,7 +67,7 @@ import {
   setBudget,
   sharesOf,
   sharesText,
-} from "./fleet-budget.mjs";
+} from "./fleet-budget.ts";
 import {
   CLAIMS_FILE,
   ClaimsError,
@@ -95,17 +95,17 @@ import {
   renderRanks,
   setRank,
   settingsOf,
-} from "./fleet-records.mjs";
+} from "./fleet-records.ts";
 import {
   MACHINE_SUFFIX,
   STALE_MS as MACHINE_STALE_MS,
   MachineRecordError,
   machineFileFor,
   parseMachineRecord,
-} from "./fleet-machine.mjs";
+} from "./fleet-machine.ts";
 import { machineName } from "./home.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
+import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
@@ -233,7 +233,7 @@ function block(
   /** @type {number} */ now,
   full = false,
   /** @type {import("./fleet-asks.mjs").Answers | undefined} */ answers = undefined,
-  /** @type {import("./fleet-records.mjs").Marked[]} */ ranks = [],
+  /** @type {import("./fleet-records.ts").Marked[]} */ ranks = [],
   /** @type {string | null} */ budget = null,
 ) {
   const age = ago(d.at, now);
@@ -338,7 +338,7 @@ function block(
 }
 
 /** A rank's line: "r2 bakery-2: order 1 (opus): why [cites p1] (closed)". */
-function rankLine(/** @type {import("./fleet-records.mjs").Marked} */ r, withProject = true) {
+function rankLine(/** @type {import("./fleet-records.ts").Marked} */ r, withProject = true) {
   const place = withProject ? placeOf(r) : (r.topic ?? "(project)");
   const cites = r.cites?.length ? ` [cites ${r.cites.join(", ")}]` : "";
   return `${r.id} ${place}: ${settingsOf(r)} (${r.source}): ${r.why}${cites}${r.closed ? " (closed)" : ""}`;
@@ -348,7 +348,7 @@ function rankLine(/** @type {import("./fleet-records.mjs").Marked} */ r, withPro
 function ranksByProject(/** @type {Fleet} */ fleet) {
   if (!fleet.ranks) return {};
   const marked = new Map(closedIn(fleet.ranks, fleet.projects).map((r) => [r.id, r]));
-  /** @type {Record<string, import("./fleet-records.mjs").Marked[]>} */
+  /** @type {Record<string, import("./fleet-records.ts").Marked[]>} */
   const out = {};
   for (const name of new Set(fleet.ranks.ranks.map((r) => r.project)))
     out[name] = ranksFor(fleet.ranks, name).map((r) => /** @type {any} */ (marked.get(r.id)));
@@ -793,7 +793,7 @@ function rank({ main, args, env }) {
   };
   const { store, by } = recordsStore(main, env);
   const digests = digestsFor(main, env, project);
-  /** @type {import("./fleet-records.mjs").Ledger} */
+  /** @type {import("./fleet-records.ts").Ledger} */
   let ledger;
   try {
     checkTarget(digests, project, topic);
@@ -1101,7 +1101,7 @@ function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
 }
 
 /**
- * @typedef {{ file: string, record: import("./fleet-machine.mjs").MachineRecord | null,
+ * @typedef {{ file: string, record: import("./fleet-machine.ts").MachineRecord | null,
  *   problem: string | null }} MachineFile
  */
 

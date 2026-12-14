@@ -5,7 +5,7 @@
 //       --dry-run lists them and applies nothing; after a real run, the reader's missing
 //       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
-//       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store;
+//       digests name (fleet-budget.ts digestsNow, the last fetched copy), none with no store;
 //       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
 //   node db-cli.ts migrate --db <url> [--dry-run]   the same against URL, with no pins
@@ -59,7 +59,7 @@ import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
-import { digestsNow } from "../fleet/fleet-budget.mjs";
+import { digestsNow } from "../fleet/fleet-budget.ts";
 import {
   HubDown,
   HubOld,

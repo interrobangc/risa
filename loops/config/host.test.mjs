@@ -28,7 +28,7 @@ import {
   trustFolder,
   withSettings,
 } from "./host.ts";
-import { writerArgs } from "../fleet/fleet-brief.mjs";
+import { writerArgs } from "../fleet/fleet-brief.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { readUsage, runStatusLine } from "../cost/usage.ts";
 import {
@@ -952,7 +952,7 @@ describe("Claude Code's unused load (RISA-1323)", () => {
     const merged = withSettings({ env: { RISA_X: "1" }, hooks: { Stop: [] } }, at("slice"));
     expect(merged?.env).toMatchObject({ RISA_X: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
     expect(merged?.hooks).toEqual({ Stop: [] });
-    // The tender's print run (fleet-brief.mjs): its settings after the flags it had.
+    // The tender's print run (fleet-brief.ts): its settings after the flags it had.
     const args = writerArgs({ CLAUDE_CONFIG_DIR: home, RISA_CONFIG: cfg });
     expect(args.slice(0, 7)).toEqual([
       "-p",

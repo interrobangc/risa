@@ -1,7 +1,7 @@
 // The account budgets (RISA-1170): how many lanes one account may run across all its
 // projects, one store file written from any configured checkout (`risa fleet budget`).
 // Pure: the command reads the store and runs these on the tip's copy in one store write,
-// as the ranks do (fleet-records.mjs).
+// as the ranks do (fleet-records.ts).
 //
 //   fleet-budget.json: { v: 1, seq, budgets: [{ id, account, lanes, why, source,
 //                        by: { machine, project, session }, at }] }
@@ -22,22 +22,31 @@
 // and lets its HubDown through: nothing stands in for a down hub.
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
-import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
+import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
+import type { Ranks } from "./fleet-records.ts";
+import type { By } from "./fleet-asks.mjs";
+import type { Digest } from "./fleet-digest.mjs";
+import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { listRecords } from "../store/hub-records.ts";
 
 /** The budgets file's store name. */
 export const BUDGET_FILE = "fleet-budget.json";
 
-/**
- * @typedef {import("./fleet-asks.mjs").By} By
- * @typedef {{ id: string, account: string, lanes: number, why: string,
- *   source: "user" | "opus" | "fable", by: By, at: string }} Budget
- * @typedef {{ v: 1, seq: number, budgets: Budget[] }} Budgets
- */
+export type Budget = {
+  id: string;
+  account: string;
+  lanes: number;
+  why: string;
+  source: "user" | "opus" | "fable";
+  by: By;
+  at: string;
+};
+export type Budgets = { v: 1; seq: number; budgets: Budget[] };
+type Digests = Record<string, Record<string, any>>;
 
-const isModel = (/** @type {string} */ source) => source !== "user";
+const isModel = (source: string) => source !== "user";
 
-function checkSource(/** @type {unknown} */ source) {
+function checkSource(source: unknown) {
   if (typeof source !== "string" || !SOURCES.includes(source))
     throw new FleetError(
       `unknown source ${JSON.stringify(source ?? null)}: a budget's source is ${SOURCES.join(", ")}`,
@@ -47,10 +56,8 @@ function checkSource(/** @type {unknown} */ source) {
 /**
  * The budgets file's value; an absent file (null) is the empty one. Throws a FleetError
  * naming FILE when the text isn't one JSON object, carries another `v`, or has no list.
- * @param {string | null | undefined} text @param {string} [file]
- * @returns {Budgets}
  */
-export function parseBudgets(text, file = BUDGET_FILE) {
+export function parseBudgets(text: string | null | undefined, file: string = BUDGET_FILE): Budgets {
   if (text === null || text === undefined) return { v: RECORDS_V, seq: 0, budgets: [] };
   let raw;
   try {
@@ -66,11 +73,11 @@ export function parseBudgets(text, file = BUDGET_FILE) {
   return { v: RECORDS_V, seq: Number(raw.seq) || 0, budgets: raw.budgets };
 }
 
-/** The budgets file's text. @param {Budgets} budgets */
-export const renderBudgets = (budgets) => `${JSON.stringify(budgets, null, 2)}\n`;
+/** The budgets file's text. */
+export const renderBudgets = (budgets: Budgets) => `${JSON.stringify(budgets, null, 2)}\n`;
 
 /** The accounts the DIGESTS name, sorted (`default` for one with none). Pure. */
-export const accountsOf = (/** @type {Record<string, Record<string, any>>} */ digests) =>
+export const accountsOf = (digests: Digests) =>
   [...new Set(Object.values(digests).map((d) => d.account || "default"))].sort();
 
 /**
@@ -78,12 +85,19 @@ export const accountsOf = (/** @type {Record<string, Record<string, any>>} */ di
  * Pure. Throws a FleetError with one line for each refusal: no account, an account no
  * digest names (ACCOUNTS), lanes outside 1 to MAX_LANES, an empty why, an unknown source,
  * a model source over a `user` budget.
- * @param {Budgets} budgets
- * @param {{ account: string, lanes: number, why: string, source: string, by: By, at?: string }} row
- * @param {{ accounts: string[] }} known
- * @returns {{ budgets: Budgets, budget: Budget, replaced: Budget | null }}
  */
-export function setBudget(budgets, { account, lanes, why, source, by, at }, { accounts }) {
+export function setBudget(
+  budgets: Budgets,
+  {
+    account,
+    lanes,
+    why,
+    source,
+    by,
+    at,
+  }: { account: string; lanes: number; why: string; source: string; by: By; at?: string },
+  { accounts }: { accounts: string[] },
+): { budgets: Budgets; budget: Budget; replaced: Budget | null } {
   if (!account) throw new FleetError("a budget needs an account");
   if (!accounts.includes(account))
     throw new FleetError(
@@ -102,13 +116,12 @@ export function setBudget(budgets, { account, lanes, why, source, by, at }, { ac
       `${old.id} (${account}) was set by the user: a ${source} write can't replace it (the user changes or drops it)`,
     );
   const seq = old ? budgets.seq : budgets.seq + 1;
-  /** @type {Budget} */
-  const budget = {
+  const budget: Budget = {
     id: old ? old.id : `b${seq}`,
     account,
     lanes,
     why: text,
-    source: /** @type {Budget["source"]} */ (source),
+    source: source as Budget["source"],
     by,
     at: at ?? new Date().toISOString(),
   };
@@ -119,10 +132,12 @@ export function setBudget(budgets, { account, lanes, why, source, by, at }, { ac
 /**
  * BUDGETS without ACCOUNT's budget. Pure. Refused: no budget for it, an unknown source,
  * a model source dropping a `user` budget.
- * @param {Budgets} budgets @param {string} account @param {string} source
- * @returns {{ budgets: Budgets, dropped: Budget }}
  */
-export function dropBudget(budgets, account, source) {
+export function dropBudget(
+  budgets: Budgets,
+  account: string,
+  source: string,
+): { budgets: Budgets; dropped: Budget } {
   checkSource(source);
   const old = budgets.budgets.find((b) => b.account === account);
   if (!old)
@@ -139,11 +154,12 @@ export function dropBudget(budgets, account, source) {
 /**
  * ACCOUNT's projects from the DIGESTS, by name: each one's share (its `lanes` rank row in
  * RANKS, or null) and its running lanes. Pure.
- * @param {string} account @param {Record<string, Record<string, any>>} digests
- * @param {import("./fleet-records.mjs").Ranks | null | undefined} ranks
- * @returns {{ project: string, machine: string | null, share: number | null, running: number }[]}
  */
-export function sharesOf(account, digests, ranks) {
+export function sharesOf(
+  account: string,
+  digests: Digests,
+  ranks: Ranks | null | undefined,
+): { project: string; machine: string | null; share: number | null; running: number }[] {
   return Object.keys(digests)
     .filter((p) => (digests[p].account || "default") === account)
     .sort()
@@ -160,11 +176,11 @@ export function sharesOf(account, digests, ranks) {
 }
 
 /** A budget's head: "b1 personal: 4 lanes (user)". */
-export const budgetHead = (/** @type {Budget} */ b) =>
+export const budgetHead = (b: Budget) =>
   `${b.id} ${b.account}: ${b.lanes} lane${b.lanes === 1 ? "" : "s"} (${b.source})`;
 
 /** The shares' text: "bakery share 2, running 1; orchard no share, running 0". */
-export const sharesText = (/** @type {ReturnType<typeof sharesOf>} */ shares) =>
+export const sharesText = (shares: ReturnType<typeof sharesOf>) =>
   shares.length
     ? shares
         .map(
@@ -175,35 +191,43 @@ export const sharesText = (/** @type {ReturnType<typeof sharesOf>} */ shares) =>
 
 /**
  * The budgets a model set, newest first (for **Decided for you**). Pure.
- * @param {Budgets} budgets
- * @returns {Budget[]}
  */
-export const modelBudgets = (budgets) =>
+export const modelBudgets = (budgets: Budgets): Budget[] =>
   budgets.budgets.filter((b) => isModel(b.source)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 
 /** A digest older than this is left out of the budget (two heartbeats). */
 export const DIGEST_FRESH_MS = 60 * 60_000;
 
-const lanesText = (/** @type {number} */ n) => `${n} lane${n === 1 ? "" : "s"}`;
+const lanesText = (n: number) => `${n} lane${n === 1 ? "" : "s"}`;
 
 /**
  * FACTS with ACCOUNT's budget applied to PROJECT's lane cap. Pure: FACTS is never changed,
  * and only `caps` is ever replaced (a copy). With no budget for ACCOUNT, FACTS as given.
  * DIGESTS: the store's, by project; RANKS: for the other projects' shares. NOTES: one line
  * per effect (a stale digest left out, the cap lowered).
- * @template {import("../dispatch/dispatch-pick.mjs").PickFacts} F
- * @param {F} facts
- * @param {{ project: string, account: string, budgets: Budgets | null | undefined,
- *   digests: Record<string, Record<string, any>>,
- *   ranks?: import("./fleet-records.mjs").Ranks | null, now: number }} opts
- * @returns {{ facts: F, notes: string[] }}
  */
-export function applyBudget(facts, { project, account, budgets, digests, ranks, now }) {
+export function applyBudget<F extends PickFacts>(
+  facts: F,
+  {
+    project,
+    account,
+    budgets,
+    digests,
+    ranks,
+    now,
+  }: {
+    project: string;
+    account: string;
+    budgets: Budgets | null | undefined;
+    digests: Digests;
+    ranks?: Ranks | null;
+    now: number;
+  },
+): { facts: F; notes: string[] } {
   const budget = budgets?.budgets.find((b) => b.account === account);
   if (!budget) return { facts, notes: [] };
   const name = `budget ${budget.id} (${budget.source})`;
-  /** @type {string[]} */
-  const notes = [];
+  const notes: string[] = [];
   let reserved = 0;
   for (const other of Object.keys(digests).sort()) {
     const d = digests[other];
@@ -240,11 +264,14 @@ export function applyBudget(facts, { project, account, budgets, digests, ranks, 
 /**
  * The budgets from the store's last fetched copy (no fetch); null with RISA_FLEET_BUDGET=off
  * or no budgets file. Throws a FleetError naming the file when it can't be read.
- * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null },
- *   env?: NodeJS.ProcessEnv }} opts
- * @returns {Budgets | null}
  */
-export function budgetsNow({ store, env = process.env }) {
+export function budgetsNow({
+  store,
+  env = process.env,
+}: {
+  store: { read: (file: string, opts?: { fetch?: boolean }) => string | null };
+  env?: NodeJS.ProcessEnv;
+}): Budgets | null {
   if (env.RISA_FLEET_BUDGET === "off") return null;
   const text = store.read(BUDGET_FILE, { fetch: false });
   if (text === null || text === undefined) return null;
@@ -256,16 +283,24 @@ export function budgetsNow({ store, env = process.env }) {
  * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
  * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
  * listRecords (its defaults when absent).
- * @param {{ store: { names: (opts?: { fetch?: boolean }) => string[],
- *   read: (file: string, opts?: { fetch?: boolean }) => string | null },
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
- * @returns {Record<string, import("./fleet-digest.mjs").Digest>}
  */
-export function digestsNow({ store, hub, env, log }) {
+export function digestsNow({
+  store,
+  hub,
+  env,
+  log,
+}: {
+  store: {
+    names: (opts?: { fetch?: boolean }) => string[];
+    read: (file: string, opts?: { fetch?: boolean }) => string | null;
+  };
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+}): Record<string, Digest> {
   const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
   if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
-  /** @type {Record<string, import("./fleet-digest.mjs").Digest>} */
-  const out = {};
+  const out: Record<string, Digest> = {};
   for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
     const text = store.read(file, { fetch: false });
     if (text === null) continue;
