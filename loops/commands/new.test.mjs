@@ -284,6 +284,56 @@ describe("commands/new.sh slice and the committed plan", () => {
   const plan1 = (stack) => `# Plan\n\n## Slice 1: One\n\nStack: ${stack} · Reads: none · Tests: unit\n`;
   const stackLine = /plan: slice \d+ says Stack: (\w+)/;
 
+  it("brings a reused hotfix branch with nothing of its own up to the trunk, keeping one with commits (RISA-2197)", () => {
+    const wt = join(loops, "hotfix-h");
+    const reuse = () => git(main, "worktree", "remove", "--force", wt);
+    // Cut on an older trunk, no commits of its own, no worktree; then the trunk moves on.
+    git(main, "branch", "hotfix/h", "dev");
+    advanceDev("hf-1.txt", "one\n");
+    let r = newSh("hotfix", "h");
+    expect(r.status, r.out).toBe(0);
+    const dev = git(main, "rev-parse", "dev");
+    expect(r.out).toContain("hotfix/h was 1 commit(s) behind dev with nothing of its own: moved to dev");
+    expect(git(main, "rev-parse", "hotfix/h")).toBe(dev);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(dev);
+
+    // Level with the trunk: resumes as before, no moved line.
+    reuse();
+    r = newSh("hotfix", "h");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("moved to");
+    expect(r.out).not.toMatch(/behind dev/);
+    expect(git(main, "rev-parse", "hotfix/h")).toBe(dev);
+
+    // A commit of its own, then the trunk moves on: kept, the line says how far behind.
+    git(wt, "commit", "-q", "--allow-empty", "-m", "fix: by hand");
+    const own = git(wt, "rev-parse", "HEAD");
+    reuse();
+    advanceDev("hf-2.txt", "two\n");
+    r = newSh("hotfix", "h");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("is 1 commit(s) behind dev: kept as is; its land will merge dev");
+    expect(r.out).not.toContain("moved to");
+    expect(git(main, "rev-parse", "hotfix/h")).toBe(own);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(own);
+  });
+
+  it("still checks out a slice branch behind its prd branch unmoved (RISA-2197)", () => {
+    const wt = join(loops, "t-1");
+    let r = newSlice("t", 1);
+    expect(r.status, r.out).toBe(0);
+    const tip = git(main, "rev-parse", "slice/t/1");
+    git(main, "worktree", "remove", "--force", wt);
+    git(main, "commit", "-q", "--allow-empty", "-m", "docs: prd/t moves on");
+    expect(git(main, "rev-parse", "prd/t")).not.toBe(tip);
+    r = newSlice("t", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("branch slice/t/1 exists: checking it out");
+    expect(r.out).not.toContain("moved to");
+    expect(git(main, "rev-parse", "slice/t/1")).toBe(tip);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(tip);
+  });
+
   it("reads a new slice's plan after its prd branch is fast-forwarded: trunk's Stack and Slice section (RISA-3860)", () => {
     advanceDev("plans/h-plan.md", plan1("no"));
     git(main, "branch", "prd/h", "dev");

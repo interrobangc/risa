@@ -77,7 +77,8 @@
 //                                     already-dismissed one says so and the rest go on
 //   asks --done --shown               dismiss the batch --full last showed, as a list
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
-//                                     kind backlog) is live, else `none`: whether to file or ask
+//                                     kind backlog) is live and, its heartbeat known, its
+//                                     `asks --watch` runs, else `none`: whether to file or ask
 //                                     in the tab
 //   asks --relay [--reports] [--json] the go-between's list (asks.mjs relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
@@ -134,7 +135,9 @@
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
 // sends it through its helper, asks.mjs toPush); a report or a decided one is as
 // for any session. While a go-between is live (asks.mjs goBetweenLive, over the
-// sessions folder of factsPaths) a tab session's question is filed `push: "go-between"`
+// sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
+// running in the background (goBetweenAttending: one without its watch counts as none,
+// RISA-2218), a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
@@ -228,7 +231,7 @@ import {
   recordLive,
   passProbe,
 } from "../sessions/sessions.mjs";
-import { lastPrompt } from "../sessions/heartbeat.mjs";
+import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
 
@@ -505,7 +508,7 @@ async function ask(argv: string[]) {
     ? gatherSessions(dir, ["backlog", ...(session === TENDER_ASKER ? ["tender"] : [])])
     : [];
   const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
-  const relayed = open && (tender || goBetweenLive({ sessions }));
+  const relayed = open && (tender || goBetweenAttending(dir, sessions));
   const record = createAsk(dir, {
     ...input,
     session,
@@ -626,6 +629,28 @@ function gatherSessions(dir: string, names?: string[]): SessionFact[] {
   } catch {
     return []; // an unreadable sessions folder: no sessions
   }
+}
+
+/**
+ * Whether a go-between attends: live by its record (asks.mjs goBetweenLive) and, when its
+ * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
+ * command that runs `asks --watch` (RISA-2218). No heartbeat under its pid (a fresh
+ * session, an earlier pid's, a fixture): live by its record alone.
+ */
+function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
+  if (!goBetweenLive({ sessions })) return false;
+  const gb = sessions.find((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
+  const pid = Number(gb?.pid);
+  const beats = readHeartbeats(
+    factsPaths(dir).heartbeatDir,
+    (name: string, p: number) => name === "backlog" && Number(p) === pid,
+  ).filter((r: any) => !r.agent);
+  if (!beats.length) return true;
+  return beats.some((r: any) =>
+    Object.values(r.background ?? {}).some(
+      (b: any) => typeof b?.command === "string" && b.command.includes("asks --watch"),
+    ),
+  );
 }
 
 /**
@@ -757,7 +782,7 @@ async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenLive({ sessions: gatherSessions(dir, ["backlog"]) }) ? "live" : "none");
+    console.log(goBetweenAttending(dir, gatherSessions(dir, ["backlog"])) ? "live" : "none");
     return;
   }
   if (opts.watch) return watch(dir);
