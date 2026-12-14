@@ -5,6 +5,7 @@
 // real .loops or ~/.risa.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -166,7 +167,7 @@ describe("reportText", () => {
 
 describe("prd ship", () => {
   let root, repo, stub;
-  let ships, asks, log, atLog;
+  let ships, asks, log, atLog, records;
 
   /** Writes the repo's config with these ship hooks (stub phases), unset ones left out. */
   const configure = (/** @type {string[]} */ hooks = ["shipCheck", "ship", "shipSmoke", "shipNotify"]) => {
@@ -191,6 +192,9 @@ describe("prd ship", () => {
     RISA_SHIP_AT: "",
     STUB_AT_LOG: atLog,
     STUB_PEEK_OUT: join(root, "peek.json"),
+    RISA_SESSION_NAME: "",
+    RISA_SESSION: "",
+    RISA_SESSIONS_DIR: records,
     ...extra,
   });
   const ship = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
@@ -238,6 +242,7 @@ describe("prd ship", () => {
   beforeEach(() => {
     ships = mkdtempSync(join(root, "ships-"));
     asks = mkdtempSync(join(root, "asks-"));
+    records = mkdtempSync(join(root, "sessions-"));
     log = join(mkdtempSync(join(root, "log-")), "calls");
     atLog = join(dirname(log), "at");
     configure();
@@ -394,6 +399,55 @@ describe("prd ship", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toHaveLength(4);
     expect(existsSync(join(ships, ".lock"))).toBe(false);
+  });
+
+  it("refuses a backlog session's ship before the lock while a coordinator is live (RISA-1779)", () => {
+    // A live coordinator: this test's own process, started when it did (sessions.mjs isLive).
+    const live = JSON.stringify({
+      kind: "coordinator",
+      pid: process.pid,
+      started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    });
+    try {
+      writeFileSync(join(records, "coordinator.json"), live);
+      for (const name of ["backlog", "backlog-20261202-174140-10db"]) {
+        const r = ship(["1.2.3"], { RISA_SESSION_NAME: name });
+        expect(r.status).toBe(2);
+        expect(r.stderr).toMatch(/a coordinator is live and ships/);
+        expect(existsSync(join(ships, ".lock"))).toBe(false);
+      }
+      expect(ship(["1.2.3"], { RISA_SESSION: "backlog" }).status).toBe(2);
+      expect(calls()).toEqual([]);
+      // A dry run is never refused.
+      expect(ship(["1.2.3", "--dry-run"], { RISA_SESSION_NAME: "backlog" }).status).toBe(0);
+      expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3"]);
+      // The user's shell (no session variable) ships with a coordinator live.
+      const user = ship(["1.2.4"]);
+      expect(user.status, user.stderr).toBe(0);
+      expect(calls()).toHaveLength(5);
+      // No coordinator: the backlog session ships as before.
+      rmSync(join(records, "coordinator.json"));
+      const own = ship(["1.2.5"], { RISA_SESSION_NAME: "backlog" });
+      expect(own.status, own.stderr).toBe(0);
+      expect(calls()).toHaveLength(9);
+    } finally {
+      rmSync(join(records, "coordinator.json"), { force: true });
+    }
+  });
+
+  it("an unreadable records folder doesn't refuse a backlog session's ship (RISA-1779)", () => {
+    writeFileSync(
+      join(records, "coordinator.json"),
+      JSON.stringify({ kind: "coordinator", pid: process.pid, started: new Date().toISOString() }),
+    );
+    chmodSync(records, 0o000);
+    try {
+      const r = ship(["1.2.3"], { RISA_SESSION_NAME: "backlog" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(calls()).toHaveLength(4);
+    } finally {
+      chmodSync(records, 0o755);
+    }
   });
 
   const alive = (/** @type {number} */ pid) => {
