@@ -29,7 +29,7 @@ Only what is costly to undo or the user's alone: scope, who can see or change wh
 
 Plain text, at most about 25 lines, in this order: **Problem**; **How we'll know it's solved**; **Smallest thing that passes** (a rough slice count); **Parts added beyond your words** (numbered, one line each; "none" when none); **Later, if you want it** (`(<row>, held for your pick):` naming its follow-on row, then parts only, split by `;`, a comment in another field; a whole item cited alone in parentheses, `(RISA-n)`; "none" when none); **Won't do**; **Risky part**. Plan the smallest thing that passes; a topic that can't be small says "cannot be small, because …" for the user to approve; an ask the user specified in detail is the scope as worded. Write it for a reader who forgot the topic, in the user's terms, no name the topic invented.
 
-Send it as one `{{prd}} ask --card --waits` past the ask skeptic, waited on in the background; other questions go on it or after, never before. Options, in order:
+Send it as one `{{prd}} ask --card --waits` past the ask skeptic (recorded with the whole card text as `--question` and each option as `--offer`: the record binds to the text the ask files), waited on in the background; other questions go on it or after, never before. Options, in order:
 
 - _Build it as carded_ (recommended), _Build it without the added parts_: write the PRD to that.
 - _Steer_ (the user's words, via the backlog session): redraft the card with them and send it once more; a second _Steer_ goes to the backlog session.

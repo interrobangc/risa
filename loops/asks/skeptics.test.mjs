@@ -320,6 +320,31 @@ describe("the checker", () => {
     expect(codeOf({ ...decide(), askerClass: "waits" }, wantDecided())).toBe("never-list");
   });
 
+  it("refuses a record made with a short label for a card, saying to record again with the exact text (RISA-2228)", () => {
+    const card = Array.from({ length: 20 }, (_, i) => `Line ${i}: the card's text.`).join("\n");
+    const offers = ["Build it as carded", "Don't build it"];
+    const wanted = wantAsk({ questionHash: questionHash(card, offers), askerClass: "waits" });
+    const labelled = ask({ question: "the card", offers, askerClass: "waits" });
+    const got = check(labelled, wanted);
+    expect(got.code).toBe("question");
+    for (const word of [
+      labelled.id,
+      "judged another question or other options",
+      "record the skeptic again",
+      "whole card text",
+    ])
+      expect(got.reason.toLowerCase()).toContain(word.toLowerCase());
+    const decided = check(decide(), wantDecided({ questionHash: questionHash(card, OPTIONS) }));
+    expect(decided.code).toBe("question");
+    expect(decided.reason.toLowerCase()).toContain("record the skeptic again");
+
+    expect(check(ask({ question: card, offers, askerClass: "waits" }), wanted)).toEqual({ ok: true });
+    const reordered = ask({ question: card, offers: [...offers].reverse(), askerClass: "waits" });
+    expect(codeOf(reordered, wanted)).toBe("question");
+    const otherOffers = ask({ question: card, offers: [offers[0], "Steer"], askerClass: "waits" });
+    expect(codeOf(otherOffers, wanted)).toBe("question");
+  });
+
   it("spends nothing on a refusal, and refuses with the checker's code", () => {
     const r = land();
     expect(refusal(() => useRecord(dir, r.id, wantAsk(), { now: NOW }))).toBe("nothing-to-ask");
