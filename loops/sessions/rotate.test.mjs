@@ -19,8 +19,8 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
-import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.mjs";
-import { pick } from "../dispatch/dispatch-pick.mjs";
+import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../../backlog/inbox-store.mjs";
 import {

@@ -26,12 +26,12 @@ import {
   pick,
   planRestartsKept,
   standingRun,
-} from "./dispatch-pick.mjs";
+} from "./dispatch-pick.ts";
 import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
-import { goText, spendGo, writeGo } from "./wave-min.mjs";
+import { goText, spendGo, writeGo } from "./wave-min.ts";
 import {
   keepAliveDecision,
   keepOpenStale,
@@ -138,7 +138,7 @@ import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
 import type { Ranks } from "../fleet/fleet-records.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */

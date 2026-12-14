@@ -574,12 +574,12 @@ hold_quarantined() {
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
 # unit_tier: the project's unit tier, the test files its durations table
-# (TABLE_FILE, read by readTableFiles in dispatch/load-gate.mjs) times that exist
+# (TABLE_FILE, read by readTableFiles in dispatch/load-gate.ts) times that exist
 # here, browser tests left out, one per line (RISA-2799); with no readable table,
 # one line on stderr saying why, and false.
 unit_tier() {
   local gate
-  gate="$(cd "$here" && pwd)/dispatch/load-gate.mjs"
+  gate="$(cd "$here" && pwd)/dispatch/load-gate.ts"
   (cd "$top" && LOAD_GATE_MJS=$gate node --input-type=module -e '
     import { existsSync } from "node:fs";
     const { TABLE_FILE, readTableFiles } = await import(process.env.LOAD_GATE_MJS);

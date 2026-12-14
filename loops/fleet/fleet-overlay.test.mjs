@@ -5,7 +5,7 @@
 // module (as fleet-asks.test.mjs runs the answers step). All projects, topics and machines
 // are fictional; nothing touches a real store or a real Claude.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pick } from "../dispatch/dispatch-pick.mjs";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "./fleet-budget.ts";
 import { applyRanks, ranksNow } from "./fleet-overlay.ts";
 import { RANKS_FILE } from "./fleet-records.ts";

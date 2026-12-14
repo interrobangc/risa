@@ -33,7 +33,7 @@
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
 import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.ts";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { runs } from "../sessions/sessions.ts";
 import { CLAUDE } from "../config/host.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";

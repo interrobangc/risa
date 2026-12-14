@@ -508,7 +508,7 @@ fi
 # The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
 [[ $kind != slice ]] || slice_slot_wait
 
-# The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy, at
+# The load gate (dispatch/load-gate.ts): a slice waits while the machine is busy, at
 # most one trend window (RISA_LOAD_TREND, or RISA_LOAD_WAIT when lower), then it goes
 # ahead: a start costs little, its slot holds the count, and its checks meet the gate
 # themselves (RISA-3314). A PRD started by hand only warns.

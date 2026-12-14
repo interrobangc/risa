@@ -169,7 +169,7 @@ describe("cappedImporters past the cap (RISA-1576, RISA-2416)", () => {
   });
 
   // RISA-3838: dispatch/pick.mjs has 3 importers; dispatch.mjs, its folder's module, 3 more.
-  // caller.test imports both, as dispatch-deaths.test does dispatch-pick.mjs and dispatch.mjs.
+  // caller.test imports both, as dispatch-deaths.test does dispatch-pick.ts and dispatch.mjs.
   const PICK = [
     { file: "src/dispatch/pick.test.mjs", text: 'import "./pick.mjs";\n' },
     { file: "src/dispatch/cheap.test.mjs", text: 'import "./pick.mjs";\n' },

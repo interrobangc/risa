@@ -15,7 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
-import { claimWorkers } from "./loops/dispatch/load-gate.mjs";
+import { claimWorkers } from "./loops/dispatch/load-gate.ts";
 import { listByRunning } from "./loops/test-support/list-collect.ts";
 import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
 import { testLimits, testLoad, testSpeed, testWorkers } from "./loops/test-support/test-limits.mjs";
@@ -62,7 +62,7 @@ const { testTimeout, hookTimeout } = testLimits({ load, speed: testSpeed() });
 // slot count (RISA_CHECK_SLOTS) stays unset, as tests spawning loops/lease.sh inherit it.
 const ciWorkers = Number.parseInt(process.env.RISA_TEST_WORKERS ?? "", 10);
 // Locally the run takes its share of the machine's workers against the other live runs
-// (claimWorkers in loops/dispatch/load-gate.mjs, RISA-2837), so concurrent checks together stay
+// (claimWorkers in loops/dispatch/load-gate.ts, RISA-2837), so concurrent checks together stay
 // near the core count; `vitest list` (a count, no workers) and a run nested in a test's
 // (VITEST_WORKER_ID set: Vitest sets VITEST itself before it reads this) claim nothing.
 const claims = !process.env.VITEST_WORKER_ID && !process.argv.includes("list");

@@ -14,7 +14,7 @@
 // 5-minute alone lags a second check starting beside this one, so a run at a
 // 1-minute load near 50 got the idle limits). From RISA_TEST_LOAD when set
 // (tests, one shell, or the check's tooling rerun: check-tooling.ts), else
-// RISA_LOAD_FILE (as the load gate reads it, dispatch/load-gate.mjs), else the OS.
+// RISA_LOAD_FILE (as the load gate reads it, dispatch/load-gate.ts), else the OS.
 //
 // The CPU's speed (RISA-3885): a hot Mac throttles its CPU while its load stays low, so
 // on macOS the limits also grow with what the CPU has lost: `CPU_Speed_Limit` in
@@ -41,7 +41,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "../check-budget.ts";
-import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.mjs";
+import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.ts";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });
 /** The test scale's steepness against the check budget's, and its cap. */

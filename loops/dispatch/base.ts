@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
+import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";

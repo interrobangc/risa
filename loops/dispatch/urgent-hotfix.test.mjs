@@ -5,7 +5,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SHARE_WHY, pick } from "./dispatch-pick.mjs";
+import { SHARE_WHY, pick } from "./dispatch-pick.ts";
 import {
   calls,
   env as fixtureEnv,
