@@ -71,7 +71,6 @@
     "loops/asks/asks.mjs",
     "loops/commands/inventory.mjs",
     "loops/config/host.mjs",
-    "loops/cost/metrics.mjs",
     "loops/cost/usage.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
@@ -88,10 +87,8 @@
     "loops/asks/message-pickup.mjs",
     "loops/asks/message.mjs",
     "loops/asks/messages.mjs",
-    "loops/shared/run-group.mjs",
     "loops/landing/run-log.mjs",
     "loops/prompts/slice-fields.mjs",
-    "loops/commands/status-extra.mjs",
     "loops/test-support/test-progress.mjs",
     "loops/test-support/test-temp.mjs"
   ]

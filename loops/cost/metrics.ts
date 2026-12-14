@@ -20,11 +20,11 @@
 // usually take", for the check budget and the watch.
 //
 // With --skeptic-dir <dir> (the skeptic record folder), a Reviews block follows
-// (skeptic-rates.mjs): the plan second-pass rate with its alarm and the code-review
+// (skeptic-rates.ts): the plan second-pass rate with its alarm and the code-review
 // overrides per week (--json: reviews, null with no folder).
 //
 // metrics escapes [--since <date>] [--json]: the bugs filed within seven days of each
-// of the trunk's landings, by item and by file overlap (escapes.mjs), a line per
+// of the trunk's landings, by item and by file overlap (escapes.ts), a line per
 // landing with escapes, then landings, escapes and the rate, and the common files the
 // files rule set aside (--json: common).
 //
@@ -32,38 +32,74 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "../check-times.ts";
+import type { Run } from "../check-times.ts";
 import { branchKinds } from "../config/config.mjs";
-import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.mjs";
+import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
 import { claudeProjects, projectFolder } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.mjs";
 import { causeOfWhy } from "../landing/refusal-cause.mjs";
-import { formatRates, readSkepticRates } from "./skeptic-rates.mjs";
+import { formatRates, readSkepticRates } from "./skeptic-rates.ts";
 
-const median = (xs) => {
+/** A run log event: the fields this module reads, besides its time and kind. */
+type RunEvent = {
+  time: string;
+  kind: string;
+  name?: string;
+  topic?: string;
+  branch?: string;
+  merged?: boolean;
+  seconds?: number | string;
+  path?: string;
+  landed?: boolean;
+  exit?: number | string;
+  cause?: string;
+  why?: string;
+  head?: string;
+  answer?: string;
+  state?: string;
+  pr?: number | string;
+  carried?: boolean;
+  findings?: number | string;
+  check?: string;
+  result?: string;
+};
+type Flake = { time: string; worktree: string; check: string; why: string };
+type CheckRun = Run & { recordsFlakes: boolean };
+type Denial = { time: string; branch: string };
+type Data = {
+  events: RunEvent[];
+  checks: CheckRun[];
+  flakes: Flake[];
+  denials: Denial[];
+  skipped: { runLog: number; checkLog: number; flakeLog: number };
+};
+type FlakeRow = { runs: number; flaky: number; rate: number | null; recorded?: number };
+type RefusalRow = { attempts: number; refused: number; rate: number | null; byCause: Record<string, number> };
+
+const median = (xs: number[]) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 };
-const ms = (t) => Date.parse(t);
+const ms = (t: string) => Date.parse(t);
 
 /** A branch's kind: slice, prd, plan, hotfix, or other (dev, main, a bare name). */
-export function branchKind(branch) {
+export function branchKind(branch: string) {
   return branchKinds().kindOf(branch) ?? "other";
 }
 
 /** A browser check's name, whatever the log called it: roundtrip, roundtrip.mjs, roundtrip.spec.mjs. */
-export function checkName(name) {
+export function checkName(name: unknown) {
   return String(name ?? "")
     .replace(/^.*\//, "")
     .replace(/\.mjs$/, "")
     .replace(/\.spec$/, "");
 }
 
-/** @param {string} text @returns {{ events: object[], skipped: number }} */
-export function parseRunLog(text) {
-  const events = [];
+export function parseRunLog(text: string): { events: RunEvent[]; skipped: number } {
+  const events: RunEvent[] = [];
   let skipped = 0;
   for (const line of (text ?? "").split("\n")) {
     if (!line.trim()) continue;
@@ -84,25 +120,24 @@ export function parseRunLog(text) {
   return { events, skipped };
 }
 
-/** @param {string} text @returns {{ flakes: { time: string, worktree: string, check: string, why: string }[], skipped: number }} */
-export function parseFlakeLog(text) {
-  const flakes = [];
+export function parseFlakeLog(text: string): { flakes: Flake[]; skipped: number } {
+  const flakes: Flake[] = [];
   let skipped = 0;
   for (const line of (text ?? "").split("\n")) {
     if (!line.trim()) continue;
     const f = line.split("\t");
-    if (f.length < 3 || Number.isNaN(ms(f[0])) || !checkName(f[2])) {
+    if (f.length < 3 || Number.isNaN(ms(f[0]!)) || !checkName(f[2])) {
       skipped++;
       continue;
     }
-    flakes.push({ time: f[0], worktree: f[1], check: checkName(f[2]), why: f[3] ?? "" });
+    flakes.push({ time: f[0]!, worktree: f[1]!, check: checkName(f[2]), why: f[3] ?? "" });
   }
   return { flakes, skipped };
 }
 
 /** The check log, each run marked with whether its line has the flaky-files field (fifteen fields). */
-function parseChecks(text) {
-  const runs = [];
+function parseChecks(text: string) {
+  const runs: CheckRun[] = [];
   let skipped = 0;
   for (const line of (text ?? "").split("\n")) {
     if (!line.trim()) continue;
@@ -116,11 +151,13 @@ function parseChecks(text) {
   return { runs, skipped };
 }
 
-/**
- * The three logs, parsed, and the denied landing calls (landing/land-denials.mjs), as given.
- * @param {{ runLog?: string, checkLog?: string, flakeLog?: string, denials?: { time: string, branch: string }[] }} texts
- */
-export function loadData({ runLog = "", checkLog = "", flakeLog = "", denials = [] } = {}) {
+/** The three logs, parsed, and the denied landing calls (landing/land-denials.mjs), as given. */
+export function loadData({
+  runLog = "",
+  checkLog = "",
+  flakeLog = "",
+  denials = [],
+}: { runLog?: string; checkLog?: string; flakeLog?: string; denials?: Denial[] } = {}): Data {
   const run = parseRunLog(runLog);
   const checks = parseChecks(checkLog);
   const flakes = parseFlakeLog(flakeLog);
@@ -138,14 +175,22 @@ export function loadData({ runLog = "", checkLog = "", flakeLog = "", denials = 
  * earliest start since the name's last end (a resumed slice's worktree counts
  * from its first start). Starts left open are running.
  */
-export function slices(events) {
-  const open = new Map();
-  const done = [];
+export function slices(events: RunEvent[]) {
+  const open = new Map<string, RunEvent>();
+  const done: {
+    name: string;
+    topic: string;
+    branch: string;
+    start: string;
+    end: string;
+    seconds: number;
+    merged: boolean;
+  }[] = [];
   for (const e of events) {
     if (e.kind === "slice-start" && e.name) {
       if (!open.has(e.name)) open.set(e.name, e);
     } else if (e.kind === "slice-end" && e.name && open.has(e.name)) {
-      const s = open.get(e.name);
+      const s = open.get(e.name)!;
       open.delete(e.name);
       done.push({
         name: e.name,
@@ -162,7 +207,7 @@ export function slices(events) {
 }
 
 /** Landings from their end events: landed or not, with their seconds, and a refusal's cause and why. */
-export function landings(events) {
+export function landings(events: RunEvent[]) {
   return events
     .filter((e) => e.kind === "land-end" && Number.isFinite(Number(e.seconds)))
     .map((e) => ({
@@ -179,9 +224,9 @@ export function landings(events) {
 }
 
 /** Codex's answers, one per PR, head and kind of answer (the first recorded). */
-export function codexAnswers(events) {
-  const seen = new Set();
-  const out = [];
+export function codexAnswers(events: RunEvent[]) {
+  const seen = new Set<string>();
+  const out: (RunEvent & { answer: string; carried: boolean })[] = [];
   for (const e of events) {
     if (e.kind !== "codex" || !e.head) continue;
     const answer =
@@ -194,31 +239,27 @@ export function codexAnswers(events) {
   return out;
 }
 
-const durations = (items, label) => {
+const durations = <T extends { seconds: number }>(items: T[], label: (item: T) => string) => {
   const secs = items.map((i) => i.seconds);
-  const slowest = items.reduce((a, i) => (!a || i.seconds > a.seconds ? i : a), null);
+  const slowest = items.reduce<T | null>((a, i) => (!a || i.seconds > a.seconds ? i : a), null);
   return {
     count: items.length,
-    medianMinutes: secs.length ? median(secs) / 60 : null,
+    medianMinutes: secs.length ? median(secs)! / 60 : null,
     slowestMinutes: slowest ? slowest.seconds / 60 : null,
     slowest: slowest ? label(slowest) : null,
   };
 };
 
-const rate = (flaky, runs) => (runs ? flaky / runs : null);
+const rate = (flaky: number, runs: number) => (runs ? flaky / runs : null);
 
-/**
- * The summary.
- * @param {ReturnType<typeof loadData>} data
- * @param {{ since?: string }} [options] a date (anything Date parses); earlier items are left out
- */
-export function summarize(data, { since } = {}) {
+/** The summary; items before `since` (a date, anything Date parses) are left out. */
+export function summarize(data: Data, { since }: { since?: string } = {}) {
   let cutoff = -Infinity;
   if (since) {
     cutoff = ms(since);
     if (Number.isNaN(cutoff)) throw new Error(`--since: can't read the date "${since}"`);
   }
-  const after = (t) => ms(t) >= cutoff;
+  const after = (t: string) => ms(t) >= cutoff;
   const events = data.events;
 
   const sl = slices(events);
@@ -227,17 +268,17 @@ export function summarize(data, { since } = {}) {
   const landed = lands.filter((l) => l.landed);
 
   const checks = data.checks.filter((r) => after(r.start));
-  const checkRow = (runs) => {
+  const checkRow = (runs: CheckRun[]) => {
     const passed = runs.filter((r) => r.exit === 0);
     return {
       runs: runs.length,
       passed: passed.length,
       ...failureCounts(runs),
-      medianMinutes: passed.length ? median(passed.map((r) => r.seconds)) / 60 : null,
+      medianMinutes: passed.length ? median(passed.map((r) => r.seconds))! / 60 : null,
       slowestMinutes: passed.length ? Math.max(...passed.map((r) => r.seconds)) / 60 : null,
     };
   };
-  const checksBy = (key) =>
+  const checksBy = (key: (r: CheckRun) => string) =>
     Object.fromEntries(
       [...new Set(checks.map(key))].sort().map((k) => [k, checkRow(checks.filter((r) => key(r) === k))]),
     );
@@ -247,8 +288,8 @@ export function summarize(data, { since } = {}) {
   // Flakes: a check run is flaky when it passed only by rerunning failed files
   // (its line's flaky field); lines from before that field can't say, so they
   // count for neither. A browser run is flaky when it passed on its retry.
-  const flakes = {};
-  const flakeRow = (key) =>
+  const flakes: Record<string, FlakeRow> = {};
+  const flakeRow = (key: string): FlakeRow =>
     (flakes[key] ??= key.startsWith("browser ")
       ? { runs: 0, flaky: 0, rate: null, recorded: 0 }
       : { runs: 0, flaky: 0, rate: null });
@@ -267,7 +308,7 @@ export function summarize(data, { since } = {}) {
   }
   // The flake log's lines (old ones too) are the browser flakes' history: shown
   // as recorded, not in the rate, whose runs start with the run log.
-  for (const f of data.flakes) if (after(f.time)) flakeRow(`browser ${f.check}`).recorded++;
+  for (const f of data.flakes) if (after(f.time)) flakeRow(`browser ${f.check}`).recorded!++;
   let allRuns = 0;
   let allFlaky = 0;
   for (const row of Object.values(flakes)) {
@@ -281,12 +322,11 @@ export function summarize(data, { since } = {}) {
   // no exit counts too), by its cause (an other with a why read from the why, none
   // before causes); each denied call is an attempt refused for
   // permission. Counted overall and by UTC day.
-  const day = (t) => new Date(ms(t)).toISOString().slice(0, 10);
-  const refusalRow = () => ({ attempts: 0, refused: 0, rate: null, byCause: {} });
+  const day = (t: string) => new Date(ms(t)).toISOString().slice(0, 10);
+  const refusalRow = (): RefusalRow => ({ attempts: 0, refused: 0, rate: null, byCause: {} });
   const refusals = refusalRow();
-  /** @type {Record<string, ReturnType<typeof refusalRow>>} */
-  const refusalDays = {};
-  const attempt = (time, cause) => {
+  const refusalDays: Record<string, RefusalRow> = {};
+  const attempt = (time: string, cause: string | null) => {
     for (const row of [refusals, (refusalDays[day(time)] ??= refusalRow())]) {
       row.attempts++;
       if (!cause) continue;
@@ -294,11 +334,12 @@ export function summarize(data, { since } = {}) {
       row.byCause[cause] = (row.byCause[cause] ?? 0) + 1;
     }
   };
-  const causeOf = (l) => (l.cause === "other" && l.why ? causeOfWhy(l.why) : (l.cause ?? "before causes"));
+  const causeOf = (l: ReturnType<typeof landings>[number]) =>
+    l.cause === "other" && l.why ? causeOfWhy(l.why) : (l.cause ?? "before causes");
   for (const l of lands) attempt(l.end, l.landed || l.exit === 0 ? null : causeOf(l));
   for (const d of data.denials ?? [])
     if (!Number.isNaN(ms(d.time)) && after(d.time)) attempt(d.time, "permission");
-  const sortCauses = (row) => {
+  const sortCauses = (row: RefusalRow) => {
     row.rate = rate(row.refused, row.attempts);
     row.byCause = Object.fromEntries(Object.entries(row.byCause).sort(([a], [b]) => a.localeCompare(b)));
     return row;
@@ -307,7 +348,7 @@ export function summarize(data, { since } = {}) {
   const byDay = Object.fromEntries(
     Object.keys(refusalDays)
       .sort()
-      .map((d) => [d, sortCauses(refusalDays[d])]),
+      .map((d) => [d, sortCauses(refusalDays[d]!)]),
   );
 
   const answers = codexAnswers(events).filter((a) => after(a.time));
@@ -350,11 +391,17 @@ export function summarize(data, { since } = {}) {
  *   slice    finished slices (worktree created to removed)
  *   landing  landings that merged, by mode (pr, local) and branch kind
  * Unset filters match anything. medianSeconds and slowestSeconds are null with no samples.
- * @param {ReturnType<typeof loadData>} data
- * @param {{ kind: "check" | "slice" | "landing", mode?: string, branchKind?: string, last?: number }} query
  */
-export function usualTime(data, { kind, mode, branchKind: bk, last = 20 }) {
-  let samples;
+export function usualTime(
+  data: Data,
+  {
+    kind,
+    mode,
+    branchKind: bk,
+    last = 20,
+  }: { kind: "check" | "slice" | "landing"; mode?: string; branchKind?: string; last?: number },
+) {
+  let samples: number[];
   if (kind === "check")
     samples = data.checks
       .filter((r) => r.exit === 0 && (!mode || r.mode === mode) && (!bk || branchKind(r.branch) === bk))
@@ -377,11 +424,11 @@ export function usualTime(data, { kind, mode, branchKind: bk, last = 20 }) {
   };
 }
 
-const min = (m) => (m === null ? "-" : m.toFixed(1));
-const pct = (r) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const min = (m: number | null) => (m === null ? "-" : m.toFixed(1));
+const pct = (r: number | null) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function formatSummary(s) {
+export function formatSummary(s: ReturnType<typeof summarize>) {
   const lines = [`Run metrics${s.since ? ` since ${s.since}` : ""}`];
   const sl = s.slices;
   lines.push(
@@ -405,8 +452,10 @@ export function formatSummary(s) {
   lines.push("Checks:");
   if (!s.checks.runs) lines.push("  none recorded");
   else {
-    const cells = (g) => FAILURE_COLUMNS.map(([k, h]) => String(g[k]).padStart(h.length + 1)).join("");
-    const checkLine = (name, g) =>
+    type CheckRow = (typeof s.checks)["overall"];
+    const cells = (g: CheckRow) =>
+      FAILURE_COLUMNS.map(([k, h]) => String(g[k]).padStart(h.length + 1)).join("");
+    const checkLine = (name: string, g: CheckRow) =>
       `  ${name.padEnd(24)} ${String(g.runs).padStart(5)}${cells(g)} ${min(g.medianMinutes).padStart(8)} ${min(g.slowestMinutes).padStart(9)}`;
     lines.push(
       `  ${"".padEnd(24)} ${"runs".padStart(5)}${FAILURE_COLUMNS.map(([, h]) => ` ${h}`).join("")} ${"median m".padStart(8)} ${"slowest m".padStart(9)}  (passing runs)`,
@@ -424,7 +473,7 @@ export function formatSummary(s) {
     lines.push(
       `  ${"".padEnd(26)} ${"runs".padStart(5)} ${"flaky".padStart(5)} ${"rate".padStart(7)} ${"in the flake log".padStart(16)}`,
     );
-    const row = (name, g) =>
+    const row = (name: string, g: FlakeRow) =>
       `  ${name.padEnd(26)} ${String(g.runs).padStart(5)} ${String(g.flaky).padStart(5)} ${pct(g.rate).padStart(7)} ${(g.recorded === undefined ? "" : String(g.recorded)).padStart(16)}`;
     for (const [name, g] of rows) lines.push(row(name, g));
     lines.push(row("overall", s.flakes.overall));
@@ -447,25 +496,42 @@ export function formatSummary(s) {
  * The logs' text from their files (a missing one is empty); with MAIN (the main
  * checkout), the denied landing calls in its transcript folders under PROJECTS.
  */
-export function readData({ runLog, checkLog, flakeLog, main, projects = claudeProjects(), since }) {
-  const read = (f) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
+export function readData({
+  runLog,
+  checkLog,
+  flakeLog,
+  main,
+  projects = claudeProjects(),
+  since,
+}: {
+  runLog?: string;
+  checkLog?: string;
+  flakeLog?: string;
+  main?: string;
+  projects?: string;
+  since?: string;
+}) {
+  const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
   const denials = main ? readDenials(projects, projectFolders(projects, main, projectFolder), { since }) : [];
   return loadData({ runLog: read(runLog), checkLog: read(checkLog), flakeLog: read(flakeLog), denials });
 }
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
-  let since;
+  let since: string | undefined;
   let json = false;
   let sub = "";
   let skepticDir = "";
-  /** @type {{ runLog?: string, checkLog?: string, flakeLog?: string, main?: string }} */
-  const files = {
+  const files: { runLog?: string; checkLog?: string; flakeLog?: string; main?: string } = {
     runLog: process.env.RISA_RUN_LOG,
     checkLog: process.env.RISA_CHECK_LOG,
     flakeLog: process.env.RISA_BROWSER_FLAKES,
   };
-  const flags = { "--run-log": "runLog", "--check-log": "checkLog", "--flake-log": "flakeLog" };
+  const flags: Record<string, "runLog" | "checkLog" | "flakeLog"> = {
+    "--run-log": "runLog",
+    "--check-log": "checkLog",
+    "--flake-log": "flakeLog",
+  };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--since" && args[i + 1]) since = args[++i];
     else if (args[i] === "--json") json = true;
@@ -513,7 +579,7 @@ if (isMain(import.meta.url)) {
       );
     }
   } catch (e) {
-    console.error(e.message);
+    console.error((e as Error).message);
     process.exit(1);
   }
 }
