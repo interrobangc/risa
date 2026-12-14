@@ -248,7 +248,10 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
 });
 
 describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
-  const realGit = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const realGit = String(process.env.PATH)
+    .split(":")
+    .map((d) => join(d, "git"))
+    .find((f) => existsSync(f));
   const gone = () => join(main, ".loops", "gone");
   const stays = () => join(main, ".loops", "stays");
   /** The two slice worktrees: gone (slice/demo/1, removed mid-run) and stays (slice/demo/2), afresh. */
