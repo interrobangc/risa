@@ -79,6 +79,11 @@ describe("hermeticEnv", () => {
     expect(env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
   });
 
+  it("drops an inherited NODE_COMPILE_CACHE, so no throwaway repo's modules fill a session's (RISA-3915)", () => {
+    const env = hermeticEnv({ ...SESSION, NODE_COMPILE_CACHE: "/home/sam/.risa/tmp/a/node-compile-cache" });
+    expect(env).not.toHaveProperty("NODE_COMPILE_CACHE");
+  });
+
   it("reads no Claude state file, never the machine's ~/.claude.json, whatever the shell held", () => {
     for (const input of [SESSION, { ...SESSION, RISA_CLAUDE_CONFIG: "/home/sam/.claude.json" }])
       expect(hermeticEnv(input).RISA_CLAUDE_CONFIG).toBe(NO_CLAUDE_STATE);
