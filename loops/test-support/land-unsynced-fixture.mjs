@@ -85,6 +85,7 @@ export const steps = () =>
   existsSync(join(root, "pnpm.log")) ? readFileSync(join(root, "pnpm.log"), "utf8").trim().split("\n") : [];
 export const env = () => ({
   GH_CI: join(root, "gh-ci.mjs"),
+  GH_CI_QUICK: join(root, "gh-ci.mjs"),
   GH_CI_FIXTURE: join(root, "fixture.json"),
   RISA_CI_POLL: "0",
   RISA_LEASE_ROOT: join(root, "leases"),
@@ -218,6 +219,7 @@ function unsyncedCase(root, onFinished) {
       RISA_CONFIG: join(root, "config", "risa.json"),
       RISA_SERVICES_CONFIG: "",
       GH_CI: join(root, "gh-ci.mjs"),
+      GH_CI_QUICK: join(root, "gh-ci.mjs"),
       GH_CI_FIXTURE: join(root, "fixture.json"),
       RISA_CI_POLL: "0",
       RISA_LEASE_ROOT: join(root, "leases"),
