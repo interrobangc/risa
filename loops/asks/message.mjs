@@ -1020,11 +1020,15 @@ function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
 
 /**
  * Why a message queued on the hub for PROJECT isn't picked up, when that can be told here: its
- * main checkout is on this machine (this project, or a peer's) and no pickup watcher is live
- * in it (RISA-2567). Else null. @param {string} project @param {ReturnType<typeof gather>} facts
+ * home is this machine, or has none, its main checkout is on this machine (this project, or a
+ * peer's) and no pickup watcher is live in it (RISA-2567). Else null: a project whose home is
+ * another machine waits for that machine's watcher, which this one can't see (RISA-2595).
+ * @param {string} project @param {ReturnType<typeof gather>} facts
  * @param {string} main @param {(main: string) => boolean} [live]
  */
 export function unpickedNote(project, facts, main, live = watcherLive) {
+  const home = facts.homes[project]?.machine;
+  if (home && home !== facts.machine) return null;
   const there = project === facts.self ? main : facts.peers.find((p) => p.name === project)?.main;
   if (!there || live(there)) return null;
   return `not picked up: ${project}'s pickup watcher isn't running (its dispatcher is stopped)`;

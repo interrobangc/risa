@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { libChild, merged, withFilesList } from "./arms-checkout.ts";
 import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test-support/arms-record.ts";
+import { staleImports } from "./sync-renamed.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -328,5 +329,93 @@ describe("sync's merged output (RISA-2506)", () => {
     const want = merged(args, dir, good);
     expect(want.split("\n").length).toBeGreaterThan(1);
     expect(merged(args, dir, gone)).toBe(want);
+  });
+});
+
+describe("a sync's imports the trunk renamed or removed (RISA-3944)", () => {
+  /** A repo on "trunk" with A's files committed, a "branch" off it; git run in it as G. */
+  const repo = (/** @type {Record<string, string>} */ files) => {
+    const dir = testTempDir("risa-stale-");
+    const g = (/** @type {string[]} */ ...a) =>
+      git(dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a);
+    g("init", "-q", "-b", "trunk");
+    write(dir, files);
+    g("add", "-A");
+    g("commit", "-qm", "base");
+    g("branch", "branch");
+    return { dir, g };
+  };
+  const write = (/** @type {string} */ dir, /** @type {Record<string, string>} */ files) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(dir, f, ".."), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    }
+  };
+  /** Commits FILES (and RM, removed) on BRANCH. */
+  const on = (
+    /** @type {{ dir: string, g: (...a: string[]) => string }} */ r,
+    /** @type {string} */ branch,
+    /** @type {Record<string, string>} */ files,
+    /** @type {string[]} */ rm = [],
+  ) => {
+    r.g("checkout", "-q", branch);
+    write(r.dir, files);
+    if (rm.length) r.g("rm", "-q", ...rm);
+    r.g("add", "-A");
+    r.g("commit", "-qm", `on ${branch}`, "--allow-empty");
+  };
+  /** The branch merged with the trunk; staleImports after. */
+  const merge = (/** @type {{ dir: string, g: (...a: string[]) => string }} */ r) => {
+    r.g("checkout", "-q", "branch");
+    const before = r.g("rev-parse", "HEAD");
+    r.g("merge", "-q", "--no-ff", "--no-edit", "trunk");
+    return staleImports(r.dir, before, "trunk");
+  };
+  const machine = "export const m = 1;\n";
+
+  it("names each import of a renamed file, by file and line, with the new name", () => {
+    const r = repo({ "a/machine.mjs": machine, "a/keep.mjs": machine });
+    r.g("mv", "a/machine.mjs", "a/machine.ts");
+    r.g("commit", "-qm", "rename");
+    on(r, "branch", {
+      "a/use.ts": `// use\nimport { m } from "./machine.mjs";\n`,
+      "b/use.mjs": `const x = 1;\nconst y = 2;\nexport { m } from "../a/machine.mjs";\n`,
+    });
+    expect(merge(r).sort()).toEqual([
+      "a/use.ts:2 imports ./machine.mjs, which trunk renamed to a/machine.ts",
+      "b/use.mjs:3 imports ../a/machine.mjs, which trunk renamed to a/machine.ts",
+    ]);
+  });
+
+  it("names none for an untouched file, a door kept beside its .ts, or an import the branch repointed", () => {
+    const r = repo({ "a/machine.mjs": machine, "a/door.mjs": machine, "a/keep.mjs": machine });
+    r.g("mv", "a/machine.mjs", "a/machine.ts");
+    // The door: renamed to .ts, then a .mjs put back beside it.
+    r.g("mv", "a/door.mjs", "a/door.ts");
+    r.g("commit", "-qm", "rename");
+    on(r, "trunk", { "a/door.mjs": `export * from "./door.ts";\n` });
+    on(r, "branch", {
+      "a/use.ts": [
+        `import { m } from "./keep.mjs";`,
+        `import { d } from "./door.mjs";`,
+        `const n = await import("./machine.ts");`,
+        "",
+      ].join("\n"),
+    });
+    expect(merge(r)).toEqual([]);
+  });
+
+  it("says removed for a file the trunk removed and the branch still imports", () => {
+    const r = repo({ "a/gone.mjs": machine, "a/other.mjs": `export const o = "different";\n` });
+    r.g("rm", "-q", "a/gone.mjs");
+    r.g("commit", "-qm", "remove");
+    on(r, "branch", { "a/use.mjs": `const g = require("./gone.mjs");\n` });
+    expect(merge(r)).toEqual(["a/use.mjs:1 imports ./gone.mjs, which trunk removed"]);
+  });
+
+  it("is empty for a branch with nothing unlanded and a trunk with no renames", () => {
+    const r = repo({ "a/machine.mjs": machine, "a/use.ts": `import "./machine.mjs";\n` });
+    on(r, "trunk", { "a/new.ts": `import "./machine.mjs";\n` });
+    expect(merge(r)).toEqual([]);
   });
 });
