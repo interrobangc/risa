@@ -1551,26 +1551,29 @@ function checkIsNone(body: string) {
   return false;
 }
 
-/** The words a Check entry may open with as a command (proseCheck). */
-const CHECK_COMMAND = /^(?:pnpm|npm|npx|node|vitest|sh|bash|git|make)$/;
+/**
+ * A word of a Check entry that looks like code (proseCheck): an option (`-q`), a path or
+ * file (`/`, `.`), an assignment (`=`), a backtick or a shell operator (`&&`, `||`, `|`,
+ * `;`, `>`).
+ */
+const CODE_WORD = /^-|[/.=`|;>&]/;
 
 /**
  * Is a Check entry prose ("the land test files you touch"), neither test files nor a
- * command? It has whitespace and opens with no file path (FILE_EXT, `.test.`, a `/`),
- * no assignment (`X=1`) and no command word (CHECK_COMMAND) (RISA-2154).
+ * command? Judged by shape, not by a list of commands (`pytest -q`, `go test ./...`,
+ * `cargo test` are all commands): it opens with no file path (FILE_EXT, `.test.`, a `/`)
+ * and no assignment (`X=1`), has at least 4 words, and none of them looks like code
+ * (CODE_WORD) (RISA-2154).
  * @param entry one of sliceFields' check entries
  */
 function proseCheck(entry: string) {
   const words = entry.trim().split(/\s+/);
-  if (words.length < 2) return false;
+  if (words.length < 4) return false;
   const first = words[0] as string;
-  return !(
-    FILE_EXT.test(first) ||
-    first.includes(".test.") ||
-    first.includes("/") ||
-    /^\w+=/.test(first) ||
-    CHECK_COMMAND.test(first)
-  );
+  if (FILE_EXT.test(first) || first.includes(".test.") || first.includes("/") || /^\w+=/.test(first)) {
+    return false;
+  }
+  return !words.some((w) => CODE_WORD.test(w));
 }
 
 /**
