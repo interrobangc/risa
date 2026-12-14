@@ -10,7 +10,7 @@ import { backlogIds } from "../config/config.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.ts";
 import { parse } from "../dispatch.mjs";
 import { HUB_RESUMED, lastResume } from "../sessions/coordinator.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   asks,

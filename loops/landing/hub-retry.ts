@@ -12,7 +12,7 @@
 //     answer a promise: its rejection retries the same way.
 //   withRetry(call, opts) → CALL, each call through retryConnect.
 
-// The code lives in store/hub-db.mjs (RISA-3446), where .mjs modules a project runs from
+// The code lives in store/hub-db.ts (RISA-3446), where .mjs modules a project runs from
 // node_modules reach it too; this module gives it its types.
 import {
   RETRY_BUDGET_MS as BUDGET,
@@ -21,7 +21,7 @@ import {
   retryConnect as retry,
   sleepSync as sleep,
   withRetry as wrap,
-} from "../store/hub-db.mjs";
+} from "../store/hub-db.ts";
 
 export type RetryOpts = {
   what?: string;

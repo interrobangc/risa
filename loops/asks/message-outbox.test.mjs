@@ -24,10 +24,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
-import { connect } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.mjs";
+import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
 import { consoleTo, send, sendResult } from "./message.mjs";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
@@ -577,7 +577,7 @@ describe("without node_modules", () => {
         copy(resolve(dirname(file), m[1]));
     };
     copy(join(repo, "loops/asks/outbox.mjs"));
-    expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.mjs");
+    expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const code = `
       const { entries, put } = await import(${JSON.stringify(join(bare, "loops/asks/outbox.mjs"))});
       put({ id: "mac-a-1-aaaaaa", to: "faraway", sentAt: "2026-11-30T09:00:00.000Z" }, { dir: "box" });

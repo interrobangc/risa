@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import { HUB_RESUMED } from "../sessions/coordinator.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

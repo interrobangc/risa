@@ -57,7 +57,7 @@ export type FleetDigest = Pick<
       | "runningHere"
     >
   > &
-  Partial<Pick<typeof import("../store/live-backend.mjs"), "liveBackend">> &
+  Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">> &
   Partial<Pick<typeof import("../fleet/fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -135,7 +135,7 @@ async function loadFleet() {
   const ready = machine ? await optionalImport(() => import("./ready.mjs"), "ready.mjs") : null;
   const claims = await optionalImport(() => import("../fleet/fleet-claims.mjs"), "fleet-claims.mjs");
   const live = claims
-    ? await optionalImport(() => import("../store/live-backend.mjs"), "live-backend.mjs")
+    ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
     : null;
   const queue = await optionalImport(() => import("../fleet/fleet-queue.mjs"), "fleet-queue.mjs");
   return {

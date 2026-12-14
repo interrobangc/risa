@@ -29,7 +29,7 @@ import { toolCmd } from "../config/config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
 import { endSession, headlessNames, run } from "./run.ts";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.mjs";

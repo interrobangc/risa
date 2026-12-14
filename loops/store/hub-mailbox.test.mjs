@@ -5,7 +5,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { mailboxSchema } from "./hub-mailbox.ts";
 import { OPS } from "./hub-ops.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

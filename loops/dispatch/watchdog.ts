@@ -423,7 +423,7 @@ export async function syncHubPause(
 ): Promise<string[]> {
   const { configPath, loadConfig, storeNameOf } = await import("../config/config.mjs");
   const { syncPause } = await import("./dispatch-pause.ts");
-  const { thisMachine } = await import("../store/live-backend.mjs");
+  const { thisMachine } = await import("../store/live-backend.ts");
   const p = pathsOf(main, env);
   const machine = thisMachine(env);
   // Only where a dispatcher that reads the hub's pause runs here (RISA-3533): its own sync marks it.

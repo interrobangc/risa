@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { FACTS_SCHEMA, listFacts } from "./state-facts.ts";
 import {
   BACKOFF_MAX_SEC,

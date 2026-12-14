@@ -22,7 +22,7 @@
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import { HubDown, HubOld } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.ts";
 import { hubCall } from "./hub.mjs";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 
@@ -41,10 +41,8 @@ export const HUB_STATE = "fleet-hub-state.json";
 /**
  * The marker's value; an absent file (null) is no kinds. Throws when the text isn't
  * `{ v: 1, kinds: [string…] }`.
- * @param {string | null | undefined} text
- * @returns {{ v: 1, kinds: string[] }}
  */
-export function parseMarker(text) {
+export function parseMarker(text: string | null | undefined): { v: 1; kinds: string[] } {
   if (text === null || text === undefined) return { v: MARKER_V, kinds: [] };
   const raw = JSON.parse(text);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
@@ -53,23 +51,23 @@ export function parseMarker(text) {
     throw new Error(
       `${MARKER_FILE}: version ${JSON.stringify(raw.v)}, and this release reads v: ${MARKER_V}`,
     );
-  if (!Array.isArray(raw.kinds) || raw.kinds.some((k) => typeof k !== "string"))
+  if (!Array.isArray(raw.kinds) || raw.kinds.some((k: unknown) => typeof k !== "string"))
     throw new Error(`${MARKER_FILE}: its kinds must be a list of names`);
   return { v: MARKER_V, kinds: raw.kinds };
 }
 
-/** The marker's text for KINDS (sorted, once each). @param {string[]} kinds */
-export const markerText = (kinds) =>
+/** The marker's text for KINDS (sorted, once each). */
+export const markerText = (kinds: string[]) =>
   `${JSON.stringify({ v: MARKER_V, kinds: [...new Set(kinds)].sort() }, null, 2)}\n`;
 
 /**
  * Where KIND lives: "hub" when the store's last fetched marker names it, else "git" (no
  * marker, one that can't be read, or a store that can't be read).
- * @param {{ read?: (file: string, opts?: { fetch?: boolean }) => string | null }} store
- * @param {string} kind
- * @returns {"git" | "hub"}
  */
-export function liveBackend(store, kind) {
+export function liveBackend(
+  store: { read?: (file: string, opts?: { fetch?: boolean }) => string | null },
+  kind: string,
+): "git" | "hub" {
   try {
     if (typeof store?.read !== "function") return "git";
     return backendIn(store.read(MARKER_FILE, { fetch: false }), kind);
@@ -81,9 +79,8 @@ export function liveBackend(store, kind) {
 /**
  * liveBackend over the marker's TEXT already read (null: none): "hub" when it names KIND,
  * else "git" (one that can't be read too).
- * @param {string | null | undefined} text @param {string} kind @returns {"git" | "hub"}
  */
-export function backendIn(text, kind) {
+export function backendIn(text: string | null | undefined, kind: string): "git" | "hub" {
   try {
     return parseMarker(text ?? null).kinds.includes(kind) ? "hub" : "git";
   } catch {
@@ -109,19 +106,18 @@ function accountHome() {
  * Under a test (RISA_TEST_HOME, set by test-env.mjs hermeticEnv) with HOME still the account's
  * own, the test run's temp home's instead, so no test's send or outage mark reaches the
  * machine's ~/.risa (RISA-1863, RISA-2220); a test that sets its own HOME keeps it.
- * @param {NodeJS.ProcessEnv} [env]
  */
-export const cacheDir = (env = process.env) => {
+export const cacheDir = (env: NodeJS.ProcessEnv = process.env) => {
   const home = env.HOME || homedir();
   if (env.RISA_TEST_HOME && home === accountHome()) return join(env.RISA_TEST_HOME, MACHINE_DIR);
   return join(home, MACHINE_DIR);
 };
 
-/** This machine's name, as home.mjs machineName gives it. @param {NodeJS.ProcessEnv} [env] */
-export const thisMachine = (env = process.env) =>
+/** This machine's name, as home.mjs machineName gives it. */
+export const thisMachine = (env: NodeJS.ProcessEnv = process.env) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
 
-const readJson = (/** @type {string} */ file) => {
+const readJson = (file: string): any => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -130,7 +126,7 @@ const readJson = (/** @type {string} */ file) => {
 };
 
 /** Write FILE whole (a temp file renamed over it); a failure is ignored: a cache. */
-const writeJson = (/** @type {string} */ file, /** @type {unknown} */ value) => {
+const writeJson = (file: string, value: unknown) => {
   try {
     mkdirSync(join(file, ".."), { recursive: true });
     const tmp = `${file}.${process.pid}`;
@@ -141,32 +137,30 @@ const writeJson = (/** @type {string} */ file, /** @type {unknown} */ value) => 
   }
 };
 
-/**
- * Save a good claims list from the hub.
- * @param {{ v: number, claims: any[] }} claims @param {{ dir?: string }} [opts]
- */
-export function saveClaims(claims, { dir = cacheDir() } = {}) {
+/** Save a good claims list from the hub. */
+export function saveClaims(
+  claims: { v: number; claims: any[] },
+  { dir = cacheDir() }: { dir?: string } = {},
+) {
   writeJson(join(dir, CLAIMS_CACHE), claims);
 }
 
 /**
  * MACHINE's own claims from the last saved list (none saved: none), as a claims value.
- * @param {string} machine @param {{ dir?: string }} [opts]
- * @returns {{ v: 1, claims: any[] }}
  */
-export function cachedOwnClaims(machine, { dir = cacheDir() } = {}) {
+export function cachedOwnClaims(
+  machine: string,
+  { dir = cacheDir() }: { dir?: string } = {},
+): { v: 1; claims: any[] } {
   const raw = readJson(join(dir, CLAIMS_CACHE));
   const claims = Array.isArray(raw?.claims) ? raw.claims : [];
-  return { v: 1, claims: claims.filter((c) => c?.machine === machine) };
+  return { v: 1, claims: claims.filter((c: any) => c?.machine === machine) };
 }
 
 // ---- the hub, degraded -------------------------------------------------------
 
-/**
- * ENV with RISA_HUB_URL set from the machine config's `hub.url` when the variable isn't.
- * @param {NodeJS.ProcessEnv} env
- */
-export function hubEnv(env = process.env) {
+/** ENV with RISA_HUB_URL set from the machine config's `hub.url` when the variable isn't. */
+export function hubEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   if (env[HUB_VAR] !== undefined) return env;
   let url;
   try {
@@ -179,44 +173,41 @@ export function hubEnv(env = process.env) {
 
 /**
  * The hub call the claims make by default: hubCall with the machine's hub URL.
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {(op: string, args?: any) => any}
  */
 export const defaultHub =
-  (env = process.env) =>
-  (op, args) =>
+  (env: NodeJS.ProcessEnv = process.env) =>
+  (op: string, args?: any): any =>
     hubCall(op, args, { env: hubEnv(env) });
 
 /** The default logger: one line to stderr, the dispatcher's log when it runs as one. */
-export const defaultLog = (/** @type {string} */ line) => void process.stderr.write(`${line}\n`);
+export const defaultLog = (line: string) => void process.stderr.write(`${line}\n`);
 
 /**
  * Whether the shared hub state in DIR says down (viaHub's last answer was HubDown or
  * HubOld, and no call has answered since). Only reads: a best-effort caller (the store's
  * wake-up) skips its call on it and never writes the state itself.
- * @param {{ dir?: string }} [opts]
  */
-export const hubQuiet = ({ dir = cacheDir() } = {}) => readJson(join(dir, HUB_STATE))?.down === true;
+export const hubQuiet = ({ dir = cacheDir() }: { dir?: string } = {}) =>
+  readJson(join(dir, HUB_STATE))?.down === true;
 
 /** Whether STATE (the state file's content) is in the quiet period of a HubDown. */
-const quietState = (/** @type {any} */ state, /** @type {number} */ now) =>
+const quietState = (state: any, now: number) =>
   Boolean(state?.down) && state.why === "HubDown" && now - Number(state.at) < QUIET_MS;
 
 /**
  * Whether the shared hub state in DIR is in viaHub's quiet period (under QUIET_MS since the
  * last HubDown). Only reads: for a caller with its own time limit, which skips its call in
  * one and never records one (messages.mjs, a hook's call).
- * @param {{ dir?: string, now?: number }} [opts]
  */
-export const inQuietPeriod = ({ dir = cacheDir(), now = Date.now() } = {}) =>
+export const inQuietPeriod = ({ dir = cacheDir(), now = Date.now() }: { dir?: string; now?: number } = {}) =>
   quietState(readJson(join(dir, HUB_STATE)), now);
 
-/** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
-export const unserved = (e) =>
-  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+/** Whether E says the hub can't serve: HubDown or HubOld. */
+export const unserved = (e: unknown) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
 
 /** viaHub's line endings, by kind: down, and back. */
-const LINES = {
+const LINES: Record<string, { down: string; back: string }> = {
   claims: {
     down: "no claim is written, and this machine reads only its own cached claims until it's back",
     back: "the claims are written to it again",
@@ -231,7 +222,7 @@ const LINES = {
   },
   other: { down: "nothing is written to it until it's back", back: "the <kind> are written to it again" },
 };
-const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LINES[kind] : LINES.other);
+const linesOf = (kind: string) => (Object.hasOwn(LINES, kind) ? LINES[kind] : LINES.other);
 
 /**
  * CALL on the hub, minding the state file in DIR: { down: false, result } when it answers,
@@ -242,41 +233,41 @@ const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LI
  * a promise (a hub call run in this process, as the watcher's tests make) gets a promise of
  * the same answer. CHANGE ("down" or "back") is set when the call logged its line: the
  * hub's state changed (RISA-2879).
- * @template T
- * @param {() => T} call
- * @param {{ log?: (line: string) => void, dir?: string, now?: number, kind?: string }} [opts]
- * @returns {{ down: false, result: T, change?: "back" } | { down: true, change?: "down" }}
  */
-export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.now(), kind = "claims" } = {}) {
+export function viaHub<T>(
+  call: () => T,
+  {
+    log = defaultLog,
+    dir = cacheDir(),
+    now = Date.now(),
+    kind = "claims",
+  }: { log?: (line: string) => void; dir?: string; now?: number; kind?: string } = {},
+): { down: false; result: T; change?: "back" } | { down: true; change?: "down" } {
   const file = join(dir, HUB_STATE);
   const state = readJson(file) ?? {};
   if (quietState(state, now)) return { down: true };
-  const failed = (/** @type {unknown} */ e) => {
+  const failed = (e: unknown): { down: true; change?: "down" } => {
     if (!unserved(e)) throw e;
-    const why = /** @type {any} */ (e).name;
+    const why = (e as any).name;
     const message = e instanceof Error ? e.message : String(e);
     writeJson(file, { down: true, why, at: now, message });
-    if (state.down) return /** @type {{ down: true }} */ ({ down: true });
+    if (state.down) return { down: true };
     log(`fleet: the hub can't serve the ${kind} (${message}): ${linesOf(kind).down}`);
-    return /** @type {{ down: true, change: "down" }} */ ({ down: true, change: "down" });
+    return { down: true, change: "down" };
   };
-  const answered = (/** @type {T} */ result) => {
-    if (!state.down) return /** @type {{ down: false, result: T }} */ ({ down: false, result });
+  const answered = (result: T): { down: false; result: T; change?: "back" } => {
+    if (!state.down) return { down: false, result };
     log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
     writeJson(file, { down: false, at: now });
-    return /** @type {{ down: false, result: T, change: "back" }} */ ({
-      down: false,
-      result,
-      change: "back",
-    });
+    return { down: false, result, change: "back" };
   };
-  let result;
+  let result: T;
   try {
     result = call();
   } catch (e) {
     return failed(e);
   }
-  if (typeof (/** @type {any} */ (result)?.then) === "function")
-    return /** @type {any} */ (Promise.resolve(result).then(answered, failed));
+  if (typeof (result as any)?.then === "function")
+    return Promise.resolve(result).then(answered, failed) as any;
   return answered(result);
 }

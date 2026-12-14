@@ -32,7 +32,7 @@
 // migration. A transaction locks its message rows first, then its counters, each in one order,
 // so two never wait on each other.
 import { DONE_KEEP_MS, stampGen } from "../asks/messages.mjs";
-import { HubOld, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
 
 /** The mailbox migration's number, from the release's files (renumbered at landing). */
 export const mailboxSchema = () =>

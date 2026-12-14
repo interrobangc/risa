@@ -55,7 +55,7 @@ import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cyc
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../cost/usage.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
-import { thisMachine } from "../store/live-backend.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import {
   HELPER_SESSION,
   OWN_ROOT,

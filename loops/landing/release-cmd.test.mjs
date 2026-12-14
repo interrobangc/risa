@@ -2,7 +2,7 @@
 // safeReleases (loops/landing/releases.ts) and `risa release safe|list` (loops/landing/release-cmd.ts),
 // with the hub's records.put and records.list stubbed in memory.
 import { describe, expect, it } from "vitest";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { releaseMain } from "./release-cmd.ts";
 import { listReleases, markSafe, putRelease, safeReleases } from "./releases.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

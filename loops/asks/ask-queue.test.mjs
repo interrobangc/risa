@@ -10,7 +10,7 @@ import { drain, entries, put } from "./asks-queue.mjs";
 import { ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
 import { waitAsk } from "./asks-listen.ts";
 import { answerAsk, createAsk } from "./asks.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

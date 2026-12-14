@@ -3,7 +3,7 @@
 // on the hub, and the first two loops themselves.
 //
 // - asksWaiter({ project, env, connect }): one connection to the hub (connect and listen,
-//   loops/store/hub-db.mjs) listening on the `asks` channel, whose payload is the project an ask
+//   loops/store/hub-db.ts) listening on the `asks` channel, whose payload is the project an ask
 //   was created, changed or archived in (hub-ops.mjs). next(ms) resolves "notified" once a
 //   notification names PROJECT, "listening" each time a listen starts (the first, and every
 //   reconnect: a change may have been missed), else "timeout" after MS; one waiting for the
@@ -27,8 +27,8 @@
 //   prints the push and --wait lines for the hub id and returns 76.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect as connectHub, HubDown } from "../store/hub-db.mjs";
-import { hubEnv } from "../store/live-backend.mjs";
+import { connect as connectHub, HubDown } from "../store/hub-db.ts";
+import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.mjs";
 import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
 import { toolCmd } from "../config/config.mjs";

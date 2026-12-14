@@ -4,7 +4,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.ts";
 import { freshHub } from "../test-support/test-hub.ts";

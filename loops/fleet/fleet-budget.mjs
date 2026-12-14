@@ -18,12 +18,12 @@
 // the larger of each one's running lanes and its share. It only lowers: it never raises a
 // cap, stops a running lane or changes a row. budgetsNow and digestsNow read the store's
 // last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off. Once the
-// marker lists `digests`, digestsNow reads the hub's rows (hub-records.mjs listRecords)
+// marker lists `digests`, digestsNow reads the hub's rows (hub-records.ts listRecords)
 // and lets its HubDown through: nothing stands in for a down hub.
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
-import { listRecords } from "../store/hub-records.mjs";
+import { listRecords } from "../store/hub-records.ts";
 
 /** The budgets file's store name. */
 export const BUDGET_FILE = "fleet-budget.json";

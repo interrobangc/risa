@@ -9,7 +9,7 @@
 //   `fleet_drill_<stamp>_<pid>` is made (MAKEDB, default socketServer's: `createdb` over the
 //   server's local socket as the server's owner, never the hub's role, no PGPASSWORD) and
 //   connected to by the URL MAKEDB gives (a socket URL with no password), migrated
-//   (hub-db.mjs migrate), and the steps run: one per kind the checkouts' markers list
+//   (hub-db.ts migrate), and the steps run: one per kind the checkouts' markers list
 //   (STEPS; a kind with none is `not drilled: <kind>`, a failure), then `facts` and `dump`.
 //   A step that throws is one failed line. Every database made is dropped in a `finally`
 //   (DROPDB), and only a name beginning `fleet_drill_` ever is.
@@ -36,7 +36,7 @@
 //     `fleet_drill_restore_<stamp>_<pid>` (RESTOREDB: `pg_restore --no-owner` over the
 //     socket) and its schema read; no dump yet is a line, not a failure.
 // - socketServer({ run, tools, env }): the default MAKEDB, DROPDB, RESTOREDB and the scratch
-//   URL, each tool by absolute path (pg-tools.mjs) with the PG* variables stripped
+//   URL, each tool by absolute path (pg-tools.ts) with the PG* variables stripped
 //   (socketEnv) and no -h or -U: the local socket as this user. drop refuses (throws) a name
 //   not beginning `fleet_drill_`, running nothing.
 //
@@ -54,12 +54,12 @@ import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet/fleet-claims.mjs";
 import { targetOf } from "../fleet/fleet-digest.mjs";
 import { machineName } from "../fleet/home.mjs";
-import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.mjs";
+import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, parseMarker } from "./live-backend.mjs";
+import { MARKER_FILE, parseMarker } from "./live-backend.ts";
 import { configFor, loadMachineConfig } from "../config/machine.mjs";
 import { entries, outboxDir } from "../asks/outbox.mjs";
-import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
+import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */

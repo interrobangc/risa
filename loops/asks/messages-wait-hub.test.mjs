@@ -11,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { formatSent, lastWords, reply, waitForMessages } from "./message.mjs";
 import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { HubDown } from "../store/hub-db.mjs";
-import { HUB_STATE, cacheDir } from "../store/live-backend.mjs";
+import { HubDown } from "../store/hub-db.ts";
+import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { idleWait } from "../test-support/idle-wait.ts";
 import { freshHub } from "../test-support/test-hub.ts";

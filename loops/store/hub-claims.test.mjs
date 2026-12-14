@@ -4,7 +4,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.mjs";
 import { hubCall } from "./hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

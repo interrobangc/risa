@@ -23,7 +23,7 @@ import {
   sessionMailbox,
   writeNote,
 } from "../asks/messages.mjs";
-import { HubDown, connect } from "../store/hub-db.mjs";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

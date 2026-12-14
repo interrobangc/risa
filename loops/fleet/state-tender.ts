@@ -37,7 +37,7 @@
 //   At each connect it puts its lasting row (records kind TENDER_KIND, key the machine's
 //   name, { release }); a put that fails (a transient fault, a hub without the records
 //   table) is tried again each scan while connected until one succeeds (RISA-1621); each scan while connected, unless its start-up ENV sets RISA_HUB_URL,
-//   it lists the hub's NEXT_KIND rows and hands them to stageFromHub (hub-rotate.mjs) with
+//   it lists the hub's NEXT_KIND rows and hands them to stageFromHub (hub-rotate.ts) with
 //   `hub.url` read at that scan, and its tender fact carries the hubNext and hubNow returned.
 //   Either failing is logged (URLs redacted) and never stops it. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
@@ -62,12 +62,12 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, loadConfig } from "../config/config.mjs";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
-import { connect as connectHub, redact, schemaOf } from "../store/hub-db.mjs";
+import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.mjs";
-import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.mjs";
+import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
 import { machineName } from "./home.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { hubEnv } from "../store/live-backend.mjs";
+import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.mjs";
 import type { Machine } from "../config/machine.mjs";
 import { scanAccounts } from "./state-accounts.ts";

@@ -14,7 +14,7 @@
 //
 // NOW (an ISO time) is for tests; absent, it is the hub's now(), so machines' clocks never
 // matter.
-import { schemaOf } from "../store/hub-db.mjs";
+import { schemaOf } from "../store/hub-db.ts";
 
 /** The migration that adds machine_facts: a hub below it has no facts. */
 export const FACTS_SCHEMA = 4;

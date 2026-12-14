@@ -23,7 +23,7 @@ import { moveAsks } from "../asks/asks-import.ts";
 import { IMPORTING, ON_HUB, updateMarker } from "../asks/asks-store.mjs";
 import { createAsk } from "../asks/asks.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
-import { connect } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.mjs";
 import { tidy } from "./tidy.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

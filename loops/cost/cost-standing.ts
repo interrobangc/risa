@@ -59,7 +59,7 @@ import { basename, dirname, join } from "node:path";
 import { folderTopic, hubConfigured, parseTranscript } from "./cost.ts";
 import { claudeProjects, projectFolder } from "../config/host.mjs";
 import { putCostRows } from "./hub-cost.ts";
-import { hubEnv } from "../store/live-backend.mjs";
+import { hubEnv } from "../store/live-backend.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 
 /** A lock older than this is a dead run's. */

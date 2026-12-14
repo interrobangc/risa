@@ -23,7 +23,7 @@
 //   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
 //   connect(url, { open, env }): OPEN (tests' seam) opens a `postgres:` URL, the client by
 //   default. A `postgres:` URL refused for its password (SQLSTATE 28P01) tries the staged URL
-//   (hub-rotate.mjs, read with ENV) when it differs and names the same server; on success it
+//   (hub-rotate.ts, read with ENV) when it differs and names the same server; on success it
 //   promotes it (only when the refused URL is `hub.url`) and returns that connection. Any
 //   other failure, or both refused, is HubDown for the first URL. A PGlite URL never looks.
 //   STAGED false (`risa db migrate --db`, a URL that isn't the hub's) skips the staged URL
@@ -43,7 +43,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
+import { promote, sameServer, stagedUrl } from "./hub-rotate.ts";
 
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../../db/migrations/", import.meta.url));
@@ -64,8 +64,9 @@ export class HubDown extends Error {
 /** The hub's schema is below the lowest this release needs. */
 export class HubOld extends Error {
   name = "HubOld";
-  /** @param {number} schema @param {number} [lowest] */
-  constructor(schema, lowest = LOWEST_SCHEMA) {
+  schema: number;
+  lowest: number;
+  constructor(schema: number, lowest = LOWEST_SCHEMA) {
     super(`the hub's schema is ${schema}, below the ${lowest} this release needs: run risa db migrate`);
     this.schema = schema;
     this.lowest = lowest;
@@ -83,42 +84,40 @@ const CONNECT_FAILED =
 /**
  * Whether E is a failure to reach the hub (never a query error or an old schema); by its
  * name, as store/hub.mjs rethrows a child's HubDown.
- * @param {unknown} e
  */
-export const connectFailure = (e) =>
-  /** @type {any} */ (e)?.name === "HubDown" &&
-  CONNECT_FAILED.test(String(/** @type {any} */ (e)?.message ?? ""));
+export const connectFailure = (e: unknown) =>
+  (e as any)?.name === "HubDown" && CONNECT_FAILED.test(String((e as any)?.message ?? ""));
 
-/** Waits MS, blocking: the callers are one-shot commands. @param {number} ms */
-export const sleepSync = (ms) => {
+/** Waits MS, blocking: the callers are one-shot commands. */
+export const sleepSync = (ms: number) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/**
- * @typedef {{ what?: string, log?: (line: string) => void, sleep?: (ms: number) => void,
- *   now?: () => number, delays?: number[], budgetMs?: number }} RetryOpts
- */
+export type RetryOpts = {
+  what?: string;
+  log?: (line: string) => void;
+  sleep?: (ms: number) => void;
+  now?: () => number;
+  delays?: number[];
+  budgetMs?: number;
+};
 
 /**
  * FN's answer, FN tried again after each delay while it fails to connect and the budget isn't
  * spent; a promise's rejection retries the same way.
- * @template T
- * @param {() => T} fn
- * @param {RetryOpts} [opts]
- * @returns {T}
  */
-export function retryConnect(fn, opts = {}) {
+export function retryConnect<T>(fn: () => T, opts: RetryOpts = {}): T {
   const {
     what = "the hub",
-    log = (/** @type {string} */ line) => void process.stderr.write(`${line}\n`),
+    log = (line: string) => void process.stderr.write(`${line}\n`),
     sleep = sleepSync,
     now = Date.now,
     delays = RETRY_DELAYS,
     budgetMs = RETRY_BUDGET_MS,
   } = opts;
   const start = now();
-  /** The wait before try I+1 after E, or null to give up. @param {unknown} e @param {number} i */
-  const next = (e, i) => {
+  /** The wait before try I+1 after E, or null to give up. */
+  const next = (e: unknown, i: number) => {
     if (!connectFailure(e) || i >= delays.length) return null;
     const ms = delays[i] * 1000;
     if (now() - start + ms > budgetMs) return null;
@@ -128,9 +127,8 @@ export function retryConnect(fn, opts = {}) {
     );
     return ms;
   };
-  /** @param {number} i @returns {T} */
-  const attempt = (i) => {
-    let r;
+  const attempt = (i: number): T => {
+    let r: T;
     try {
       r = fn();
     } catch (e) {
@@ -139,8 +137,8 @@ export function retryConnect(fn, opts = {}) {
       sleep(ms);
       return attempt(i + 1);
     }
-    if (r && typeof (/** @type {any} */ (r).then) === "function")
-      return /** @type {any} */ (r).then(undefined, (/** @type {unknown} */ e) => {
+    if (r && typeof (r as any).then === "function")
+      return (r as any).then(undefined, (e: unknown) => {
         const ms = next(e, i);
         if (ms == null) throw e;
         sleep(ms);
@@ -151,21 +149,14 @@ export function retryConnect(fn, opts = {}) {
   return attempt(0);
 }
 
-/**
- * CALL with each call retried while it fails to connect.
- * @template {any[]} A
- * @template R
- * @param {(...args: A) => R} call
- * @param {RetryOpts} [opts]
- * @returns {(...args: A) => R}
- */
+/** CALL with each call retried while it fails to connect. */
 export const withRetry =
-  (call, opts = {}) =>
-  (...args) =>
+  <A extends any[], R>(call: (...args: A) => R, opts: RetryOpts = {}) =>
+  (...args: A): R =>
     retryConnect(() => call(...args), opts);
 
 /** The URL without its password, for messages. */
-export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");
+export const redact = (url: unknown) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");
 
 // The release folder (above loops/), for the install command a missing package names.
 const RELEASE_DIR = fileURLToPath(new URL("../..", import.meta.url));
@@ -173,14 +164,17 @@ const RELEASE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 /**
  * PKG imported. "Isn't installed" only when the import says PKG itself is missing; any
  * other failure (a broken file, a missing dependency of PKG's) names its code and message,
- * as the hub child protocol prints only the message (RISA-3731).
- * @param {string} pkg @param {string} fix what to run, as "run …"
+ * as the hub child protocol prints only the message (RISA-3731). FIX is what to run, as "run …".
  */
-export async function load(pkg, fix, { importer = (/** @type {string} */ p) => import(p) } = {}) {
+export async function load(
+  pkg: string,
+  fix: string,
+  { importer = (p: string): Promise<any> => import(p) }: { importer?: (p: string) => Promise<any> } = {},
+) {
   try {
     return await importer(pkg);
   } catch (e) {
-    const err = /** @type {NodeJS.ErrnoException} */ (e);
+    const err = e as NodeJS.ErrnoException;
     const code = err?.code;
     const message = err instanceof Error ? err.message : String(e);
     const missing =
@@ -191,13 +185,31 @@ export async function load(pkg, fix, { importer = (/** @type {string} */ p) => i
   }
 }
 
-/**
- * Connect to the hub's database.
- * @param {string} url `postgres://…`, `postgresql://…` or `pglite:<folder>`
- * @param {{ open?: (url: string) => Promise<any>, env?: Record<string, string | undefined>,
- *   staged?: boolean }} [opts]
- */
-export async function connect(url, { open = openPostgres, env = process.env, staged = true } = {}) {
+type Env = Record<string, string | undefined>;
+type Query = (text: string, params?: unknown[]) => Promise<any[]>;
+type Exec = (script: string) => Promise<void>;
+/** What a transaction's function gets. */
+export type Tx = { query: Query; exec: Exec };
+/** The interface connect resolves to (the module's rule above). */
+export type Db = Tx & {
+  tx: <T>(fn: (t: Tx) => Promise<T>) => Promise<T>;
+  end: () => Promise<void>;
+  listen: (
+    channel: string,
+    onNotify: (payload: string) => void,
+    onListen?: () => void,
+  ) => Promise<() => Promise<void>>;
+};
+
+/** Connect to the hub's database at URL: `postgres://…`, `postgresql://…` or `pglite:<folder>`. */
+export async function connect(
+  url: string,
+  {
+    open = openPostgres,
+    env = process.env,
+    staged = true,
+  }: { open?: (url: string) => Promise<any>; env?: Env; staged?: boolean } = {},
+): Promise<Db> {
   const u = String(url ?? "");
   if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env, staged);
   if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length));
@@ -207,11 +219,17 @@ export async function connect(url, { open = openPostgres, env = process.env, sta
 // The password-refused SQLSTATE, the one failure that tries the staged URL.
 const BAD_PASSWORD = "28P01";
 
-async function connectPostgres(url, open, env, staged) {
+async function connectPostgres(
+  url: string,
+  open: (url: string) => Promise<any>,
+  env: Env,
+  staged: boolean,
+): Promise<Db> {
   try {
     return await open(url);
-  } catch (e) {
-    if (e instanceof HubDown) throw e;
+  } catch (err) {
+    if (err instanceof HubDown) throw err;
+    const e = err as any;
     const next = staged && e?.code === BAD_PASSWORD ? stagedUrl({ env }) : null;
     if (next && next !== url && sameServer(url, next)) {
       const db = await open(next).catch(() => null);
@@ -229,13 +247,14 @@ async function connectPostgres(url, open, env, staged) {
 }
 
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
-async function openPostgres(url) {
+async function openPostgres(url: string): Promise<Db> {
   // Loaded here, not at the top: landing/install.mjs's own run imports modules that reach this one
   // (release-cycle.mjs, through the asks module), and a static import back would never settle.
   const { peerRepairLine } = await import("../landing/install.mjs");
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
-  const face = (s) => ({
+  // The client is loaded by name, so its connections and transactions are untyped here.
+  const face = (s: any): Tx => ({
     query: async (text, params = []) => [...(await s.unsafe(text, params))],
     exec: async (script) => void (await s.unsafe(script).simple()),
   });
@@ -247,12 +266,12 @@ async function openPostgres(url) {
   }
   return {
     ...face(sql),
-    tx: (fn) => sql.begin((t) => fn(face(t))),
+    tx: (fn) => sql.begin((t: unknown) => fn(face(t))),
     end: () => sql.end({ timeout: CONNECT_SECONDS }),
     listen: async (channel, onNotify, onListen) => {
       const { unlisten } = await sql.listen(
         channel,
-        (payload) => onNotify(payload),
+        (payload: string) => onNotify(payload),
         onListen && (() => onListen()),
       );
       return () => unlisten();
@@ -266,11 +285,12 @@ async function openPostgres(url) {
  * loaded runner's first start of a fresh folder sometimes fails to initialize (RISA-1726). A
  * `create` that threw leaves no instance to close, and the `postmaster.pid` PGlite writes
  * doesn't block a later open (PGlite 0.6.1 opens a folder whose file is still there).
- * @param {{ create: (folder?: string) => Promise<any> }} PGlite
- * @param {string} [folder]
- * @param {{ tries?: number, pauseMs?: number }} [opts]
  */
-export async function openPglite(PGlite, folder, { tries = 3, pauseMs = 200 } = {}) {
+export async function openPglite(
+  PGlite: { create: (folder?: string) => Promise<any> },
+  folder?: string,
+  { tries = 3, pauseMs = 200 }: { tries?: number; pauseMs?: number } = {},
+) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await PGlite.create(folder || undefined);
@@ -281,7 +301,7 @@ export async function openPglite(PGlite, folder, { tries = 3, pauseMs = 200 } = 
   }
 }
 
-async function connectPglite(folder) {
+async function connectPglite(folder: string): Promise<Db> {
   const { PGlite } = await load(
     "@electric-sql/pglite",
     `run \`pnpm install --frozen-lockfile\` in ${RELEASE_DIR}`,
@@ -290,18 +310,18 @@ async function connectPglite(folder) {
   try {
     pg = await openPglite(PGlite, folder);
   } catch (e) {
-    throw new HubDown(`PGlite can't open ${folder || "(memory)"}: ${e.message}`, { cause: e });
+    throw new HubDown(`PGlite can't open ${folder || "(memory)"}: ${(e as Error).message}`, { cause: e });
   }
-  const face = (s) => ({
+  const face = (s: any): Tx => ({
     query: async (text, params = []) => (await s.query(text, params)).rows,
     exec: async (script) => void (await s.exec(script)),
   });
   return {
     ...face(pg),
-    tx: (fn) => pg.transaction((t) => fn(face(t))),
+    tx: (fn) => pg.transaction((t: unknown) => fn(face(t))),
     end: () => pg.close(),
     listen: async (channel, onNotify, onListen) => {
-      const stop = await pg.listen(channel, (payload) => onNotify(payload));
+      const stop = await pg.listen(channel, (payload: string) => onNotify(payload));
       onListen?.();
       return () => stop();
     },
@@ -309,7 +329,7 @@ async function connectPglite(folder) {
 }
 
 /** The highest applied migration number; 0 with none. */
-export async function schemaOf(db) {
+export async function schemaOf(db: Pick<Tx, "query">) {
   const [{ t }] = await db.query("select to_regclass('schema_migrations') is not null as t");
   if (!t) return 0;
   const [{ n }] = await db.query("select coalesce(max(n), 0)::int as n from schema_migrations");
@@ -318,12 +338,12 @@ export async function schemaOf(db) {
 
 /**
  * The migration files in DIR, in number order: { n, name, file, sql, contract }.
- * @param {string} [dir]
  */
 export function migrationFiles(dir = MIGRATIONS_DIR) {
-  const files = readdirSync(dir)
+  const names: string[] = readdirSync(dir);
+  const files = names
     .map((file) => ({ file, m: file.match(FILE) }))
-    .filter(({ m }) => m)
+    .filter((f): f is { file: string; m: RegExpMatchArray } => f.m !== null)
     .map(({ file, m }) => {
       const sql = readFileSync(join(dir, file), "utf8");
       const contract = sql.split("\n", 1)[0].match(CONTRACT)?.[1] ?? null;
@@ -336,13 +356,13 @@ export function migrationFiles(dir = MIGRATIONS_DIR) {
   return files;
 }
 
-const parts = (v) => {
+const parts = (v: unknown) => {
   const m = String(v).match(/^v?(\d+)\.(\d+)\.(\d+)/);
   return m ? m.slice(1).map(Number) : null;
 };
 
 /** Whether version A is lower than B (an unreadable A counts as lower). */
-export function versionBelow(a, b) {
+export function versionBelow(a: unknown, b: unknown) {
   const x = parts(a);
   const y = parts(b);
   if (!y) throw new Error(`not a version: ${b}`);
@@ -355,17 +375,22 @@ export function versionBelow(a, b) {
  * Apply the pending migrations. Returns { applied: [{ n, name }], refused: null |
  * { n, name, contract, below } } (below: the pins lower than its contract); with dryRun,
  * applied lists what would be, and nothing is written.
- * @param {{ query: Function, tx: Function }} db
- * @param {{ dir?: string, pins?: string[], dryRun?: boolean }} [opts]
  */
-export async function migrate(db, { dir = MIGRATIONS_DIR, pins = [], dryRun = false } = {}) {
+export async function migrate(
+  db: Pick<Db, "query" | "tx">,
+  {
+    dir = MIGRATIONS_DIR,
+    pins = [],
+    dryRun = false,
+  }: { dir?: string; pins?: string[]; dryRun?: boolean } = {},
+) {
   const files = migrationFiles(dir);
   await db.query("select pg_advisory_lock($1)", [MIGRATE_LOCK]);
   try {
-    const done = new Set();
+    const done = new Set<number>();
     if (await schemaOf(db))
       for (const r of await db.query("select n from schema_migrations")) done.add(Number(r.n));
-    const applied = [];
+    const applied: { n: number; name: string }[] = [];
     for (const f of files) {
       if (done.has(f.n)) continue;
       if (f.contract) {
@@ -381,14 +406,14 @@ export async function migrate(db, { dir = MIGRATIONS_DIR, pins = [], dryRun = fa
   }
 }
 
-async function applyOne(db, f) {
+async function applyOne(db: Pick<Db, "tx">, f: ReturnType<typeof migrationFiles>[number]) {
   try {
     await db.tx(async (t) => {
       await t.exec(f.sql);
       await t.query("insert into schema_migrations (n, name) values ($1, $2)", [f.n, f.name]);
     });
   } catch (e) {
-    throw Object.assign(new Error(`migration ${f.file} failed: ${e.message}`, { cause: e }), {
+    throw Object.assign(new Error(`migration ${f.file} failed: ${(e as Error).message}`, { cause: e }), {
       file: f.file,
     });
   }

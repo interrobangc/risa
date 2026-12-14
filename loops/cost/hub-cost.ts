@@ -24,7 +24,7 @@
 // number. On a hub below the cost-kinds migration (costKindsSchema), rows read back with kind
 // and subagent null, a put drops subagent, and a put carrying a kind throws HubOld
 // (cost-measure-3). Nothing falls back to a file. OPTS inject the env (RISA_HUB_URL) or the hub call.
-import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.mjs";
+import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.mjs";
 
 export type CostRow = {

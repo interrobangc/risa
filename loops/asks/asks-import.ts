@@ -52,7 +52,7 @@ import { factsPaths } from "./asks.mjs";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.mjs";
 import { homeOf } from "../fleet/home.mjs";
-import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.mjs";
+import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.mjs";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
 

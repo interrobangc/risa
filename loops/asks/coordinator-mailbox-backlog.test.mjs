@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
-import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { entries, outboxDir } from "./outbox.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
