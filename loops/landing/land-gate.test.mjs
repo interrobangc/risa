@@ -19,9 +19,14 @@ const gate = useGateRepos();
 const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
 
 describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
-  it("green lands, and the report names the tier and the proposal", async ({ expect, onTestFinished }) => {
+  // A verdict for a higher tier than declared (full over components) counts: the one landing
+  // proves both (RISA-3862); an exact-tier green lands in the --no-review case below.
+  it("green at a higher tier than declared lands, and the report names the declared tier and the proposal", async ({
+    expect,
+    onTestFinished,
+  }) => {
     const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("green")));
+    const r = await g.land(g.on(g.verdict("green", { tier: "full", ranTier: "full" })));
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
     expect(r.stdout).toContain("tier components (proposed components: app code");
@@ -348,13 +353,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(out(r)).toContain("no full verdict");
     expect(r.status).toBe(4);
     expect(g.merged()).toBe(false);
-  });
-
-  it("a verdict for a higher tier than declared lands", async ({ expect, onTestFinished }) => {
-    const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("green", { tier: "full", ranTier: "full" })));
-    expect(r.status, out(r)).toBe(0);
-    expect(g.merged()).toBe(true);
   });
 
   it("a tip with docs-only commits since its verdict lands", async ({ expect, onTestFinished }) => {

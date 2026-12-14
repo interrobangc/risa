@@ -188,7 +188,7 @@ export function useUnsyncedCases() {
   };
 }
 
-// One case's repo and the helpers above over it, with go async.
+// One case's repo and the helpers above over it, with go and syncIt async.
 function unsyncedCase(root, onFinished) {
   const repo = join(root, "repo");
   const git = (...a) => gitIn(repo, ...a);
@@ -205,7 +205,7 @@ function unsyncedCase(root, onFinished) {
   const inWt = (...a) => gitIn(wtDir, ...a);
   const log = join(root, "pnpm.log");
   // env() above and what useLandRepo puts in process.env per test, here each landing's own.
-  const env = (extra) => {
+  const env = (extra = {}) => {
     const e = {
       ...process.env,
       PATH: `${join(root, "bin")}:${process.env.PATH}`,
@@ -222,6 +222,8 @@ function unsyncedCase(root, onFinished) {
       RISA_NOTICES_DIR: join(root, "notices"),
       RISA_LOAD_GATE: "off",
       RISA_LAND_WATCH: "off",
+      // No 2 s pause between PR head reads after a sync (land-gate-fixture.mjs says why).
+      RISA_LAND_HEAD_SLEEP: "0",
       PNPM_LOG: log,
       PR_HEAD: git("rev-parse", "prd/throwaway-x"),
       ...extra,
@@ -231,18 +233,22 @@ function unsyncedCase(root, onFinished) {
     return e;
   };
   /**
-   * landing/land.sh --no-review --by-user, async, in a process group of its own killed
-   * when it ends or the case does: spawnSync's { status, stdout, stderr }.
-   * @param {Record<string, string>} [extra]
+   * CMD with ARGS, async, in a process group of its own killed when it ends or the case
+   * does, with ENV (the case's env() unless given) in OPTS.cwd (the repo unless given):
+   * spawnSync's { status, stdout, stderr }.
+   * @param {string} cmd @param {string[]} args
+   * @param {{ env?: Record<string, string>, cwd?: string }} [opts]
    * @returns {Promise<{ status: number | null, stdout: string, stderr: string }>}
    */
-  const go = (extra = {}) =>
+  const run = (cmd, args, opts = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawnGroup(
-        "bash",
-        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
-        { cwd: repo, env: env(extra), stdio: ["ignore", "pipe", "pipe"], limit: 300, onFinished },
-      );
+      const child = spawnGroup(cmd, args, {
+        cwd: opts.cwd ?? repo,
+        env: opts.env ?? env({}),
+        stdio: ["ignore", "pipe", "pipe"],
+        limit: 300,
+        onFinished,
+      });
       let stdout = "";
       let stderr = "";
       child.stdout?.setEncoding("utf8").on("data", (d) => (stdout += d));
@@ -253,12 +259,36 @@ function unsyncedCase(root, onFinished) {
         resolve({ status, stdout, stderr });
       });
     });
+  /**
+   * landing/land.sh --no-review --by-user and ARGS, with EXTRA over the case's env.
+   * @param {Record<string, string>} [extra] @param {string[]} args
+   */
+  const go = (extra = {}, ...args) =>
+    run(
+      "bash",
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "-m",
+        "docs(throwaway-x): t",
+        "--no-review",
+        "--by-user",
+        ...args,
+      ],
+      { env: env(extra) },
+    );
   return {
     root,
     repo,
     git,
     commit,
+    env,
+    run,
     go,
+    /** `risa sync` and ARGS in the worktree. @param {string[]} args */
+    syncIt: (...args) =>
+      run(process.execPath, [join(wtDir, "loops/commands/cli.ts"), "sync", ...args], { cwd: wtDir }),
+    inWt,
     steps: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
     toDev: (files) => {
       commit(files, "dev work");
