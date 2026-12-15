@@ -23,7 +23,7 @@
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
-//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] --alone start -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] --alone start -- --model <m> --permission-mode <p> [--tools <machine.json's sessions.tenderTools>] --remote-control tender "$(loops/prompt.sh tender)"
 //   - the coordinator (the project's standing session, kind and name
 //     `coordinator`), always fresh in the main checkout under the Remote Control
 //     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
@@ -123,6 +123,7 @@ import {
   landerModelOf,
   loadMachineConfig,
   permissionModeOf,
+  tenderToolsOf,
 } from "../config/machine.ts";
 import {
   claudeChoiceFor,
@@ -369,6 +370,7 @@ export function chooseCommand({
  * (PROJECT: risa.json's name, default the main checkout's folder name), on opus,
  * whatever its record says. Both start `--alone start` (RISA-2123): a second start of
  * either exits 3 while the name is live or already starting.
+ * The tender alone carries `--tools TENDERTOOLS` (machine.json's `sessions.tenderTools`) when set.
  * The main backlog session (backlog) comes back under a new captain's name
  * (captain.ts: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
@@ -383,6 +385,7 @@ export function chooseMainCommand({
   env = process.env,
   permissionMode = DEFAULT_PERMISSION_MODE,
   project = basename(main),
+  tenderTools = null,
 }: {
   name: string;
   main: string;
@@ -393,6 +396,7 @@ export function chooseMainCommand({
   env?: NodeJS.ProcessEnv;
   permissionMode?: string;
   project?: string;
+  tenderTools?: string | null;
 }): Choice {
   const kind = record.kind ?? "";
   const role = MAIN_PROMPTS[kind];
@@ -438,7 +442,7 @@ export function chooseMainCommand({
     managed,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} -- ` +
-      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
+      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} ${tender && tenderTools ? `--tools ${sh(tenderTools)} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
 
@@ -475,11 +479,13 @@ export function chooseMainFor(
   // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
   const file = record.kind === COORDINATOR ? configIn(main) : null;
   const project = file ? loadConfig({ path: file }).config.name : undefined;
+  const machine = loadMachineConfig();
   return chooseMainCommand({
     name,
     main,
     record,
-    permissionMode: permissionModeOf(loadMachineConfig()),
+    permissionMode: permissionModeOf(machine),
+    tenderTools: tenderToolsOf(machine),
     ...(project ? { project } : {}),
   });
 }

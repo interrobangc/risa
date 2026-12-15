@@ -60,7 +60,10 @@
 // model id; inboxModelOf reads it, INBOX_MODEL (`sonnet`) without it. The same caveat as
 // hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
 // orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
-// landerModelOf reads it, undefined without it. Set any of these keys only once every
+// landerModelOf reads it, undefined without it. Its `tenderTools` (lean-start, RISA-2215): the
+// tender's built-in Claude Code tool list, comma-separated names (letters, digits, `_`), passed
+// as `--tools` (open-session.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
+// tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 // `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>" } }`,
 // the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, and the slice builder) runs on; a `codex`
@@ -285,6 +288,8 @@ export const DEFAULT_PERMISSION_MODE = "auto";
 export const INBOX_MODEL = "sonnet";
 /** A model name: an alias (`sonnet`) or a full model id (`claude-sonnet-5-5`). */
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
+/** A tool list: comma-separated Claude Code tool names (`Bash,Read,Grep`). */
+const TOOL_LIST = /^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$/;
 
 /** The roles `agents` may name: here so this context imports nothing from sessions. */
 export const AGENT_ROLES = ["skeptic", "review", "planner", "slice"] as const;
@@ -324,7 +329,7 @@ function sessionsProblems(o: unknown): string[] {
   if (!isObject(o)) return ['sessions: must be an object ({ "permissionMode": "auto" })'];
   const problems: string[] = [];
   for (const k of Object.keys(o))
-    if (k !== "permissionMode" && k !== "inboxModel" && k !== "landerModel")
+    if (k !== "permissionMode" && k !== "inboxModel" && k !== "landerModel" && k !== "tenderTools")
       problems.push(`sessions.${k}: unknown key`);
   if ("permissionMode" in o && !(PERMISSION_MODES as readonly unknown[]).includes(o.permissionMode))
     problems.push(`sessions.permissionMode: must be one of ${PERMISSION_MODES.join(", ")}`);
@@ -332,6 +337,8 @@ function sessionsProblems(o: unknown): string[] {
     problems.push("sessions.inboxModel: must be a model name (letters, digits, . _ : -)");
   if ("landerModel" in o && !(typeof o.landerModel === "string" && MODEL_NAME.test(o.landerModel)))
     problems.push("sessions.landerModel: must be a model name (letters, digits, . _ : -)");
+  if ("tenderTools" in o && !(typeof o.tenderTools === "string" && TOOL_LIST.test(o.tenderTools)))
+    problems.push("sessions.tenderTools: must be comma-separated tool names (letters, digits, _)");
   return problems;
 }
 
@@ -479,7 +486,7 @@ export type Machine = {
   followReleases?: boolean;
   accountMode?: "balanced" | "machine-locked";
   install?: string[];
-  sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string };
+  sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
   agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string }>>;
 };
 
@@ -573,6 +580,12 @@ export const inboxModelOf = (machine: Machine | null | undefined): string =>
  */
 export const landerModelOf = (machine: Machine | null | undefined): string | undefined =>
   machine?.sessions?.landerModel;
+
+/**
+ * The tender's built-in tool list (`sessions.tenderTools`, its `--tools`), null without one: every tool.
+ */
+export const tenderToolsOf = (machine: Machine | null | undefined): string | null =>
+  machine?.sessions?.tenderTools ?? null;
 
 /**
  * The machine's install steps (RISA-1801): `install`, a list of commands run from the home
