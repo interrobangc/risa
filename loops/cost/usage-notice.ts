@@ -4,9 +4,9 @@
 // watch of its own.
 //
 //   accountReadings(readings, { now, staleMs, nameOf })
-//       each account's merged reading (usage.ts mergeReadings over that account's
-//       readings only): [{ account, fiveHour, weekly }], each window { percent, resetsAt }
-//       or null. Pure.
+//       each Claude account's merged reading (usage.ts mergeReadings over that account's
+//       readings only; a Codex run's, under a `codex:` account, skipped): [{ account,
+//       fiveHour, weekly }], each window { percent, resetsAt } or null. Pure.
 //   noticeDue(readings, notice, told)
 //       the notices due: { account, window, percent, line, resetsAt } for each account and
 //       window at or over its line whose key (noticeKey: `<account>:<window>:<resetsAt>`)
@@ -21,7 +21,7 @@
 //
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
-import { mergeReadings } from "./usage.ts";
+import { isCodexAccount, mergeReadings } from "./usage.ts";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
 export const NOTICE_WINDOWS = [
@@ -49,7 +49,7 @@ export type Notice = {
 };
 
 /**
- * Each account's merged reading. NAMEOF names an account by its reading's `account` (the
+ * Each Claude account's merged reading (a `codex:` one skipped). NAMEOF names an account by its reading's `account` (the
  * Claude config folder, null for Claude Code's default). Pure.
  * READINGS: every session's (usage.ts readReadings).
  */
@@ -63,7 +63,7 @@ export function accountReadings(
 ): AccountReading[] {
   const by = new Map<string | null, any[]>();
   for (const r of readings) {
-    if (!r || typeof r !== "object") continue;
+    if (!r || typeof r !== "object" || isCodexAccount(r.account)) continue;
     const a = r.account ?? null;
     by.set(a, [...(by.get(a) ?? []), r]);
   }

@@ -62,7 +62,8 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   if (c.agent) return "";
   if (c.event !== null && c.event !== "PostToolUse") return "";
   if (typeof c.transcript !== "string") return "";
-  const size = readSize(c.transcript);
+  // A Codex slice's limits are written as its usage reading (context.ts readSize).
+  const size = readSize(c.transcript, { env, pid });
   if (size === null) return "";
   const dir = contextDirOf(sessions);
   let message: string | null = null;

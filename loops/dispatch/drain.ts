@@ -7,6 +7,7 @@ import {
   LIMITED_ERROR,
   SWAP_ERROR,
   drainDecision,
+  fallbackAccount,
   drainSettings,
   landingUnder,
   limitActions,
@@ -358,6 +359,11 @@ export function drainStep(
     }
   }
   const readings = readReadings(p.usage);
+  // Each session's CLI (its record's): a Codex one with no reading is judged by Codex's account.
+  const clis: Record<string, string | undefined> = {};
+  for (const r of g.records) if (typeof r.record.cli === "string") clis[r.name] = r.record.cli;
+  const ownAccount = (name: string) =>
+    sessionAccount(readings, name, fallbackAccount(clis[name], account, env));
   const drains = sessionDrains(
     readings,
     g.records.map((r) => r.name),
@@ -366,6 +372,7 @@ export function drainStep(
       now,
       staleMs: staleMsOf(env),
       account,
+      clis,
       planOf: (a) => planOf(a, env),
       env,
       backup: (a, name) => (auto?.backup.has(a) && auto.moving.has(name)) ?? false,
@@ -431,9 +438,7 @@ export function drainStep(
           // is one this tick's automatic swap moves off its account (RISA-1152).
           const moved =
             (swap ? Object.hasOwn(swap.step.old, a.session) : false) ||
-            (swappedNow &&
-              (auto?.moving.has(a.session) ?? false) &&
-              sessionAccount(readings, a.session, account) === account);
+            (swappedNow && (auto?.moving.has(a.session) ?? false) && ownAccount(a.session) === account);
           let marked = moved ? "marked swap" : "marked stalled";
           try {
             markStalled(p.usage, a.session, {
@@ -442,7 +447,7 @@ export function drainStep(
               pid: a.pid,
               now,
               // A default-account session's null is kept: never the dispatcher's account.
-              account: sessionAccount(readings, a.session, account),
+              account: ownAccount(a.session),
             });
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;

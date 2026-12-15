@@ -33,12 +33,14 @@
 //
 // sessionDrains (pure): each session's drain on its own account's readings (a reading's
 // `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
-// when limited, on that account's numbers, not the dispatcher's.
+// when limited, on that account's numbers, not the dispatcher's; a Codex run (its reading under
+// a `codex:` account, or its record's `cli: "codex"` with no reading) on Codex's (codexAccount).
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
 // side agent, headless or in a tab, ended as a managed one).
 // swapActions (pure): what a tick does after an account swap (account.ts's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
-// neither the current account nor its expected one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
+// neither the current account nor its expected one, nor Codex's: a swap never moves a Codex
+// run) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
 // "swap", which the resume (resume-decision.ts) takes as reset at once; a headless slice
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
@@ -62,7 +64,17 @@ import { claudeAccount, claudeState } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
-import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "../cost/usage.ts";
+import {
+  clock,
+  codexAccount,
+  isCodexAccount,
+  mergeReadings,
+  readUsage,
+  stallHolds,
+  staleMsOf,
+  timeOf,
+  usageDirOf,
+} from "../cost/usage.ts";
 
 /** Sessions' reading files as usage.ts reads them. */
 type Readings = Parameters<typeof mergeReadings>[0];
@@ -415,9 +427,22 @@ export function sessionAccount(readings: Readings, session: string, fallback: st
 }
 
 /**
+ * The account a session with no reading is judged by: Codex's (codexAccount(ENV)) for one whose
+ * record runs on Codex (CLI `codex`), else ACCOUNT (the dispatcher's own). Pure but for ENV.
+ */
+export function fallbackAccount(
+  cli: string | null | undefined,
+  account: string | null,
+  env: Record<string, string | undefined> = process.env,
+) {
+  return cli === "codex" ? codexAccount(env) : account;
+}
+
+/**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.ts claudeAccount). With PLANOF, each account's lines are
+ * (the dispatcher's own: host.ts claudeAccount), or Codex's for one CLIS names `codex` (its
+ * record's `cli`: fallbackAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
  * and drainSettings read. READINGS: every session's (usage.ts readReadings); NAMES: the sessions.
  * BACKUP: whether a session on an account has a usable backup (drainDecision's `backup`): the
@@ -429,12 +454,15 @@ export function sessionDrains(
   names: string[],
   {
     account = null,
+    clis = {},
     planOf: planFor,
     env = {},
     backup: backupFor,
     ...opts
   }: Omit<DrainOpts, "backup"> & {
     account?: string | null;
+    /** Each session's CLI, its record's `cli` (`claude` when absent). */
+    clis?: Record<string, string | null | undefined>;
     planOf?: (account: string | null) => Plan | null;
     env?: Record<string, string | undefined>;
     backup?: (account: string | null, session: string) => boolean;
@@ -443,13 +471,14 @@ export function sessionDrains(
   const byAccount = new Map<string, Drain>();
   const out: Record<string, Drain> = {};
   for (const name of names) {
-    const a = sessionAccount(readings, name, account);
+    const a = sessionAccount(readings, name, fallbackAccount(clis[name], account, env));
     const backup = backupFor?.(a, name) === true;
     const key = JSON.stringify([a, backup]);
     let d = byAccount.get(key);
     if (!d) {
       const mine = readings.filter((r) => (r?.account ?? null) === a);
-      const own = planFor ? drainSettings(env, planFor(a)) : null;
+      // A Codex account has no Claude plan (the lines are the same on every plan).
+      const own = planFor ? drainSettings(env, isCodexAccount(a) ? null : planFor(a)) : null;
       d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), {
         ...opts,
         ...(own ? { drain: own.drain, stop: own.stop, lines: own.lines, line: own.line } : {}),
@@ -663,6 +692,8 @@ export function swapActions({
     const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
     if (!r || Number(r.pid) !== s.pid) continue;
     const account = r.account ?? null;
+    // A Codex run is on Codex's account, never a Claude one a swap moves from.
+    if (isCodexAccount(account)) continue;
     const kind = kindOf(s);
     // A headless slice runs on its orchestrator's account: prd-<topic>'s entry first.
     const prd = kind === "slice" ? /^slice-(.+)-\d+$/.exec(s.name)?.[1] : undefined;
