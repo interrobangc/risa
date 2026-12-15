@@ -459,7 +459,7 @@ git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branc
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then
   drain_rc=0
-  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
+  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check --cli "$(node "$(dirname "$0")/../sessions/agent-cli.ts" cli slice 2>/dev/null || echo claude)" "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 

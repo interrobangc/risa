@@ -9,6 +9,7 @@ import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
+import { readDrain } from "./drain-core.ts";
 import {
   STUCK_SESSION,
   backgroundSessions,
@@ -1085,7 +1086,21 @@ export function jobStep(
   drain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [join(HERE, "dispatch", "job.ts"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  let codexDrain = drain;
+  try {
+    codexDrain = readDrain(p.usage, { env, cli: "codex" }).state;
+  } catch {
+    // a reading that can't be had never holds (watching never hurts the work)
+  }
+  const args = [
+    join(HERE, "dispatch", "job.ts"),
+    "tick",
+    "--drain",
+    drain,
+    "--codex-drain",
+    codexDrain,
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

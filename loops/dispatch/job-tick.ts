@@ -79,7 +79,7 @@ import {
   spawnRunner,
   writeRecord,
 } from "./job.ts";
-import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
+import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { resultOf, untold } from "./job-watch-rules.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -88,7 +88,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const SIGNALS_SINCE = ".signals-since";
 /** How many of a job's last log lines a signal's evidence carries. */
 const EVIDENCE_LINES = 5;
-const TICK_USAGE = "usage: risa job tick [--drain <state>] [--dry-run]";
+const TICK_USAGE = "usage: risa job tick [--drain <state>] [--codex-drain <state>] [--dry-run]";
 /** The drain states under which no `agent` job is re-armed. */
 const HELD = ["draining", "limited"];
 /** The states a job has ended in. */
@@ -173,6 +173,8 @@ export function tickActions(
     alive,
     groupAlive,
     drain,
+    codexDrain,
+    onCodex = () => false,
     since = null,
     bootAt = null,
   }: {
@@ -180,12 +182,16 @@ export function tickActions(
     alive: (r: any) => boolean;
     groupAlive: (r: any) => boolean;
     drain?: string;
+    /** Codex's drain state: holds an agent job whose role is on Codex (ONCODEX), in place of DRAIN. */
+    codexDrain?: string;
+    onCodex?: (r: any) => boolean;
     since?: number | null;
     bootAt?: number | null;
   },
 ): TickAction[] {
   const actions: TickAction[] = [];
-  const held = (r: any) => r.kind === "agent" && HELD.includes(drain ?? "");
+  const held = (r: any) =>
+    r.kind === "agent" && HELD.includes((onCodex(r) ? (codexDrain ?? "") : (drain ?? "")) ?? "");
   for (const r of records) {
     if (r.state === "failed") {
       const why = failedWhy(r);
@@ -608,9 +614,11 @@ export function tick(
   } = {},
 ) {
   let drain = "";
+  let codexDrain = "";
   let dry = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--drain" && i + 1 < args.length) drain = args[++i];
+    else if (args[i] === "--codex-drain" && i + 1 < args.length) codexDrain = args[++i];
     else if (args[i] === "--dry-run") dry = true;
     else throw new JobRefusal(`unknown option ${args[i]}; ${TICK_USAGE}`);
   }
@@ -626,6 +634,8 @@ export function tick(
     alive,
     groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     drain,
+    codexDrain,
+    onCodex: (r) => agentOnCodex(r, env),
     since: signalsSince(dir, now, dry),
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });

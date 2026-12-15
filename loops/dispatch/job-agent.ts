@@ -574,6 +574,23 @@ export function parseAgentArgs(args: string[]): {
   };
 }
 
+/**
+ * Whether the agent job RECORD runs on Codex: its role (when it has one) is on Codex in the
+ * machine config, as startAgent resolved it. A config that doesn't load, or no role: no.
+ */
+export function agentOnCodex(
+  record: { kind?: string; role?: string },
+  env: Record<string, string | undefined>,
+): boolean {
+  if (record.kind !== "agent" || !record.role) return false;
+  try {
+    const machine = machineMod().loadMachineConfig({ env });
+    return agentCliMod().agentFor(record.role, machine).cli === "codex";
+  } catch {
+    return false;
+  }
+}
+
 /** `agent`: the record, the detached runner; returns the id. */
 export function startAgent(args: string[], env: Record<string, string | undefined>, cwd: string) {
   const { label, model, role, then, prompt } = parseAgentArgs(args);
