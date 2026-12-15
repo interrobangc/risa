@@ -416,7 +416,7 @@ ${data(text)}`,
   it(
     "starts slices in a row on a busy load without a load wait, naming the load, the budget still held (RISA-4052)",
     () => {
-      git(main, "branch", "prd/e", "dev");
+      git(main, "branch", "prd/lw", "dev");
       const load = join(root, "load-4052");
       writeFileSync(load, "71 48 24\n");
       const machine = join(root, "machine-4052.json");
@@ -438,24 +438,24 @@ ${data(text)}`,
       };
       try {
         for (const n of [1, 2]) {
-          const r = runNewSh(main, busy, ["slice", "e", String(n)]);
+          const r = runNewSh(main, busy, ["slice", "lw", String(n)]);
           expect(r.status, r.out).toBe(0);
           expect(r.out).toContain(
-            `The machine is busy (5-minute load 48, over 16): starting slice e-${n} without waiting; its checks wait for the load at their own lease (RISA_SLICE_LOAD_WAIT=0).`,
+            `The machine is busy (5-minute load 48, over 16): starting slice lw-${n} without waiting; its checks wait for the load at their own lease (RISA_SLICE_LOAD_WAIT=0).`,
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
-          expect(existsSync(join(loops, `e-${n}`))).toBe(true);
+          expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // The first holds its slot (its claim kept until its session is live): the second waits for one.
           if (n === 1) expect(r.out).not.toMatch(/for a slot/);
           else
             expect(r.out).toMatch(
-              /runs 1 live slices.*\(budget 1; RISA_MAX_SLICES\): waiting up to 0s for a slot before slice e-2/,
+              /runs 1 live slices.*\(budget 1; RISA_MAX_SLICES\): waiting up to 0s for a slot before slice lw-2/,
             );
         }
       } finally {
         for (const n of [1, 2])
-          if (existsSync(join(loops, `e-${n}`)))
-            git(main, "worktree", "remove", "--force", join(loops, `e-${n}`));
+          if (existsSync(join(loops, `lw-${n}`)))
+            git(main, "worktree", "remove", "--force", join(loops, `lw-${n}`));
       }
     },
     scaledWait(60_000),
