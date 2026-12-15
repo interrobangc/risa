@@ -3,7 +3,7 @@
 // command's own module (plan-copy and the rest, loaded by backlog.mjs only when it runs) and
 // backlog.mjs's usage lines come as arguments.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import * as reg from "./registry.mjs";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +15,7 @@ import { checkFrozen, hotText, onHubNow, projectStore, read, readArchive } from 
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.mjs").Item;
+type Item = import("./format.ts").Item;
 /** A command's `--` options, as parseArgs gives them. */
 type Opts = Record<string, string | true | undefined>;
 

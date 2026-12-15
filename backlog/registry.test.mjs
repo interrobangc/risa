@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 import * as reg from "./registry.mjs";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";

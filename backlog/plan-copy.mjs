@@ -42,7 +42,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 

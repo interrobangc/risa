@@ -138,7 +138,7 @@ export function topicKinds(...texts: (string | null | undefined)[]): Record<stri
   return kinds;
 }
 
-/** Each item's topic by its id (normalized), from backlog ITEMS (format.mjs parse). */
+/** Each item's topic by its id (normalized), from backlog ITEMS (format.ts parse). */
 export function itemTopics(
   items: { id: string; prd?: string }[],
   ids: ReturnType<typeof backlogIds> = backlogIds(),

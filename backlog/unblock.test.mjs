@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { DIGEST_V } from "../loops/fleet/fleet-digest.ts";
 import { entries, outboxDir } from "../loops/asks/outbox.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { crossProject, unblockPlan, waitState } from "./unblock.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */

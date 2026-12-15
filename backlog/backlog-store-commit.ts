@@ -2,7 +2,8 @@
 // changed files, amending HEAD when amend.ts says so) or, with `inbox.planning`, one store
 // commit (or the hub's write). Every function takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Checked, FiledEarlier, SIX, readText } from "./backlog-context.ts";
@@ -10,7 +11,7 @@ import { checkTrunk, guardMoved, noStoreBacklog, onHubNow, read, withLock } from
 import { refreshStatuses } from "./backlog-shared.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Backlog = import("./format.mjs").Backlog;
+type Backlog = import("./format.ts").Backlog;
 
 /** What a write's change may touch beside the backlog. */
 export interface WriteContext {
@@ -223,7 +224,9 @@ export function write<T>(
       archiveBefore === null ? [] : fmt.parse(archiveBefore, { lenient: true }).items.map((i) => i.id);
     b.reserved = [
       ...b.archived,
-      ...(workingInbox === null ? [] : fmt.parseInbox(workingInbox).flatMap((e) => (e.id ? [e.id] : []))),
+      ...(workingInbox === null
+        ? []
+        : inboxFmt.parseInbox(workingInbox).flatMap((e) => (e.id ? [e.id] : []))),
     ];
 
     const ctx: WriteContext = { inbox: { text: workingInbox }, archive: loadArchive };

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { keyNote, lineKey, newInboxEntries } from "./format.mjs";
+import { keyNote, lineKey, newInboxEntries } from "./inbox-format.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;

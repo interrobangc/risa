@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "./amend.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 
 /** Pushes tried before the writer gives up. */
 export const TRIES = 5;

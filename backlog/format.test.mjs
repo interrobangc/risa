@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 
 const DOC = `# Backlog
 
@@ -144,7 +145,7 @@ Add a line under a heading.
 `;
 
   it("finds bullets under ## headings, with their type, details and tag", () => {
-    const entries = fmt.parseInbox(INBOX);
+    const entries = inboxFmt.parseInbox(INBOX);
     expect(entries.map((e) => [e.type, e.text, e.id])).toEqual([
       ["bug", "Login link can be clicked twice", "B-1"],
       ["bug", "The timeline jumps when I scroll", null],
@@ -153,30 +154,30 @@ Add a line under a heading.
       ["feature", "Dark mode?", null],
     ]);
     expect(entries[1].details).toBe("It happens on my phone.\nOnly in cards view.");
-    expect(fmt.newInboxEntries(INBOX)).toHaveLength(4);
+    expect(inboxFmt.newInboxEntries(INBOX)).toHaveLength(4);
   });
 
   it("maps headings to types", () => {
-    expect(fmt.typeForHeading("BUGS:")).toBe("bug");
-    expect(fmt.typeForHeading("Feature requests")).toBe("feature");
-    expect(fmt.typeForHeading("Questions")).toBe("question");
-    expect(fmt.typeForHeading("Something else")).toBe("feature");
+    expect(inboxFmt.typeForHeading("BUGS:")).toBe("bug");
+    expect(inboxFmt.typeForHeading("Feature requests")).toBe("feature");
+    expect(inboxFmt.typeForHeading("Questions")).toBe("question");
+    expect(inboxFmt.typeForHeading("Something else")).toBe("feature");
   });
 
   it("tags a line in place, leaving every other line as it was", () => {
-    const line = fmt.parseInbox(INBOX)[1].line;
-    const out = fmt.tagInboxLine(INBOX, line, "B-7");
+    const line = inboxFmt.parseInbox(INBOX)[1].line;
+    const out = inboxFmt.tagInboxLine(INBOX, line, "B-7");
     expect(out.split("\n")[line]).toBe("- The timeline jumps when I scroll (B-7)");
     expect(out.replace(" (B-7)", "")).toBe(INBOX);
-    expect(fmt.newInboxEntries(out)).toHaveLength(3);
+    expect(inboxFmt.newInboxEntries(out)).toHaveLength(3);
   });
 
   it("shortens long bullets to a title", () => {
     const long = "word ".repeat(40).trim();
-    const title = fmt.titleFromBullet(long);
+    const title = inboxFmt.titleFromBullet(long);
     expect(title.length).toBeLessThanOrEqual(101);
     expect(title.endsWith("…")).toBe(true);
-    expect(fmt.titleFromBullet("short  one")).toBe("short one");
+    expect(inboxFmt.titleFromBullet("short  one")).toBe("short one");
   });
 });
 
@@ -196,38 +197,38 @@ describe("archive and doctor helpers", () => {
   it("removes tagged bullets with their details, and nothing else", () => {
     const text =
       "# Inbox\n\n## Bugs\n\n- One (B-1)\n  detail\n\n  more detail\n- Two (B-2)\n- Three\n  its detail\n\n## Other\n\n- Four (B-1x)\n";
-    expect(fmt.removeInboxEntries(text, ["B-1", "B-3"])).toBe(
+    expect(inboxFmt.removeInboxEntries(text, ["B-1", "B-3"])).toBe(
       "# Inbox\n\n## Bugs\n\n- Two (B-2)\n- Three\n  its detail\n\n## Other\n\n- Four (B-1x)\n",
     );
-    expect(fmt.removeInboxEntries(text, [])).toBe(text);
+    expect(inboxFmt.removeInboxEntries(text, [])).toBe(text);
   });
 
   it("leaves an emptied section and the end of the file formatted", () => {
     const text = "# Inbox\n\n## Bugs\n\n- One (B-1)\n  detail\n\n## Questions\n\n- Two (B-2)\n";
-    expect(fmt.removeInboxEntries(text, ["B-1", "B-2"])).toBe("# Inbox\n\n## Bugs\n\n## Questions\n");
+    expect(inboxFmt.removeInboxEntries(text, ["B-1", "B-2"])).toBe("# Inbox\n\n## Bugs\n\n## Questions\n");
   });
 
   it("tells whether a title came from a bullet", () => {
-    expect(fmt.titleFromEntry(entry("Dates overflow on phones"), item("Dates overflow on phones"))).toBe(
+    expect(inboxFmt.titleFromEntry(entry("Dates overflow on phones"), item("Dates overflow on phones"))).toBe(
       true,
     );
     // Retitled by an agent, sharing words with the bullet.
     expect(
-      fmt.titleFromEntry(
+      inboxFmt.titleFromEntry(
         entry("Login link allows clicking multiple times while already loading login flow... very slow."),
         item("Sign-in can be submitted again while it's loading, and the first load is slow"),
       ),
     ).toBe(true);
     // Quoted by ingest's note.
     expect(
-      fmt.titleFromEntry(
+      inboxFmt.titleFromEntry(
         entry("Some long thing"),
         item("Other words", "- d (x): From the inbox: Some long thing"),
       ),
     ).toBe(true);
     // The B-106 case.
     expect(
-      fmt.titleFromEntry(
+      inboxFmt.titleFromEntry(
         entry("Browser testing without a timeout keeps causing hung processes."),
         item("Turning email invites off also blocks staff owner invites from /admin"),
       ),
@@ -254,22 +255,24 @@ describe("similarItems", () => {
 
   it("matches the same title reworded lightly", () => {
     const items = [it_("B-1", "Login link can be clicked twice")];
-    expect(fmt.similarItems("The login link gets clicked twice", items).map((m) => m.id)).toEqual(["B-1"]);
+    expect(inboxFmt.similarItems("The login link gets clicked twice", items).map((m) => m.id)).toEqual([
+      "B-1",
+    ]);
   });
 
   it("finds an archived match and marks it, with status and topic", () => {
     const items = [it_("B-2", "Calendar export drops the time zone", { status: "live", archived: true })];
-    expect(fmt.similarItems("Calendar export drops time zones", items)).toEqual([
+    expect(inboxFmt.similarItems("Calendar export drops time zones", items)).toEqual([
       expect.objectContaining({ id: "B-2", status: "live", topic: "topic", archived: true }),
     ]);
-    expect(fmt.similarLine(fmt.similarItems("Calendar export drops time zones", items)[0])).toBe(
+    expect(inboxFmt.similarLine(inboxFmt.similarItems("Calendar export drops time zones", items)[0])).toBe(
       "B-2  live (archived)  topic  Calendar export drops the time zone",
     );
   });
 
   it("doesn't match unrelated titles that share only common words", () => {
     const items = [it_("B-1", "Add a button to the timeline"), it_("B-2", "The medication list is slow")];
-    expect(fmt.similarItems("Add a filter to the calendar", items)).toEqual([]);
+    expect(inboxFmt.similarItems("Add a filter to the calendar", items)).toEqual([]);
   });
 
   it("puts the best match first", () => {
@@ -277,15 +280,15 @@ describe("similarItems", () => {
       it_("B-1", "Dose reminder email arrives late on weekends"),
       it_("B-2", "Dose reminder email arrives late"),
     ];
-    expect(fmt.similarItems("Dose reminder email arrives late", items).map((m) => m.id)).toEqual([
+    expect(inboxFmt.similarItems("Dose reminder email arrives late", items).map((m) => m.id)).toEqual([
       "B-2",
       "B-1",
     ]);
   });
 
   it("matches identical short titles, but not ones that differ only by a number", () => {
-    expect(fmt.similarItems("Dates", [it_("B-1", "dates")])).toHaveLength(1);
-    expect(fmt.similarItems("Parallel 1", [it_("B-1", "Parallel 2")])).toEqual([]);
+    expect(inboxFmt.similarItems("Dates", [it_("B-1", "dates")])).toHaveLength(1);
+    expect(inboxFmt.similarItems("Parallel 1", [it_("B-1", "Parallel 2")])).toEqual([]);
   });
 
   it("doesn't match titles alike only in the folders and extensions they name (RISA-1536)", () => {
@@ -304,16 +307,18 @@ describe("similarItems", () => {
       "Job records on the hub",
       "Job records on the hub: .loops/.jobs (loops/job.mjs, loops/tidy.mjs) as hub rows",
     ])
-      expect(fmt.similarItems(text, items)).toEqual([]);
+      expect(inboxFmt.similarItems(text, items)).toEqual([]);
   });
 
   it("still matches titles naming the same file", () => {
     const items = [it_("B-1", "Calendar export (lib/calendar-export.mjs) drops the time zone")];
-    expect(fmt.similarItems("calendar-export.mjs drops time zones", items).map((m) => m.id)).toEqual(["B-1"]);
+    expect(inboxFmt.similarItems("calendar-export.mjs drops time zones", items).map((m) => m.id)).toEqual([
+      "B-1",
+    ]);
   });
 
   it("returns nothing for an empty backlog or empty text", () => {
-    expect(fmt.similarItems("Anything at all", [])).toEqual([]);
-    expect(fmt.similarItems("  ", [it_("B-1", "Anything")])).toEqual([]);
+    expect(inboxFmt.similarItems("Anything at all", [])).toEqual([]);
+    expect(inboxFmt.similarItems("  ", [it_("B-1", "Anything")])).toEqual([]);
   });
 });

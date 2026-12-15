@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "../loops/config/config.ts";
 import { ITEM_COLUMNS, TOPIC_COLUMNS, changes, normal, toRows, toTexts } from "./backlog-rows.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import * as reg from "./registry.mjs";
 
 // Fixtures in the tool's normal form (what a write produces), for the fixture project (ids B-n).

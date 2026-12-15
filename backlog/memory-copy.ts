@@ -24,7 +24,7 @@ import { basename, dirname, join } from "node:path";
 import { inboxStore } from "../loops/config/config.ts";
 import { machineName } from "../loops/fleet/home.ts";
 import { claudeProjects, projectFolder } from "../loops/config/host.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 import { storeFor } from "./inbox-store.mjs";
 
 /** The index Claude loads, merged line by line. */

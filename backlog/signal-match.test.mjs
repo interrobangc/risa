@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -18,7 +19,7 @@ describe("similarItems with a signal tag", () => {
 
   it("ranks an item whose notes carry the tag first, scored 1, though its title shares no words", () => {
     const items = [it_("B-1", "The quick check stopped on its budget limit"), tagged];
-    const matches = fmt.similarItems(
+    const matches = inboxFmt.similarItems(
       "The quick check stopped on its budget limit [signal check-limit:quick]",
       items,
     );
@@ -31,24 +32,24 @@ describe("similarItems with a signal tag", () => {
 
   it("matches the tag in a title too", () => {
     const items = [it_("B-7", "Job lost [signal job-lost:nightly-export]")];
-    expect(fmt.similarItems("Something else [signal job-lost:nightly-export]", items)).toEqual([
+    expect(inboxFmt.similarItems("Something else [signal job-lost:nightly-export]", items)).toEqual([
       expect.objectContaining({ id: "B-7", score: 1 }),
     ]);
   });
 
   it("doesn't match a different key, nor a key that only begins the same", () => {
     const items = [tagged, it_("B-5", "Other", { notes: "- seen [signal check-limit:quick-extra]" })];
-    expect(fmt.similarItems("A check stopped [signal check-limit:slice]", items)).toEqual([]);
-    expect(fmt.similarItems("A check stopped [signal check-limit:quick]", items).map((m) => m.id)).toEqual([
-      "B-4",
-    ]);
+    expect(inboxFmt.similarItems("A check stopped [signal check-limit:slice]", items)).toEqual([]);
+    expect(
+      inboxFmt.similarItems("A check stopped [signal check-limit:quick]", items).map((m) => m.id),
+    ).toEqual(["B-4"]);
   });
 
   it("scores text with no tag as before, notes unread", () => {
     const items = [tagged, it_("B-2", "Calendar export drops the time zone")];
-    expect(fmt.similarItems("check stopped on its limit", items)).toEqual([]);
-    const plain = fmt.similarItems("Calendar export drops time zones", items);
-    const withoutNotes = fmt.similarItems(
+    expect(inboxFmt.similarItems("check stopped on its limit", items)).toEqual([]);
+    const plain = inboxFmt.similarItems("Calendar export drops time zones", items);
+    const withoutNotes = inboxFmt.similarItems(
       "Calendar export drops time zones",
       items.map(({ notes: _n, ...i }) => i),
     );

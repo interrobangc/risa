@@ -6,7 +6,7 @@
 // backlog's and the store's refusals 1. The usage is the door's header comment.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";

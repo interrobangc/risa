@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { ghTarget } from "./inbox-move.ts";
 import { storeFor } from "./inbox-store.mjs";
 import { pushBacklogAhead } from "./origin.ts";

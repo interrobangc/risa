@@ -32,7 +32,7 @@
 
 import { createHash } from "node:crypto";
 import { commandName, liveHot, loadConfigOrExit, neverHot, toolCmd } from "../loops/config/config.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 
 // A broken config: one line named for the command that imported this, and exit 2.
 const { config } = loadConfigOrExit(commandName("backlog"));

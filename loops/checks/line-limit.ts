@@ -95,7 +95,7 @@ export const runsLineCheck = (repo: string) => {
   }
 };
 
-/** A backlog status past which an item is no longer open (format.mjs's FINISHED). */
+/** A backlog status past which an item is no longer open (format.ts's FINISHED). */
 const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
 
 export type BacklogRunner = (args: string[]) => {

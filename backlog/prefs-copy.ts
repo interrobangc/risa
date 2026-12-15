@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 

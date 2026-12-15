@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEntry, findEntries, headingFor, moveEntry, removeEntry, rewordEntry } from "./inbox-edit.ts";
-import { parseInbox } from "./format.mjs";
+import { parseInbox } from "./inbox-format.ts";
 
 const INBOX = [
   "# Inbox",
