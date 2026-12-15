@@ -90,6 +90,13 @@ describe("digestLines: plan parts", () => {
     expect(all).toContain("`plans/gizmo-plan.md`");
   });
 
+  it("leaves out and counts a landed slice whose Status cell is numbered (RISA-4041)", () => {
+    const out = text(digestLines({ ...base, planText: plan(numbered) }));
+    expect(out).not.toContain("Body text 1");
+    expect(out).toContain("Body text 2");
+    expect(out).toMatch(/\b1 merged slice/);
+  });
+
   it("prints the other parts and no open wave for a plan with no Status table", () => {
     const out = text(
       digestLines({
