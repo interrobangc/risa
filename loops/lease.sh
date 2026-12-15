@@ -138,7 +138,10 @@
 # behind it, as behind a landing's check (lease_quiet_ahead_to); a landing's
 # check, a take its command makes (RISA_LEASE_QUIET_RUN names its pid) and a
 # check of no tests pass it, and no running holder is stopped; two quiet runs
-# take turns, the earlier mark first (RISA-4067). The quiet run's
+# take turns, the earlier mark first (RISA-4067). The hold stands only while
+# the 1-minute load is within the mark's near bound (its `near`, twice the quiet
+# bound by default) or its command runs (a `running` file), so a load that
+# never nears the bound holds no check off for the whole ceiling (RISA-4073). The quiet run's
 # own take yields to no ordinary waiter (lease_waiter_ahead), so the slots its
 # hold frees go to it. A timing pass once polled 3 h for a 1-minute load of 4 while
 # other loops' checks kept the load at 4.4-143.
@@ -1274,8 +1277,9 @@ lease_ahead_short_to() {
   done
   return 1
 }
-# lease_quiet_mark KIND LABEL → mark this process a quiet run of KIND (RISA-4065,
-# see the top) in <dir>/.quiet/<pid>, until lease_quiet_clear.
+# lease_quiet_mark KIND LABEL [NEAR_X100] → mark this process a quiet run of KIND
+# (RISA-4065, see the top) in <dir>/.quiet/<pid>, until lease_quiet_clear; NEAR is
+# the 1-minute load (in hundredths) its hold starts at before it runs (RISA-4073).
 lease_quiet=""
 lease_quiet_mark() {
   local d wt
@@ -1285,10 +1289,15 @@ lease_quiet_mark() {
   lease_worktree_to wt
   lease_clock
   lease_my_pstart
-  printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$1" \
+  printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\nnear=%s\n' "$1" \
     "$wt" "${2//$'\n'/ } (a quiet run, holding new $1 takes off)" "${lease_pid:-$$}" \
-    "${lease_cmd-${0##*/}}" "$lease_my_start" "$lease_now" > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
+    "${lease_cmd-${0##*/}}" "$lease_my_start" "$lease_now" "${3:-}" > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
   lease_quiet=$d
+}
+# lease_quiet_running → the quiet run's command starts: its hold stands whatever
+# the load, until lease_quiet_clear (its own work raises the load).
+lease_quiet_running() {
+  [[ -z $lease_quiet ]] || : > "$lease_quiet/running"
 }
 lease_quiet_clear() {
   [[ -z $lease_quiet ]] || rm -rf "$lease_quiet"
@@ -1299,10 +1308,13 @@ lease_quiet_clear() {
 # directory: none for a landing's check, the quiet run itself or a take its
 # command makes (RISA_LEASE_QUIET_RUN); a dead one's mark is dropped. A quiet run
 # waits only behind an earlier one (the mark's time, then the lower pid), so of
-# two at once the first runs and the other waits its turn (RISA-4067). Nothing
-# (and false) when none is.
+# two at once the first runs and the other waits its turn (RISA-4067). Any other
+# take waits behind a mark only while the 1-minute load is within its near bound
+# or its command runs (RISA-4073): a timing pass held every check off for its
+# whole 20-minute ceiling at a load of 22.7 to 7.46 that never reached its 4.00,
+# then ran on a busy machine anyway. Nothing (and false) when none is.
 lease_quiet_ahead_to() {
-  local _lq _ldir _lp _lt _mt="" _mp=""
+  local _lq _ldir _lp _lt _mt="" _mp="" _ln _ll=""
   printf -v "$1" '%s' ""
   ! lease_priority || return 1
   if [[ -n $lease_quiet ]]; then
@@ -1320,6 +1332,14 @@ lease_quiet_ahead_to() {
       lease_field_to _lt "$_lq" started
       # A later quiet run is behind this one, not ahead (an unreadable mark stays ahead).
       [[ ! $_lt =~ ^[0-9]+$ || ! $_lp =~ ^[0-9]+$ ]] || ((_lt < _mt || (_lt == _mt && _lp < _mp))) || continue
+    elif [[ -z $lease_quiet && ! -e $_lq/running ]]; then
+      # Not near its bound yet: it waits as a load run, and holds nothing off
+      # (an unread load or near stays ahead).
+      lease_field_to _ln "$_lq" near
+      if [[ $_ln =~ ^[0-9]+$ ]]; then
+        [[ -n $_ll ]] || { lease_loads; lease_x100_to _ll "$lease_l1"; _ll=${_ll:-x}; }
+        [[ ! $_ll =~ ^[0-9]+$ ]] || ((_ll <= _ln)) || continue
+      fi
     fi
     printf -v "$1" '%s' "$_lq"
     return 0
