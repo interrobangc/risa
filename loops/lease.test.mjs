@@ -967,7 +967,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
 // The variable a take gives its expected time in (seconds), placing it in the queue (RISA-1516).
 const EXPECT_VAR = "RISA_LEASE_EXPECT";
 
-describe("a short check goes ahead of long ones queued not long before it (RISA-1516)", SLOW, () => {
+describe("a short check goes ahead of long ones short of the age bound (RISA-1516)", SLOW, () => {
   const taken = (p) => p.err.includes("leases are taken; waiting");
   const slots = (kind) => ({ [`RISA_${kind.toUpperCase()}_SLOTS`]: "2" });
 
@@ -978,12 +978,12 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await until(() => long.err.includes("Expected wait"));
     // The wait line names both holders, their time left by their usual time, and the expected wait.
     expect(long.err).toMatch(
-      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 10m00s\); lease 2, \S+ \(\d+m\d\ds left of its usual 10m00s\)\. Expected wait: about (9m5\d|10m00)s\./,
+      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 10m00s\); lease 2, \S+ \(\d+m\d\ds left of its usual 10m00s\); place 1 of 1 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
     );
     const short = start(["hold", "sjf", "--label", "short waiter"], { ...extra, [EXPECT_VAR]: "60" });
     await until(() => short.err.includes("Expected wait"));
     expect(short.err).toMatch(
-      /Waiting behind lease 1, .*; lease 2, .*; ahead of 1 longer waiter\(s\) queued before it \(shortest expected first\)\. Expected wait: about (9m5\d|10m00)s\./,
+      /Waiting behind lease 1, .*; lease 2, .*; ahead of 1 longer waiter\(s\) queued before it \(shortest expected first\); place 1 of 2 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
     );
     expect(readFileSync(join(held[0].path, "name"), "utf8")).toMatch(/^expect=600$/m);
 
@@ -1011,7 +1011,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await until(() => land.err.includes("Expected wait"));
     // Holders that record no usual time leave the wait unknown, but still named.
     expect(land.err).toMatch(
-      /Waiting behind lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\)\. Expected wait: unknown/,
+      /Waiting behind lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\); place 1 of \d in the queue\. Expected wait: unknown/,
     );
     await until(() => short.err.includes("Yielding to a landing's check"));
     held[0].child.stdin.end();
@@ -1024,36 +1024,34 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await Promise.all([...held, land, short].map((h) => h.exit));
   });
 
-  it("lets no short check pass a long one it queued more than their difference after, and counts the waiters ahead in the wait", async () => {
+  it("queues a longer check behind a shorter one queued first, counting it in the wait and naming its place (RISA-4040)", async () => {
     const extra = { RISA_SJFAGE_SLOTS: "1" };
     const h = await hold("sjfage", "holder", { ...extra, [EXPECT_VAR]: "100" });
-    const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "2" });
-    await until(() => taken(long));
-    // 2 s against 1 s: a short one queued over 1 s later comes after it.
-    await sleep(1500);
     const short = start(["hold", "sjfage", "--label", "short"], { ...extra, [EXPECT_VAR]: "1" });
-    await until(() => short.err.includes("Expected wait"));
-    expect(short.err).toMatch(
-      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m02s\)\. Expected wait: about 1m\d\ds\./,
+    await until(() => taken(short));
+    const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "2" });
+    await until(() => long.err.includes("Expected wait"));
+    expect(long.err).toMatch(
+      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m01s\); place 2 of 2 in the queue\. Expected wait: about 1m\d\ds\./,
     );
     h.child.stdin.end();
-    await until(() => holdLine(long), 8000);
-    // (no wait: the winner holds the one slot freed, so the loser has none to take)
-    expect(holdLine(short)).toBeNull();
-    long.child.stdin.end();
     await until(() => holdLine(short), 8000);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
+    expect(holdLine(long)).toBeNull();
     short.child.stdin.end();
+    await until(() => holdLine(long), 8000);
+    long.child.stdin.end();
     await Promise.all([h.exit, long.exit, short.exit]);
   });
 
-  it("lets no check pass a long lease run it queued more than RISA_LEASE_PASS after, and a landing's check still first (RISA-2611)", async () => {
+  it("lets no check pass a long lease run that has waited RISA_LEASE_PASS, and a landing's check still first (RISA-2611, RISA-4040)", async () => {
     // Scaled: a 9 s run (as --expect 900) and 1 s slice checks, passed only within 2 s.
     const extra = { ...slots("sjfpass"), RISA_LEASE_PASS: "2" };
     const held = await holdAll("sjfpass", ["slice one", "slice two"], { ...extra, [EXPECT_VAR]: "9" });
     const run = start(["hold", "sjfpass", "--label", "lease run"], { ...extra, [EXPECT_VAR]: "9" });
     await until(() => taken(run));
-    // 1.5 s later: within 9 - 1 s it went ahead; past 2 - 1 s it waits its turn.
-    await sleep(1500);
+    // 2.5 s later: the run has waited past the age bound, so the shorter check waits its turn.
+    await sleep(2500);
     const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
     await until(() => slice.err.includes("then 1 waiter(s) ahead"));
     const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
