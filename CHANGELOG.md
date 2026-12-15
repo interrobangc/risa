@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.24.0
+
 ### Changes a project may need to act on
 
 - **New `risa coderabbit timing` command:** CodeRabbit reviews now finish after the merge, and `risa coderabbit timing` says when. A project can run `risa coderabbit timing` to see it. (RISA-4058)
