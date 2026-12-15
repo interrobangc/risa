@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./backlog-home.ts";
-import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { BRANCH } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

@@ -3,7 +3,7 @@
 // plan and history are the repo's `<paths.plans>/<topic>-<kind>.md`; with it and the
 // store holding the topic's plan or PRD, they are the store's `<folder>/<topic>-<kind>.md`
 // (config.ts's planningStore), read and written through the store module
-// (inbox-store.mjs), which alone runs git there. Modelled on the backlog's home
+// (inbox-store-write.ts), which alone runs git there. Modelled on the backlog's home
 // (backlog-home.ts), and as best effort: a store read fetches first, else reads the
 // last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
 // StoreError naming the store), never an empty store.
@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
 export const PLAN_KINDS = ["prd", "plan", "history"] as const;

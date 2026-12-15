@@ -291,7 +291,11 @@ export async function runBacklog(): Promise<void> {
   >;
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
-    ? { ...(await import("./inbox-commands.ts")), ...(await import("./inbox-store.mjs")) }
+    ? {
+        ...(await import("./inbox-commands.ts")),
+        ...(await import("./inbox-store-read.ts")),
+        ...(await import("./inbox-store-write.ts")),
+      }
     : null;
   /** With `inbox.planning` (the store files the backlog and archive are). */
   const planning = planningStore(config) !== null;

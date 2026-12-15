@@ -25,7 +25,7 @@ import { inboxStore } from "../loops/config/config.ts";
 import { machineName } from "../loops/fleet/home.ts";
 import { claudeProjects, projectFolder } from "../loops/config/host.ts";
 import { BacklogError } from "./format.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 /** The index Claude loads, merged line by line. */
 export const INDEX = "MEMORY.md";

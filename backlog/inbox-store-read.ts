@@ -1,4 +1,4 @@
-// The inbox store's reading half (backlog/inbox-store.mjs is its door, and has the store's
+// The inbox store's reading half (the door in this folder, until the loops/ importers move, has the store's
 // whole story): its constants and errors, the clone (made on first use, in a temporary
 // folder renamed into place), git in it, the fetch and its retries, the tip and blob
 // caches, and every read: read, readMany, view, files, notes, names and head.

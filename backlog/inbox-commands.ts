@@ -1,4 +1,4 @@
-// The inbox commands on an inbox store's file (backlog/inbox-store.mjs): `add`, `move`,
+// The inbox commands on an inbox store's file (backlog/inbox-store-write.ts): `add`, `move`,
 // `edit`, `remove` and the list, as `backlog inbox …` runs them for a project with an
 // `inbox` group and as the store CLI runs them with `--project`. Same arguments, same
 // refusals and the same look-alike stop (exit 3 at the caller) as the trunk writer's;
@@ -23,7 +23,7 @@ type PoolItem = {
 /** The store, the project's file there, who writes, and the backlog's items
  * to compare a new line with (none when the backlog isn't on this machine). */
 type StoreAt = {
-  store: ReturnType<typeof import("./inbox-store.mjs").storeFor>;
+  store: ReturnType<typeof import("./inbox-store-write.ts").storeFor>;
   file: string;
   by: string;
   pool: () => PoolItem[];

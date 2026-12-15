@@ -7,15 +7,8 @@ import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import {
-  StoreError,
-  cloneName,
-  findStoreRepo,
-  storeFor,
-  storeProjectList,
-  storeProjects,
-  storeRoot,
-} from "./inbox-store.mjs";
+import { StoreError, cloneName } from "./inbox-store-read.ts";
+import { findStoreRepo, storeFor, storeProjectList, storeProjects, storeRoot } from "./inbox-store-write.ts";
 import { FILE, HEAD, add, remote, root, store, useStoreFixture } from "./test-inbox-store-fixture.mjs";
 
 useStoreFixture();
@@ -51,7 +44,7 @@ describe("the store's clone", () => {
 
   it("ends on one clone when processes make it at once: each loser uses the winner's", async () => {
     const clones = join(root, "clones-race");
-    const url = new URL("./inbox-store.mjs", import.meta.url).href;
+    const url = new URL("./inbox-store-write.ts", import.meta.url).href;
     const script = `const m = await import(${JSON.stringify(url)}); console.log(String(m.storeFor(process.argv[1]).read(${JSON.stringify(FILE)})));`;
     store("seed").write(FILE, add("seen"), "m");
     const outs = await Promise.all(
