@@ -58,6 +58,7 @@ const RUNNING_CHECK = {
   RISA_CHECK_BUDGET_FLOOR: "60",
   RISA_CHECK_GATE: "light",
   RISA_CHECK_GATE_LIST: "/tmp/risa-check-files.x/list",
+  RISA_CHECK_GATE_START: "ok 3.5 32 16",
   RISA_LOAD_CHECK_EXPECT: "30",
   RISA_LOAD_CHECK_SHORT: "90",
   RISA_LOAD_CHECK_LIST: "/tmp/risa-check-files.x/list",

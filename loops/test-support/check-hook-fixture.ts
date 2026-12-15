@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll } from "vitest";
 import { makeRepo as makeSampleRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 
 /**
  * The sample repo at DIR, with the backlog/ modules (and their loops/ ones) that
@@ -101,23 +101,28 @@ export const TOOLS = "run --project tools:unit";
 export function hookBox(script: string) {
   const root = realpathSync(tempDir("check-hook-"));
   afterAll(() => removeTemp(root));
+  return { root, ...hookAt(script, root) };
+}
+
+/**
+ * hookBox's stubs' log, state and `hook` in ROOT, a folder the caller owns, with `hookAsync`
+ * too: the same run in a spawned process group, which the case's ON_FINISHED kills, so
+ * concurrent cases each on their own copy of a fixture run side by side (RISA-3954).
+ */
+export function hookAt(script: string, root: string) {
   const calls = join(root, "calls");
   const state = join(root, "state");
   const { RISA_CONFIG: _, ...env } = process.env;
-  /** SCRIPT ARGS of the repo at AT, from CWD, with EXTRA in its env; the calls and state emptied first. */
-  const hook = (
-    args: string[],
-    extra: Record<string, string> = {},
-    cwd: string = join(root, "repo"),
-    at: string = join(root, "repo"),
-  ) => {
+  /** SCRIPT's command and options for ARGS of the repo at AT, from CWD; the calls and state emptied. */
+  const start = (args: string[], extra: Record<string, string>, cwd: string, at: string) => {
     writeFileSync(calls, "");
     rmSync(`${calls}.seen`, { force: true });
     rmSync(state, { recursive: true, force: true });
     mkdirSync(state);
-    const r = runGroup("bash", [join(at, "loops", script), ...args], {
+    const argv = [join(at, "loops", script), ...args];
+    return {
+      argv,
       cwd,
-      encoding: "utf8",
       env: {
         ...env,
         STUB_CALLS: calls,
@@ -131,16 +136,49 @@ export function hookBox(script: string) {
         RISA_CHECK_RERUN_MAX: "",
         ...extra,
       },
+    };
+  };
+  /** SCRIPT ARGS of the repo at AT, from CWD, with EXTRA in its env; the calls and state emptied first. */
+  const hook = (
+    args: string[],
+    extra: Record<string, string> = {},
+    cwd: string = join(root, "repo"),
+    at: string = join(root, "repo"),
+  ) => {
+    const { argv, ...opts } = start(args, extra, cwd, at);
+    const r = runGroup("bash", argv, { ...opts, encoding: "utf8" });
+    return result(r.status, r.stdout ?? "", r.stderr ?? "");
+  };
+  /** hook's run, spawned: ON_FINISHED (the case's onTestFinished) ends its group. */
+  const hookAsync = (
+    args: string[],
+    extra: Record<string, string>,
+    cwd: string,
+    at: string,
+    onFinished: (fn: () => void) => void,
+  ): Promise<ReturnType<typeof result>> =>
+    new Promise((resolve, reject) => {
+      const { argv, ...opts } = start(args, extra, cwd, at);
+      const child = spawnGroup("bash", argv, { ...opts, stdio: ["ignore", "pipe", "pipe"], onFinished });
+      let out = "";
+      let err = "";
+      child.stdout?.setEncoding("utf8");
+      child.stderr?.setEncoding("utf8");
+      child.stdout?.on("data", (d: string) => (out += d));
+      child.stderr?.on("data", (d: string) => (err += d));
+      child.on("error", reject);
+      child.on("close", (status: number | null) => resolve(result(status, out, err)));
     });
+  /** A run's exit STATUS, its OUT and ERR, read with the stubs' log and the state files. */
+  const result = (status: number | null, out: string, err: string) => {
     const read = (name: string) =>
       existsSync(join(state, name))
         ? readFileSync(join(state, name), "utf8").trim().split("\n").filter(Boolean)
         : [];
-    const out = r.stdout ?? "";
     return {
-      status: r.status,
+      status,
       out,
-      err: r.stderr,
+      err,
       // The stubs' lists: the sample check's arguments, testFile's and affectedTests'
       // files, the stub pnpm's folder and arguments, the quarantine stub's run and
       // skipped tests; null for a stub that never ran.
@@ -161,5 +199,5 @@ export function hookBox(script: string) {
       slowest: read("slowest"),
     };
   };
-  return { root, calls, state, hook };
+  return { calls, state, hook, hookAsync };
 }

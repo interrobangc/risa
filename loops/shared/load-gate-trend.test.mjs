@@ -4,6 +4,7 @@
 // comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each poll by the
 // wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a 600 s
 // wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -13,10 +14,18 @@ const LIB = new URL("./lib.sh", import.meta.url).pathname;
 /**
  * Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none);
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
+ * With START, check_gate runs instead, a light-lane check whose gate read START as it
+ * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE.
  */
-function wait(next, one, { unread, env: more = {} } = {}) {
+function wait(next, one, { unread, env: more = {}, start } = {}) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
+  const state = join(dir, "state");
+  mkdirSync(state);
+  const gate =
+    start === undefined
+      ? {}
+      : { RISA_CHECK_GATE: "light", RISA_CHECK_GATE_START: start, RISA_CHECK_STATE: state };
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
   const loads = one ? `$(( ${one("$i")} )) $(( ${next("$i")} )) 1` : `$(( ${next("$i")} ))`;
   const script = `
@@ -27,17 +36,19 @@ function wait(next, one, { unread, env: more = {} } = {}) {
     load() { ${unread ? `if ((i >= ${unread})); then echo "not a load" > "$RISA_LOAD_FILE"; return; fi;` : ""} echo "${loads}" > "$RISA_LOAD_FILE"; }
     tick() { i=$((i + 1)); load; }
     load
-    load_wait_tick=tick load_gate_wait "the check's tests"
+    ${start === undefined ? `load_wait_tick=tick load_gate_wait "the check's tests"` : "check_gate"}
     echo "waited=$load_waited gated=$load_gated end=$load_end"
   `;
   const r = runGroup("bash", ["-c", script], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...env, TMPDIR: dir, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...more },
+    env: { ...env, TMPDIR: dir, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...gate, ...more },
   });
   expect(r.status).toBe(0);
   const [, waited, gated, end] = r.stdout.match(/waited=(\d+) gated=(\S*) end=(.*)/) ?? [];
-  return { out: r.stdout, waited: Number(waited), gated, end };
+  const read = (name) =>
+    existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim() : "";
+  return { out: r.stdout, waited: Number(waited), gated, end, on: read("load-on"), notes: read("notes") };
 }
 
 describe("load_gate_wait's trend rule", () => {
@@ -108,5 +119,27 @@ describe("load_gate_wait's trend rule", () => {
       () => "9",
     );
     expect(r).toMatchObject({ waited: 0, gated: "", end: "" });
+  });
+});
+
+describe("check_gate and the load as the check started (RISA-2714)", () => {
+  // 5-minute load 48, 58, 68, …, the 1-minute load above it: over 30 by the gate.
+  const rising = [(i) => `48 + 10 * ${i}`, (i) => `53 + 10 * ${i}`];
+
+  it("starts the tests without a load wait when the load read under the limit as the check started", () => {
+    // tick isn't set for check_gate: a wait would poll the same load until RISA_LOAD_WAIT.
+    const r = wait(...rising, { start: "ok 10.5 30 16" });
+    expect(r).toMatchObject({ waited: 0, gated: "", end: "", on: "" });
+    expect(r.out).not.toMatch(/machine is busy/);
+    // Said, and into the notes a slice check prints.
+    expect(r.notes).toContain("The 5-minute load is 48, over 30, but read 10.5 (ok) as the check started");
+  });
+
+  it("waits as the trend rule says when the load was over the limit as the check started, naming what it waited on", () => {
+    const r = wait(...rising, { start: "busy 40 30 16" });
+    // No tick: the load holds at 48, the 1-minute one 53 over it, so four rising polls end it.
+    expect(r).toMatchObject({ waited: 45, gated: "trend", end: "48 53 4" });
+    expect(r.on).toBe("the 5-minute load 48, over 30");
+    expect(r.notes).toBe("");
   });
 });
