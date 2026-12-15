@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.23.0
+
 ### Changes a project may need to act on
 
 - **Orchestrator start digest:** `risa orchestrator start <topic>` now runs a start digest, and the orchestrator starts from it. The digest counts a job by `inCheckout` against `<main>/.loops/<topic>`, throws 'not in a git repo' outside a repo, and prints the miss and summary lines. The start bullet keeps the plan and PRD paths, and its preferences clause is gated. A project runs `risa orchestrator start <topic>` in place of its old start step. (RISA-2214, RISA-4021)
