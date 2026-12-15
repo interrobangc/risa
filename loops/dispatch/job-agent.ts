@@ -808,7 +808,7 @@ export function codexResult(id: string, jobs: string, why?: string, said?: strin
   return text;
 }
 
-/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.mjs queueDir. */
+/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.ts queueDir. */
 const BACKLOG_QUEUE = ".backlog-queue";
 
 /**

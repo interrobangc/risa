@@ -34,7 +34,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
-import { queueDir } from "./backlog-queue.mjs";
+import { queueDir } from "./backlog-queue.ts";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -42,7 +42,7 @@ import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 
 export const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
-export const QUEUE_MODULE = new URL("./backlog-queue.mjs", import.meta.url).href;
+export const QUEUE_MODULE = new URL("./backlog-queue.ts", import.meta.url).href;
 export const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 export const DAY = 86_400;
 export const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;

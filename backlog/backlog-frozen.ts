@@ -11,16 +11,21 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
 import { onHub, switchPath } from "./backlog-home.mjs";
-import { TRACKING, storeFor } from "./inbox-store.mjs";
+import { TRACKING } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
-/** The sha256 of TEXT (hex), null for no file. @param {string | null} text */
-export const hashOf = (text) => (text === null ? null : createHash("sha256").update(text).digest("hex"));
+/** The sha256 of TEXT (hex), null for no file. */
+export const hashOf = (text: string | null) =>
+  text === null ? null : createHash("sha256").update(text).digest("hex");
 
-/**
- * @typedef {{ sha: string, subject: string, files: ("backlog" | "archive")[] }} FrozenCommit
- * @typedef {{ backlog: string | null, archive: string | null, changed: ("backlog" | "archive")[],
- *   commits: FrozenCommit[] }} Drift
- */
+type FrozenFile = "backlog" | "archive";
+export type FrozenCommit = { sha: string; subject: string; files: FrozenFile[] };
+export type Drift = {
+  backlog: string | null;
+  archive: string | null;
+  changed: FrozenFile[];
+  commits: FrozenCommit[];
+};
 
 /**
  * Whether the store clone's frozen files differ from the switch file's hashes: null when
@@ -28,11 +33,12 @@ export const hashOf = (text) => (text === null ? null : createHash("sha256").upd
  * no hashes; else the clone's hashes (`backlog`, `archive`: sha256, null for no file), which
  * of the two `changed`, and the store commits since the switch file's own last commit that
  * touched them, oldest first. Reads the clone's last fetched copy: no fetch of its own.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined> }} [opts]
- * @returns {Drift | null}
+ * CONFIG is a valid config.
  */
-export function frozenDrift(config, { env = process.env } = {}) {
+export function frozenDrift(
+  config: Record<string, any>,
+  { env = process.env }: { env?: Record<string, string | undefined> } = {},
+): Drift | null {
   const planning = planningStore(config);
   if (!planning) return null;
   const sw = onHub(config, { fetch: false, env });
@@ -42,25 +48,16 @@ export function frozenDrift(config, { env = process.env } = {}) {
     backlog: hashOf(st.read(planning.backlog, { fetch: false })),
     archive: hashOf(st.read(planning.archive, { fetch: false })),
   };
-  /** @type {("backlog" | "archive")[]} */
-  const changed = [];
+  const changed: FrozenFile[] = [];
   if (now.backlog !== sw.backlog) changed.push("backlog");
   if (now.archive !== (sw.archive ?? null)) changed.push("archive");
   if (!changed.length) return null;
-  const git = (/** @type {string[]} */ args) =>
+  const git = (args: string[]) =>
     execFileSync("git", ["-C", st.dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  const since = git([
-    "log",
-    "-1",
-    "--format=%H",
-    TRACKING,
-    "--",
-    /** @type {string} */ (switchPath(config)),
-  ]).trim();
+  const since = git(["log", "-1", "--format=%H", TRACKING, "--", switchPath(config) as string]).trim();
   const range = since ? `${since}..${TRACKING}` : TRACKING;
-  const files = { [planning.backlog]: "backlog", [planning.archive]: "archive" };
-  /** @type {FrozenCommit[]} */
-  const commits = [];
+  const files: Record<string, FrozenFile> = { [planning.backlog]: "backlog", [planning.archive]: "archive" };
+  const commits: FrozenCommit[] = [];
   const log = git([
     "log",
     "--reverse",
@@ -70,39 +67,37 @@ export function frozenDrift(config, { env = process.env } = {}) {
     "--",
     ...Object.keys(files),
   ]);
-  for (const block of log.split("\0").filter((b) => b.trim())) {
+  for (const block of log.split("\0").filter((b: string) => b.trim())) {
     const [head, ...names] = block.split("\n");
     const sha = head.split(" ", 1)[0];
     commits.push({
       sha,
       subject: head.slice(sha.length + 1),
-      files: names.flatMap((n) => (files[n] ? [/** @type {"backlog" | "archive"} */ (files[n])] : [])),
+      files: names.flatMap((n: string) => (files[n] ? [files[n]] : [])),
     });
   }
   return { ...now, changed, commits };
 }
 
-/** The mark file: one told hash a line. @param {string} main the main checkout */
-const markFile = (main) => join(main, ".loops", ".backlog-frozen-told");
+/** The mark file: one told hash a line. MAIN is the main checkout. */
+const markFile = (main: string) => join(main, ".loops", ".backlog-frozen-told");
 
 /**
  * The changed hashes already told in MAIN's checkout.
- * @param {string} main the main checkout @returns {Set<string>}
  */
-export function toldMark(main) {
+export function toldMark(main: string): Set<string> {
   try {
     return new Set(readFileSync(markFile(main), "utf8").split("\n").filter(Boolean));
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return new Set();
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return new Set();
     throw e;
   }
 }
 
 /**
  * Mark HASH told in MAIN's checkout.
- * @param {string} main the main checkout @param {string} hash
  */
-export function markTold(main, hash) {
+export function markTold(main: string, hash: string) {
   mkdirSync(join(main, ".loops"), { recursive: true });
   appendFileSync(markFile(main), `${hash}\n`);
 }
@@ -115,9 +110,18 @@ export const MESSAGE_SHAS = 5;
  * the count of COMMITS, the first MESSAGE_SHAS short shas, and the doctor (CMD: the backlog
  * command) for the full list. Short however many commits there are: under messages.ts
  * MAX_TEXT for any repo URL a config takes (RISA-1919).
- * @param {{ repo: string, file: string, commits: FrozenCommit[], cmd?: string }} opts
  */
-export function driftMessage({ repo, file, commits, cmd = "risa backlog" }) {
+export function driftMessage({
+  repo,
+  file,
+  commits,
+  cmd = "risa backlog",
+}: {
+  repo: string;
+  file: string;
+  commits: FrozenCommit[];
+  cmd?: string;
+}) {
   const n = commits.length;
   const shas = commits.slice(0, MESSAGE_SHAS).map((c) => c.sha.slice(0, 7));
   const named = n

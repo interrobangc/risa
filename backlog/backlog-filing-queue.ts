@@ -1,6 +1,6 @@
 // The filing queue of `risa backlog` on a moved project (RISA-3903): the six queueing commands
 // (backlog-filing.ts) go through it, an entry first, then the queue filed in number order
-// (backlog-queue.mjs holds the entries). Every function takes the run (backlog-context.ts)
+// (backlog-queue.ts holds the entries). Every function takes the run (backlog-context.ts)
 // first; backlog-cli.ts loads this module only with `inbox.planning`.
 import * as fmt from "./format.mjs";
 import { LookAlikeStop } from "./inbox-edit.ts";
@@ -11,7 +11,7 @@ import { six } from "./backlog-filing.ts";
 import type { BacklogRun, Replaying } from "./backlog-context.ts";
 import type { LandedNames } from "./backlog-filing.ts";
 
-type Queue = typeof import("./backlog-queue.mjs");
+type Queue = typeof import("./backlog-queue.ts");
 type Entry = Replaying & { argv: string[] };
 
 /** What the queue's commands load only when they need it. */
@@ -88,7 +88,7 @@ function tellRefused(run: BacklogRun, send: QueueLoaded["send"]): void {
   // This command's own counts: its drain runs before it takes the outcome another left it.
   const untold = q
     .refused(QUEUE_DIR)
-    .filter((e) => e.told === false && !(Number.isSafeInteger(e.pid) && q.alive(e.pid)));
+    .filter((e) => e.told === false && !(Number.isSafeInteger(e.pid) && q.alive(e.pid!)));
   if (!untold.length || !send) return;
   const text = `backlog: queued while the hub was down, then refused: ${untold
     .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
@@ -110,7 +110,7 @@ function tellRefused(run: BacklogRun, send: QueueLoaded["send"]): void {
  * File the queue: each unfiled entry, by number, through its command's write (replay),
  * only by the holder of the drain lock (one of the six waits RISA_BACKLOG_QUEUE_WAIT_MS for
  * it, any other command not at all) and no backlog lock. Stored or answered `already`:
- * removed. The hub down: marked down (backlog-queue.mjs downMark), the drain stops, the
+ * removed. The hub down: marked down (backlog-queue.ts downMark), the drain stops, the
  * entries stay. The backlog's rules refusing an entry not OWN: marked refused (its command
  * still running: the outcome left for it, which removes the entry), and the drain goes on
  * (OWN's refusal: removed, its error returned). Any other failure (a StoreError, HubOld, a
@@ -150,7 +150,7 @@ export function drainQueue(
       }
       const mine = e.n === own;
       // Its own command still waits for the lock: run as its own, the outcome left for it.
-      const waiting = !mine && Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid);
+      const waiting = !mine && Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid!);
       const lines: string[] = [];
       const entry = { ...e, own: mine || waiting, queue: { key, n: e.n } } as unknown as Entry;
       try {
@@ -178,7 +178,7 @@ export function drainQueue(
             // once and listed by doctor.
             const { message, matches } = err as { message: string; matches?: unknown };
             q.markRefused(QUEUE_DIR, e.n, message, nowMs());
-            if (waiting && q.alive(e.pid))
+            if (waiting && q.alive(e.pid!))
               q.putResult(QUEUE_DIR, e.n, {
                 error: message,
                 lookAlike: err instanceof LookAlikeStop,

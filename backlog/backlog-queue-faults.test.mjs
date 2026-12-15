@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listMessages } from "../loops/asks/messages.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { put, refused, unfiled } from "./backlog-queue.mjs";
+import { put, refused, unfiled } from "./backlog-queue.ts";
 import {
   DEAD_HUB,
   T0,

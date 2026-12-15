@@ -1,7 +1,7 @@
 // The move (fleet-backlog slice 7): `risa backlog to-hub`, run by the user once per
 // project, copies the project's backlog and archive from the inbox store into the hub's
 // rows, checks the copy, and writes the switch file (backlog-home.mjs ON_HUB) beside them.
-// The two git files stay where they are, frozen (backlog-frozen.mjs).
+// The two git files stay where they are, frozen (backlog-frozen.ts).
 //
 // moveToHub refuses, writing no switch, while: the backlog isn't in the inbox store; this
 // machine has no hub; the hub is down or too old; the command isn't run from an installed
@@ -22,7 +22,7 @@
 // rows imported from the switch's files. Two machines moving while the backlog changes can
 // import in either order, so a confirm the hub answers stale imports again from the tip's
 // frozen files (checked against the switch's hashes, then byte for byte) and confirms again
-// (backlog-confirm.mjs confirmMove; backlog-home.mjs for the first write after a crash
+// (backlog-confirm.ts confirmMove; backlog-home.mjs for the first write after a crash
 // before the confirm). Once
 // live, import is refused, so no later import replaces the rows.
 //
@@ -37,30 +37,27 @@ import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.ts";
 import { versionBelow } from "../loops/store/hub-db.ts";
 import { listRecords } from "../loops/store/hub-records.ts";
 import { runningRelease } from "../loops/landing/pin.ts";
-import { MoveRefused as Refused, confirmMove, importChecked } from "./backlog-confirm.mjs";
-import { hashOf } from "./backlog-frozen.mjs";
+import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "./backlog-confirm.ts";
+import { hashOf } from "./backlog-frozen.ts";
 import { hubOf, snapshotOf, switchPath } from "./backlog-home.mjs";
-import { normal } from "./backlog-rows.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import { normal, type Texts } from "./backlog-rows.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 /** The tool's folder: an installed release's, or a checkout. */
 const TOOL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/**
- * @typedef {(op: string, args?: any) => any} Hub
- * @typedef {{ moved: { items: number, archived: number, topics: number }, unchecked: string[] }
- *   | { already: true } | { refused: string }} MoveResult
- */
+type Counts = { items: number; archived: number; topics: number };
+export type MoveResult = { moved: Counts; unchecked: string[] } | { already: true } | { refused: string };
 
-/** A hub error's refusal, or null for any other error. @param {any} e */
-function hubRefusal(e) {
+/** A hub error's refusal, or null for any other error. */
+function hubRefusal(e: any) {
   if (e?.name === "HubDown") return `the hub is down (${e.message})`;
   if (e?.name === "HubOld") return "the hub's schema is older than this release (risa db migrate)";
   return null;
 }
 
-/** A switch file's value, {} when it can't be parsed. @param {string | null} text */
-const switchValue = (text) => {
+/** A switch file's value, {} when it can't be parsed. */
+const switchValue = (text: string | null) => {
   try {
     const v = JSON.parse(String(text));
     return v && typeof v === "object" ? v : {};
@@ -70,15 +67,13 @@ const switchValue = (text) => {
 };
 
 /** The switch file's text. */
-const switchText = (/** @type {Record<string, any>} */ value) => `${JSON.stringify(value)}\n`;
+const switchText = (value: Record<string, unknown>) => `${JSON.stringify(value)}\n`;
 
 /**
- * Whether the move may go ahead on this release: null, or why not.
- * @param {string | null} running this command's release
- * @param {Record<string, any> | undefined} digest the project's digest
- * @param {string} project
+ * Whether the move may go ahead on this release: null, or why not. RUNNING is this
+ * command's release, DIGEST the project's.
  */
-function releaseRefusal(running, digest, project) {
+function releaseRefusal(running: string | null, digest: Record<string, any> | undefined, project: string) {
   if (!running) return `run it from an installed release (this is ${TOOL_ROOT}, a checkout)`;
   if (!digest)
     return `no digest for ${project}: its dispatcher hasn't published one (start it on ${running} or later)`;
@@ -93,14 +88,13 @@ function releaseRefusal(running, digest, project) {
 /**
  * The machines the hub knows (its machine records; the store's files while they live in
  * git), by name.
- * @param {ReturnType<typeof storeFor>} store @param {Record<string, string | undefined>} env
  */
-function knownMachines(store, env) {
+function knownMachines(store: ReturnType<typeof storeFor>, env: Record<string, string | undefined>) {
   const listed = listRecords({
     store,
     markerKind: "machines",
     kind: "machine",
-    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    env: env as NodeJS.ProcessEnv,
   });
   if ("rows" in listed) return listed.rows.map((r) => r.key);
   return store
@@ -110,32 +104,37 @@ function knownMachines(store, env) {
 }
 
 /**
- * Move CONFIG's backlog to the hub. Synchronous.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined>, hub?: Hub, running?: string | null,
- *   digests?: Record<string, any>, machines?: string[], now?: number }} [opts] `hub` injects
- *   the hub (default: hubCall with this machine's hub URL); `running` this command's release
- *   (default: landing/pin.ts runningRelease of the tool's folder); `digests` by project (default:
- *   fleet-budget.ts digestsNow); `machines` the names the hub knows (default: its machine
- *   records)
- * @returns {MoveResult}
+ * Move CONFIG's (a valid config's) backlog to the hub. Synchronous. `hub` injects the hub
+ * (default: hubCall with this machine's hub URL); `running` this command's release (default:
+ * landing/pin.ts runningRelease of the tool's folder); `digests` by project (default:
+ * fleet-budget.ts digestsNow); `machines` the names the hub knows (default: its machine
+ * records).
  */
-export function moveToHub(config, opts = {}) {
+export function moveToHub(
+  config: Record<string, any>,
+  opts: {
+    env?: Record<string, string | undefined>;
+    hub?: Hub;
+    running?: string | null;
+    digests?: Record<string, any>;
+    machines?: string[];
+    now?: number;
+  } = {},
+): MoveResult {
   const { env = process.env, now = Date.now() } = opts;
   const planning = planningStore(config);
   if (!planning)
     return { refused: "the backlog is not in the inbox store (risa backlog to-store moves it there)" };
   const project = storeNameOf(config);
-  /** @type {Hub} */
-  let call;
+  let call: Hub;
   try {
     call = hubOf(config, env, opts.hub);
   } catch (e) {
-    if (/** @type {any} */ (e)?.name !== "NoHub") throw e;
+    if ((e as { name?: unknown } | null)?.name !== "NoHub") throw e;
     return { refused: "this machine has no hub configured (hub.url in ~/.risa/machine.json)" };
   }
   const store = storeFor(planning.repo, { env });
-  const sw = /** @type {string} */ (switchPath(config));
+  const sw = switchPath(config) as string;
   try {
     /** The store's frozen files, as the clone's last fetch holds them. */
     const frozen = () => ({
@@ -152,22 +151,17 @@ export function moveToHub(config, opts = {}) {
     call("backlog.state", { project });
     const running =
       opts.running === undefined ? runningRelease(TOOL_ROOT, env.HOME || homedir()) : opts.running;
-    const digest = (opts.digests ?? digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env) }))[
-      project
-    ];
+    const digest = (opts.digests ?? digestsNow({ store, env: env as NodeJS.ProcessEnv }))[project];
     const why = releaseRefusal(running, digest, project);
     if (why) return { refused: why };
     const unchecked = (opts.machines ?? knownMachines(store, env))
       .filter((m) => m !== digest?.machine)
       .sort();
-    /** @type {{ items: number, archived: number, topics: number } | null} */
-    let moved = null;
+    let moved: Counts | null = null;
     let already = false;
     /** The snapshot the switch on the pushed tip names, and that tip's frozen files. */
-    /** @type {string | undefined} */
-    let snapshot;
-    /** @type {{ backlog: string | null, archive: string | null }} */
-    let tipTexts = { backlog: null, archive: null };
+    let snapshot: string | undefined;
+    let tipTexts: { backlog: string | null; archive: string | null } = { backlog: null, archive: null };
     store.writeFiles(
       [planning.backlog, planning.archive, sw],
       (tip) => {
@@ -180,19 +174,14 @@ export function moveToHub(config, opts = {}) {
         }
         const texts = { backlog: tip[planning.backlog], archive: tip[planning.archive] ?? null };
         if (texts.backlog == null) throw new Refused(`the inbox store holds no ${planning.backlog}`);
-        const form = normal(/** @type {import("./backlog-rows.mjs").Texts} */ (texts));
+        const form = normal(texts as Texts);
         if (form !== true)
           throw new Refused(
             `${planning.backlog} or its archive is not in normal form (first at ${form.first}): run risa backlog doctor`,
           );
         const hashes = { backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) };
         snapshot = snapshotOf(hashes);
-        moved = importChecked(
-          call,
-          project,
-          /** @type {import("./backlog-rows.mjs").Texts} */ (texts),
-          snapshot,
-        );
+        moved = importChecked(call, project, texts as Texts, snapshot);
         return {
           [sw]: switchText({
             v: 1,
@@ -221,15 +210,15 @@ export function moveToHub(config, opts = {}) {
 /**
  * Record the store tip's frozen files' hashes in a moved project's switch file: one store
  * write, the commit returned ({ frozen: null } when they already match); refused on a
- * project not moved.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined>, now?: number }} [opts]
- * @returns {{ frozen: string | null } | { refused: string }}
+ * project not moved. CONFIG is a valid config.
  */
-export function refreeze(config, { env = process.env, now = Date.now() } = {}) {
+export function refreeze(
+  config: Record<string, any>,
+  { env = process.env, now = Date.now() }: { env?: Record<string, string | undefined>; now?: number } = {},
+): { frozen: string | null } | { refused: string } {
   const planning = planningStore(config);
   if (!planning) return { refused: "the backlog is not in the inbox store, so it was never moved" };
-  const sw = /** @type {string} */ (switchPath(config));
+  const sw = switchPath(config) as string;
   let moved = true;
   const sha = storeFor(planning.repo, { env }).writeFiles(
     [planning.backlog, planning.archive, sw],
@@ -238,7 +227,7 @@ export function refreeze(config, { env = process.env, now = Date.now() } = {}) {
       if (!moved) return {};
       let value = {};
       try {
-        value = JSON.parse(/** @type {string} */ (tip[sw])) ?? {};
+        value = JSON.parse(tip[sw] as string) ?? {};
       } catch {
         // an unreadable switch is still the switch: written whole again
       }
@@ -246,7 +235,7 @@ export function refreeze(config, { env = process.env, now = Date.now() } = {}) {
         backlog: hashOf(tip[planning.backlog] ?? null),
         archive: hashOf(tip[planning.archive] ?? null),
       };
-      const v = /** @type {Record<string, any>} */ (value);
+      const v = value as Record<string, unknown>;
       if (v.backlog === hashes.backlog && (v.archive ?? null) === hashes.archive) return {};
       return {
         [sw]: switchText({

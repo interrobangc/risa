@@ -37,8 +37,8 @@ import {
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 
-/** The queue folder, in a main checkout. @param {string} main */
-export const queueDir = (main) => join(main, ".loops", ".backlog-queue");
+/** The queue folder, in a main checkout. */
+export const queueDir = (main: string) => join(main, ".loops", ".backlog-queue");
 /** The most unfiled entries one queue holds. */
 export const QUEUE_MAX = 200;
 /** A refused entry is removed this long after its refusal. */
@@ -60,7 +60,7 @@ const GUARD_STALE_MS = 10_000;
 
 /** A full queue's refusal. */
 export class QueueFull extends Error {
-  constructor(/** @type {number} */ waiting) {
+  constructor(waiting: number) {
     super(
       `${waiting} backlog commands already wait to be filed in this checkout, the most it holds: nothing was queued`,
     );
@@ -68,38 +68,37 @@ export class QueueFull extends Error {
   }
 }
 
-const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const tmpName = (/** @type {string} */ dir) =>
-  join(dir, `.tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
-const gone = (/** @type {string} */ path) => {
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const tmpName = (dir: string) => join(dir, `.tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
+const gone = (path: string) => {
   try {
     unlinkSync(path);
   } catch (e) {
-    if (/** @type {any} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
 };
-const numbersIn = (/** @type {string} */ folder, /** @type {RegExp} */ re) => {
+const numbersIn = (folder: string, re: RegExp) => {
   try {
-    return readdirSync(folder).flatMap((n) => {
+    return readdirSync(folder).flatMap((n: string) => {
       const m = re.exec(n);
       return m ? [Number(m[1])] : [];
     });
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
 };
-const entryPath = (/** @type {string} */ dir, /** @type {number} */ n) => join(dir, `f${n}.json`);
-const highWater = (/** @type {string} */ dir) => Math.max(0, ...numbersIn(join(dir, SEQ_DIR), /^(\d+)$/));
+const entryPath = (dir: string, n: number) => join(dir, `f${n}.json`);
+const highWater = (dir: string) => Math.max(0, ...numbersIn(join(dir, SEQ_DIR), /^(\d+)$/));
 /** Raise the high-water mark to at least N; never lowers it. */
-function raise(/** @type {string} */ dir, /** @type {number} */ n) {
+function raise(dir: string, n: number) {
   const marks = join(dir, SEQ_DIR);
   mkdirSync(marks, { recursive: true });
   writeFileSync(join(marks, String(n)), "");
   for (const m of numbersIn(marks, /^(\d+)$/)) if (m < n) gone(join(marks, String(m)));
 }
 /** TEXT written whole at PATH (a temp file renamed over it). */
-function save(/** @type {string} */ dir, /** @type {string} */ path, /** @type {any} */ value) {
+function save(dir: string, path: string, value: unknown) {
   const tmp = tmpName(dir);
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
   renameSync(tmp, path);
@@ -107,14 +106,16 @@ function save(/** @type {string} */ dir, /** @type {string} */ path, /** @type {
 
 /**
  * The queue's id file, made the first time (exclusively: two first users get one id).
- * @param {string} dir @param {{ now?: number }} [opts] @returns {{ id: string, at: string }}
  */
-export function queueOf(dir, { now = Date.now() } = {}) {
+export function queueOf(
+  dir: string,
+  { now = Date.now() }: { now?: number } = {},
+): { id: string; at: string } {
   const file = join(dir, ID_FILE);
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    if (/** @type {any} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   mkdirSync(dir, { recursive: true });
   const tmp = tmpName(dir);
@@ -125,7 +126,7 @@ export function queueOf(dir, { now = Date.now() } = {}) {
   try {
     linkSync(tmp, file);
   } catch (e) {
-    if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   } finally {
     gone(tmp);
   }
@@ -133,31 +134,48 @@ export function queueOf(dir, { now = Date.now() } = {}) {
 }
 
 /**
- * Every entry, by number; one that can't be read is { n, unreadable: <why> }.
- * @param {string} dir @returns {any[]}
+ * One entry as read: a put's fields and, once refused, the refusal's; or `unreadable`.
+ * `pid` is absent on some: check before use.
  */
-function entries(dir) {
+export interface QueueEntry {
+  n: number;
+  argv: string[];
+  by: string;
+  date: string;
+  branch: string;
+  head: string;
+  commit: string;
+  at: string;
+  pid?: number;
+  refused?: string | null;
+  refusedAt?: string;
+  told?: boolean;
+  unreadable?: string;
+}
+
+/** Every entry, by number; one that can't be read is { n, unreadable: <why> }. */
+function entries(dir: string): QueueEntry[] {
   return numbersIn(dir, ENTRY_FILE)
-    .sort((a, b) => a - b)
-    .flatMap((n) => {
+    .sort((a: number, b: number) => a - b)
+    .flatMap((n: number) => {
       try {
         const e = JSON.parse(readFileSync(entryPath(dir, n), "utf8"));
         if (!e || typeof e !== "object" || !Array.isArray(e.argv)) throw new Error("not an entry");
         return [{ ...e, n }];
       } catch (err) {
-        if (/** @type {any} */ (err).code === "ENOENT") return [];
-        return [{ n, unreadable: err instanceof Error ? err.message : String(err) }];
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+        return [{ n, unreadable: err instanceof Error ? err.message : String(err) } as QueueEntry];
       }
     });
 }
 
-/** Whether DIR holds any entry (cheap: no file read). @param {string} dir */
-export const hasEntries = (dir) => numbersIn(dir, ENTRY_FILE).length > 0;
+/** Whether DIR holds any entry (cheap: no file read). */
+export const hasEntries = (dir: string) => numbersIn(dir, ENTRY_FILE).length > 0;
 
-/** The entries not filed and not refused, by number (an unreadable one among them). @param {string} dir */
-export const unfiled = (dir) => entries(dir).filter((e) => e.refused == null);
-/** The refused entries, by number. @param {string} dir */
-export const refused = (dir) => entries(dir).filter((e) => e.refused != null);
+/** The entries not filed and not refused, by number (an unreadable one among them). */
+export const unfiled = (dir: string) => entries(dir).filter((e) => e.refused == null);
+/** The refused entries, by number. */
+export const refused = (dir: string) => entries(dir).filter((e) => e.refused != null);
 
 /**
  * Queue ENTRY ({ argv, by, date, branch, head, commit, at }) as f<n>, its number above the
@@ -165,10 +183,12 @@ export const refused = (dir) => entries(dir).filter((e) => e.refused != null);
  * The number is picked and the entry linked under the publication lock: no remove raises
  * the mark meanwhile, so the number was never sent. Tests: `beforeLink` runs once the temp
  * file is written (the lock held), `afterLink` once the entry is linked and the lock let go.
- * @param {string} dir @param {Record<string, any>} entry
- * @param {{ beforeLink?: () => void, afterLink?: (n: number) => void }} [opts]
  */
-export function put(dir, entry, { beforeLink, afterLink } = {}) {
+export function put(
+  dir: string,
+  entry: Record<string, unknown>,
+  { beforeLink, afterLink }: { beforeLink?: () => void; afterLink?: (n: number) => void } = {},
+) {
   const waiting = unfiled(dir).length;
   if (waiting >= QUEUE_MAX) throw new QueueFull(waiting);
   const lock = publishLock(dir);
@@ -184,7 +204,7 @@ export function put(dir, entry, { beforeLink, afterLink } = {}) {
         break;
       } catch (e) {
         // Only a put from an older release, outside the lock, can have taken n.
-        if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       } finally {
         gone(tmp);
       }
@@ -198,9 +218,8 @@ export function put(dir, entry, { beforeLink, afterLink } = {}) {
 
 /**
  * Mark entry N refused with MESSAGE at AT (ms); `told` false till the backlog session is told.
- * @param {string} dir @param {number} n @param {string} message @param {number} at
  */
-export function markRefused(dir, n, message, at) {
+export function markRefused(dir: string, n: number, message: string, at: number) {
   const e = JSON.parse(readFileSync(entryPath(dir, n), "utf8"));
   save(dir, entryPath(dir, n), {
     ...e,
@@ -210,20 +229,20 @@ export function markRefused(dir, n, message, at) {
   });
 }
 
-/** Mark refused entries NS told. @param {string} dir @param {number[]} ns */
-export function markTold(dir, ns) {
+/** Mark refused entries NS told. */
+export function markTold(dir: string, ns: number[]) {
   for (const n of ns) {
     try {
       const e = JSON.parse(readFileSync(entryPath(dir, n), "utf8"));
       save(dir, entryPath(dir, n), { ...e, told: true });
     } catch (err) {
-      if (/** @type {any} */ (err).code !== "ENOENT") throw err;
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
   }
 }
 
-/** Remove entry N, the high-water mark raised to it first. @param {string} dir @param {number} n */
-export function remove(dir, n) {
+/** Remove entry N, the high-water mark raised to it first. */
+export function remove(dir: string, n: number) {
   const lock = publishLock(dir);
   try {
     if (highWater(dir) < n) raise(dir, n);
@@ -233,23 +252,23 @@ export function remove(dir, n) {
   }
 }
 
-const resultPath = (/** @type {string} */ dir, /** @type {number} */ n) => join(dir, `f${n}.result.json`);
+const resultPath = (dir: string, n: number) => join(dir, `f${n}.result.json`);
 
 /**
  * Leave entry N's outcome for its command, still waiting for the drain lock, when another
  * command's drain ran it: RESULT ({ lines, already } or { error, name, matches }).
- * @param {string} dir @param {number} n @param {Record<string, any>} result
  */
-export const putResult = (dir, n, result) => save(dir, resultPath(dir, n), { ...result, at: Date.now() });
+export const putResult = (dir: string, n: number, result: Record<string, unknown>) =>
+  save(dir, resultPath(dir, n), { ...result, at: Date.now() });
 
-/** Entry N's outcome left by another drain (removed as read), or null. @param {string} dir @param {number} n */
-export function takeResult(dir, n) {
+/** Entry N's outcome left by another drain (removed as read), or null. */
+export function takeResult(dir: string, n: number) {
   try {
     const r = JSON.parse(readFileSync(resultPath(dir, n), "utf8"));
     gone(resultPath(dir, n));
     return r;
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
 }
@@ -257,10 +276,9 @@ export function takeResult(dir, n) {
 /**
  * Remove the refused entries over REFUSED_KEEP_MS old at NOW (ms), and outcomes no command
  * took within a day (their command had stopped waiting).
- * @param {string} dir @param {number} now
  */
-export function expire(dir, now) {
-  for (const e of refused(dir)) if (now - Date.parse(e.refusedAt) > REFUSED_KEEP_MS) remove(dir, e.n);
+export function expire(dir: string, now: number) {
+  for (const e of refused(dir)) if (now - Date.parse(e.refusedAt!) > REFUSED_KEEP_MS) remove(dir, e.n);
   for (const n of numbersIn(dir, /^f(\d+)\.result\.json$/))
     try {
       if (Date.now() - statSync(resultPath(dir, n)).mtimeMs > 86_400_000) gone(resultPath(dir, n));
@@ -270,35 +288,30 @@ export function expire(dir, now) {
 }
 
 /** Whether PID is alive (one we may not signal counts). */
-export const alive = (/** @type {number} */ pid) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {any} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
-const lockPid = (/** @type {string} */ path) => {
+const lockPid = (path: string) => {
   try {
     return Number(readFileSync(path, "utf8").trim());
   } catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
 };
 
 /** Take a dead holder's lock NAME away under its guard GUARDNAME; true when it was removed. */
-function takeOver(
-  /** @type {string} */ dir,
-  /** @type {number} */ dead,
-  /** @type {string} */ name,
-  /** @type {string} */ guardName,
-) {
+function takeOver(dir: string, dead: number, name: string, guardName: string) {
   const guard = join(dir, guardName);
   try {
     mkdirSync(guard);
   } catch (e) {
-    if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     // A guard is held for milliseconds: an old one is a crashed taker's.
     try {
       if (Date.now() - statSync(guard).mtimeMs > GUARD_STALE_MS) rmdirSync(guard);
@@ -321,11 +334,14 @@ function takeOver(
  * Lock NAME in DIR: the file with this process's pid, made exclusively; a dead holder's is
  * taken over (under GUARDNAME), a live one's never (whatever its age). Waits up to WAITMS;
  * then null.
- * @param {string} dir @param {string} name @param {string} guardName @param {number} waitMs
- * @param {number} pollMs
- * @returns {{ release: () => void } | null}
  */
-function pidLock(dir, name, guardName, waitMs, pollMs) {
+function pidLock(
+  dir: string,
+  name: string,
+  guardName: string,
+  waitMs: number,
+  pollMs: number,
+): { release: () => void } | null {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, name);
   const until = Date.now() + waitMs;
@@ -337,7 +353,7 @@ function pidLock(dir, name, guardName, waitMs, pollMs) {
       linkSync(tmp, path);
       got = true;
     } catch (e) {
-      if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     } finally {
       gone(tmp);
     }
@@ -359,13 +375,12 @@ function pidLock(dir, name, guardName, waitMs, pollMs) {
 /**
  * The drain lock (`.draining`): a dead holder's is taken over, a live one's never. Waits up
  * to WAITMS; then null.
- * @param {string} dir @param {{ waitMs?: number }} [opts]
- * @returns {{ release: () => void } | null}
  */
-export const drainLock = (dir, { waitMs = 0 } = {}) => pidLock(dir, LOCK, GUARD, waitMs, 200);
+export const drainLock = (dir: string, { waitMs = 0 }: { waitMs?: number } = {}) =>
+  pidLock(dir, LOCK, GUARD, waitMs, 200);
 
 /** The publication lock (`.publishing`), held for milliseconds; a holder stuck past PUBLISH_WAIT_MS fails the waiter. */
-function publishLock(/** @type {string} */ dir) {
+function publishLock(dir: string) {
   const lock = pidLock(dir, PUBLISH, PUBLISH_GUARD, PUBLISH_WAIT_MS, 5);
   if (!lock)
     throw new Error(
@@ -374,14 +389,14 @@ function publishLock(/** @type {string} */ dir) {
   return lock;
 }
 
-/** Mark the hub found down at NOW (ms). @param {string} dir @param {number} now */
-export function downMark(dir, now) {
+/** Mark the hub found down at NOW (ms). */
+export function downMark(dir: string, now: number) {
   mkdirSync(dir, { recursive: true });
   save(dir, join(dir, DOWN), { at: now });
 }
 
-/** Whether a drain found the hub down less than DOWN_QUIET_MS before NOW (ms). @param {string} dir @param {number} now */
-export function recentlyDown(dir, now) {
+/** Whether a drain found the hub down less than DOWN_QUIET_MS before NOW (ms). */
+export function recentlyDown(dir: string, now: number) {
   try {
     const { at } = JSON.parse(readFileSync(join(dir, DOWN), "utf8"));
     return Number.isFinite(at) && now - at >= 0 && now - at < DOWN_QUIET_MS;
