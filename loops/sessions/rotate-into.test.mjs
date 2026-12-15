@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import {
   shown,
   git,
@@ -424,5 +424,123 @@ if (a[0] === "--bg") {
       expect(r.stdout).toContain(`started headless: ${NAME}`);
       expect(r.stderr).toMatch(/slice w-2: waiting up to 1s for a slice slot/);
     });
+  });
+});
+
+// RISA-4043: a Codex planner's brief was deleted as it was read, so a Codex start that failed
+// (exit 1, no tab to fall back to) lost it.
+describe("a Codex planner's brief", () => {
+  // A fake codex: its pids to <state>, then Codex's first `--json` event and a sleep; with
+  // FAKE_CODEX_FAIL set, it ends at once with an error, as a failed start does.
+  const FAKE_CODEX = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+if (process.env.FAKE_CODEX_FAIL) { console.error("codex: the start failed"); process.exit(1); }
+fs.writeFileSync(path.join(process.env.FAKE_STATE, String(process.pid)), "");
+console.log(JSON.stringify({ type: "thread.started", thread_id: "0199a7c4-0000-7f10-9d2c-" + String(process.pid).padStart(12, "0") }));
+setTimeout(() => process.exit(0), 120000);
+`;
+  /** @type {string} */ let planDir;
+  /** @type {string} */ let fakeState;
+  /** @type {Record<string, string>} */ let cxEnv;
+
+  beforeAll(() => {
+    planDir = join(loops, "plan-w");
+    git(main, "worktree", "add", "-q", "-b", "plan/w", planDir, "dev");
+    // The settings files a headless start reads (the fixture copies only scripts).
+    const here = new URL("..", import.meta.url).pathname;
+    for (const f of readdirSync(here).filter((f) => f.endsWith(".json")))
+      copyFileSync(join(here, f), scripts(f));
+    const bins = join(root, "brief-codex-bin");
+    mkdirSync(bins, { recursive: true });
+    writeFileSync(join(bins, "codex"), FAKE_CODEX);
+    chmodSync(join(bins, "codex"), 0o755);
+    fakeState = join(root, "brief-codex-state");
+    mkdirSync(fakeState, { recursive: true });
+    const machine = join(root, "machine-brief-codex.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [{ path: main }],
+        agents: { "topic-planner": { cli: "codex", model: "gpt-plan" } },
+      }),
+    );
+    cxEnv = {
+      PATH: `${bins}:${env.PATH}`,
+      FAKE_STATE: fakeState,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_HEADLESS_WAIT: waitSecs(5),
+      RISA_ROTATE_WAIT: waitSecs(5),
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSION_NAME: "",
+      RISA_SESSION_ID: "",
+      RISA_SESSION_PID: "",
+      RISA_CONTEXT_HOOK: "",
+      RISA_AGENT_CLI: "",
+      CLAUDE_CONFIG_DIR: "",
+      RISA_MAIN: "",
+    };
+  });
+  afterEach(() => {
+    for (const f of readdirSync(fakeState)) {
+      try {
+        process.kill(Number(f), "SIGKILL");
+      } catch {
+        // gone already
+      }
+      rmSync(join(fakeState, f), { force: true });
+    }
+  });
+  afterAll(() => {
+    git(main, "worktree", "remove", "--force", planDir);
+    git(main, "branch", "-D", "plan/w");
+  });
+
+  /** A live Codex planner plan-w and a brief for its successor. */
+  const rotation = () => {
+    const r = run(
+      "sessions/session.sh",
+      [
+        "plan-w",
+        "--kind",
+        "plan",
+        "--topic",
+        "w",
+        "--headless",
+        "--cli",
+        "codex",
+        "--",
+        "--model",
+        "gpt-old",
+        "p",
+      ],
+      cxEnv,
+      planDir,
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const old = record("plan-w").pid;
+    expect(alive(old)).toBe(true);
+    const brief = join(root, "brief-plan-w.md");
+    writeFileSync(brief, "Slice 3's rows are half cut: finish them.\n");
+    return { old, brief };
+  };
+
+  it("keeps the brief, naming its path, when the Codex start fails", () => {
+    const { old, brief } = rotation();
+    const r = run(
+      "sessions/rotate-into.sh",
+      ["plan-w", String(old), "--brief", brief],
+      { ...cxEnv, FAKE_CODEX_FAIL: "1" },
+      planDir,
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(1);
+    expect(r.stderr).toContain(`its brief is kept at ${brief}`);
+    expect(readFileSync(brief, "utf8")).toContain("Slice 3's rows are half cut");
+  });
+
+  it("deletes the brief once the Codex start succeeded", () => {
+    const { old, brief } = rotation();
+    const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(existsSync(brief)).toBe(false);
   });
 });
