@@ -34,7 +34,7 @@
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import { fableRow, parseRegistry } from "../../backlog/registry.mjs";
+import { fableRow, parseRegistry } from "../../backlog/registry.ts";
 import { backlogIds } from "../config/config.ts";
 import type { Churn } from "./cost-churn.ts";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";

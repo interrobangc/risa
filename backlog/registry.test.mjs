@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BacklogError } from "./format.mjs";
-import * as reg from "./registry.mjs";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
@@ -192,8 +193,8 @@ describe("a hold's reason", () => {
   it("takes why= on a lift as the lift's word, kept off the row (RISA-1876)", () => {
     const held = reg.setRow(row("s"), ["flags=hold", "why=later"], { today });
     expect(reg.setRow(held, ["flags-=hold", "why=user: go"])).toEqual(row("s"));
-    expect(reg.liftWord(held, row("s"), ["flags-=hold", "why=user: go"])).toBe("user: go");
-    expect(reg.liftWord(held, row("s"), ["flags-=hold"])).toBe("");
+    expect(checks.liftWord(held, row("s"), ["flags-=hold", "why=user: go"])).toBe("user: go");
+    expect(checks.liftWord(held, row("s"), ["flags-=hold"])).toBe("");
     expect(() => reg.setRow(row("s"), ["flags-=hold", "why=user: go"])).toThrow(/isn't held/);
   });
 
@@ -291,7 +292,7 @@ describe("stateOf", () => {
 });
 
 describe("findings", () => {
-  const problems = (rows, items = []) => reg.findings(rows, items).map((f) => `${f.id}: ${f.problem}`);
+  const problems = (rows, items = []) => checks.findings(rows, items).map((f) => `${f.id}: ${f.problem}`);
 
   it("finds nothing in a sound table", () => {
     expect(
@@ -388,7 +389,7 @@ describe("findings", () => {
   });
 
   it("is never fixable", () => {
-    expect(reg.findings([row("a", { after: ["x"] })], []).every((f) => f.fixable === false)).toBe(true);
+    expect(checks.findings([row("a", { after: ["x"] })], []).every((f) => f.fixable === false)).toBe(true);
   });
 });
 
@@ -403,45 +404,47 @@ describe("the archive's rows", () => {
   ];
 
   it("moves only done rows, keeps one with a worktree, and keeps the moved ones in the stored After", () => {
-    const x = reg.archiveDone(rows, new Set(["e"]));
+    const x = checks.archiveDone(rows, new Set(["e"]));
     expect(topics(x.moved)).toEqual(["a", "c"]);
     expect(x.kept).toEqual(["e"]);
     expect(topics(x.rows)).toEqual(["b", "d", "e"]);
     expect(x.rows[0].after).toEqual(["a", "c"]);
     expect(x.rows[1]).toBe(rows[3]);
-    const again = reg.archiveDone(x.rows, new Set(["e"]));
+    const again = checks.archiveDone(x.rows, new Set(["e"]));
     expect(again.moved).toEqual([]);
     expect(again.rows).toEqual(x.rows);
     // prd list reads the archived topics out of After, as before the stored After kept them.
     const archived = new Set(topics(x.moved));
-    expect(reg.withoutAfter(x.rows, archived).map((r) => r.after)).toEqual([[], [], []]);
+    expect(checks.withoutAfter(x.rows, archived).map((r) => r.after)).toEqual([[], [], []]);
   });
 
   it("still finds a held follow-on of an archived topic due its checkpoint (RISA-2112)", () => {
     const followOn = row("f", { flags: ["hold"], after: ["a"] });
-    followOn.held = { date: "2026-01-02", why: `follows a: ${reg.CHECKPOINT_MARKER}` };
-    const x = reg.archiveDone([rows[0], followOn, row("g", { after: ["f"] })]);
+    followOn.held = { date: "2026-01-02", why: `follows a: ${checks.CHECKPOINT_MARKER}` };
+    const x = checks.archiveDone([rows[0], followOn, row("g", { after: ["f"] })]);
     expect(topics(x.moved)).toEqual(["a"]);
     expect(dueCheckpoints(x.rows, topics(x.moved)).map((r) => r.topic)).toEqual(["f"]);
   });
 
   it("drops archived topics from the open rows' After that ask ranks, and leaves done rows out", () => {
     const live = [row("b", { after: ["a", "d"] }), row("d"), row("e", { flags: ["done"] })];
-    expect(reg.openRowsOf(live, ["a"])).toEqual([
+    expect(checks.openRowsOf(live, ["a"])).toEqual([
       { topic: "b", after: ["d"] },
       { topic: "d", after: [] },
     ]);
   });
 
   it("adds the table to an archive without one, then appends to it, and reads it back", () => {
-    expect(reg.archivedRowsOf(ARCHIVE)).toEqual([]);
-    const once = reg.withArchivedRows(ARCHIVE, [rows[0]]);
-    expect(once).toContain(`## PRDs\n\n${reg.ARCHIVE_INTRO}\n\n| PRD | Flags |`);
-    expect(reg.archivedRowsOf(once)).toEqual([rows[0]]);
-    const twice = reg.withArchivedRows(once, [rows[0], rows[2]]);
-    expect(reg.archivedRowsOf(twice)).toEqual([rows[0], rows[2]]);
+    expect(checks.archivedRowsOf(ARCHIVE)).toEqual([]);
+    const once = checks.withArchivedRows(ARCHIVE, [rows[0]]);
+    expect(once).toContain(`## PRDs\n\n${checks.ARCHIVE_INTRO}\n\n| PRD | Flags |`);
+    expect(checks.archivedRowsOf(once)).toEqual([rows[0]]);
+    const twice = checks.withArchivedRows(once, [rows[0], rows[2]]);
+    expect(checks.archivedRowsOf(twice)).toEqual([rows[0], rows[2]]);
     expect(twice.match(/## PRDs/g)).toHaveLength(1);
-    expect(() => reg.withArchivedRows(`${ARCHIVE}\n\n## PRDs\n\nNo table.`, [])).toThrow(/no table under it/);
+    expect(() => checks.withArchivedRows(`${ARCHIVE}\n\n## PRDs\n\nNo table.`, [])).toThrow(
+      /no table under it/,
+    );
   });
 
   it("takes an archived topic's name", () => {
@@ -452,7 +455,7 @@ describe("the archive's rows", () => {
 
   it("counts an archived topic as known and done in the findings", () => {
     const found = (live, items, archived) =>
-      reg.findings(live, items, archived).map((f) => `${f.id}: ${f.problem}`);
+      checks.findings(live, items, archived).map((f) => `${f.id}: ${f.problem}`);
     expect(found([row("b", { after: ["a"] })], [], [rows[0]])).toEqual([]);
     expect(found([row("b")], [{ id: "B-1", status: "triaged", prd: "a" }], [rows[0]])).toEqual([
       "B-1: is triaged, but its topic a is done",
@@ -464,10 +467,10 @@ describe("the archive's rows", () => {
 
   it("reads an After on an archived topic as met, as doctor does (RISA-999)", () => {
     const live = [row("b", { after: ["a", "d"] }), row("d"), row("f", { after: ["d"] })];
-    const read = reg.withoutAfter(live, new Set(["a"]));
+    const read = checks.withoutAfter(live, new Set(["a"]));
     expect(read.map((r) => r.after)).toEqual([["d"], [], ["d"]]);
     expect(read[1]).toBe(live[1]);
     expect(live[0].after).toEqual(["a", "d"]);
-    expect(reg.findings(live, [], [rows[0]])).toEqual([]);
+    expect(checks.findings(live, [], [rows[0]])).toEqual([]);
   });
 });

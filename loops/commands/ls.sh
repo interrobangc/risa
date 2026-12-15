@@ -50,13 +50,13 @@ bounded() {
 skipped() { echo "status: $1 skipped after ${status_bound}s"; }
 
 # held_prds [--short] → the held PRDs (list's rows), one line each with its hold's date
-# and reason when it has one (registry.mjs's heldText). With --short (RISA-1956), holds
+# and reason when it has one (registry.ts's heldText). With --short (RISA-1956), holds
 # whose reason is the same once its leading "<who>, YYYY-MM-DD: " or "follows <topic>: "
 # (either with a bracket before the colon) is dropped print as one line, `<reason>, <n>: <topic>, <topic>…`; any other keeps its
 # line, cut to about 100 characters.
 held_prds() {
   cd "$main" && backlog_run prd list --json 2>/dev/null |
-    RISA_REGISTRY="$loops_lib_dir/../backlog/registry.mjs" RISA_HOLDS_SHORT=${1:-} node --input-type=module -e '
+    RISA_REGISTRY="$loops_lib_dir/../backlog/registry.ts" RISA_HOLDS_SHORT=${1:-} node --input-type=module -e '
     const { heldText } = await import(process.env.RISA_REGISTRY);
     let text = ""; for await (const c of process.stdin) text += c;
     const held = JSON.parse(text).filter((r) => r.flags.includes("hold") && r.state !== "done");

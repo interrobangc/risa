@@ -29,7 +29,7 @@
 //     by hand, retitled: RISA-2619); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
-import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
+import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
 import { FINISHED } from "../../backlog/format.mjs";
 
 const FIELD =

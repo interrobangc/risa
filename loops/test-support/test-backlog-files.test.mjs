@@ -157,7 +157,7 @@ describe("the fixtures", () => {
   });
 
   it("sees a hand-written list of a .ts backlog/ module as well as a .mjs one (RISA-3993)", () => {
-    for (const mod of ["plan-sync.ts", "registry.mjs"]) {
+    for (const mod of ["plan-sync.ts", "backlog.mjs"]) {
       const root = testTempDir("backlog-files-guard-");
       tree(root, {
         [`backlog/${mod}`]: "export const x = 1;\n",

@@ -40,7 +40,7 @@ import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
 import { PREFS_FILE } from "./prefs-home.ts";
-import type { Row } from "./registry.mjs";
+import type { Row } from "./registry.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);

@@ -78,7 +78,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { parseRegistry } from "../../backlog/registry.mjs";
+import { parseRegistry } from "../../backlog/registry.ts";
 import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
 import { parse as parseBacklog } from "../../backlog/format.mjs";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
