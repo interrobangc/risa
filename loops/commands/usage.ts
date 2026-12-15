@@ -486,9 +486,12 @@ export function usage(n: Names): string {
     status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
                               hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
                               table rows), to plans/<topic>-history.md, newest first; --next: the next slice number
-    lease run [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
+    lease run [--quiet] [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
                               check lease, with RISA_FREE_CORES (the cores the load leaves free) to cap
                               its workers at; its process group is killed when it ends or is stopped
+                              --quiet: a timing run; new check takes wait behind it while it waits for a
+                              1-minute load of a quarter of the cores (RISA_LEASE_QUIET_LOAD), up to 20 minutes
+                              (RISA_LEASE_QUIET_MAX), then it runs with RISA_QUIET_LOAD and RISA_QUIET set
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
                               under the harness's ~170 s foreground limit), naming it. Wait on a background check
