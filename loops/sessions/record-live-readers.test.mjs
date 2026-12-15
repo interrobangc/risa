@@ -67,8 +67,8 @@ describe("a headless record whose pid the daemon replaced", () => {
       RISA_MACHINE_CONFIG: join(dir, "machine.json"),
     };
     const { dirs } = collectSessionTmp({ main, env });
+    // The held one isn't walked, so never listed.
     expect(Object.fromEntries(dirs.map((d) => [d.name, d.live]))).toEqual({
-      "prd-moved": true,
       "prd-rowless": false,
       "prd-plain": false,
     });
