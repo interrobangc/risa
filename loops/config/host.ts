@@ -1083,6 +1083,10 @@ const RATE_WINDOWS = [
  *                { used_percentage, resets_at }, seven_day?, spend_limit?: { …, used_usd?,
  *                limit_usd?, period? } }, resets_at in Unix seconds; only for a subscriber
  *                (or a gateway with a spend limit), after the first API response
+ * Codex's hook input (Codex 0.177.4: its embedded *.command.input schemas and its source,
+ * codex-rs/core/src/tools/hook_names.rs) has the same field names, plus turn_id and model;
+ * its shell tool is already `Bash`, its command one string in tool_input.command, so a
+ * Codex run's kill guard and heartbeat read it here as Claude's (codex-hooks.ts).
  * INPUT: the raw text or the parsed value.
  */
 export function claudeInput(input: unknown) {
