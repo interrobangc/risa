@@ -79,6 +79,12 @@
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before" and is deleted once read. A headless one
 # rotates headless, as an orchestrator does.
+# A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates as a
+# headless one, Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
+# `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts codex_model:
+# the machine's `agents` entry, else the record's), no Remote Control name (Codex has none) and
+# the prompt rendered with RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
+# Codex has no tab: a start that fails clears rotating and exits 1, naming it.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -150,6 +156,9 @@ facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
 eval "$facts"
 auto=""
 [[ $rec_auto == true || -n $plan_auto ]] && auto=1
+# A Codex orchestrator or planner: always headless, on Codex, never a tab.
+codex=""
+[[ ($kind == prd || $kind == plan) && $rec_cli == codex ]] && codex=1
 if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
   [[ $rec_kind == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
   [[ $live_pid == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
@@ -216,7 +225,8 @@ case $kind in
   plan) what="the planning prompt${brief:+ and the brief}${tabless:+, headless}" ;;
   *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
-echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
+[[ -z $codex || $what == *headless* ]] || what+=", headless"
+echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${codex:+ on Codex}${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
   node "$bin/sessions/headless.ts" stop "$name" ||
@@ -332,11 +342,16 @@ if [[ $kind == backlog ]]; then
   exec "$bin/sessions/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
+# A Codex one's: its role's model on Codex, else the record's.
 model=$rec_model
+[[ -z $codex ]] || model=${codex_model:-$rec_model}
+# A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
+agent_env=()
+[[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
   [[ -n $model ]] || model=$planner_model
-  prompt=$("$bin/prompt.sh" plan "$topic" ${auto:+--auto})
+  prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" plan "$topic" ${auto:+--auto})
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
       prompt=$(printf '## Brief from the session before\n\nThe last session wrote this for you.\n\n%s\n\n---\n\n%s' "$text" "$prompt")
@@ -346,12 +361,30 @@ if [[ $kind == plan ]]; then
     fi
   fi
   remote=$rec_remote
-  args=(--model "${model:-opus}" --remote-control "${remote:-$name}" "$prompt")
+  if [[ -n $codex ]]; then
+    args=(--model "${model:-opus}" "$prompt")
+  else
+    args=(--model "${model:-opus}" --remote-control "${remote:-$name}" "$prompt")
+  fi
   set -- --kind plan --topic "$topic"
 else
   args=(--model "${model:-opus}")
-  args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
+  [[ -n $codex ]] || args+=(--remote-control "$name")
+  args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
+fi
+if [[ -n $codex ]]; then
+  # Codex: headless, with no tab to fall back to (it has none).
+  code=0
+  out=$("$bin/sessions/session.sh" "$name" "$@" --headless --cli codex ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
+  if ((code == 0)); then
+    echo "$name rotated into a fresh headless session on Codex."
+    exit 0
+  fi
+  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  sessions set "$name" rotating= > /dev/null 2>&1 || true
+  echo "rotate-into: the Codex start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open ${dir##*/} starts it fresh" >&2
+  exit 1
 fi
 if [[ -n $headless || -n $tabless ]]; then
   # Run, not exec'd: on success this tab closes; on failure the session opens here.

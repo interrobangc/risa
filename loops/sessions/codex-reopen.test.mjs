@@ -1,0 +1,268 @@
+// Codex orchestrators and planners restart, reopen and rotate afresh (codex-adapter-later-2
+// slice 7): open-session.ts chooseCommand never attaches to or resumes a Codex record, and
+// rotate-into.sh rotates a Codex planner into a fresh `session.sh --headless --cli codex` run.
+// The rotation runs against rotate-fixture.mjs's throwaway repo with a fake `codex` first on
+// PATH (it records its argv and sleeps, with a child, until stopped). A Claude record reopens
+// and rotates as before.
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { carryOnPrompt, chooseCommand } from "./open-session.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { alive } from "../test-support/test-temp.mjs";
+import {
+  env,
+  git,
+  liveSession,
+  loops,
+  main,
+  record,
+  root,
+  run,
+  scripts,
+  stateFile,
+  useRotateRepo,
+  waitSecs,
+  wt,
+} from "../test-support/rotate-fixture.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const WRAPPER = "/o/loops/sessions/session.sh";
+const prd = { dir: "/w/.loops/t", branch: "prd/t", conversation: true, runThrough: false, wrapper: WRAPPER };
+const plan = { ...prd, dir: "/w/.loops/plan-t", branch: "plan/t" };
+// A dead Codex record whose facts would let a Claude one resume: Codex still starts fresh.
+const codexRecord = {
+  headless: "true",
+  cli: "codex",
+  model: "gpt-old",
+  sessionId: "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d",
+  configDir: "/acct",
+};
+const dead = { live: false, configDir: "/acct", transcript: true };
+
+describe("chooseCommand on a Codex record", () => {
+  it("starts a dead one fresh, headless, on Codex with the role's model and the resume prompt", () => {
+    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, codexModel: "gpt-role" });
+    expect(c).toMatchObject({ mode: "fresh", headless: true, session: "prd-t" });
+    expect(c.fallback).toBeUndefined();
+    expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex -- --model gpt-role "$(`);
+    expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
+    expect(c.command).not.toContain("--headless --resume");
+    expect(c.command).not.toContain("--continue");
+    expect(c.command).not.toContain("--remote-control");
+    expect(c.command).not.toContain(carryOnPrompt("prd", "t").slice(0, 30));
+    // No role model given: the record's.
+    expect(chooseCommand({ ...prd, record: codexRecord, headless: dead }).command).toContain(
+      "--cli codex -- --model gpt-old ",
+    );
+  });
+
+  it("with --carry-on, leads the fresh prompt with the carry-on prompt; a planner's too", () => {
+    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    expect(c.mode).toBe("fresh");
+    expect(c.command).toContain(carryOnPrompt("prd", "t").slice(0, 30));
+    expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
+    const p = chooseCommand({ ...plan, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    expect(p.command).toContain(`${WRAPPER} plan-t --headless --cli codex -- --model m `);
+    expect(p.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh plan t");
+    expect(p.fallback).toBeUndefined();
+  });
+
+  it("refuses a live one, naming Codex, with no attach line", () => {
+    expect(() =>
+      chooseCommand({
+        ...prd,
+        record: { ...codexRecord, pid: 4242 },
+        headless: { live: true, configDir: null, transcript: false },
+      }),
+    ).toThrow(/prd-t is already live on Codex \(pid 4242\), which has no attach/);
+  });
+
+  it("leaves a Claude headless record as it was: resumed, with its tab fallback, never on Codex", () => {
+    const { cli: _cli, ...claude } = codexRecord;
+    const c = chooseCommand({ ...prd, record: claude, headless: dead });
+    expect(c.mode).toBe("resume");
+    expect(c.fallback).toContain("--remote-control prd-t");
+    expect(c.command).not.toContain("--cli codex");
+    expect(c.command).not.toContain("RISA_AGENT_CLI");
+  });
+});
+
+// The fake codex: its call to <state>/codex.json, Codex's first `--json` event, then a child and
+// a sleep (ended by the headless stop; gone on its own after two minutes).
+const FAKE_CODEX = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path"), cp = require("child_process");
+const child = cp.spawn("sleep", ["120"], { stdio: "ignore" });
+const env = {};
+for (const [k, v] of Object.entries(process.env)) if (k.startsWith("RISA_")) env[k] = v;
+fs.writeFileSync(path.join(process.env.FAKE_STATE, "codex-" + process.pid + ".json"), JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, child: child.pid }));
+console.log(JSON.stringify({ type: "thread.started", thread_id: "0199a7c4-0000-7f10-9d2c-" + String(process.pid).padStart(12, "0") }));
+setTimeout(() => process.exit(0), 120000);
+`;
+
+describe("a Codex planner's rotation and reopen", () => {
+  useRotateRepo();
+  /** @type {string} */ let planDir;
+  /** @type {string} */ let fakeState;
+  /** @type {Record<string, string>} */ let cxEnv;
+
+  beforeAll(() => {
+    planDir = join(loops, "plan-w");
+    git(main, "worktree", "add", "-q", "-b", "plan/w", planDir, "dev");
+    // The settings files a headless start reads (the fixture copies only scripts).
+    const here = new URL("..", import.meta.url).pathname;
+    const settings = readdirSync(here).filter((f) => f.endsWith(".json"));
+    for (const f of settings) copyFileSync(join(here, f), scripts(f));
+    const bins = join(root, "codex-bin");
+    mkdirSync(bins, { recursive: true });
+    writeFileSync(join(bins, "codex"), FAKE_CODEX);
+    chmodSync(join(bins, "codex"), 0o755);
+    fakeState = join(root, "codex-state");
+    mkdirSync(fakeState, { recursive: true });
+    const machine = join(root, "machine-codex.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [{ path: main }],
+        agents: {
+          "topic-planner": { cli: "codex", model: "gpt-plan" },
+          orchestrator: { cli: "codex", model: "gpt-orch" },
+        },
+      }),
+    );
+    cxEnv = {
+      PATH: `${bins}:${env.PATH}`,
+      FAKE_STATE: fakeState,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_HEADLESS_WAIT: waitSecs(5),
+      RISA_ROTATE_WAIT: waitSecs(5),
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSION_NAME: "",
+      RISA_SESSION_ID: "",
+      RISA_SESSION_PID: "",
+      RISA_CONTEXT_HOOK: "",
+      RISA_AGENT_CLI: "",
+      CLAUDE_CONFIG_DIR: "",
+      RISA_MAIN: "",
+    };
+  });
+  afterEach(() => {
+    for (const f of existsSync(fakeState) ? readdirSync(fakeState) : []) {
+      const call = JSON.parse(readFileSync(join(fakeState, f), "utf8"));
+      for (const p of [call.pid, call.child])
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // gone already
+        }
+    }
+    rmSync(fakeState, { recursive: true, force: true });
+    mkdirSync(fakeState, { recursive: true });
+  });
+
+  /** The fake codex's calls, oldest first. */
+  const calls = () =>
+    readdirSync(fakeState)
+      .map((f) => JSON.parse(readFileSync(join(fakeState, f), "utf8")))
+      .sort((a, b) => a.pid - b.pid);
+  const ended = async (/** @type {number[]} */ pids) => {
+    for (let i = 0; i < 200 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
+    return pids.filter(alive);
+  };
+  /** A live Codex planner plan-w, started as the dispatcher starts one. */
+  const codexPlanner = () => {
+    const r = run(
+      "sessions/session.sh",
+      [
+        "plan-w",
+        "--kind",
+        "plan",
+        "--topic",
+        "w",
+        "--auto",
+        "--headless",
+        "--cli",
+        "codex",
+        "--",
+        "--model",
+        "gpt-old",
+        "the old prompt",
+      ],
+      cxEnv,
+      planDir,
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const rec = record("plan-w");
+    expect(rec).toMatchObject({ cli: "codex", headless: "true" });
+    return rec.pid;
+  };
+
+  it("stops the old run and records a fresh Codex one, the brief and the Codex section in its prompt", async () => {
+    const old = codexPlanner();
+    const [first] = calls();
+    expect(first.pid).toBe(old);
+    // Live: the opener refuses it, naming Codex, and attaches to nothing.
+    const open = run("sessions/open-session.ts", [planDir], cxEnv);
+    expect(open.status).toBe(1);
+    expect(open.stderr).toMatch(/plan-w is already live on Codex/);
+
+    const brief = join(root, "brief-plan-w.md");
+    writeFileSync(brief, "Slice 3's rows are half cut: finish them.\n");
+    const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("on Codex");
+    expect(await ended([first.pid, first.child])).toEqual([]);
+    const rec = record("plan-w");
+    expect(rec).toMatchObject({ cli: "codex", headless: "true", kind: "plan", topic: "w", auto: true });
+    expect(rec.pid).not.toBe(old);
+    expect(rec).not.toHaveProperty("rotating");
+    const next = calls().find((c) => c.pid === rec.pid);
+    expect(next).toBeTruthy();
+    const { argv } = next;
+    expect(argv[0]).toBe("exec");
+    expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-plan");
+    const prompt = argv.at(-1);
+    expect(prompt).toContain("## Brief from the session before");
+    expect(prompt).toContain("Slice 3's rows are half cut");
+    expect(prompt).toContain("**You run on Codex.**");
+    expect(prompt).toContain('You are the planning agent for "w".');
+    expect(existsSync(brief)).toBe(false);
+
+    // Stopped, the opener starts it fresh on Codex, never resumed.
+    expect(run("sessions/headless.ts", ["stop", "plan-w"], cxEnv).status).toBe(0);
+    const choice = run("sessions/open-session.ts", [planDir], cxEnv);
+    expect(choice.status, choice.stderr).toBe(0);
+    const c = JSON.parse(choice.stdout);
+    expect(c).toMatchObject({ mode: "fresh", headless: true });
+    expect(c.fallback).toBeUndefined();
+    expect(c.command).toContain("plan-w --auto --headless --cli codex -- --model gpt-plan ");
+  });
+
+  it("rotates a Claude orchestrator as before: a tab session with its Remote Control name, no Codex run", async () => {
+    const { s, pid } = await liveSession();
+    const r = run(
+      "sessions/rotate-into.sh",
+      ["prd-w", String(pid)],
+      { ...cxEnv, STUB_MODE: "exit", STUB_NAME: "prd-w" },
+      wt,
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    await s.done;
+    expect(r.stdout).not.toContain("Codex");
+    const args = stateFile("args").split("\n");
+    expect(args).toContain("--remote-control");
+    expect(args).not.toContain("--cli");
+    expect(record("prd-w").cli).toBeUndefined();
+    expect(calls()).toEqual([]);
+  });
+});

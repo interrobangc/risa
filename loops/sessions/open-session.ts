@@ -93,6 +93,13 @@
 // Both headless launches carry `fallback`: today's fresh tab command, which the
 // opener opens when the headless one fails.
 //
+// A Codex record (cli codex, codex-adapter-later-2) is never attached to and never resumed:
+// Codex has neither. Live, it is refused, naming Codex. Dead, mode `fresh`, headless, on
+// Codex with the role's model (sessions/agent-cli.ts codexModelOfKind, else the record's),
+// the prompt rendered for Codex (RISA_AGENT_CLI=codex), the carry-on prompt on top with
+// --carry-on; no `fallback`, since a Codex session has no tab to fall back to:
+//   cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] --headless --cli codex -- --model <m> "$([<carry-on>;] RISA_AGENT_CLI=codex loops/prompt.sh …)"
+//
 // CLI: node open-session.ts <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
 //      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
 //      a headless launch adds headless: true and fallback)
@@ -106,7 +113,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
-import { isHeadless } from "./headless.ts";
+import { isCodex, isHeadless } from "./headless.ts";
+import { codexModelOfKind } from "./agent-cli.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
@@ -262,6 +270,7 @@ export function chooseCommand({
   carryOn = false,
   headless = undefined,
   permissionMode = DEFAULT_PERMISSION_MODE,
+  codexModel = undefined,
 }: {
   dir: string;
   branch: string;
@@ -277,6 +286,8 @@ export function chooseCommand({
     headless?: unknown;
     sessionId?: string;
     configDir?: string;
+    cli?: string;
+    pid?: number;
   } | null;
   wrapper?: string;
   plannerModel?: string;
@@ -284,6 +295,8 @@ export function chooseCommand({
   carryOn?: boolean;
   headless?: HeadlessFacts | undefined;
   permissionMode?: string;
+  /** A Codex record's model: its role's (codexModelOfKind), else the record's. */
+  codexModel?: string | undefined;
 }): Choice {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
@@ -319,6 +332,30 @@ export function chooseCommand({
   const fresh = `${wrap}${modelArg}--remote-control ${session} "$(${prompt})"`;
   // A rotation cut short, or a lander mark: never the old conversation.
   const freshOnly = !!record?.rotating || !!record?.lander;
+  if (kind !== "hotfix" && isCodex(record)) {
+    // Codex has no attach and no resume: a live run is left to run, a dead one starts afresh.
+    if (headless?.live)
+      throw new Error(
+        `open: ${session} is already live on Codex${record?.pid ? ` (pid ${record.pid})` : ""}, which has no attach: its run carries on headless, and a stopped one restarts fresh`,
+      );
+    const cmodel = codexModel ?? record?.model;
+    if (!cmodel) throw new Error(`open: ${session} is a Codex record with no model to start it on`);
+    const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
+    const codexPrompt = `RISA_AGENT_CLI=codex ${prompt}`;
+    const text = carryOn
+      ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${codexPrompt}`
+      : codexPrompt;
+    return {
+      session,
+      kind,
+      topic,
+      auto,
+      managed,
+      mode: "fresh" as const,
+      headless: true as const,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless --cli codex -- --model ${sh(cmodel)} "$(${text})"`,
+    };
+  }
   if (kind !== "hotfix" && isHeadless(record)) {
     const base = { session, kind, topic, auto, managed };
     if (headless?.live) {
@@ -598,16 +635,18 @@ function headlessFacts(
 ): HeadlessFacts {
   const live = recordLive(record);
   const env = claudeEnvOf(kind, main);
-  const attachLine = live
-    ? execFileSync(
-        process.execPath,
-        [fileURLToPath(new URL("./headless.ts", import.meta.url)), "attach-line", name],
-        {
-          encoding: "utf8",
-          env: { ...process.env, RISA_SESSIONS_DIR: sessions },
-        },
-      ).trim()
-    : undefined;
+  // A Codex run has no attach line (chooseCommand refuses it live).
+  const attachLine =
+    live && !isCodex(record)
+      ? execFileSync(
+          process.execPath,
+          [fileURLToPath(new URL("./headless.ts", import.meta.url)), "attach-line", name],
+          {
+            encoding: "utf8",
+            env: { ...process.env, RISA_SESSIONS_DIR: sessions },
+          },
+        ).trim()
+      : undefined;
   const id = record.sessionId;
   const transcript =
     !!id &&
@@ -650,6 +689,7 @@ export function chooseFor(
   if (["prd", "plan", "hotfix"].includes(kind) && !(kind !== "hotfix" && isHeadless(record)))
     refuseLive(`${kind}-${topic}`, record);
   const main = mainOf(dir);
+  const machine = loadMachineConfig();
   return chooseCommand({
     dir,
     branch,
@@ -659,7 +699,8 @@ export function chooseFor(
     plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
     ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record) } : {}),
     carryOn,
-    permissionMode: permissionModeOf(loadMachineConfig()),
+    permissionMode: permissionModeOf(machine),
+    ...(isCodex(record) ? { codexModel: codexModelOfKind(kind, machine, record?.model) } : {}),
     headless:
       kind !== "hotfix" && isHeadless(record)
         ? headlessFacts(`${kind}-${topic}`, record as any, dir, kind, main, sessions, projects)
