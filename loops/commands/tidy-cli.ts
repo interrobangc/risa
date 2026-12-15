@@ -80,6 +80,7 @@ import {
   reportText,
   tidy,
 } from "./tidy.ts";
+import type { SessionRecord } from "../sessions/sessions.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
@@ -214,6 +215,7 @@ export function collectQuarantineDone(
     try {
       return listed.ok ? (JSON.parse(listed.out) as { id: string; status: string }[]) : null;
     } catch {
+      // fallback: an unreadable list removes no entry, as a failed one doesn't
       return null;
     }
   })();
@@ -478,12 +480,15 @@ export function collectSessionTmp({
   env = process.env,
   now = Date.now(),
   probe = undefined,
+  pass = undefined,
   bound = TMP_WALK_ENTRIES,
 }: {
   main: string;
   env?: Record<string, string | undefined>;
   now?: number;
   probe?: Probe;
+  /** the records already read this list, by folder then name (readRecords: their daemon read is shared) */
+  pass?: Map<string, Map<string, SessionRecord>>;
   bound?: number;
 }) {
   const root = env.RISA_TMP_ROOT || join(env.HOME || homedir(), ".risa", "tmp");
@@ -506,7 +511,11 @@ export function collectSessionTmp({
     }
     where ??= sessionRecordDirs({ main, env });
     // A held name's folder is never listed, so never walked.
-    if (!("skipped" in where) && where.dirs.some((rd) => nameHeldIn(rd, name, now, probe))) continue;
+    if (
+      !("skipped" in where) &&
+      where.dirs.some((rd) => nameHeldIn(rd, name, now, probe, pass?.get(rd)?.get(name)))
+    )
+      continue;
     const newest = newestMtime(path, { after: now - SESSION_TMP_SECS * 1000, left });
     if (newest === undefined) {
       unchecked++;
@@ -553,7 +562,7 @@ function sessionRecordDirs({
 }
 
 /** Whether NAME is held in the record folder DIR: a start claim, a rotating or live record, or a record that can't be read. */
-function nameHeldIn(dir: string, name: string, now: number, probe?: Probe) {
+function nameHeldIn(dir: string, name: string, now: number, probe?: Probe, read?: SessionRecord) {
   if (!isSessionName(name)) return false;
   if (readPending(dir, name)) return true;
   let record;
@@ -563,6 +572,8 @@ function nameHeldIn(dir: string, name: string, now: number, probe?: Probe) {
     // fallback: a corrupt or half-written record may be a live session's, so it holds the name (RISA-2553)
     return true;
   }
+  // The pass's copy when unchanged: its daemon read serves the pass, not one a record (RISA-4038).
+  if (record && read && JSON.stringify(read) === JSON.stringify(record)) record = read;
   return !!record && !!(record.rotating || recordLive(record, { now, ...(probe ? { probe } : {}) }));
 }
 
@@ -794,6 +805,7 @@ export function collectReleases({
     try {
       return RELEASE_NAME.test(name) && lstatSync(join(dir, name)).isDirectory();
     } catch {
+      // fallback: a folder gone since the listing is no release
       return false;
     }
   });
@@ -878,18 +890,24 @@ export function collectTidyFacts({
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const records = readRecords(sessionsDir);
-  // One ps for every record the list reads, this checkout's and each machine repo's (RISA-4038).
-  const others = (() => {
-    try {
-      return machineRepos(env).flatMap((r) => {
-        const d = join(r, ".loops", ".sessions");
-        return d === sessionsDir ? [] : readRecords(d);
-      });
-    } catch {
-      return [];
-    }
-  })();
-  const probe = passProbe([...records, ...others], now);
+  // Every record the list reads, this checkout's and each machine repo's, read in one pass:
+  // one ps (passProbe) and one daemon read serve them all (RISA-4038).
+  const pass: Map<string, Map<string, SessionRecord>> = new Map([
+    [sessionsDir, new Map(records.map((r) => [r.name, r.record]))],
+  ]);
+  for (const r of machineRepos(env)) {
+    const d = join(r, ".loops", ".sessions");
+    if (!pass.has(d))
+      try {
+        pass.set(d, new Map(readRecords(d).map((x) => [x.name, x.record])));
+      } catch {
+        // fallback: an unreadable folder is releaseKeep's to name; its records are read alone
+      }
+  }
+  const probe = passProbe(
+    [...pass.values()].flatMap((m) => [...m.values()].map((record) => ({ record }))),
+    now,
+  );
   const sessions = records.map(({ name, record }: ReturnType<typeof readRecords>[number]) => {
     const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
     const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
@@ -1107,7 +1125,7 @@ export function collectTidyFacts({
     planning,
     planningLeaks,
     ...(sentAsks ? { sentAsks } : {}),
-    sessionTmp: collectSessionTmp({ main, env, now, probe }),
+    sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
   };
 }

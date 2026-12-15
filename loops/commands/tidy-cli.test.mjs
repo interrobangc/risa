@@ -262,7 +262,7 @@ describe("a list over many ended sessions", () => {
     const calls = join(root, "count.log");
     mkdirSync(bin, { recursive: true });
     for (const cmd of ["git", "ps"]) {
-      const real = execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim();
+      const real = execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim(); // raw-child: a shell builtin's answer, done before it returns
       writeFileSync(join(bin, cmd), `#!/bin/sh\necho ${cmd} >> "${calls}"\nexec ${real} "$@"\n`);
     }
     writeFileSync(join(bin, "gh"), `#!/bin/sh\necho gh >> "${calls}"\nexit 1\n`);
@@ -287,12 +287,10 @@ describe("a list over many ended sessions", () => {
         utimesSync(p, twoDays, twoDays);
     }
     rmSync(calls, { force: true });
+    const cli = join(main, "loops/commands/tidy-cli.ts");
     try {
-      const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.ts"), "--json"], {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, PATH: `${bin}:${env.PATH}` },
-      });
+      const opts = { cwd: main, encoding: "utf8", env: { ...env, PATH: `${bin}:${env.PATH}` } };
+      const r = spawnSync(process.execPath, [cli, "--json"], opts); // raw-child: the CLI under test, as tidy() runs it
       expect(r.status, r.stderr).toBe(0);
       const tally = {};
       for (const c of readFileSync(calls, "utf8").split("\n").filter(Boolean)) tally[c] = (tally[c] ?? 0) + 1;
