@@ -2,7 +2,7 @@
 // preferences and memory copies. Every function takes the run (backlog-context.ts) first; a
 // command's own module (plan-copy and the rest, loaded by backlog.mjs only when it runs) and
 // backlog.mjs's usage lines come as arguments.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { existsSync } from "node:fs";

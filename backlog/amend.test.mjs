@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { WINDOW_MS, amendedMessage, idList, parseMessage, shouldAmend, writeMessage } from "./amend.mjs";
+import { WINDOW_MS, amendedMessage, idList, parseMessage, shouldAmend, writeMessage } from "./amend.ts";
 
 const NOW = 1_800_000_000_000;
-/** Every guard holds. @type {import("./amend.mjs").AmendFacts} */
+/** Every guard holds. @type {import("./amend.ts").AmendFacts} */
 const OK = {
   trailer: true,
   singleParent: true,

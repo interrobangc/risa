@@ -12,7 +12,7 @@ import { DIGEST_V } from "../loops/fleet/fleet-digest.ts";
 import { entries, outboxDir } from "../loops/asks/outbox.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.mjs";
-import { crossProject, unblockPlan, waitState } from "./unblock.mjs";
+import { crossProject, unblockPlan, waitState } from "./unblock.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
 const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {

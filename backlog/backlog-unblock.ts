@@ -1,8 +1,8 @@
 // `risa backlog unblock` (RISA-3903): each blocked item whose wait landed or was dropped,
-// back to triaged with a note, in one write (the pass is unblock.mjs's); other projects'
+// back to triaged with a note, in one write (the pass is unblock.ts's); other projects'
 // waits read from the fleet's digests. backlog-cli.ts loads this module only for unblock,
 // and unblock loads the pass, the fleet's digest reader and the message sender.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import { containment } from "./backlog-shared.ts";
 import { read, readArchive } from "./backlog-store-io.ts";
@@ -15,9 +15,9 @@ type Item = import("./format.mjs").Item;
 
 /** The pass, the fleet's digest reader and the message sender, loaded for unblock. */
 interface Unblocking {
-  crossProject: typeof import("./unblock.mjs").crossProject;
-  prefixOf: typeof import("./unblock.mjs").prefixOf;
-  unblockPlan: typeof import("./unblock.mjs").unblockPlan;
+  crossProject: typeof import("./unblock.ts").crossProject;
+  prefixOf: typeof import("./unblock.ts").prefixOf;
+  unblockPlan: typeof import("./unblock.ts").unblockPlan;
   fleetOf: (o: { main: string }) => { store: string | null; projects: Record<string, any> };
   send: (m: { main: string; project: string; text: string; session: string }) => string;
   storeNameOf: (config: BacklogRun["config"]) => string;
@@ -79,7 +79,7 @@ function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: 
 export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
   const peers = await import("../loops/fleet/peers.ts");
   const u: Unblocking = {
-    ...(await import("./unblock.mjs")),
+    ...(await import("./unblock.ts")),
     fleetOf: peers.fleetOf,
     send: (await import("../loops/asks/message.ts")).send,
     storeNameOf: peers.storeNameOf,

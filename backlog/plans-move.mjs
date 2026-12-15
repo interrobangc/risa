@@ -33,7 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";

@@ -19,38 +19,41 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import { BacklogError } from "./format.mjs";
 
 /** Pushes tried before the writer gives up. */
 export const TRIES = 5;
 const GIT_TIMEOUT_MS = 120_000;
 
-/**
- * @typedef {{
- *   main: string,                  the main checkout (its object store and refs)
- *   gitDir: string,                its git dir, for the temporary index
- *   name: string,                  the project's name, which the temporary index carries
- *   remote: string, trunk: string, rel: string,
- *   backlogFiles: string[],        what a backlog commit may change
- *   withLock: <T>(fn: () => T) => T,
- *   message: import("./amend.mjs").Write,
- *   edit: (originText: string, localText: string | null) => string,
- *   precheck?: () => void,         after the first fetch, before anything is pushed (a throw stops it)
- *   log?: (line: string) => void,
- * }} OriginWrite
- */
+export interface OriginWrite {
+  /** the main checkout (its object store and refs) */
+  main: string;
+  /** its git dir, for the temporary index */
+  gitDir: string;
+  /** the project's name, which the temporary index carries */
+  name: string;
+  remote: string;
+  trunk: string;
+  rel: string;
+  /** what a backlog commit may change */
+  backlogFiles: string[];
+  withLock: <T>(fn: () => T) => T;
+  message: amend.Write;
+  edit: (originText: string, localText: string | null) => string;
+  /** after the first fetch, before anything is pushed (a throw stops it) */
+  precheck?: () => void;
+  log?: (line: string) => void;
+}
 
 /**
  * Push one inbox edit to origin/dev. Returns the pushed commit, or null when
  * the edit changed nothing.
- * @param {OriginWrite} o
- * @returns {{ commit: string | null, tries: number }}
  */
-export function pushInboxEdit(o) {
-  const log = o.log ?? ((line) => console.error(line));
-  const git = (...args) => run(o.main, args).trim();
-  const tryGit = (...args) => {
+export function pushInboxEdit(o: OriginWrite): { commit: string | null; tries: number } {
+  const log = o.log ?? ((line: string) => console.error(line));
+  const git = (...args: string[]) => run(o.main, args).trim();
+  const tryGit = (...args: string[]) => {
     try {
       return git(...args);
     } catch {
@@ -65,7 +68,7 @@ export function pushInboxEdit(o) {
     if (!tryGit("rev-parse", "--verify", "--quiet", tracking))
       throw new BacklogError(`${o.remote} has no ${o.trunk}; nothing was written`);
   };
-  const push = (sha) => pushTo(o, sha);
+  const push = (sha: string) => pushTo(o, sha);
 
   fetch();
   o.precheck?.();
@@ -106,17 +109,20 @@ export function pushInboxEdit(o) {
   );
 }
 
-/**
- * @typedef {{
- *   main: string, remote: string, trunk: string,
- *   backlogFiles: string[],
- *   withLock: <T>(fn: () => T) => T,
- *   log?: (line: string) => void,
- * }} TrunkPush
- */
+export interface TrunkPush {
+  main: string;
+  remote: string;
+  trunk: string;
+  backlogFiles: string[];
+  withLock: <T>(fn: () => T) => T;
+  log?: (line: string) => void;
+}
 
-/** Push `sha` to the remote's trunk, never forced; the tracking ref follows. @param {TrunkPush} o @param {string} sha */
-function pushTo(o, sha) {
+/** What pushBacklogAhead did. */
+export type PushedAhead = "even" | "pushed" | "own" | "behind" | "refused";
+
+/** Push `sha` to the remote's trunk, never forced; the tracking ref follows. */
+function pushTo(o: TrunkPush, sha: string): boolean {
   try {
     run(o.main, ["push", "--quiet", o.remote, `${sha}:refs/heads/${o.trunk}`]);
   } catch {
@@ -135,18 +141,17 @@ function pushTo(o, sha) {
  * ahead of the fetched remote trunk by backlog commits only (one parent, the
  * Backlog-Tool: trailer, only the backlog files), push it (a fast-forward). A commit of
  * the user's own is never pushed: it is logged and nothing goes.
- * @param {TrunkPush} o
- * @returns {"even" | "pushed" | "own" | "behind" | "refused"} what happened:
+ * Returns what happened:
  *   nothing to push, pushed, a commit of the user's own in the way, local not ahead
  *   (diverged or behind), or the push refused
  */
-export function pushBacklogAhead(o) {
-  const log = o.log ?? ((line) => console.error(line));
-  const git = (...args) => run(o.main, args).trim();
+export function pushBacklogAhead(o: TrunkPush): PushedAhead {
+  const log = o.log ?? ((line: string) => console.error(line));
+  const git = (...args: string[]) => run(o.main, args).trim();
   const tracking = `refs/remotes/${o.remote}/${o.trunk}`;
   const local = `refs/heads/${o.trunk}`;
-  const isBacklogCommit = (sha) => isBacklogOnly(o.main, sha, o.backlogFiles);
-  return o.withLock(() => {
+  const isBacklogCommit = (sha: string) => isBacklogOnly(o.main, sha, o.backlogFiles);
+  return o.withLock((): PushedAhead => {
     const here = git("rev-parse", local);
     const there = git("rev-parse", tracking);
     if (here === there) return "even";
@@ -169,19 +174,18 @@ export function pushBacklogAhead(o) {
 /**
  * Whether SHA, in the checkout MAIN, is a backlog commit: one parent, the Backlog-Tool:
  * trailer, and only BACKLOG_FILES changed.
- * @param {string} main @param {string} sha @param {string[]} backlogFiles
  */
-export function isBacklogOnly(main, sha, backlogFiles) {
-  const git = (...args) => run(main, args).trim();
+export function isBacklogOnly(main: string, sha: string, backlogFiles: string[]): boolean {
+  const git = (...args: string[]) => run(main, args).trim();
   const parents = git("rev-list", "--parents", "-n", "1", sha).split(" ").length - 1;
   if (parents !== 1) return false;
   if (!amend.parseMessage(run(main, ["log", "-1", "--format=%B", sha])).backlog) return false;
   const files = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split("\n").filter(Boolean);
-  return files.length > 0 && files.every((f) => backlogFiles.includes(f));
+  return files.length > 0 && files.every((f: string) => backlogFiles.includes(f));
 }
 
 /** A file at a commit, or null. */
-function show(cwd, rev, rel) {
+function show(cwd: string, rev: string, rel: string): string | null {
   try {
     return run(cwd, ["show", `${rev}:${rel}`]);
   } catch {
@@ -191,9 +195,9 @@ function show(cwd, rev, rel) {
 
 /** git with the output untouched, optional stdin and env. */
 function run(
-  cwd,
-  args,
-  { input, env } = /** @type {{ input?: string, env?: Record<string, string> }} */ ({}),
+  cwd: string,
+  args: string[],
+  { input, env }: { input?: string; env?: Record<string, string> } = {},
 ) {
   return execFileSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",

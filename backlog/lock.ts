@@ -34,16 +34,17 @@ const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
 const WAIT_MS = 20_000;
 
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
-const lockedError = (Err, lockDir) => new Err(`backlog is locked (${lockDir}); try again`);
+const lockedError = (Err: new (msg: string) => Error, lockDir: string) =>
+  new Err(`backlog is locked (${lockDir}); try again`);
 
 /**
  * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
  * system clock when it can't be written (RISA-1210).
  */
-function fsNow(path) {
+function fsNow(path: string): number {
   const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
   try {
     writeFileSync(probe, "");
@@ -62,8 +63,8 @@ function fsNow(path) {
  * `probeAt` (default `path`), so a guard's owner file is judged without a probe
  * landing in the guard.
  */
-function older(path, ms, probeAt = path) {
-  let mtime;
+function older(path: string, ms: number, probeAt = path): boolean {
+  let mtime: number;
   try {
     mtime = statSync(path).mtimeMs;
   } catch {
@@ -80,7 +81,7 @@ const OWNER = "owner.";
  * another taker's guard stands. Made whole in a directory of its own and renamed
  * into place, so a guard is never seen empty while held.
  */
-function takeGuard(guard) {
+function takeGuard(guard: string): string | null {
   const owner = `${OWNER}${process.pid}.${randomBytes(6).toString("hex")}`;
   const tmp = `${guard}.new.${owner}`;
   mkdirSync(tmp);
@@ -90,13 +91,13 @@ function takeGuard(guard) {
     return owner;
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
-    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(e.code)) return null;
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes((e as NodeJS.ErrnoException).code as string)) return null;
     throw e;
   }
 }
 
 /** Drops `guard`'s `owner` file, then the guard if that left it empty. */
-function dropGuard(guard, owner) {
+function dropGuard(guard: string, owner: string): void {
   try {
     unlinkSync(`${guard}/${owner}`);
   } catch {
@@ -110,14 +111,14 @@ function dropGuard(guard, owner) {
 }
 
 /** Whether the taker an owner file name names (owner.<pid>.…) is still running. */
-function ownerAlive(name) {
+function ownerAlive(name: string): boolean {
   const pid = Number(name.slice(OWNER.length).split(".")[0]);
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return e.code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -129,8 +130,8 @@ function ownerAlive(name) {
  * check and its replace would otherwise have a live lock replaced under it
  * (RISA-1286). An empty guard is left: the next taker's rename replaces it.
  */
-function clearStaleGuard(guard, onGuardStale) {
-  let names;
+function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
+  let names: string[];
   try {
     names = readdirSync(guard);
   } catch {
@@ -143,8 +144,16 @@ function clearStaleGuard(guard, onGuardStale) {
   }
 }
 
+/** The class a timeout throws, and the seams a test lines waiters up with. */
+export interface LockOpts {
+  Error?: new (msg: string) => Error;
+  onStale?: () => void;
+  onGuardStale?: () => void;
+  onTaking?: () => void;
+}
+
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
-function takeStale(lockDir, opts) {
+function takeStale(lockDir: string, opts: LockOpts): boolean {
   const guard = `${lockDir}.takeover`;
   const owner = takeGuard(guard);
   if (!owner) {
@@ -161,7 +170,7 @@ function takeStale(lockDir, opts) {
         mkdirSync(lockDir);
         taken = true;
       } catch (e) {
-        if (e.code !== "EEXIST") throw e;
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       }
     }
   } finally {
@@ -177,20 +186,15 @@ function takeStale(lockDir, opts) {
  * before its takeover; `opts.onGuardStale` when it has judged a guard a crashed
  * taker's, before it removes it; `opts.onTaking` under the guard, just before
  * the stale lock is replaced.
- * @template T
- * @param {string} lockDir
- * @param {() => T} fn
- * @param {{ Error?: new (msg: string) => Error, onStale?: () => void, onGuardStale?: () => void, onTaking?: () => void }} [opts]
- * @returns {T}
  */
-export function withLock(lockDir, fn, opts = {}) {
+export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
     try {
       mkdirSync(lockDir);
       break;
     } catch (e) {
-      if (e.code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     if (older(lockDir, STALE_MS)) {
       opts.onStale?.();

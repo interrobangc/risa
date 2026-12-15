@@ -4,7 +4,7 @@
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { isAbsolute, relative } from "node:path";
-import { isBacklogOnly } from "./origin.mjs";
+import { isBacklogOnly } from "./origin.ts";
 import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
