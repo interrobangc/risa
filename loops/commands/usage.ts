@@ -489,8 +489,9 @@ export function usage(n: Names): string {
     lease run [--quiet] [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
                               check lease, with RISA_FREE_CORES (the cores the load leaves free) to cap
                               its workers at; its process group is killed when it ends or is stopped
-                              --quiet: a timing run; new check takes wait behind it while it waits for a
-                              1-minute load of a quarter of the cores (RISA_LEASE_QUIET_LOAD), up to 20 minutes
+                              --quiet: a timing run; it waits for a 1-minute load of a quarter of the cores
+                              (RISA_LEASE_QUIET_LOAD), new check takes waiting behind it once the load is within
+                              twice that (RISA_LEASE_QUIET_NEAR) and while it runs, up to 20 minutes
                               (RISA_LEASE_QUIET_MAX), then it runs with RISA_QUIET_LOAD and RISA_QUIET set
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
