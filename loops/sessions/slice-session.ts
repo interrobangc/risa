@@ -65,7 +65,11 @@
 //   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
-//       exit 0 when the machine config's `headless` lists `slice`, else 1
+//       exit 0 when the machine config's `headless` lists `slice`, or its `agents.slice` is
+//       codex (codex-adapter-later), else 1. A codex slice starts through session.sh
+//       --headless --cli codex with the role's model, the same prompt, brief and continue
+//       prompt, and no RISA_SLICE_HEADLESS (a `codex exec` run ends with its turn: the
+//       prompt's foreground-wait branch); modelOf and the redo escalation stay Claude's
 //   node slice-session.ts redo <topic> <n> <why> [--plan <file>]
 //       readies a slice whose plan model is sonnet for its Opus rerun (RISA-2117,
 //       RISA-2851; WHY: a slice-redo.ts REDO_WHYS reason): stops its headless session if
@@ -104,6 +108,7 @@ import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
+import { agentFor } from "./agent-cli.ts";
 import {
   readRecord,
   readRecords,
@@ -348,6 +353,16 @@ function storedBrief(main: string, name: string): string | null {
   }
 }
 
+/** The CLI and model the machine config's `agents.slice` names; Claude with none, or a config that doesn't load. */
+function sliceAgent() {
+  try {
+    return agentFor("slice", loadMachineConfig());
+  } catch {
+    // fallback: a machine config that doesn't load names no agent: the slice runs on Claude
+    return agentFor("slice", null);
+  }
+}
+
 /** `start`: the headless session; returns its line. */
 function start(
   topic: string,
@@ -356,6 +371,7 @@ function start(
 ) {
   const w = where(topic, n);
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
+  const agent = sliceAgent();
   const refuseHeld = () => {
     const holder = startHolder(w.sessions, w.name, { rotation: opts.rotation });
     if (holder) throw new Held(holder);
@@ -404,6 +420,13 @@ function start(
   // A brief this start leads with isn't named again: it goes once the session starts.
   // prompt.sh's stderr is this command's as it is written (RISA-3527): a --continue prompt's
   // slot wait says so while it waits, and a failure's reason is above the line naming it.
+  // A Codex builder's prompt takes the foreground-wait branch: a `codex exec` run ends with its turn.
+  const promptEnv: Record<string, string | undefined> = {
+    ...process.env,
+    RISA_SLICE_HEADLESS: "1",
+    ...(fromRedo ? { RISA_REDO_BRIEF_LED: "1" } : {}),
+  };
+  if (agent.cli === "codex") delete promptEnv.RISA_SLICE_HEADLESS;
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
@@ -411,7 +434,7 @@ function start(
       cwd: w.worktree,
       // RISA_SLICE_HEADLESS: the prompt's check waits in the background on 75, as a headless
       // session is woken by the notification; a subagent's turn ending would end it (RISA-3695).
-      env: { ...process.env, RISA_SLICE_HEADLESS: "1", ...(fromRedo ? { RISA_REDO_BRIEF_LED: "1" } : {}) },
+      env: promptEnv,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     },
@@ -420,7 +443,7 @@ function start(
     throw new Failure(`prompt.sh slice ${topic} ${n} exited ${p.status ?? p.signal} (its stderr above)`);
   // The --continue prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();
-  const model = modelOf(w.main, w.worktree, topic, n);
+  const model = agent.cli === "codex" ? (agent.model ?? "") : modelOf(w.main, w.worktree, topic, n);
   const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
@@ -440,6 +463,7 @@ function start(
       "--topic",
       topic,
       "--headless",
+      ...(agent.cli === "codex" ? ["--cli", "codex"] : []),
       "--alone",
       opts.rotation ? "rotation" : "start",
       "--",
@@ -626,7 +650,9 @@ if (isMain(import.meta.url)) {
   if (cmd === "enabled") {
     let kinds: string[] = [];
     try {
-      kinds = headlessKinds(loadMachineConfig());
+      const machine = loadMachineConfig();
+      kinds = headlessKinds(machine);
+      if (agentFor("slice", machine).cli === "codex") kinds = [...kinds, "slice"];
     } catch (e) {
       // A machine config that doesn't load lists nothing.
       warn(`can't load the machine config: ${e instanceof Error ? e.message : String(e)}`);
