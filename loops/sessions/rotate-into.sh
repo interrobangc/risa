@@ -84,7 +84,9 @@
 # `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts codex_model:
 # the machine's `agents` entry, else the record's), no Remote Control name (Codex has none) and
 # the prompt rendered with RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
-# Codex has no tab: a start that fails clears rotating and exits 1, naming it.
+# Codex has no tab: a start that fails clears rotating and exits 1, naming it. A Codex planner's
+# brief is deleted only once its start succeeded; a failed start keeps it, its path in the
+# failure line (RISA-4043).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -348,6 +350,7 @@ model=$rec_model
 # A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
+kept_brief=""
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
   [[ -n $model ]] || model=$planner_model
@@ -355,7 +358,9 @@ if [[ $kind == plan ]]; then
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
       prompt=$(printf '## Brief from the session before\n\nThe last session wrote this for you.\n\n%s\n\n---\n\n%s' "$text" "$prompt")
-      rm -f "$brief"
+      # Codex's start can fail with no tab to fall back to (RISA-4043): its brief goes only once
+      # the start succeeded. A tab's start replaces this shell, so its brief goes now.
+      if [[ -n $codex ]]; then kept_brief=$brief; else rm -f "$brief"; fi
     else
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
     fi
@@ -378,12 +383,13 @@ if [[ -n $codex ]]; then
   code=0
   out=$("$bin/sessions/session.sh" "$name" "$@" --headless --cli codex ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
   if ((code == 0)); then
+    [[ -z $kept_brief ]] || rm -f "$kept_brief"
     echo "$name rotated into a fresh headless session on Codex."
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
   sessions set "$name" rotating= > /dev/null 2>&1 || true
-  echo "rotate-into: the Codex start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open ${dir##*/} starts it fresh" >&2
+  echo "rotate-into: the Codex start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open ${dir##*/} starts it fresh${kept_brief:+; its brief is kept at $kept_brief}" >&2
   exit 1
 fi
 if [[ -n $headless || -n $tabless ]]; then
