@@ -1,11 +1,10 @@
 // The orchestrator's start digest (start-digest.ts): the pure lines on fictional plan text,
 // job records, anchors and preferences, and the reader once on a temp worktree.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { digestLines, startDigest } from "./start-digest.ts";
 
 /** A fictional plan whose Slice cells are `cell(n)`; wave 1 landed. */
@@ -149,7 +148,10 @@ describe("digestLines: jobs, anchors, preferences", () => {
 describe("startDigest", () => {
   function worktree() {
     const dir = testTempDir("start-digest-");
-    const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+    const git = (...a) => {
+      const r = runShort("git", ["-C", dir, ...a]);
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    };
     git("init", "-q", "-b", "main");
     mkdirSync(join(dir, "plans"));
     writeFileSync(join(dir, "plans", "gizmo-plan.md"), plan(numbered));
