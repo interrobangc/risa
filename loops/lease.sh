@@ -131,6 +131,17 @@
 # lease_stand_in_may), so two can't both stand in for one load run; the taker says
 # so in its line. Past that count, and for load runs, the half-the-cores rule stays.
 #
+# Quiet runs (RISA-4065): `risa lease run --quiet` (lease-run.sh) is a timing
+# run that wants a quiet machine. It marks itself in <dir>/.quiet/<pid>/ (a name
+# file as a waiter's) before its take, and while that mark's holder lives every
+# other take of the kind takes no slot (shared, load-free or short) and waits
+# behind it, as behind a landing's check (lease_quiet_ahead_to); a landing's
+# check, a take its command makes (RISA_LEASE_QUIET_RUN names its pid) and a
+# check of no tests pass it, and no running holder is stopped. The quiet run's
+# own take yields to no ordinary waiter (lease_waiter_ahead), so the slots its
+# hold frees go to it. A timing pass once polled 3 h for a 1-minute load of 4 while
+# other loops' checks kept the load at 4.4-143.
+#
 # Short checks' own slot (RISA-1561): a take whose expected time is under
 # RISA_LEASE_SHORT (default 180 s) may also take one of RISA_<KIND>_SHORT_SLOTS
 # more slots (check: default 1; else 0), numbered after the shared and
@@ -367,7 +378,8 @@ lease_cores() {
   echo "$v"
 }
 # lease_loads → set lease_l1 and lease_l5 to the 1- and 5-minute loads
-# (RISA_LEASE_LOAD stubs both): read by bash from /proc/loadavg where there is
+# (RISA_LEASE_LOAD stubs both; RISA_LEASE_LOAD_FILE, a file's first words, a load
+# that changes as a test runs): read by bash from /proc/loadavg where there is
 # one, else load_avg's.
 lease_l1="" lease_l5=""
 lease_loads() {
@@ -375,6 +387,9 @@ lease_loads() {
   lease_l1="" lease_l5=""
   if [[ -n ${RISA_LEASE_LOAD:-} ]]; then
     lease_l1=$RISA_LEASE_LOAD lease_l5=$RISA_LEASE_LOAD
+  elif [[ -n ${RISA_LEASE_LOAD_FILE:-} ]]; then
+    read -r lease_l1 lease_l5 _ < "$RISA_LEASE_LOAD_FILE" 2>/dev/null || true
+    lease_l5=${lease_l5:-$lease_l1}
   elif [[ -r /proc/loadavg ]] && read -r lease_l1 lease_l5 _ < /proc/loadavg; then
     :
   else
@@ -1074,13 +1089,14 @@ lease_key_to() {
 # taker, else one of the same class with a lower rank (lease_rank: aged ones by
 # key, then shortest expected first, RISA-1516, RISA-4040), the lower pid on a tie. A dead waiter
 # (lease_alive) and one still in its first try (taking=1) are no one's waiter
-# ahead; a priority taker yields to no ordinary one. Nor is a load run that the
+# ahead; a priority taker (or a quiet run, RISA-4065) yields to no ordinary one. Nor is a load run that the
 # load runs' limit keeps from the shared slots (RISA-2611), but to another load
 # run, which keeps its place behind it, and for the short slots (SHORT given),
 # which the limit doesn't cover.
 lease_waiter_ahead() {
   local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r rm pid v e now
   ! lease_priority || prio=1
+  [[ -z $lease_quiet ]] || prio=1 # a quiet run yields to no ordinary waiter (RISA-4065)
   [[ -f $d/name && $d != "$lease_waiting" ]] || return 1
   lease_field_to v "$d" taking
   [[ $v != 1 ]] || return 1
@@ -1253,6 +1269,47 @@ lease_ahead_short_to() {
     lease_is_short "$_le" || continue
     lease_waiter_ahead "$2" "$_ld" short || continue
     printf -v "$1" '%s' "$_ld"
+    return 0
+  done
+  return 1
+}
+# lease_quiet_mark KIND LABEL → mark this process a quiet run of KIND (RISA-4065,
+# see the top) in <dir>/.quiet/<pid>, until lease_quiet_clear.
+lease_quiet=""
+lease_quiet_mark() {
+  local d wt
+  lease_dir_to d "$1"
+  d+=/.quiet/${lease_pid:-$$}
+  mkdir -p "$d" || return 1
+  lease_worktree_to wt
+  lease_clock
+  lease_my_pstart
+  printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$1" \
+    "$wt" "${2//$'\n'/ } (a quiet run, holding new $1 takes off)" "${lease_pid:-$$}" \
+    "${lease_cmd-${0##*/}}" "$lease_my_start" "$lease_now" > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
+  lease_quiet=$d
+}
+lease_quiet_clear() {
+  [[ -z $lease_quiet ]] || rm -rf "$lease_quiet"
+  lease_quiet=""
+  return 0
+}
+# lease_quiet_ahead KIND → a live quiet run's mark this take waits behind, as its
+# directory: none for a landing's check, the quiet run itself or a take its
+# command makes (RISA_LEASE_QUIET_RUN); a dead one's mark is dropped. Nothing (and
+# false) when none is.
+lease_quiet_ahead_to() {
+  local _lq _ldir _lp
+  printf -v "$1" '%s' ""
+  ! lease_priority || return 1
+  lease_dir_to _ldir "$2"
+  for _lq in "$_ldir"/.quiet/*/; do
+    _lq=${_lq%/}
+    [[ -f $_lq/name && $_lq != "$lease_quiet" ]] || continue
+    lease_field_to _lp "$_lq" pid
+    [[ $_lp != "${RISA_LEASE_QUIET_RUN:-}" ]] || continue
+    lease_alive "$_lq" "$2" || { rm -rf "$_lq"; continue; }
+    printf -v "$1" '%s' "$_lq"
     return 0
   done
   return 1
@@ -1764,7 +1821,7 @@ lease_wait() {
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
   local all short="" sahead="" sfree after loadfree efree t0 joining="" g key v held
-  local est="" reest_at="" reest grace over="" overtold="" freed last="" standin
+  local est="" reest_at="" reest grace over="" overtold="" freed last="" standin quiet="" quiettold=""
   lease_queued="" # set once this take waits in the queue (RISA-2611)
   lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
@@ -1838,6 +1895,9 @@ lease_take() {
     # else an earlier one of the same class) takes the next slot: this taker
     # takes none this round, freed or not.
     lease_ahead_to ahead "$kind" || :
+    # A quiet run holds every other take off (RISA-4065): its mark is ahead of all.
+    quiet=""
+    [[ -n $ahead ]] || ! lease_quiet_ahead_to quiet "$kind" || ahead=$quiet
     prio_ahead=""
     v=""
     [[ -z $ahead ]] || lease_field_to v "$ahead" priority
@@ -1896,6 +1956,7 @@ lease_take() {
     if ((all > after)) && lease_short_ok "$kind"; then
       short=1
       lease_ahead_short_to sahead "$kind" || :
+      [[ -n $sahead ]] || sahead=$quiet
       [[ -n $sahead ]] || for ((n = after + 1; n <= all; n++)); do
         if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
           lease_claim_yields "$kind" lease_ahead_short_to && continue 2
@@ -1951,6 +2012,10 @@ lease_take() {
       if [[ -n $over ]]; then
         echo "Load runs hold all the shared $kind leases they may ($((slots - 1)) of $slots; the rest stays for checks); this load run waits for one of them to end, and checks go ahead of it meanwhile (up to $(fmt_secs "$wait_max")):" >&2
         overtold=1
+      elif [[ -n $quiet ]]; then
+        lease_line_to v "$quiet"
+        echo "A quiet run holds new $kind takes off while it waits for a quiet machine and runs; waiting behind it (up to $(fmt_secs "$wait_max")): $v" >&2
+        quiettold=1
       elif [[ -n $free && -n $prio_ahead ]]; then
         echo "A $kind lease is free, but a landing's check waits for it; waiting behind it (up to $(fmt_secs "$wait_max")):" >&2
       elif [[ -n $free ]]; then
@@ -1976,6 +2041,11 @@ lease_take() {
     if [[ -n $over && -z $overtold ]]; then
       echo "Load runs hold all the shared $kind leases they may ($((slots - 1)) of $slots; the rest stays for checks); this load run waits on for one of them to end, and checks go ahead of it meanwhile." >&2
       overtold=1
+    fi
+    if [[ -n $quiet && -z $quiettold ]]; then
+      lease_line_to v "$quiet"
+      echo "Waiting behind a quiet run, which holds new $kind takes off: $v" >&2
+      quiettold=1
     fi
     if [[ -n $prio_ahead && -z $yielded ]]; then
       lease_line_to v "$ahead"

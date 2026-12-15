@@ -461,7 +461,7 @@ ${data(text)}`,
     scaledWait(60_000),
   );
 
-  it("reads a new slice's fields in one node start, refusing an unknown Model (RISA-3586)", () => {
+  it("reads a new slice's fields and its other start probes in one node start, refusing an unknown Model (RISA-3586, RISA-4060)", () => {
     const shim = join(root, "node-shim");
     const log = join(root, "node-log");
     mkdirSync(shim);
@@ -485,9 +485,14 @@ ${data(text)}`,
         "f",
         n,
       ]);
+      // The probes the start once ran each in its own node: now the one probe's start.
       const reads = readFileSync(log, "utf8")
         .split("\n")
-        .filter((l) => l.includes("slice-fields.ts"));
+        .filter((l) =>
+          /slice-fields\.ts|slice-redo\.ts|agent-cli\.ts|drain-core\.ts|slice-session\.ts enabled|slice-start-probe\.ts/.test(
+            l,
+          ),
+        );
       return { ...r, reads };
     };
 
@@ -500,6 +505,44 @@ ${data(text)}`,
     expect(r.status, r.out).toBe(1);
     expect(r.out).toContain('error: slice 2: Model must be opus or sonnet, not "haiku"');
     expect(branch("slice/f/2")).toBe("");
+  });
+
+  // RISA-4060: the start's probes (rerun model, drain) read in one node start refuse as each
+  // did on its own, making no branch.
+  it("refuses a rerun log it can't read and the drain", () => {
+    const plan = join(root, "g-plan.md");
+    writeFileSync(plan, "## Slice 1: G\n\nStack: no · Reads: none · Tests: unit\n");
+    git(main, "branch", "prd/g", "dev");
+    const start = (extra) => runNewSh(main, { ...env, ...extra }, ["--plan-file", plan, "slice", "g", "1"]);
+    const refused = (extra, line) => {
+      const r = start(extra);
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain(line);
+      expect(branch("slice/g/1")).toBe("");
+    };
+
+    const watch = join(root, "watch-broken");
+    mkdirSync(join(watch, "g/redo.jsonl"), { recursive: true });
+    refused(
+      { RISA_WATCH_DIR: watch },
+      "couldn't read slice g-1's rerun model (sessions/slice-redo.ts model)",
+    );
+
+    const usage = join(root, "usage-limited");
+    mkdirSync(usage);
+    const at = (ms) => new Date(ms).toISOString();
+    writeFileSync(
+      join(usage, "prd-g.json"),
+      JSON.stringify({
+        session: "prd-g",
+        windows: { fiveHour: { percent: 99.7, at: at(Date.now()), resetsAt: at(Date.now() + 3_600_000) } },
+      }),
+    );
+    refused({ RISA_USAGE_DIR: usage }, "refused: slice g-1: usage is limited: 5h 99.7%");
+
+    const r = start({});
+    expect(r.status, r.out).toBe(0);
+    expect(branch("slice/g/1")).not.toBe("");
   });
 
   describe("a topic flagged replan (RISA-998)", () => {
