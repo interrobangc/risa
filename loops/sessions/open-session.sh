@@ -51,6 +51,8 @@
 # command (a fresh session with the resume prompt) is opened instead, saying
 # `headless reopen failed (<its line>); opened in a tab`, the record's headless
 # fields (headless, sessionId, launchId, bgId, configDir, settingsFile) cleared first.
+# A choice with no fallback (a Codex session's) exits 1 naming that line instead, its
+# record untouched and no tab opened (RISA-4042).
 #
 # A tab opened for a named session (or --command with --session; not an attach to a
 # live headless one) is checked (RISA-1470) and runs a launcher (RISA-2177, RISA-2178):
@@ -105,7 +107,7 @@ while (($#)); do
     --title) title=${2:?--title <title>}; shift ;;
     --session) wait_for=${2:?--session <name>}; shift ;;
     --claim-wait) claim_wait=${2:?--claim-wait <seconds>}; shift ;;
-    -h | --help) sed -n '2,91p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,93p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on, --claim-wait)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -148,6 +150,9 @@ else
     fi
     failed=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
     failed=${failed:-exit $rc}
+    # No fallback (a Codex session's: Codex has no tab): the failure is the answer, the
+    # record left as it was, never a tab running nothing (RISA-4042).
+    [[ -n $fallback ]] || die "open: headless reopen of $session failed ($failed); it has no tab to fall back to"
     command=$fallback how="a fresh session with the resume prompt"
     # session.sh's tab path doesn't clear the headless fields: without this the tab's
     # record would still read as headless (attached to, stopped through claude stop).

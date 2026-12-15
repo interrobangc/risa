@@ -190,6 +190,11 @@ export type DispatchState = {
   lastTickAt?: number;
   reopens?: Record<string, number>;
   planRestarts?: Record<string, number>;
+  /**
+   * Each session whose Codex start failed, by its launch's failure line (RISA-4035): its count is
+   * the death check's own (reopens for a prd session, planRestarts for a planner's topic).
+   */
+  codexFailed?: Record<string, string>;
   asked?: Record<string, { id: string; topic: string }>;
   lastTidy?: number;
   lastUnblock?: number;
