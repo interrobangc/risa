@@ -29,7 +29,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";

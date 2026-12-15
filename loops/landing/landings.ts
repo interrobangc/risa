@@ -27,7 +27,8 @@ import {
   listLandings,
   writeLanding,
 } from "../../backlog/landing-home.ts";
-import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
+import { StoreError } from "../../backlog/inbox-store-read.ts";
+import { findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store-write.ts";
 import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";
 

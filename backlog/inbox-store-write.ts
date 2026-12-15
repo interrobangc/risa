@@ -1,8 +1,27 @@
-// The inbox store's writing half (the door in this folder, until the loops/ importers move, has the store's
-// whole story): the write under the clone's lock (fetch, edit, push, and a refused push's
-// backoff), the store-moved wake-up after a push, a failed write's saved edit, storeFor
-// (inbox-store-read.ts's reads and these writes on one clone), finding the store, and
-// the store CLI (run by path).
+// The inbox store's writing half (inbox-store-read.ts has the clone and the reads): a write
+// builds a commit on the tracking ref's tip from a temporary index, changing only its file,
+// and pushes it without force. A write can remove a file: its edit gives REMOVE in place of
+// text, and a file at the tip is deleted in the commit (one absent is unchanged). A refused
+// push waits a backoff (BACKOFF_MS doubling, plus up to as much again at random, capped at
+// BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS sets the first wait, 0 none) and is fetched
+// and rebuilt on the new tip, TRIES times in all; then it fails, naming git's last push
+// error, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
+// backlog/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
+// queue instead of racing each other (RISA-1295). A write that fails once its edit ran
+// saves the edited files under storeRoot's `unwritten/` and its error names that folder,
+// the store and the git step it stopped at, so a note is never lost (RISA-3110).
+//
+// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, while the
+// pushed commit's marker (fleet-live.json, loops/store/live-backend.ts) lists `messages`, the
+// write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
+// fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
+// this machine's hub state says down (hubQuiet), every error swallowed and the state never
+// written: it never fails or holds up a write by more than that, and a missed one is only a
+// later fetch. `storeFor`'s `hub` option injects the call.
+//
+// Also here: storeFor (the reads and these writes on one clone), finding the store, and the
+// store CLI (the inbox session's entry point), run by path; under node_modules the ts hook
+// in NODE_OPTIONS (bin/risa, loops/shared/lib.sh) lets Node run it. Its main runs unawaited.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";

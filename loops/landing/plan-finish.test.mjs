@@ -10,7 +10,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks/asks.ts";
 import { storeHooks } from "../asks/asks-store.ts";
 import { cardSection } from "../asks/card-section.ts";

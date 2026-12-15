@@ -29,7 +29,7 @@ import {
 afterEach(() => expect(strayStores()).toEqual([]));
 
 const MESSAGES = new URL("./messages.ts", import.meta.url).href;
-const STORE = new URL("../../backlog/inbox-store.mjs", import.meta.url).href;
+const STORE = new URL("../../backlog/inbox-store-write.ts", import.meta.url).href;
 
 /** A mailbox of a fresh report and four plain messages: the hook takes three a call. */
 const reportAndPlain = (s) => {

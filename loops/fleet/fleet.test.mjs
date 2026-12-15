@@ -9,7 +9,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { STALE_MS, USAGE, formatFleet } from "./fleet.ts";
 import { digestOf, digestStep } from "./fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
