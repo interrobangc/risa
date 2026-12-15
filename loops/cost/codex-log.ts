@@ -1,0 +1,196 @@
+// The Codex log reader: a Codex session log's id, working folder, model, size and one
+// usage row per turn, and where Codex keeps its logs. Only this module knows Codex's log
+// format; the context watch and the cost report call it. Pure apart from the finds.
+//
+// The format, read from Codex 0.177.4 (the binary's embedded protocol types:
+// RolloutItem, SessionMeta, TurnContext, EventMsg::TokenCount, TokenCountEvent,
+// TokenUsageInfo, TokenUsage; and Codex's published source, codex-rs/protocol and
+// codex-rs/rollout), never from a live run:
+//
+//   $CODEX_HOME (else ~/.codex)
+//     sessions/YYYY/MM/DD/rollout-<YYYY-MM-DDThh-mm-ss>-<session id>.jsonl   active
+//     archived_sessions/rollout-…-<session id>.jsonl                          archived
+//
+//   One JSON object per line, appended: { timestamp, type, payload }.
+//     type "session_meta": payload { id, timestamp, cwd, originator, cli_version, … }
+//     type "turn_context": payload { cwd, model, approval_policy, sandbox_policy, … }
+//       (one per turn; the model a turn ran on)
+//     type "event_msg", payload.type "token_count": payload { info, rate_limits }
+//       info null (a rate-limit update alone), or { total_token_usage,
+//       last_token_usage, model_context_window }, each usage { input_tokens,
+//       cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens }
+//     other types (response_item, compacted, …) are skipped.
+//
+// OpenAI counts cached input inside input_tokens and reasoning inside output_tokens; a
+// row here keeps them apart: input is the uncached input, output excludes reasoning, so
+// the four add up to the turn's tokens. Codex may restate the same usage in a second
+// token_count (a rate-limit update): one whose total_token_usage equals the last
+// counted one's is not a new turn.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** One turn's usage: its time (ISO), the model it ran on, and its tokens kept apart. */
+export type CodexTurn = {
+  at: string | null;
+  model: string | null;
+  input: number;
+  cachedInput: number;
+  output: number;
+  reasoning: number;
+};
+
+/** A parsed Codex log; size is the last turn's input with cached input (null with no turn). */
+export type CodexLog = {
+  sessionId: string | null;
+  cwd: string | null;
+  model: string | null;
+  size: number | null;
+  turns: CodexTurn[];
+};
+
+type Usage = {
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  output_tokens?: number;
+  reasoning_output_tokens?: number;
+  total_tokens?: number;
+};
+
+const ROLLOUT = /^rollout-.*\.jsonl$/;
+
+/** TEXT's lines as objects; a blank, torn or non-object line is skipped. */
+function rows(text: string): Record<string, any>[] {
+  const out: Record<string, any>[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line);
+      if (row && typeof row === "object" && !Array.isArray(row)) out.push(row);
+    } catch {
+      // fallback: a torn line (a log still being written) is skipped
+    }
+  }
+  return out;
+}
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+
+/** Whether TEXT is a Codex log: its first readable row is Codex's session_meta. */
+export function isCodexLog(text: string): boolean {
+  const first = rows(text.slice(0, 1 << 20))[0];
+  return first?.type === "session_meta" && typeof first.payload?.id === "string";
+}
+
+/** TEXT (a Codex log) as its session id, working folder, model, size and turns. */
+export function parseCodexLog(text: string): CodexLog {
+  let sessionId: string | null = null;
+  let cwd: string | null = null;
+  let model: string | null = null;
+  let lastTotal: string | null = null;
+  const turns: CodexTurn[] = [];
+  let size: number | null = null;
+  for (const row of rows(text)) {
+    const p = row.payload;
+    if (!p || typeof p !== "object") continue;
+    if (row.type === "session_meta") {
+      sessionId ??= str(p.id);
+      cwd ??= str(p.cwd);
+    } else if (row.type === "turn_context") {
+      model = str(p.model) ?? model;
+      cwd ??= str(p.cwd);
+    } else if (row.type === "event_msg" && p.type === "token_count") {
+      const last: Usage | undefined = p.info?.last_token_usage;
+      if (!last || typeof last !== "object") continue;
+      const total = JSON.stringify(p.info.total_token_usage ?? null);
+      if (p.info.total_token_usage && total === lastTotal) continue;
+      lastTotal = total;
+      const cachedInput = n(last.cached_input_tokens);
+      const reasoning = n(last.reasoning_output_tokens);
+      turns.push({
+        at: str(row.timestamp),
+        model,
+        input: Math.max(0, n(last.input_tokens) - cachedInput),
+        cachedInput,
+        output: Math.max(0, n(last.output_tokens) - reasoning),
+        reasoning,
+      });
+      size = Math.max(n(last.input_tokens), cachedInput);
+    }
+  }
+  return { sessionId, cwd, model, size, turns };
+}
+
+/** Codex's home folder: CODEX_HOME, else ~/.codex. */
+export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
+}
+
+function list(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    // fallback: a missing folder (no logs yet) lists nothing
+    return [];
+  }
+}
+
+/** Every Codex log file under HOME: sessions/YYYY/MM/DD and archived_sessions. */
+function logFiles(home: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    for (const name of list(dir)) {
+      const path = join(dir, name);
+      if (depth === 0) {
+        if (ROLLOUT.test(name)) out.push(path);
+      } else walk(path, depth - 1);
+    }
+  };
+  walk(join(home, "sessions"), 3);
+  walk(join(home, "archived_sessions"), 0);
+  return out;
+}
+
+/** The log file of Codex session SESSIONID under HOME (codexHome()), or null. */
+export function findCodexLog({
+  sessionId,
+  home = codexHome(),
+}: {
+  sessionId: string;
+  home?: string;
+}): string | null {
+  if (!sessionId) return null;
+  const suffix = `-${sessionId}.jsonl`;
+  return logFiles(home).find((path) => path.endsWith(suffix)) ?? null;
+}
+
+/** The log files under HOME (codexHome()), each last written at or after SINCE when given. */
+export function codexLogs({
+  home = codexHome(),
+  since,
+}: { home?: string; since?: Date | number | string } = {}): string[] {
+  const from =
+    since === undefined ? null : since instanceof Date ? since.getTime() : new Date(since).getTime();
+  return logFiles(home).filter((path) => {
+    if (from === null || Number.isNaN(from)) return true;
+    try {
+      return statSync(path).mtimeMs >= from;
+    } catch {
+      // fallback: a log removed while listing is not listed
+      return false;
+    }
+  });
+}
+
+/** The log file at PATH, read and parsed; null when it can't be read or isn't Codex's. */
+export function readCodexLog(path: string): CodexLog | null {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    // fallback: a log removed or unreadable reads as none
+    return null;
+  }
+  return isCodexLog(text) ? parseCodexLog(text) : null;
+}
