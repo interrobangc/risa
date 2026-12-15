@@ -12,8 +12,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CLAIM_STALE_MS,
@@ -36,7 +36,8 @@ import {
 } from "./messages.ts";
 import { age } from "./asks.ts";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { readEnv, recordOf, runStop } from "./wait-stop.ts";
+import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -564,5 +565,102 @@ describe("a wait whose session has ended", () => {
     expect(lines[1]).toContain("EAGAIN");
     fault = "none";
     expect(await w).toBe("ended");
+  });
+});
+
+// messages --stop on real wait processes (RISA-4069): a hotfix's shell has no
+// RISA_SESSION_NAME, and --orphans once stopped a live headless session's wait.
+describe("messages --stop", () => {
+  let fake;
+  let deadPid;
+  beforeAll(() => {
+    // A stand-in wait: its command line is a wait's (node …/loops/asks/message.mjs messages --wait).
+    fake = join(root, "stop", "loops", "asks", "message.mjs");
+    mkdirSync(dirname(fake), { recursive: true });
+    writeFileSync(fake, 'process.stdout.write("ready\\n"); setInterval(() => {}, 1 << 30);\n');
+    deadPid = runGroup("true").pid;
+  });
+
+  /** A running wait with ENV; resolves once it runs, with an `ended` promise. */
+  const startWait = async (env, onFinished) => {
+    const child = spawnGroup(process.execPath, [fake, "messages", "--wait"], {
+      env: childEnv({ PATH: process.env.PATH, ...env }),
+      stdio: ["ignore", "pipe", "ignore"],
+      onFinished,
+    });
+    const ended = new Promise((done) => child.on("exit", (_code, signal) => done(signal)));
+    await new Promise((ready) => child.stdout.once("data", ready));
+    return { pid: child.pid, ended };
+  };
+
+  /** runStop over the real ps, env, kill and records, seeing only PIDS. */
+  const stop = (opts, pids) => {
+    const out = [];
+    const err = [];
+    const code = runStop(
+      { orphans: false, session: null, sessionPid: null, project: null, self: [], ...opts },
+      {
+        ps: () =>
+          execFileSync("ps", ["-o", "pid=,ppid=,command=", "-p", pids.join(",")], { encoding: "utf8" }),
+        env: readEnv,
+        kill: (pid, signal) => process.kill(pid, signal),
+        alive,
+        record: recordOf,
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+      },
+    );
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  };
+
+  it("with no RISA_SESSION_NAME stops the caller's own wait by its CLAUDE_PID, never another session's", async ({
+    onTestFinished,
+  }) => {
+    const mine = await startWait({ CLAUDE_PID: String(process.pid) }, onTestFinished);
+    const other = await startWait({ CLAUDE_PID: String(process.ppid) }, onTestFinished);
+    // The command itself, from a shell with CLAUDE_PID and no RISA_SESSION_NAME, as a hotfix's.
+    const r = runGroup(process.execPath, [join(HERE, "wait-stop.ts")], {
+      encoding: "utf8",
+      env: childEnv({ PATH: process.env.PATH, CLAUDE_PID: String(process.pid) }),
+      limit: 60,
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(await mine.ended).toBe("SIGTERM");
+    expect(r.stdout).toContain(`stopped ${mine.pid}`);
+    expect(alive(other.pid)).toBe(true);
+  });
+
+  it("with --orphans stops a wait whose session is gone, leaves a live one's and names one it can't tell", async ({
+    onTestFinished,
+  }) => {
+    const sessions = join(root, "stop", "sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "ended-one.json"),
+      JSON.stringify({ pid: deadPid, ended: "2026-12-01T00:00:00Z" }),
+    );
+    writeFileSync(join(sessions, "live-one.json"), JSON.stringify({ pid: deadPid }));
+    const live = await startWait({ CLAUDE_PID: String(process.pid) }, onTestFinished);
+    const dead = await startWait({ CLAUDE_PID: String(deadPid) }, onTestFinished);
+    const ended = await startWait(
+      { RISA_SESSION_NAME: "ended-one", RISA_SESSIONS_DIR: sessions },
+      onTestFinished,
+    );
+    const recorded = await startWait(
+      { RISA_SESSION_NAME: "live-one", RISA_SESSIONS_DIR: sessions },
+      onTestFinished,
+    );
+    const unknown = await startWait({}, onTestFinished);
+    const r = stop(
+      { orphans: true },
+      [live, dead, ended, recorded, unknown].map((w) => w.pid),
+    );
+    expect(r.code).toBe(0);
+    expect(await dead.ended).toBe("SIGTERM");
+    expect(await ended.ended).toBe("SIGTERM");
+    for (const w of [live, recorded, unknown]) expect(alive(w.pid)).toBe(true);
+    expect(r.err).toContain(String(unknown.pid));
+    expect(r.err).not.toContain(String(live.pid));
   });
 });

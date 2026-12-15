@@ -1,22 +1,33 @@
-// `risa messages --stop [--orphans]` (RISA-2745; RISA-2838, RISA-3318): stops stray
+// `risa messages --stop [--orphans]` (RISA-2745; RISA-2838, RISA-3318, RISA-4069): stops stray
 // `messages --wait` processes by their own command line, never by a pgrep match, which also
 // takes every claude session whose role prompt holds the words. message.ts runs this module
 // in a process of its own, as it runs mailbox-move.ts.
 //
-// Without --orphans it stops the caller session's own waits: those whose environment's
-// RISA_SESSION_NAME is the caller's, whose project is the caller's (projectOf: its
-// RISA_SESSIONS_DIR, else its RISA_MAIN's records folder; a wait with neither is never taken,
-// as two projects' headless sessions share names and carry no RISA_SESSION_PID), and whose
-// RISA_SESSION_PID, when both are set, is the caller's. With --orphans it stops the waits no session holds: those whose parent, or whose
-// parent shell's parent, is pid 1, or whose RISA_SESSION_PID names a dead pid (the waits from
-// releases before v0.18, which never ended with their session). Each is sent SIGTERM (the
-// wait's endOnSignal exits 143); one whose environment can't be read is skipped and named.
+// Without --orphans it stops the caller session's own waits. A wait is the caller's when its
+// environment's CLAUDE_PID (Claude Code's own process, set in every shell it runs, a hotfix's
+// too) is the caller's, wherever both carry one: a slice's shells carry their orchestrator's
+// RISA_SESSION_NAME and never take its waits. With RISA_SESSION_NAME set, a wait must also carry
+// that name and the caller's project (projectOf: its RISA_SESSIONS_DIR, else its RISA_MAIN's
+// records folder; a wait with neither is never taken, as two projects' headless sessions share
+// names and carry no RISA_SESSION_PID), and its RISA_SESSION_PID, when both are set, is the
+// caller's. Without one, CLAUDE_PID alone decides (and CLAUDE_CODE_SESSION_ID, when both carry
+// one); a shell with neither is refused. It names each wait it stops, or says it found none.
+//
+// With --orphans it stops only the waits whose owning session is gone (ownerOf): a wait's
+// CLAUDE_PID, else its RISA_SESSION_PID, decides by whether that pid runs; with neither, its
+// session's record (RISA_SESSION_NAME in its project) by whether it has ended; with none of
+// those, its parent being pid 1 (the shell that started it is gone). Anything else can't be
+// told: that wait is named with why and left running. A live session's wait is never taken,
+// whatever its process tree looks like (a headless session's claude may sit right under pid 1:
+// RISA-4069 stopped one on that). Each is sent SIGTERM (the wait's endOnSignal exits 143);
+// one whose environment can't be read is skipped and named.
 //
 //   node wait-stop.ts [--orphans]
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { readRecord } from "../sessions/sessions.ts";
 
 export type PsRow = { pid: number; ppid: number; command: string; env?: Record<string, string> };
 export type StopFacts = {
@@ -24,8 +35,12 @@ export type StopFacts = {
   session: string | null;
   sessionPid: number | null;
   project: string | null;
+  /** The caller's Claude Code process (its CLAUDE_PID), and its CLAUDE_CODE_SESSION_ID. */
+  claudePid?: number | null;
+  claudeSession?: string | null;
   alive: (pid: number) => boolean;
-  parentOf: (pid: number) => number | null;
+  /** NAME's record in the records folder PROJECT: its `ended`, or null when there is none. */
+  record?: (project: string, name: string) => { ended?: string } | null;
   orphans?: boolean;
 };
 
@@ -48,18 +63,53 @@ export const projectOf = (env: Record<string, string | undefined>): string | nul
       ? resolve(join(env.RISA_MAIN, ".loops", ".sessions"))
       : null;
 
+/** Whether wait W is the caller's own, by FACTS (see the header). */
+function isOwn(w: PsRow, facts: StopFacts): boolean {
+  const env = w.env ?? {};
+  const claude = pidOf(env.CLAUDE_PID);
+  const { session, sessionPid, project, claudePid = null, claudeSession = null } = facts;
+  if (claude !== null && claudePid !== null && claude !== claudePid) return false;
+  if (session) {
+    if (env.RISA_SESSION_NAME !== session) return false;
+    if (!project || projectOf(env) !== project) return false;
+    const pid = pidOf(env.RISA_SESSION_PID);
+    return pid === null || sessionPid === null || pid === sessionPid;
+  }
+  if (claudePid === null || claude !== claudePid) return false;
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  return !id || !claudeSession || id === claudeSession;
+}
+
+/** Whether wait W's owning session is gone (true), live (false) or can't be told (null), and why. */
+export function ownerOf(w: PsRow, facts: StopFacts): { gone: boolean | null; why: string } {
+  const env = w.env ?? {};
+  for (const key of ["CLAUDE_PID", "RISA_SESSION_PID"] as const) {
+    const pid = pidOf(env[key]);
+    if (pid !== null)
+      return facts.alive(pid)
+        ? { gone: false, why: `its session's process ${pid} runs` }
+        : { gone: true, why: `its session's process ${pid} is gone` };
+  }
+  const name = env.RISA_SESSION_NAME;
+  const project = projectOf(env);
+  const record = name && project && facts.record ? facts.record(project, name) : null;
+  if (record) {
+    return record.ended
+      ? { gone: true, why: `${name}'s record has ended` }
+      : { gone: false, why: `${name}'s record is live` };
+  }
+  if (w.ppid === 1) return { gone: true, why: "its parent is gone" };
+  return {
+    gone: null,
+    why: `it names no session process${name ? ` and ${name} has no record` : " or session"}, and its parent ${w.ppid} runs`,
+  };
+}
+
 /** The waits of WAITS (each with its env) to stop, by FACTS (see the header). */
 export function toStop(waits: PsRow[], facts: StopFacts): PsRow[] {
-  const { self, session, sessionPid, project, alive, parentOf, orphans } = facts;
-  return waits.filter((w) => {
-    if (self.includes(w.pid)) return false;
-    const env = w.env ?? {};
-    const pid = pidOf(env.RISA_SESSION_PID);
-    if (orphans) return w.ppid === 1 || parentOf(w.ppid) === 1 || (pid !== null && !alive(pid));
-    if (!session || env.RISA_SESSION_NAME !== session) return false;
-    if (!project || projectOf(env) !== project) return false;
-    return pid === null || sessionPid === null || pid === sessionPid;
-  });
+  return waits.filter(
+    (w) => !facts.self.includes(w.pid) && (facts.orphans ? ownerOf(w, facts).gone === true : isOwn(w, facts)),
+  );
 }
 
 /** The release a wait runs from (`…/releases/<v>/loops/…`), else "a checkout". */
@@ -86,7 +136,7 @@ export function envFromPs(out: string, command: string): Record<string, string> 
 }
 
 /** A process's environment, null when it can't be read. */
-function readEnv(pid: number, command: string): Record<string, string> | null {
+export function readEnv(pid: number, command: string): Record<string, string> | null {
   try {
     if (process.platform === "linux") {
       const env: Record<string, string> = {};
@@ -122,6 +172,7 @@ export type StopDeps = {
   env: (pid: number, command: string) => Record<string, string> | null;
   kill: (pid: number, signal: NodeJS.Signals) => void;
   alive: (pid: number) => boolean;
+  record?: (project: string, name: string) => { ended?: string } | null;
   out: (line: string) => void;
   err: (line: string) => void;
 };
@@ -133,32 +184,39 @@ export function runStop(
     session: string | null;
     sessionPid: number | null;
     project: string | null;
+    claudePid?: number | null;
+    claudeSession?: string | null;
     self: number[];
   },
   deps: StopDeps,
 ): number {
-  if (!opts.orphans && !opts.session) {
+  if (!opts.orphans && !opts.session && !opts.claudePid) {
     deps.err(
-      "messages: --stop stops your session's waits, and this shell has no RISA_SESSION_NAME (--orphans: the ones no session holds)",
+      "messages: --stop stops your session's waits, and this shell has neither RISA_SESSION_NAME nor CLAUDE_PID to know them by (--orphans: the ones whose session is gone)",
     );
     return 1;
   }
-  if (!opts.orphans && !opts.project) {
+  if (!opts.orphans && opts.session && !opts.project) {
     deps.err(
       "messages: --stop stops your session's waits, and this shell names no project (RISA_SESSIONS_DIR or RISA_MAIN)",
     );
     return 1;
   }
-  const rows = parsePs(deps.ps());
-  const parents = new Map(rows.map((r) => [r.pid, r.ppid]));
   const waits: PsRow[] = [];
-  for (const w of waitProcesses(rows)) {
+  for (const w of waitProcesses(parsePs(deps.ps()))) {
     if (opts.self.includes(w.pid)) continue;
     const env = deps.env(w.pid, w.command);
     if (env) waits.push({ ...w, env });
     else deps.err(`messages: skipped ${w.pid}: its environment can't be read`);
   }
-  const chosen = toStop(waits, { ...opts, alive: deps.alive, parentOf: (pid) => parents.get(pid) ?? null });
+  const facts: StopFacts = { ...opts, alive: deps.alive, record: deps.record };
+  if (opts.orphans)
+    for (const w of waits) {
+      const owner = ownerOf(w, facts);
+      if (owner.gone === null)
+        deps.err(`messages: left ${w.pid}: can't tell whether its session is gone: ${owner.why}`);
+    }
+  const chosen = toStop(waits, facts);
   let stopped = 0;
   let code = 0;
   for (const w of chosen) {
@@ -174,11 +232,30 @@ export function runStop(
       continue;
     }
     stopped++;
-    deps.out(`stopped ${w.pid} (${w.env?.RISA_SESSION_NAME || "no session"}, ${releaseOf(w.command)})`);
+    const reason = opts.orphans ? `, ${ownerOf(w, facts).why}` : "";
+    deps.out(
+      `stopped ${w.pid} (${w.env?.RISA_SESSION_NAME || "no session"}, ${releaseOf(w.command)}${reason})`,
+    );
   }
-  deps.out(`messages: stopped ${stopped} ${stopped === 1 ? "wait" : "waits"}`);
+  if (stopped) deps.out(`messages: stopped ${stopped} ${stopped === 1 ? "wait" : "waits"}`);
+  else
+    deps.out(
+      opts.orphans
+        ? "messages: stopped no wait: none's session is gone"
+        : `messages: stopped no wait: none is this session's (${opts.session ? `RISA_SESSION_NAME ${opts.session}` : `CLAUDE_PID ${opts.claudePid}`})`,
+    );
   return code;
 }
+
+/** NAME's record in PROJECT, null when it has none or NAME can't name one. */
+export const recordOf = (project: string, name: string): { ended?: string } | null => {
+  try {
+    return readRecord(project, name);
+  } catch {
+    // fallback: a name no record can carry: no record
+    return null;
+  }
+};
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
@@ -193,6 +270,8 @@ if (isMain(import.meta.url)) {
       session: env.RISA_SESSION_NAME || null,
       sessionPid: pidOf(env.RISA_SESSION_PID),
       project: projectOf(env),
+      claudePid: pidOf(env.CLAUDE_PID),
+      claudeSession: env.CLAUDE_CODE_SESSION_ID || null,
       self: [process.pid, process.ppid],
     },
     {
@@ -204,6 +283,7 @@ if (isMain(import.meta.url)) {
       env: readEnv,
       kill: (pid, signal) => process.kill(pid, signal),
       alive: isAlive,
+      record: recordOf,
       out: (line) => console.log(line),
       err: (line) => console.error(line),
     },
