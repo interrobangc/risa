@@ -202,6 +202,33 @@ describe("inbox add", () => {
     expect(git("status", "--porcelain")).toBe(`M ${INBOX}`);
   });
 
+  it("with the pickup on, reads each ref, fetch and blob once (a git shim counts them)", () => {
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const bin = join(root, "shim");
+    const log = join(root, "git.log");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const r = cli(["inbox", "add", "bug", "Foo"], { PATH: `${bin}:${process.env.PATH}` });
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).toContain("dev-sync: fast-forwarded dev");
+    // A read's key: its subcommand and what it names, -C and flags dropped (a flags-only read keeps them).
+    const keys = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => l.replace(/^-C \S+ /, "").split(" "))
+      .filter(
+        ([cmd, sub]) => ["rev-parse", "fetch", "show"].includes(cmd) || `${cmd} ${sub}` === "worktree list",
+      )
+      .map((a) => {
+        const named = a.filter((w) => !w.startsWith("-"));
+        return (named.length > 1 ? named : a).join(" ");
+      });
+    const repeats = keys.filter((k, i) => keys.indexOf(k) !== i);
+    // Local dev, read under the writer's lock, is read again under dev-sync's: it guards the move.
+    expect(repeats).toEqual(["rev-parse refs/heads/dev"]);
+  });
+
   it("works with the main checkout mid-merge or on another branch; the pickup says why it skipped", () => {
     git("switch", "-q", "-c", "side");
     commitIn(repo, { "a.txt": "side\n" }, "side");
