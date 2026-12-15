@@ -1,7 +1,7 @@
 // mailbox-fixture.ts: the coordinator-mailbox tests' shared fixture (asks/coordinator-mailbox*.test.mjs,
 // RISA-3428): a temp main checkout with its sessions folder and mailbox, live processes for
 // session records, and the context hook and `messages --wait` run as a named session.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
@@ -32,17 +32,33 @@ export type Mailbox = {
   delivered: () => string[];
 };
 
+/** The roots setup made since the last strayStores call. */
+const made: string[] = [];
+
+/**
+ * The default inbox store under each fixture home made since the last call: a child that
+ * resolved the store without RISA_INBOX_STORE cloned there (RISA-3987). Empty when none did.
+ */
+export function strayStores(): string[] {
+  const roots = made.splice(0);
+  return roots.map((root) => join(root, "home", ".risa", "inbox-store")).filter((dir) => existsSync(dir));
+}
+
 /**
  * A temp main checkout with its sessions folder and mailbox, and the env every child runs with:
- * its inbox store's clones are under the checkout's root, never ~/.risa/inbox-store (RISA-2184).
+ * its inbox store's clones are under the checkout's root, never ~/.risa/inbox-store (RISA-2184),
+ * and its HOME is the root's `home`, so a child that drops the store variable clones there, where
+ * strayStores finds it, never into the account's home (RISA-3987).
  */
 export function setup(): Mailbox {
   const root = testTempDir("coordinator-mailbox-");
+  made.push(root);
   const sessions = join(root, ".loops", ".sessions");
   const box = join(root, "box");
   mkdirSync(sessions, { recursive: true });
   const env: Env = childEnv({
     PATH: process.env.PATH,
+    HOME: join(root, "home"),
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_DIR: box,

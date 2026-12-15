@@ -8,7 +8,7 @@
 // The backlog session's own folder and the senders it owns: coordinator-mailbox-backlog.test.mjs.
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { backlogMailbox, listMessages } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
@@ -20,8 +20,13 @@ import {
   liveProcess,
   noteOf,
   setup,
+  strayStores,
   wait,
 } from "../test-support/mailbox-fixture.ts";
+
+// No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
+// outside a test (RISA-3987).
+afterEach(() => expect(strayStores()).toEqual([]));
 
 const MESSAGES = new URL("./messages.ts", import.meta.url).href;
 const STORE = new URL("../../backlog/inbox-store.mjs", import.meta.url).href;
