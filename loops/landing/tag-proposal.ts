@@ -78,7 +78,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
-import { parse } from "../../backlog/format.mjs";
+import { parse } from "../../backlog/format.ts";
 import {
   goBetweenLive,
   createAsk as createAskDefault,

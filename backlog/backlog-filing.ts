@@ -3,7 +3,8 @@
 // function takes the run (backlog-context.ts) first; backlog-cli.ts loads this module only for
 // these commands and the filing queue (backlog-filing-queue.ts), which replays the six.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { UsageError } from "./backlog-context.ts";
@@ -14,8 +15,8 @@ import { refuseFiling } from "./backlog-topics.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Describe, WriteContext } from "./backlog-store-commit.ts";
 
-type Item = import("./format.mjs").Item;
-type Backlog = import("./format.mjs").Backlog;
+type Item = import("./format.ts").Item;
+type Backlog = import("./format.ts").Backlog;
 /** A command's `--` options, as parseArgs gives them. */
 export type Opts = Record<string, string | true | undefined>;
 /** main's commits naming items (landed-names.ts), loaded only for a claim. */
@@ -72,7 +73,7 @@ export function six(
           // named in a note, as ingest names them.
           const later = !!run.replaying && !run.replaying.own;
           const matches =
-            opts.anyway && !later ? [] : fmt.similarItems(words.join(" "), similarPool(run, b.items));
+            opts.anyway && !later ? [] : inboxFmt.similarItems(words.join(" "), similarPool(run, b.items));
           if (matches.length && !later) throw new LookAlikeStop(matches);
           const item = fmt.add(b, {
             type,

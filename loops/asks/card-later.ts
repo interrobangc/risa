@@ -30,7 +30,7 @@
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
 import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
-import { FINISHED } from "../../backlog/format.mjs";
+import { FINISHED } from "../../backlog/format.ts";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?Later, if you want it(?:\*\*|_)?\s*(?:\(([^)]*)\))?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;

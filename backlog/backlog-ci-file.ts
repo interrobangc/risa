@@ -4,7 +4,7 @@
 // without ci/.
 import { readFileSync } from "node:fs";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import * as reg from "./registry.mjs";
 import { branchKinds, liveHot, neverHot } from "../loops/config/config.ts";
 import { quarantineCheckHook } from "../loops/config/hooks.ts";
@@ -16,8 +16,8 @@ import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
 
-type Item = import("./format.mjs").Item;
-type Backlog = import("./format.mjs").Backlog;
+type Item = import("./format.ts").Item;
+type Backlog = import("./format.ts").Backlog;
 
 /** `ci-file`: the findings filed, the quarantine list tidied, one commit; its JSON summary on stdout. */
 export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
@@ -72,7 +72,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
           note: f.note,
           ...ctx(),
         }),
-      // ci/filing.mjs's items are the backlog's (format.mjs), seen through the fields it reads.
+      // ci/filing.mjs's items are the backlog's (format.ts), seen through the fields it reads.
       note: (it, text) => fmt.addNote(it as Item, { text, ...ctx() }),
       hasFix: (it, commit) =>
         tryGit(mainCheckout, "merge-base", "--is-ancestor", `${it.commit}^{commit}`, `${commit}^{commit}`) !==

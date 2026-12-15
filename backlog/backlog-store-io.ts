@@ -2,7 +2,7 @@
 // archive and the store's texts, the hub switch, the frozen files' check, the lock and the
 // guards a write runs first. backlog-store-commit.ts writes; backlog-shared.ts holds what
 // several command groups call. Every function takes the run (backlog-context.ts) first.
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { withLock as withLockAt } from "./lock.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { readText } from "./backlog-context.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Backlog = import("./format.mjs").Backlog;
+type Backlog = import("./format.ts").Backlog;
 
 // ---- arguments ------------------------------------------------------------
 

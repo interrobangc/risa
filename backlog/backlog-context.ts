@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
 import type { loadConfigOrExit } from "../loops/config/config.ts";
 

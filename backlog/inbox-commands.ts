@@ -6,7 +6,8 @@
 // This runs no git: it asks the store it is given. A pool that finds a moved backlog's
 // hub down (HubDown, HubOld, NoHub) is empty: the line is filed in git all the same, and
 // HUB_DOWN_LINE is added to what the command prints.
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { toolCmd } from "../loops/config/config.ts";
@@ -33,7 +34,7 @@ type Opts = Record<string, string | boolean | undefined>;
 const unfiledPool = (text: string | null) =>
   text === null
     ? []
-    : fmt.newInboxEntries(text).map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text }));
+    : inboxFmt.newInboxEntries(text).map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text }));
 
 /**
  * One inbox command on the store's file; the lines to print. A refusal throws a
@@ -65,18 +66,24 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
   const { store, file } = at;
   let keys: Map<string, string> | null = null;
   /** The item whose note holds the line's key (filed, not yet removed from the store), or undefined. */
-  const filedBy = (e: fmt.InboxEntry) =>
-    (keys ??= fmt.inboxKeys(at.pool().map((i) => ({ id: i.id, notes: i.notes ?? "" })))).get(fmt.lineKey(e));
+  const filedBy = (e: inboxFmt.InboxEntry) =>
+    (keys ??= inboxFmt.inboxKeys(at.pool().map((i) => ({ id: i.id, notes: i.notes ?? "" })))).get(
+      inboxFmt.lineKey(e),
+    );
   const where = (sha: string) => `on ${store.repo} ${file} as ${sha.slice(0, 7)}`;
   const write = (subject: string, edit: (t: string | null) => string | null) =>
     store.write(file, edit, `${subject}\n\nBy: ${at.by}\n`);
   /** The one unfiled bullet `words` find in `t`; a filed one (tagged, or its key in an item's note) throws `filed(entry, id)`. */
-  const findUnfiled = (t: string | null, words: string, filed: (e: fmt.InboxEntry, id: string) => Error) => {
+  const findUnfiled = (
+    t: string | null,
+    words: string,
+    filed: (e: inboxFmt.InboxEntry, id: string) => Error,
+  ) => {
     const hits = edits.findEntries(t ?? "", words);
     if (!hits.length) throw new fmt.BacklogError(`no inbox line in ${store.repo} ${file} has "${words}"`);
     if (hits.length > 1)
       throw new fmt.BacklogError(
-        `"${words}" is in ${hits.length} inbox lines (${hits.map((e) => `"${fmt.titleFromBullet(e.text)}"`).join(", ")}): give more of its words`,
+        `"${words}" is in ${hits.length} inbox lines (${hits.map((e) => `"${inboxFmt.titleFromBullet(e.text)}"`).join(", ")}): give more of its words`,
       );
     const e = hits[0];
     if (e.id) throw filed(e, e.id);
@@ -86,11 +93,11 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
     return e;
   };
   const filedAs = (e: { text: string }, id: string, then: string) =>
-    new fmt.BacklogError(`"${fmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
+    new fmt.BacklogError(`"${inboxFmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
 
   switch (sub) {
     case undefined: {
-      const entries = fmt.newInboxEntries(store.read(file) ?? "");
+      const entries = inboxFmt.newInboxEntries(store.read(file) ?? "");
       return [
         ...entries.map((e) => `${e.type.padEnd(8)}  ${e.text}`),
         entries.length
@@ -108,17 +115,19 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       edits.addEntry("", type, text, details); // a bad line fails here, before any network
       let items: PoolItem[] | null = null;
       let after = "";
-      const sha = write(`inbox: add (${type}) ${fmt.titleFromBullet(text)}`, (t) => {
+      const sha = write(`inbox: add (${type}) ${inboxFmt.titleFromBullet(text)}`, (t) => {
         if (!opts.anyway) {
           items ??= at.pool();
-          const matches = fmt.similarItems(text, [...items, ...unfiledPool(t)]);
+          const matches = inboxFmt.similarItems(text, [...items, ...unfiledPool(t)]);
           if (matches.length) throw new LookAlikeStop(matches);
         }
         after = edits.addEntry(t ?? "# Inbox\n", type, text, details);
         return after;
       });
       if (!sha) return ["nothing changed"];
-      return [`added under ${edits.headingFor(after, type)} ${where(sha)}: ${fmt.titleFromBullet(text)}`];
+      return [
+        `added under ${edits.headingFor(after, type)} ${where(sha)}: ${inboxFmt.titleFromBullet(text)}`,
+      ];
     }
     case "move": {
       const type = args.at(-1);
@@ -126,7 +135,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       if (!type || !words.trim()) throw new fmt.BacklogError("usage: inbox move <words…> <type>");
       fmt.checkType(type);
       let moved: { text: string; after: string } | null = null;
-      const sha = write(`inbox: move "${fmt.titleFromBullet(words)}" to ${type}`, (t) => {
+      const sha = write(`inbox: move "${inboxFmt.titleFromBullet(words)}" to ${type}`, (t) => {
         moved = null;
         const e = findUnfiled(t, words, (x, id) =>
           filedAs(x, id, `change the item instead: ${toolCmd.backlog} set ${id} type=${type}`),
@@ -138,7 +147,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       });
       if (!sha || !moved) return [`already under ${type}: nothing to move`];
       const { text, after } = moved as { text: string; after: string };
-      return [`moved to ${edits.headingFor(after, type)} ${where(sha)}: ${fmt.titleFromBullet(text)}`];
+      return [`moved to ${edits.headingFor(after, type)} ${where(sha)}: ${inboxFmt.titleFromBullet(text)}`];
     }
     case "edit": {
       const words = args.join(" ");
@@ -148,7 +157,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
         throw new fmt.BacklogError("usage: inbox edit <words…> --to TEXT [--details TEXT]");
       if (to !== undefined) edits.addEntry("", "bug", to); // a bad line fails here, before any network
       let changed: { was: string; now: string } | null = null;
-      const sha = write(`inbox: edit "${fmt.titleFromBullet(words)}"`, (t) => {
+      const sha = write(`inbox: edit "${inboxFmt.titleFromBullet(words)}"`, (t) => {
         changed = null;
         const e = findUnfiled(t, words, (x, id) =>
           filedAs(x, id, "change the item instead, in the backlog session"),
@@ -161,14 +170,14 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       if (!sha || !changed) return ["the line already says that: nothing to change"];
       const { was, now } = changed as { was: string; now: string };
       return [
-        `edited ${where(sha)}: ${was === now ? fmt.titleFromBullet(now) : `"${fmt.titleFromBullet(was)}" is now "${fmt.titleFromBullet(now)}"`}`,
+        `edited ${where(sha)}: ${was === now ? inboxFmt.titleFromBullet(now) : `"${inboxFmt.titleFromBullet(was)}" is now "${inboxFmt.titleFromBullet(now)}"`}`,
       ];
     }
     case "remove": {
       const words = args.join(" ");
       if (!words.trim()) throw new fmt.BacklogError("usage: inbox remove <words…>");
       let removed: string | null = null;
-      const sha = write(`inbox: remove "${fmt.titleFromBullet(words)}"`, (t) => {
+      const sha = write(`inbox: remove "${inboxFmt.titleFromBullet(words)}"`, (t) => {
         const e = findUnfiled(t, words, (x, id) =>
           filedAs(x, id, "drop the item instead, in the backlog session"),
         );
@@ -176,7 +185,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
         return edits.removeEntry(t as string, e.line);
       });
       if (!sha || removed === null) return ["nothing changed"];
-      return [`removed ${where(sha)}: ${fmt.titleFromBullet(removed)}`];
+      return [`removed ${where(sha)}: ${inboxFmt.titleFromBullet(removed)}`];
     }
     default:
       throw new fmt.BacklogError(`unknown inbox command "${sub}" (add, move, edit, remove)`);

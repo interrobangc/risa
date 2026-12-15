@@ -188,7 +188,7 @@ export type Fleet = Record<string, FleetDigest>;
 
 /**
  * One item, as `risa backlog list --json` prints it (an array of these): the item
- * (backlog/format.mjs's `Item`) without its notes, `status` worked out from its PRD's
+ * (backlog/format.ts's `Item`) without its notes, `status` worked out from its PRD's
  * state. `waits` only on a blocked item, `notify` only when set; `archived` (always true)
  * only on an archived item, which `--all` lists too.
  */

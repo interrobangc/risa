@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { mergeInbox } from "./inbox-merge.ts";
@@ -16,7 +17,7 @@ import { read, showAt, withLock } from "./backlog-store-io.ts";
 import { similarPool } from "./backlog-shared.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type InboxEntry = import("./format.mjs").InboxEntry;
+type InboxEntry = import("./inbox-format.ts").InboxEntry;
 type Opts = Record<string, string | true | undefined>;
 
 /**
@@ -169,25 +170,25 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
     message: {
       tool: "inbox add",
       ids: [],
-      text: `inbox: add (${type}) ${fmt.titleFromBullet(text)}`,
+      text: `inbox: add (${type}) ${inboxFmt.titleFromBullet(text)}`,
       lines: [`By: ${run.who()}`],
     },
     precheck: (tip, tipText) => {
       if (opts.anyway) return;
       const merged = mergedInbox(run, false, { tip, text: tipText });
-      const lines = merged === null ? [] : fmt.newInboxEntries(merged);
+      const lines = merged === null ? [] : inboxFmt.newInboxEntries(merged);
       const pool = [
         ...similarPool(run, read(run, { lenient: true }).items),
         ...lines.map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text })),
       ];
-      const matches = fmt.similarItems(text, pool);
+      const matches = inboxFmt.similarItems(text, pool);
       if (matches.length) throw new LookAlikeStop(matches);
     },
     edit: (t: string) => edits.addEntry(t, type, text, details),
   });
   if (!commit) return console.log("nothing changed");
   const heading = edits.headingFor(pushed ?? "", type);
-  console.log(`added under ${heading} ${sayPushed(run, commit)}: ${fmt.titleFromBullet(text)}`);
+  console.log(`added under ${heading} ${sayPushed(run, commit)}: ${inboxFmt.titleFromBullet(text)}`);
   pickup(run, "an inbox push", commit);
 }
 
@@ -204,7 +205,7 @@ function findUnfiled(
   filed: (e: InboxEntry, id: string) => Error,
 ): InboxEntry {
   const key = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const local = localText === null ? [] : fmt.parseInbox(localText);
+  const local = localText === null ? [] : inboxFmt.parseInbox(localText);
   const hits = edits.findEntries(t, words);
   if (!hits.length) {
     const there = localText === null ? [] : edits.findEntries(localText, words).filter((e) => e.id);
@@ -219,7 +220,7 @@ function findUnfiled(
   }
   if (hits.length > 1)
     throw new fmt.BacklogError(
-      `"${words}" is in ${hits.length} inbox lines (${hits.map((e) => `"${fmt.titleFromBullet(e.text)}"`).join(", ")}): give more of its words`,
+      `"${words}" is in ${hits.length} inbox lines (${hits.map((e) => `"${inboxFmt.titleFromBullet(e.text)}"`).join(", ")}): give more of its words`,
     );
   const e = hits[0] as InboxEntry;
   if (e.id) throw filed(e, e.id);
@@ -230,7 +231,7 @@ function findUnfiled(
 
 /** A filed line's refusal: `then` says what to do instead. */
 const filedAs = (e: { text: string }, id: string, then: string): Error =>
-  new fmt.BacklogError(`"${fmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
+  new fmt.BacklogError(`"${inboxFmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
 
 /** `inbox move <words…> <type>`. */
 function inboxMove(run: BacklogRun, args: string[]): void {
@@ -244,7 +245,7 @@ function inboxMove(run: BacklogRun, args: string[]): void {
     message: {
       tool: "inbox move",
       ids: [],
-      text: `inbox: move "${fmt.titleFromBullet(words)}" to ${type}`,
+      text: `inbox: move "${inboxFmt.titleFromBullet(words)}" to ${type}`,
       lines: [`By: ${run.who()}`],
     },
     edit: (t: string, localText: string | null) => {
@@ -260,7 +261,7 @@ function inboxMove(run: BacklogRun, args: string[]): void {
   const done = moved as { text: string; from: string } | null;
   if (!commit || !done) return console.log(`already under ${type}: nothing to move`);
   const heading = edits.headingFor(pushed ?? "", type);
-  console.log(`moved to ${heading} ${sayPushed(run, commit)}: ${fmt.titleFromBullet(done.text)}`);
+  console.log(`moved to ${heading} ${sayPushed(run, commit)}: ${inboxFmt.titleFromBullet(done.text)}`);
   pickup(run, "an inbox push", commit);
 }
 
@@ -278,7 +279,7 @@ function inboxEdit(run: BacklogRun, args: string[], opts: Opts): void {
     message: {
       tool: "inbox edit",
       ids: [],
-      text: `inbox: edit "${fmt.titleFromBullet(words)}"`,
+      text: `inbox: edit "${inboxFmt.titleFromBullet(words)}"`,
       lines: [`By: ${run.who()}`],
     },
     edit: (t: string, localText: string | null) => {
@@ -296,7 +297,7 @@ function inboxEdit(run: BacklogRun, args: string[], opts: Opts): void {
   if (!commit || !done) return console.log("the line already says that: nothing to change");
   const { was, now } = done;
   console.log(
-    `edited ${sayPushed(run, commit)}: ${was === now ? fmt.titleFromBullet(now) : `"${fmt.titleFromBullet(was)}" is now "${fmt.titleFromBullet(now)}"`}`,
+    `edited ${sayPushed(run, commit)}: ${was === now ? inboxFmt.titleFromBullet(now) : `"${inboxFmt.titleFromBullet(was)}" is now "${inboxFmt.titleFromBullet(now)}"`}`,
   );
   pickup(run, "an inbox push", commit);
 }
@@ -311,7 +312,7 @@ function inboxRemove(run: BacklogRun, args: string[]): void {
     message: {
       tool: "inbox remove",
       ids: [],
-      text: `inbox: remove "${fmt.titleFromBullet(words)}"`,
+      text: `inbox: remove "${inboxFmt.titleFromBullet(words)}"`,
       lines: [`By: ${run.who()}`],
     },
     edit: (t: string, localText: string | null) => {
@@ -324,7 +325,7 @@ function inboxRemove(run: BacklogRun, args: string[]): void {
   });
   const gone = removed as string | null;
   if (!commit || gone === null) return console.log("nothing changed");
-  console.log(`removed ${sayPushed(run, commit)}: ${fmt.titleFromBullet(gone)}`);
+  console.log(`removed ${sayPushed(run, commit)}: ${inboxFmt.titleFromBullet(gone)}`);
   pickup(run, "an inbox push", commit);
 }
 
@@ -348,7 +349,7 @@ export function inboxCommand(run: BacklogRun, sub: string | undefined, args: str
   if (sub !== undefined)
     throw new fmt.BacklogError(`unknown inbox command "${sub}" (add, move, edit, remove)`);
   const merged = mergedInbox(run, true);
-  const pending = merged === null ? [] : fmt.newInboxEntries(merged);
+  const pending = merged === null ? [] : inboxFmt.newInboxEntries(merged);
   for (const e of pending) console.log(`${e.type.padEnd(8)}  ${e.text}`);
   console.log(
     pending.length

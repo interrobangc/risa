@@ -73,7 +73,7 @@
     "sessions -> fleet": 3,
     "sessions -> landing": 6,
     "sessions -> prompts": 5,
-    "sessions -> store": 17,
+    "sessions -> store": 18,
     "store -> asks": 4,
     "store -> checks": 4,
     "store -> commands": 1,

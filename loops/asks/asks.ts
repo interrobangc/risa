@@ -993,7 +993,7 @@ export async function tidyFacts(
   };
   try {
     const reg = await import("../../backlog/registry.mjs");
-    const { parse: parseBacklog } = await import("../../backlog/format.mjs");
+    const { parse: parseBacklog } = await import("../../backlog/format.ts");
     const { backlogText, archiveText } = await import("../../backlog/backlog-home.ts");
     const text = backlogText(config, main, { fetch: false });
     const parsed = text === null ? null : reg.parseRegistry(text);

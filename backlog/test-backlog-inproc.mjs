@@ -9,7 +9,7 @@
 //
 // Load it with Node's own require (createRequire), never a test file's import: Vitest runs a
 // test file's code with no dynamic-import callback and its own module copies, and the CLI must
-// load as in the child, one copy of each module (format.mjs is also loaded with require).
+// load as in the child, one copy of each module (format.ts is also loaded with require).
 // The hub calls a run makes go wherever this process's go (test-hub-inproc.mjs inProcHub).
 import { Console } from "node:console";
 import { Writable } from "node:stream";

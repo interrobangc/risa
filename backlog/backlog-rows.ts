@@ -1,16 +1,16 @@
 // The backlog as rows, and back (fleet-backlog): the two files' texts (the backlog and its
 // archive) to items, topics and the two preambles around them, and the rows back to the
-// same bytes through today's renderer (format.mjs) and registry (registry.mjs). Pure: no
+// same bytes through today's renderer (format.ts) and registry (registry.mjs). Pure: no
 // file system, no git, no hub. The hub's backlog home stores the rows; every reader keeps
 // parsing the text rendered from them.
 //
 // An item row: ITEM_COLUMNS (an optional field unset is ""), with `n` (its id's number) and
 // `archived`. A topic row: TOPIC_COLUMNS (`held` and `review` null when unset), with `pos`
 // (its place in its table) and `archived` (in the archive's PRD table).
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import * as reg from "./registry.mjs";
 
-/** The item fields the rows carry, in a hub row's order; the test pins it to format.mjs's fields. */
+/** The item fields the rows carry, in a hub row's order; the test pins it to format.ts's fields. */
 export const ITEM_COLUMNS = [
   "id",
   "type",
@@ -85,7 +85,7 @@ const topicRow = (r: reg.Row, pos: number, archived: boolean): TopicRow => ({
   archived,
 });
 
-/** An item row back to format.mjs's item. */
+/** An item row back to format.ts's item. */
 const toItem = (row: ItemRow): fmt.Item => {
   const it: Record<string, any> = Object.fromEntries(
     ITEM_COLUMNS.map((c) => [c, (row as unknown as Record<string, any>)[c]]),

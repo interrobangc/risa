@@ -489,9 +489,9 @@ async function cli(argv: string[]): Promise<void> {
   if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
   const repo = findStoreRepo();
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
-  // format.mjs reads a project config as it loads: the project's own when it is here.
+  // format.ts reads a project config as it loads: the project's own when it is here.
   if (project) process.env.RISA_CONFIG = project.configPath;
-  const fmt = await import("./format.mjs");
+  const fmt = await import("./format.ts");
   const { storeInbox } = await import("./inbox-commands.ts");
   const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
   /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
