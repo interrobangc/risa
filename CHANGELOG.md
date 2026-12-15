@@ -4,6 +4,28 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.23.0
+
+### Changes a project may need to act on
+
+- **Orchestrator start digest:** `risa orchestrator start <topic>` now runs a start digest, and the orchestrator starts from it. The digest counts a job by `inCheckout` against `<main>/.loops/<topic>`, throws 'not in a git repo' outside a repo, and prints the miss and summary lines. The start bullet keeps the plan and PRD paths, and its preferences clause is gated. A project runs `risa orchestrator start <topic>` in place of its old start step. (RISA-2214, RISA-4021)
+- **Tender tool list from machine.json:** the tender's tool list now comes from `sessions.tenderTools` in machine.json. A project sets `sessions.tenderTools` in machine.json. The docs give the spike's measured saving and a recommended value. (RISA-2215, RISA-2214)
+- **Sonnet defaults for side agents and the fleet brief:** a side agent now defaults to Sonnet, while the planner, skeptic and review roles keep Opus. The fleet brief is written on Sonnet. The backlog prompt and recovery doc name the job agent's Sonnet default. A project passes `--model opus` to the job agent when it wants Opus. (RISA-2116, RISA-2115)
+- **Cost report and context watch cover Codex:** the cost report counts Codex runs and prices OpenAI's GPT models, with prices matching exactly. Codex rows take topicFolders' name and branch rule. The context watch sizes Codex runs by their logs. A project does nothing. (RISA-3749, RISA-3750)
+- **Load wait is named:** a check whose load read under the limit as it started runs its tests without a load wait, and a wait names what it waited on. A project does nothing. (RISA-2714)
+
+### Other changes
+
+- **Headless Codex sessions:** Codex sessions can launch headless, with stop and liveness handling. Every Codex one-shot run gets Risa's hooks (kill guard, heartbeat, context watch). Hooks go only through the run's `-c` table and leave no file in a job's jobs folder. A failed Codex launch stops its run's tree and group, and says when it can't. (RISA-3749, RISA-3750)
+- **Slice builders on Codex:** slice builders can run on Codex through the slice role. (RISA-3749)
+- **Codex log reader:** it reads the session id, folder, model, size and turns from a Codex log, and finds logs under `CODEX_HOME`. Finds fail loudly: only a missing folder or log falls back, a bad `since` throws, and a stray file is skipped. `readCodexLog` is dropped, and the catches say why they fall back. (RISA-3749)
+- **Test-times verdict and refresh:** a run faster than the table is compared as run, so an all-round speedup no longer reads as growth. A refresh merges a faster run as run, so a real speedup lowers the table. (RISA-3999, RISA-4008, RISA-4004)
+- **Shared compile cache in CI:** CI's test shards share one Node compile cache, which the tests' setup keeps. (RISA-3997)
+- **Faster inbox add:** it reads each ref, fetch and blob once, and the pickup takes the pushed commit. (RISA-3996)
+- **Check variables kept from test children:** a running check's file list, steps and gate variables no longer reach any test's children. (RISA-3969)
+- **TypeScript conversion of the fleet, dispatch, job, message and ask modules:** the dispatch leaves, load gate, wave-min, dispatch-pick, job tick and watch rules, job, job-agent, fleet, fleet-digest, home, fleet-asks, fleet-claims and peers, plus asks, notices, messages, envelope, outbox, message-pickup, skeptics, signal and report, move to `.ts`. Importers' specifiers and named paths follow. A `.ts` route file's process line matches its `.mjs` twin. (RISA-3784, RISA-3783)
+- **Strict TypeScript for the backlog store modules:** lock, origin, amend, unblock, the inbox modules, backlog-queue, backlog-to-hub, backlog-confirm, backlog-frozen, backlog-move, plans-move, plan-sync, backlog-rows, backlog-home, plan-home, prefs-home, landing-home, prefs and memory become strict `.ts`. (RISA-3945, RISA-3917)
+
 ## v0.22.2
 
 ### Changes a project may need to act on
