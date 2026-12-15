@@ -514,20 +514,33 @@ fi
 # The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
 [[ $kind != slice ]] || slice_slot_wait
 
-# The load gate (dispatch/load-gate.ts): a slice waits while the machine is busy, at
-# most one trend window (RISA_LOAD_TREND, or RISA_LOAD_WAIT when lower), then it goes
-# ahead: a start costs little, its slot holds the count, and its checks meet the gate
-# themselves (RISA-3314). A PRD started by hand only warns.
+# The load gate (dispatch/load-gate.ts) at a slice start: no wait by default (RISA-4052).
+# What a start does is light: a worktree, an install from the store, a prompt, an agent
+# whose first turns read. The load that matters is its checks', and they wait at their
+# own lease; the slice budget (above) holds the count. A wait here only made each start
+# of a wave late: eight in a row on a load of 24-71 waited up to 150 s each, 20 minutes
+# in all. So a busy load is read once and named; RISA_SLICE_LOAD_WAIT (seconds, 0 by
+# default) turns a bounded wait back on, at most one trend window (RISA_LOAD_TREND, or
+# RISA_LOAD_WAIT when lower; RISA-3314). A PRD started by hand only warns.
 if [[ $kind == slice ]]; then
-  load_max=${RISA_LOAD_TREND:-150}
-  [[ $load_max =~ ^[0-9]+$ && $load_max -gt 0 ]] || load_max=150
+  load_max=${RISA_SLICE_LOAD_WAIT:-0}
+  [[ $load_max =~ ^[0-9]+$ ]] || load_max=0
+  trend_max=${RISA_LOAD_TREND:-150}
+  [[ $trend_max =~ ^[0-9]+$ && $trend_max -gt 0 ]] || trend_max=150
+  ((load_max <= trend_max)) || load_max=$trend_max
   [[ ! ${RISA_LOAD_WAIT:-} =~ ^[0-9]+$ ]] || ((RISA_LOAD_WAIT >= load_max)) || load_max=$RISA_LOAD_WAIT
-  load_wait_tick="slice_claim refresh" RISA_LOAD_LANE=light RISA_LOAD_WAIT=$load_max load_gate_wait "slice $topic-$n"
-  ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
+  if ((load_max > 0)); then
+    load_wait_tick="slice_claim refresh" RISA_LOAD_LANE=light RISA_LOAD_WAIT=$load_max load_gate_wait "slice $topic-$n"
+    ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
+  elif [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
+    read -r gstate gload gthr _ <<< "$(RISA_LOAD_LANE=light load_gate)"
+    [[ $gstate != busy ]] ||
+      echo "The machine is busy (5-minute load $gload, over $gthr): starting slice $topic-$n without waiting; its checks wait for the load at their own lease (RISA_SLICE_LOAD_WAIT=0)."
+  fi
 elif [[ $kind == prd ]]; then
   read -r gstate gload gthr _ <<< "$(load_gate)"
   [[ $gstate != busy ]] ||
-    echo "Warning: the machine is busy (5-minute load $gload, over $gthr); starting $name anyway. Its checks and slices will wait for the load."
+    echo "Warning: the machine is busy (5-minute load $gload, over $gthr); starting $name anyway. Its checks will wait for the load."
 fi
 
 if ((stack)); then
