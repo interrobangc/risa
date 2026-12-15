@@ -333,6 +333,15 @@ describe("childEnv", () => {
     expect(storeRoot(childEnv({ PATH: "", RISA_INBOX_STORE: "/s" }))).toBe("/s");
   });
 
+  it("carries the temp root the test's dirs are under, set or not in the parent (RISA-3983)", () => {
+    const from = { GIT_CONFIG_GLOBAL: "/g", GIT_CONFIG_NOSYSTEM: "1", RISA_TEST_HOME: "/h" };
+    expect(childEnv({ PATH: "" }, { ...from, RISA_TEST_TEMP: "/scratch/run" }).RISA_TEST_TEMP).toBe(
+      "/scratch/run",
+    );
+    expect(childEnv({ PATH: "" }, from).RISA_TEST_TEMP).toBe(tmpdir());
+    expect(childEnv({ PATH: "", RISA_TEST_TEMP: "/elsewhere" }, from).RISA_TEST_TEMP).toBe("/elsewhere");
+  });
+
   it("gives a child with a HOME of its own the fixture's git identity, never that HOME's (RISA-3696)", () => {
     const home = testTempDir("child-env-home-");
     writeFileSync(join(home, ".gitconfig"), "[user]\n\temail = sam@galley.example.test\n");

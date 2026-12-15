@@ -17,6 +17,7 @@ import { hubCall } from "../store/hub.ts";
 import { MARKER_FILE, QUIET_MS, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -27,7 +28,8 @@ const HOME = "mac-a";
 const AWAY = "mac-b";
 const PLAN = "## Slice 1: The timer\n\nStack: no · Reads: x · Tests: unit\n";
 // Each hub call is a child (a PGlite one opens the folder: about a second, more under load).
-const CASE_MS = 120_000;
+// Its slowest case took 2.9 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(30_000);
 
 /** A store whose claims live on the hub: only the marker is read. */
 const store = {

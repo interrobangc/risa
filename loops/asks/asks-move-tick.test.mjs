@@ -44,7 +44,8 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
 // Each hub call is a child opening the PGlite folder (about a second, more under load).
-const CASE_MS = 240_000;
+// Its slowest case took 15.5 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(60_000);
 const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
 
 const root = realpathSync(tempDir("asks-move-tick-"));

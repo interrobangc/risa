@@ -135,6 +135,8 @@
         "loops/dispatch/dispatch-fixture.mjs",
         "loops/dispatch/dispatch-place-fixture.ts",
         "loops/dispatch/job-fixture.ts",
+        "loops/dispatch/lander-land-fixture.ts",
+        "loops/dispatch/lander-review-fixture.ts",
         "loops/test-support/git-init.mjs",
         "loops/test-support/hub-notice.ts",
         "loops/test-support/land-fixture.mjs",

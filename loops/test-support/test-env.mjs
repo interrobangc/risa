@@ -221,7 +221,11 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
  * env, test-setup.mjs) and no hub (RISA_HUB_URL empty) unless NAMED sets its own. With no HOME
  * of its own in NAMED it takes FROM's inbox store too, so the child never lists or clones into
- * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. Throws
+ * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. It
+ * carries the temp root the test made its dirs under (FROM's RISA_TEST_TEMP, else the OS temp
+ * folder test-temp.mjs's tempDir uses) as RISA_TEST_TEMP: the child's TMPDIR is unset, so
+ * without it session.sh's stand-in claude guard (RISA-2310) measures against /tmp and refuses
+ * a temp repo's records folder under a session's own TMPDIR (RISA-3983). Throws
  * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
@@ -232,7 +236,7 @@ export function childEnv(named, from = process.env) {
   if (missing.length)
     throw new Error(`childEnv: the tests' env has no ${missing.join(", ")} (test-setup.mjs)`);
   /** @type {Record<string, string | undefined>} */
-  const out = { RISA_HUB_URL: "" };
+  const out = { RISA_HUB_URL: "", RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir() };
   for (const name of CHILD_KEYS) out[name] = from[name];
   if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };

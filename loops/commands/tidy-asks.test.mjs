@@ -34,7 +34,8 @@ const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const ASK_MJS = new URL("../asks/ask.ts", import.meta.url).pathname;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
-const CASE_MS = 240_000;
+// Its slowest case took 19.3 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(60_000);
 
 describe("tidy's asks findings", () => {
   const dir = "/fixture/.loops/.asks";

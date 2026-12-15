@@ -1,9 +1,9 @@
-// The dispatcher and the lander (fix-lander slice 8, RISA-2064): rule 2's lander cases in the
-// pick, the opener's fresh start for a marked record, the lander tick's session mark by marker,
-// and the dispatcher's lander tick (after the job tick; paused or not, RISA-2305; never in the outage tick;
-// a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.ts
-// and, for a wave stepped after `risa lander start`, the real one on a hub (freshHub). All
-// fictional: a bakery project, topic `crust`, machine oven-a.
+// The dispatcher's lander tick (fix-lander slice 8, RISA-2064): after the job tick; paused or
+// not (RISA-2305); never in the outage tick; a failure or a timeout one line; the closer's
+// reopen; and a wave stepped after `risa lander start`. On dispatch-fixture.mjs's repo, with a
+// stand-in lander.ts and, for the stepped wave, the real one on a hub (freshHub). The pick and
+// the opener are lander-dispatch-pick.test.mjs's, the session mark lander-dispatch-mark.test.mjs's.
+// All fictional: a bakery project, topic `crust`, machine oven-a.
 import {
   chmodSync,
   cpSync,
@@ -17,8 +17,6 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { toolCmd } from "../config/config.ts";
-import { pick } from "./dispatch-pick.ts";
 import {
   HERE,
   T0,
@@ -37,285 +35,16 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { HubDown } from "../store/hub-db.ts";
-import { newWave } from "./lander-plan.ts";
+import { readWave } from "./lander-store.ts";
 import { commands as startCommands } from "./lander-start.ts";
-import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
-import { tickAll } from "./lander.ts";
-import { chooseCommand } from "../sessions/open-session.ts";
 import { readRecord, writeRecord } from "../sessions/sessions.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
-const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
-
-// ---- the pick ------------------------------------------------------------------------------
-
-const crust = (/** @type {Record<string, any>} */ extra = {}) => ({
-  topic: "crust",
-  flags: ["standing", "lander"],
-  after: [],
-  hot: [],
-  state: "running",
-  waiting: 1,
-  open: 1,
-  ...extra,
-});
-const facts = (/** @type {Record<string, any>} */ s, /** @type {Record<string, any>} */ more = {}) => ({
-  now: NOW,
-  rows: [crust(more.row)],
-  worktrees: [{ name: "crust", branch: "prd/crust" }],
-  sessions: [{ name: "prd-crust", live: false, managed: true, ...s }],
-  ...more.facts,
-});
-
-describe("rule 2's lander cases", () => {
-  it("running: not reopened, with the PRD's reason; open: a reopen with counted false, but not on a held row", () => {
-    const running = pick(facts({ lander: "running" }));
-    expect(running.action).not.toBe("reopen");
-    expect(running.reasons.find((r) => r.topic === "crust")?.why).toBe(
-      `its wave is run by the lander (\`${toolCmd.prd} lander state crust\`): not reopened`,
-    );
-    expect(pick(facts({ lander: "open" }))).toMatchObject({
-      action: "reopen",
-      topic: "crust",
-      session: "prd-crust",
-      counted: false,
-    });
-    // A held row's closer stays down too (RISA-2571).
-    const held = pick(facts({ lander: "open" }, { row: { flags: ["standing", "lander", "hold"] } }));
-    expect(held.action).not.toBe("reopen");
-    expect(held.reasons.find((r) => r.topic === "crust")?.why).toMatch(/^on hold/);
-    // Past the reopen limit too: that count is not its.
-    expect(pick(facts({ lander: "open" }, { facts: { reopens: { "prd-crust": 2 } } }))).toMatchObject({
-      action: "reopen",
-      counted: false,
-    });
-    // Marked opened (the closer was taken): an ordinary death, counted.
-    const opened = pick(facts({ lander: "opened" }));
-    expect(opened.action).toBe("reopen");
-    expect(opened.counted).toBeUndefined();
-  });
-
-  it("open on a standing row with no item open and no slice worktree: still a reopen", () => {
-    expect(pick(facts({ lander: "open" }, { row: { waiting: 0, open: 0 } }))).toMatchObject({
-      action: "reopen",
-      counted: false,
-    });
-    expect(pick(facts({}, { row: { waiting: 0, open: 0 } })).action).toBe("none");
-  });
-
-  it("a record that isn't managed: open is reopened, running is not", () => {
-    expect(pick(facts({ lander: "open", managed: false }))).toMatchObject({
-      action: "reopen",
-      counted: false,
-    });
-    expect(pick(facts({ lander: "running", managed: false })).action).toBe("none");
-  });
-
-  it("a drain and a usage stall pass the closer over as any reopen", () => {
-    const drain = { state: /** @type {const} */ ("draining"), why: "five-hour at 91%" };
-    expect(pick(facts({ lander: "open" }, { facts: { drain } })).action).toBe("none");
-    expect(pick(facts({ lander: "open", stalled: true })).action).toBe("none");
-  });
-});
-
-// ---- the opener ----------------------------------------------------------------------------
-
-describe("the opener's choice for a marked record", () => {
-  it("is fresh with the resume prompt, never the saved conversation, tab or headless", () => {
-    const base = {
-      dir: "/w/.loops/crust",
-      branch: "prd/crust",
-      conversation: true,
-      runThrough: true,
-      wrapper: "/o/session.sh",
-    };
-    for (const lander of ["open", "opened", "running"]) {
-      const tab = chooseCommand({ ...base, record: { managed: true, lander } });
-      expect(tab.mode).toBe("fresh");
-      expect(tab.command).toContain(`"$(/o/prompt.sh orchestrator crust --resume --auto)"`);
-      const headless = chooseCommand({
-        ...base,
-        record: { managed: true, lander, headless: true, sessionId: "s1", configDir: "/c" },
-        headless: { live: false, configDir: "/c", transcript: true },
-      });
-      expect(headless.mode).toBe("fresh");
-      expect(headless.command).toContain("--resume --auto)");
-    }
-    expect(chooseCommand({ ...base, record: { managed: true } }).mode).toBe("continue");
-  });
-});
-
-// ---- the lander tick's session mark --------------------------------------------------------
-
-/** The hub's records.put and records.list in memory, each call counted. */
-function memoryHub() {
-  /** @type {Map<string, any>} */
-  const rows = new Map();
-  const fn = (/** @type {string} */ op, /** @type {any} */ a) => {
-    fn.calls++;
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { key: a.key, kind: a.kind, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-  fn.calls = 0;
-  return fn;
-}
-
-/**
- * A bakery main folder, prd-crust's record, wave 1 on an in-memory hub in STATE (none: no wave)
- * and a marker for wave MARKER, with fake effects.
- * @param {{ state?: string | null, marker?: number | null, record?: Record<string, unknown>,
- *   wave?: Record<string, any>, jobs?: any[] }} [o]
- */
-function markFixture(o = {}) {
-  const root = testTempDir("lander-mark-");
-  const main = join(root, "bakery");
-  mkdirSync(main);
-  const sessionsDir = join(root, "sessions");
-  const env = {
-    ...process.env,
-    RISA_CONFIG: FIXTURE_CONFIG,
-    RISA_HUB_URL: "pglite:/nowhere",
-    RISA_MACHINE_NAME: "oven-a",
-    RISA_LANDER_DIR: join(root, "lander"),
-    RISA_SESSIONS_DIR: sessionsDir,
-    RISA_JOBS_DIR: join(root, "jobs"),
-    RISA_WATCH_DIR: join(root, "watch"),
-    RISA_RUN_LOG: join(root, "run-log.jsonl"),
-  };
-  const call = memoryHub();
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: call };
-  if (o.state !== null) {
-    const w = newWave({
-      project: "bakery",
-      topic: "crust",
-      wave: 1,
-      slices: [{ n: 1, id: "BAKE-1", title: "the crust browns" }],
-      machine: "oven-a",
-      now: NOW,
-    });
-    writeWave({ ...w, state: o.state ?? "running", ...o.wave }, hub);
-  }
-  if (o.marker !== null)
-    writeMarker("crust", { wave: o.marker ?? 1, startedAt: iso(NOW) }, { env, cwd: main });
-  if (o.record !== undefined)
-    writeRecord(sessionsDir, "prd-crust", { kind: "prd", topic: "crust", ...o.record });
-  /** @type {string[]} */
-  const lines = [];
-  const none = join(root, "none");
-  const deps = /** @type {any} */ ({
-    env,
-    now: () => NOW + 60_000,
-    log: (/** @type {string} */ l) => lines.push(l),
-    mainDir: main,
-    project: "bakery",
-    machine: "oven-a",
-    topicDir: () => none,
-    sliceDir: () => none,
-    run: (/** @type {string[]} */ args) =>
-      args[0] === "backlog"
-        ? { status: 0, stdout: JSON.stringify({ topic: "crust", flags: ["standing", "lander"] }), stderr: "" }
-        : { status: 0, stdout: "", stderr: "" },
-    git: () => ({ status: 1, stdout: "", stderr: "" }),
-    job: { start: () => "j1", list: () => o.jobs ?? [], stop: () => {} },
-    hub,
-    seams: [],
-    watch: () => ({}),
-    session: () => ({ live: true, started: iso(NOW) }),
-    limitMark: () => false,
-    asks: () => ({}),
-  });
-  const rec = () => readRecord(sessionsDir, "prd-crust");
-  const marker = () => readMarker("crust", { env, cwd: main });
-  return { root, env, hub, call, deps, lines, rec, marker, sessionsDir };
-}
-
-describe("the lander tick's session mark, by marker", () => {
-  it("a landed wave and a back wave each set open and clear the marker once; only the back one leaves landerBack", async () => {
-    for (const state of ["landed", "back"]) {
-      const f = markFixture({ state, record: { lander: "running" } });
-      await tickAll(f.deps);
-      expect(f.rec()?.lander).toBe("open");
-      expect(f.marker()).toBeNull();
-      if (state === "back") expect(f.rec()?.landerBack).toBe(1);
-      else expect(f.rec()).not.toHaveProperty("landerBack");
-      expect(f.lines).toHaveLength(1);
-      // The second tick: nothing, and no hub call.
-      const called = f.call.calls;
-      await tickAll(f.deps);
-      expect(f.call.calls).toBe(called);
-      expect(f.lines).toHaveLength(1);
-    }
-  });
-
-  it("a marker with no wave of its number (a crashed start): open, the marker cleared", async () => {
-    for (const o of [{ state: null }, { marker: 2 }]) {
-      const f = markFixture({ ...o, record: { lander: "running" } });
-      await tickAll(f.deps);
-      expect(f.rec()?.lander).toBe("open");
-      expect(f.marker()).toBeNull();
-    }
-  });
-
-  it("a running wave whose mark a session start cleared gets running back; one asked back with its landing job live stays running", async () => {
-    const f = markFixture({ record: { managed: true } });
-    await tickAll(f.deps);
-    expect(f.rec()?.lander).toBe("running");
-    expect(f.marker()).not.toBeNull();
-
-    const g = markFixture({
-      record: { lander: "running" },
-      wave: {
-        backAsked: { why: "the user asked", by: "oven-a", at: iso(NOW) },
-        jobs: { land: { id: "j9", lost: 0 } },
-      },
-      jobs: [{ id: "j9", state: "running" }],
-    });
-    await tickAll(g.deps);
-    expect(g.rec()?.lander).toBe("running");
-    expect(g.marker()).not.toBeNull();
-    expect(readWave("bakery", "crust", g.hub).state).toBe("running");
-  });
-
-  it("a dead hub leaves marker and mark as they were", async () => {
-    const f = markFixture({ record: { lander: "running" } });
-    f.hub.hub = /** @type {any} */ (
-      () => {
-        throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
-      }
-    );
-    await tickAll(f.deps);
-    expect(f.lines).toEqual([expect.stringMatching(/hub is down/)]);
-    expect(f.rec()?.lander).toBe("running");
-    expect(f.marker()).not.toBeNull();
-  });
-
-  it("a record marked running with no marker is set open with one line, and no hub is called", async () => {
-    const f = markFixture({ marker: null, record: { lander: "running" } });
-    f.hub.hub = /** @type {any} */ (
-      () => {
-        throw new Error("the hub was called");
-      }
-    );
-    await tickAll(f.deps);
-    expect(f.rec()?.lander).toBe("open");
-    expect(f.lines).toEqual([expect.stringContaining("prd-crust")]);
-    await tickAll(f.deps);
-    expect(f.lines).toHaveLength(1);
-  });
-});
 
 // ---- the dispatcher --------------------------------------------------------------------------
 

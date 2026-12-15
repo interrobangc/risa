@@ -15,6 +15,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -22,7 +23,8 @@ const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const WATCH = new URL("../sessions/watch.ts", import.meta.url).pathname;
 const MIN = 60_000;
 // Each hub call is a child (the PGlite one opens the folder: about a second, more under load).
-const CASE_MS = 180_000;
+// Its slowest case took 6.4 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(30_000);
 
 const root = realpathSync(tempDir("ask-queue-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
