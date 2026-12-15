@@ -29,6 +29,7 @@ import {
   projectFolder,
   runThrough,
 } from "./open-session.ts";
+import { machineProblems } from "../config/machine.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { requestLine } from "./session-requests.ts";
 import { shellWord } from "./start-arms.ts";
@@ -332,6 +333,30 @@ describe("backlog, recovery and hotfix sessions", () => {
       expect(w[w.indexOf("--alone") + 1], kind).toBe("start");
     }
     for (const kind of ["backlog", "recovery"]) expect(words(kind), kind).not.toContain("--alone");
+  });
+
+  it("only the tender carries --tools, and only with machine.json's sessions.tenderTools (lean-start)", () => {
+    const command = (kind, tenderTools) =>
+      chooseMainCommand({ name: kind, main: "/m", wrapper, record: { kind }, env: {}, tenderTools }).command;
+    const off = command("tender");
+    expect(off).not.toContain("--tools");
+    expect(command("tender", null)).toBe(off);
+    const on = command("tender", "Bash,Read,Grep");
+    expect(on).toBe(
+      off.replace("--permission-mode auto ", "--permission-mode auto --tools 'Bash,Read,Grep' "),
+    );
+    for (const kind of ["backlog", "coordinator", "recovery"])
+      expect(command(kind, "Bash,Read,Grep"), kind).not.toContain("--tools");
+  });
+
+  it("machine.json's sessions.tenderTools must be comma-separated tool names", () => {
+    expect(machineProblems({ repos: [], sessions: { tenderTools: "Bash,Read,Grep,ToolSearch" } })).toEqual(
+      [],
+    );
+    for (const tenderTools of [["Bash"], 3, "Bash, Read", "Bash;rm", "", "Bash,"])
+      expect(machineProblems({ repos: [], sessions: { tenderTools } }), String(tenderTools)).toEqual([
+        expect.stringMatching(/^sessions\.tenderTools: /),
+      ]);
   });
 
   it("refuses any other kind of record", () => {
