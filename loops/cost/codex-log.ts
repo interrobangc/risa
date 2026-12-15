@@ -68,7 +68,7 @@ function rows(text: string): Record<string, any>[] {
       const row = JSON.parse(line);
       if (row && typeof row === "object" && !Array.isArray(row)) out.push(row);
     } catch {
-      // a torn line (a log still being written): skipped
+      // fallback: a torn line (a log still being written) is skipped
     }
   }
   return out;
@@ -131,6 +131,7 @@ function list(dir: string): string[] {
   try {
     return readdirSync(dir);
   } catch {
+    // fallback: a missing folder (no logs yet) lists nothing
     return [];
   }
 }
@@ -176,6 +177,7 @@ export function codexLogs({
     try {
       return statSync(path).mtimeMs >= from;
     } catch {
+      // fallback: a log removed while listing is not listed
       return false;
     }
   });
@@ -187,6 +189,7 @@ export function readCodexLog(path: string): CodexLog | null {
   try {
     text = readFileSync(path, "utf8");
   } catch {
+    // fallback: a log removed or unreadable reads as none
     return null;
   }
   return isCodexLog(text) ? parseCodexLog(text) : null;
