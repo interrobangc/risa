@@ -90,6 +90,18 @@ describe("digestLines: plan parts", () => {
     expect(all).toContain("`plans/gizmo-plan.md`");
   });
 
+  it("keeps a non-slice subsection between nested slices under How to run (RISA-4041)", () => {
+    const nested = plan(bare)
+      .replace(/^## Slice/gm, "### Slice")
+      .replace("### Slice 2:", "### Gate after wave 1\n\nGate text stays.\n\n### Slice 2:");
+    const out = digestLines({ ...base, planText: nested });
+    const how = text(out.slice(out.indexOf("### How to run this plan"), out.indexOf("### Slices to run")));
+    expect(how).toContain("### Gate after wave 1");
+    expect(how).toContain("Gate text stays.");
+    expect(how).not.toContain("Body text");
+    expect(text(out)).not.toContain("Body text 1");
+  });
+
   it("leaves out and counts a landed slice whose Status cell is numbered (RISA-4041)", () => {
     const out = text(digestLines({ ...base, planText: plan(numbered) }));
     expect(out).not.toContain("Body text 1");

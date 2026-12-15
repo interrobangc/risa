@@ -43,6 +43,24 @@ const trimEnd = (lines: string[]) => {
   return out;
 };
 
+/**
+ * LINES without the slice sections whose heading is in HEADS: each from its heading to the
+ * next heading of its level or above (as sliceSections reads it); a fenced line is no heading.
+ */
+function withoutSlices(lines: string[], heads: Set<string>) {
+  const out: string[] = [];
+  let fence = false;
+  let skip = 0; // the level of the slice section being skipped, 0 for none
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const level = fence ? 0 : (/^(#{1,6})\s/.exec(line)?.[1]!.length ?? 0);
+    if (level && skip && level <= skip) skip = 0;
+    if (!skip && level && heads.has(line)) skip = level;
+    if (!skip) out.push(line);
+  }
+  return out;
+}
+
 const cellsOf = (line: string) =>
   line
     .trim()
@@ -129,9 +147,9 @@ export function digestLines({
   const sections = sliceSections(planText);
   const heads = new Set(sections.map((s) => s.heading));
   const how = section(plan, "How to run this plan");
-  // The slice sections a plan nests under How to run this plan print below, the merged ones not at all.
-  const cut = how ? how.findIndex((l) => heads.has(l)) : -1;
-  const howBody = how ? trimEnd(cut < 0 ? how : how.slice(0, cut)).slice(1) : null;
+  // The slice sections a plan nests under How to run this plan print below, the merged ones not at all;
+  // its other subsections stay in place.
+  const howBody = how ? trimEnd(withoutSlices(how, heads)).slice(1) : null;
   part("How to run this plan", howBody ?? ["no How to run this plan section"]);
 
   const toRun = sections.filter((s) => !merged.has(s.n));
