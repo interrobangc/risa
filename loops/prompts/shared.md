@@ -92,6 +92,12 @@ first paste into the evidence file what the skeptic would read from the hub (`{{
 run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_background` (it blocks until the skeptic ends) and read the `--out` file when it ends; its answer is the skeptic's
 {{/fragment}}
 
+## Codex
+
+{{fragment codex}}
+**You run on Codex.** There is no Agent tool: the plan, ask and code skeptics run through `{{prd}} skeptic run` (see its `--help`), never a subagent. There are no background tasks and no Monitor: a wait runs in the foreground in rounds of `--timeout 600`, repeated until it prints. Questions go only through `{{prd}} ask`, never a chat question. Read your mailbox (`{{prd}} messages`) at each round, since nudges wait there and nothing wakes you. When your run ends, the dispatcher starts a fresh one from the plan's _Status_ and your hand-off, so keep both current.
+{{/fragment}}
+
 ## Worktrees
 
 {{fragment worktree}}
