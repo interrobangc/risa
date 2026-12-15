@@ -54,6 +54,7 @@ export const SESSION_VARS = [
   "CLAUDE_CONFIG_DIR",
   // The session's compile cache (bin/risa): every throwaway repo's copy of a module would
   // add an entry to it; a test file that wants one makes its own (compile-cache.ts) (RISA-3915).
+  // RISA_TEST_COMPILE_CACHE names the one the tests share instead (CI's per-run folder, RISA-3997).
   "NODE_COMPILE_CACHE",
 ];
 /**
@@ -178,7 +179,9 @@ function gitConfigIn(home, identity) {
  * set, whatever HOME a test gives its child; the file names no identity (a commit with none of
  * the test's own fails) unless `gitIdentity` asks for the fixture's, as the core's test setup
  * does, mirroring CI's global config. An identity in GIT_AUTHOR_* or GIT_COMMITTER_* passes
- * through (RISA-2478). Everything else passes through.
+ * through (RISA-2478). No inherited NODE_COMPILE_CACHE (a session's own, RISA-3915): with
+ * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, the one cache the tests' node
+ * starts share (CI's per-run folder, RISA-3997). Everything else passes through.
  *
  * @param {Record<string, string | undefined>} env
  * @param {{ inboxStore?: string, home?: string, main?: string | true, gitIdentity?: boolean }} [options]
@@ -207,6 +210,7 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   }
   if (main === true) out.RISA_MAIN = join(home || tmpdir(), MAIN_IN_HOME);
   else if (main) out.RISA_MAIN = main;
+  if (env.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = env.RISA_TEST_COMPILE_CACHE;
   return out;
 }
 
@@ -226,7 +230,8 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
  * carries the temp root the test made its dirs under (FROM's RISA_TEST_TEMP, else the OS temp
  * folder test-temp.mjs's tempDir uses) as RISA_TEST_TEMP: the child's TMPDIR is unset, so
  * without it session.sh's stand-in claude guard (RISA-2310) measures against /tmp and refuses
- * a temp repo's records folder under a session's own TMPDIR (RISA-3983). Throws
+ * a temp repo's records folder under a session's own TMPDIR (RISA-3983). With FROM's
+ * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997). Throws
  * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
@@ -239,6 +244,7 @@ export function childEnv(named, from = process.env) {
   /** @type {Record<string, string | undefined>} */
   const out = { RISA_HUB_URL: "", RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir() };
   for (const name of CHILD_KEYS) out[name] = from[name];
+  if (from.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = from.RISA_TEST_COMPILE_CACHE;
   if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };
 }

@@ -11,7 +11,8 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { hermeticEnv } from "../loops/test-support/test-env.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
@@ -248,6 +249,25 @@ describe("the CI workflow's jobs", () => {
     expect(set).toBeLessThan(all.findIndex((s) => /--shard=/.test(s)));
     expect(runOf(all[set] ?? "")).toContain('>> "$GITHUB_ENV"');
     expect(job("test")).not.toMatch(/^\s+RISA_CHECK_SLOTS:|RISA_CHECK_SLOTS=/m);
+  });
+
+  it("gives the shards' tests one compile cache under the runner's temp dir, which the tests' setup keeps (RISA-3997)", () => {
+    const all = steps("test");
+    const set = all.findIndex((s) => /NODE_COMPILE_CACHE=/.test(s));
+    expect(set).toBeGreaterThan(-1);
+    expect(set).toBeLessThan(all.findIndex((s) => /--shard=/.test(s)));
+    const run = runOf(all[set] ?? "");
+    const value = (/** @type {string} */ name) =>
+      new RegExp(`${name}=(\\S+) >> "\\$GITHUB_ENV"`).exec(run)?.[1];
+    expect(value("NODE_COMPILE_CACHE")).toMatch(/^\$RUNNER_TEMP\//);
+    expect(value("RISA_TEST_COMPILE_CACHE")).toBe(value("NODE_COMPILE_CACHE"));
+    const cache = "/runner/temp/node-compile-cache";
+    const env = hermeticEnv({ ...process.env, RISA_TEST_COMPILE_CACHE: cache, NODE_COMPILE_CACHE: cache });
+    const child = runGroup("node", ["-e", "console.log(process.env.NODE_COMPILE_CACHE)"], {
+      env,
+      encoding: "utf8",
+    });
+    expect(child.stdout.trim()).toBe(cache);
   });
 
   it("reruns each shard's failed test files once, to a report of its own", () => {

@@ -6,7 +6,7 @@
 // (config-fixture.mjs's stubHookConfig). Nothing here starts a real claude,
 // opens a tab or signals a process it didn't start. A test file calls
 // useRotateRepo() once: the repo is the file's own, the state and sessions
-// each test's.
+// each test's; or a rotate --self file, rotateSelfLane() in each lane: a copy of its own.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -22,13 +22,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
-import { loadConfig } from "../config/config.ts";
+import { CONFIG_NAME, loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
@@ -93,39 +93,232 @@ case \${FAKE_TAB:-none} in
 esac
 `;
 
-export let root, main, loops, sessions, state, stub, env, wt, tabEnv;
-export const scripts = (f) => join(main, "loops", f);
-export const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
-export const stubPid = () => Number(readFileSync(join(state, "pid"), "utf8").trim());
-export const stateFile = (f) => readFileSync(join(state, f), "utf8");
-export const run = (script, args, extra = {}, cwd = main) =>
-  spawnSync(script.endsWith(".ts") ? process.execPath : "bash", [scripts(script), ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { ...env, ...extra },
-  });
-export const backlog = (...args) =>
-  execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], {
-    cwd: main,
-    encoding: "utf8",
+/** The paths and environment of a throwaway repo at ROOT (its own `repo`, `state`, stub and tabs). */
+const pathsAt = (root) => {
+  const main = join(root, "repo");
+  const loops = join(main, ".loops");
+  const bin = join(root, "bin");
+  const stub = join(bin, "claude-stub");
+  const env = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    TRUNK: "dev",
+    RISA_CLAUDE_BIN: stub,
+    RISA_ITERM_APP: join(root, "no-iterm"),
+    RISA_SESSIONS_DIR: "",
+    // rotate-into's TERM-to-KILL wait: a stub ends on TERM within a moment, so a few seconds
+    // (scaled for the load) cover it; no test sits out the 20 s default when one doesn't.
+    RISA_ROTATE_WAIT: waitSecs(3),
+    // rotate --self's wait for its tab (RISA-1082): the stand-in tab marks the record within
+    // half a second, so a few seconds (scaled) cover it, never the 30 s default.
+    RISA_ROTATE_START_WAIT: waitSecs(3),
+    BACKLOG_BY: "",
+    STUB_STATE: join(root, "state"),
+    FRONT: join(main, "loops", "commands/cli.ts"),
+    NODE: process.execPath,
+    RISA_CONFIG: join(main, CONFIG_NAME),
+    SAMPLE_STACK_STATE: join(root, "stack-state"),
+  };
+  // A tab that opens (the stand-in osascript, FAKE_TAB): for --self's hand-off tests.
+  const tabEnv = {
+    PATH: `${join(root, "tab-bin")}:${env.PATH}`,
+    RISA_ITERM_APP: join(root, "iTerm.app"),
+    SESSIONS_MJS: join(main, "loops", "sessions/sessions.ts"),
+  };
+  return {
+    root,
+    main,
+    loops,
+    sessions: join(loops, ".sessions"),
+    state: join(root, "state"),
+    wt: join(loops, "w"),
+    stub,
     env,
-  }).trim();
+    tabEnv,
+  };
+};
 
-export function start(cmd, args, extra = {}, cwd = main) {
-  const child = spawn(cmd, args, { cwd, env: { ...env, ...extra }, stdio: ["ignore", "pipe", "pipe"] });
-  let stdout = "",
-    stderr = "";
-  child.stdout.on("data", (d) => (stdout += d));
-  child.stderr.on("data", (d) => (stderr += d));
-  const done = new Promise((resolve) =>
-    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr })),
-  );
-  return { child, done };
-}
+/** The throwaway repo at ROOT, short of its prd/w worktree (whose paths are the copy's own). */
+const buildRepo = (root) => {
+  const { main, stub } = pathsAt(root);
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(stub, STUB);
+  chmodSync(stub, 0o755);
+  const tabBin = join(root, "tab-bin");
+  mkdirSync(tabBin);
+  writeFileSync(join(tabBin, "osascript"), FAKE_OSASCRIPT);
+  chmodSync(join(tabBin, "osascript"), 0o755);
+  mkdirSync(join(root, "iTerm.app"));
+  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  for (const [k, v] of [
+    ["user.email", "test@example.com"],
+    ["user.name", "Test"],
+    ["commit.gpgsign", "false"],
+  ])
+    git(main, "config", k, v);
+  const scriptAt = (f) => join(main, "loops", f);
+  mkdirSync(join(main, "loops"), { recursive: true });
+  mkdirSync(join(main, "backlog"), { recursive: true });
+  // Every script, not a list: standing-close reads the dispatcher's facts (dispatch.mjs and its imports).
+  for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), scriptAt(f));
+  copyLoopsFolders(join(main, "loops"));
+  cpSync(join(HERE, "prompts"), scriptAt("prompts"), { recursive: true });
+  copyBacklog(main);
+  // The inbox restart runs the launcher (bin/risa --no-pin) from the checkout: copy the repo's in.
+  if (!existsSync(join(main, "bin/risa"))) {
+    mkdirSync(join(main, "bin"), { recursive: true });
+    cpSync(join(HERE, "../bin/risa"), join(main, "bin/risa"));
+    chmodSync(join(main, "bin/risa"), 0o755);
+  }
+  const ciDir = join(HERE, "../ci");
+  mkdirSync(join(main, "ci"), { recursive: true });
+  for (const f of ["outstanding.mjs", "tier-data.mjs"]) copyFileSync(join(ciDir, f), join(main, "ci", f));
+  fixtureTierData(main);
+  writeFileSync(join(main, ".gitignore"), ".loops/\n");
+  // The stack hooks on the sample project's stub: commands/rm.sh's stack down and test-db drop.
+  stubHookConfig(main);
+  mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans/w-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "chore: init");
+};
+const addWorktree = ({ main, wt }) => git(main, "worktree", "add", "-q", "-b", "prd/w", wt, "dev");
+
+/**
+ * The helpers on a repo, read through AT (its paths, from pathsAt), so the file's and a lane's
+ * share them. With ON_FINISHED (a lane's), start runs each command in a process group of its own
+ * (test-temp.mjs's spawnGroup), which ON_FINISHED ends with the running test.
+ */
+const helpersOn = (at, onFinished = undefined) => {
+  const scriptsOf = (f) => join(at().main, "loops", f);
+  const stateOf = (f) => readFileSync(join(at().state, f), "utf8");
+  const startIn = (cmd, args, extra = {}, cwd = at().main) => {
+    const opts = { cwd, env: { ...at().env, ...extra }, stdio: ["ignore", "pipe", "pipe"] };
+    const child = onFinished ? spawnGroup(cmd, args, { ...opts, onFinished }) : spawn(cmd, args, opts);
+    let stdout = "",
+      stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    const done = new Promise((resolve) =>
+      child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr })),
+    );
+    return { child, done };
+  };
+  const pid = () => Number(readFileSync(join(at().state, "pid"), "utf8").trim());
+  const briefsOf = () => join(at().loops, ".briefs");
+  /** runInto's line as a started process: its spawnSync-like result, the event loop free meanwhile. */
+  const runIntoAsync = async (line, name = "backlog") => {
+    const r = await startIn("bash", ["-c", line], { STUB_MODE: "exit", STUB_NAME: name }, at().root).done;
+    return { status: r.code, stdout: r.stdout, stderr: r.stderr };
+  };
+  /** run's script as a started process, the same way. */
+  const runAsync = async (script, args, extra = {}, cwd = at().main) => {
+    const r = await startIn(
+      script.endsWith(".ts") ? process.execPath : "bash",
+      [scriptsOf(script), ...args],
+      extra,
+      cwd,
+    ).done;
+    return { status: r.code, stdout: r.stdout, stderr: r.stderr };
+  };
+  return {
+    scripts: scriptsOf,
+    record: (name) => JSON.parse(readFileSync(join(at().sessions, `${name}.json`), "utf8")),
+    stubPid: pid,
+    stateFile: stateOf,
+    run: (script, args, extra = {}, cwd = at().main) =>
+      spawnSync(script.endsWith(".ts") ? process.execPath : "bash", [scriptsOf(script), ...args], {
+        cwd,
+        encoding: "utf8",
+        env: { ...at().env, ...extra },
+      }),
+    runAsync,
+    backlog: (...args) =>
+      execFileSync("node", [join(at().main, "backlog/backlog.mjs"), ...args], {
+        cwd: at().main,
+        encoding: "utf8",
+        env: at().env,
+      }).trim(),
+    start: startIn,
+    /** A recorded session prd-w, waiting in the worktree. */
+    liveSession: async (extra = {}) => {
+      const s = startIn(
+        "bash",
+        [
+          scriptsOf("sessions/session.sh"),
+          "prd-w",
+          ...(extra.auto ? ["--auto"] : []),
+          ...(extra.managed ? ["--managed"] : []),
+          "--",
+          ...(extra.model ? ["--model", extra.model] : []),
+          "x",
+        ],
+        { STUB_MODE: extra.mode ?? "wait", STUB_NAME: "prd-w" },
+        at().wt,
+      );
+      await until(() => existsSync(join(at().state, "ready")));
+      return { s, pid: pid() };
+    },
+    briefs: briefsOf,
+    briefFile: (name = "backlog") => join(briefsOf(), `${name}.md`),
+    /** A recorded session that runs `rotate --self` from inside itself, then stays up. */
+    selfSession: async (
+      name,
+      {
+        args = "",
+        cwd = at().main,
+        claude = ["--model", "sonnet"],
+        remote = name,
+        extra = {},
+        wait = 10_000,
+      } = {},
+    ) => {
+      const s = startIn(
+        "bash",
+        [scriptsOf("sessions/session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
+        { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
+        cwd,
+      );
+      await until(() => existsSync(join(at().state, "ready")), wait);
+      return { s, pid: pid(), out: stateOf("rotate.out"), code: stateOf("rotate.code").trim() };
+    },
+    runInto: (line, name = "backlog") =>
+      spawnSync("bash", ["-c", line], {
+        cwd: at().root,
+        encoding: "utf8",
+        env: { ...at().env, STUB_MODE: "exit", STUB_NAME: name },
+      }),
+    runIntoAsync,
+    /** The new session's args: flags first, the prompt as the rest. */
+    newArgs: () => stateOf("args").split("\n"),
+  };
+};
+
+export let root, main, loops, sessions, state, stub, env, wt, tabEnv;
+const fileRepo = helpersOn(() => ({ root, main, loops, sessions, state, stub, env, wt, tabEnv }));
+export const {
+  scripts,
+  record,
+  stubPid,
+  stateFile,
+  run,
+  backlog,
+  start,
+  liveSession,
+  briefs,
+  briefFile,
+  selfSession,
+  runInto,
+  newArgs,
+} = fileRepo;
+
 /** until()'s poll: often, so a test goes on as soon as what it waits for shows. */
 const POLL_MS = 20;
 /** A script's wait knob in whole seconds (the scripts count in seconds), scaled for the load. */
-export const waitSecs = (/** @type {number} */ s) => String(Math.ceil(scaledWait(s * 1000) / 1000));
+export function waitSecs(/** @type {number} */ s) {
+  return String(Math.ceil(scaledWait(s * 1000) / 1000));
+}
 // A wait on a started script, scaled for the load (test-limits.mjs): a busy
 // machine starts session.sh slower, not wrongly.
 export const until = async (what, ms = 10_000) => {
@@ -134,25 +327,6 @@ export const until = async (what, ms = 10_000) => {
     if (Date.now() > end) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
-};
-/** A recorded session prd-w, waiting in the worktree. */
-export const liveSession = async (extra = {}) => {
-  const s = start(
-    "bash",
-    [
-      scripts("sessions/session.sh"),
-      "prd-w",
-      ...(extra.auto ? ["--auto"] : []),
-      ...(extra.managed ? ["--managed"] : []),
-      "--",
-      ...(extra.model ? ["--model", extra.model] : []),
-      "x",
-    ],
-    { STUB_MODE: extra.mode ?? "wait", STUB_NAME: "prd-w" },
-    wt,
-  );
-  await until(() => existsSync(join(state, "ready")));
-  return { s, pid: stubPid() };
 };
 /** The rotate-into.sh line the opener printed. */
 export const printedLine = (out) => {
@@ -165,80 +339,10 @@ export const printedLine = (out) => {
 /** The throwaway repo, built once for the file; each test starts with no stub state and no sessions. */
 export function useRotateRepo() {
   beforeAll(() => {
-    root = realpathSync(tempDir("rotate-test-"));
-    main = join(root, "repo");
-    loops = join(main, ".loops");
-    sessions = join(loops, ".sessions");
-    state = join(root, "state");
-    wt = join(loops, "w");
-    const bin = join(root, "bin");
-    mkdirSync(bin);
-    stub = join(bin, "claude-stub");
-    writeFileSync(stub, STUB);
-    chmodSync(stub, 0o755);
-    const tabBin = join(root, "tab-bin");
-    mkdirSync(tabBin);
-    writeFileSync(join(tabBin, "osascript"), FAKE_OSASCRIPT);
-    chmodSync(join(tabBin, "osascript"), 0o755);
-    mkdirSync(join(root, "iTerm.app"));
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
-    for (const [k, v] of [
-      ["user.email", "test@example.com"],
-      ["user.name", "Test"],
-      ["commit.gpgsign", "false"],
-    ])
-      git(main, "config", k, v);
-    mkdirSync(join(main, "loops"), { recursive: true });
-    mkdirSync(join(main, "backlog"), { recursive: true });
-    // Every script, not a list: standing-close reads the dispatcher's facts (dispatch.mjs and its imports).
-    for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), scripts(f));
-    copyLoopsFolders(join(main, "loops"));
-    cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
-    copyBacklog(main);
-    // The inbox restart runs the launcher (bin/risa --no-pin) from the checkout: copy the repo's in.
-    if (!existsSync(join(main, "bin/risa"))) {
-      mkdirSync(join(main, "bin"), { recursive: true });
-      cpSync(join(HERE, "../bin/risa"), join(main, "bin/risa"));
-      chmodSync(join(main, "bin/risa"), 0o755);
-    }
-    const ciDir = join(HERE, "../ci");
-    mkdirSync(join(main, "ci"), { recursive: true });
-    for (const f of ["outstanding.mjs", "tier-data.mjs"]) copyFileSync(join(ciDir, f), join(main, "ci", f));
-    fixtureTierData(main);
-    writeFileSync(join(main, ".gitignore"), ".loops/\n");
-    // The stack hooks on the sample project's stub: commands/rm.sh's stack down and test-db drop.
-    const config = stubHookConfig(main);
-    mkdirSync(join(main, "plans"));
-    writeFileSync(join(main, "plans/w-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));
-    git(main, "add", ".");
-    git(main, "commit", "-q", "-m", "chore: init");
-    git(main, "worktree", "add", "-q", "-b", "prd/w", wt, "dev");
-    env = {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      TRUNK: "dev",
-      RISA_CLAUDE_BIN: stub,
-      RISA_ITERM_APP: join(root, "no-iterm"),
-      RISA_SESSIONS_DIR: "",
-      // rotate-into's TERM-to-KILL wait: a stub ends on TERM within a moment, so a few seconds
-      // (scaled for the load) cover it; no test sits out the 20 s default when one doesn't.
-      RISA_ROTATE_WAIT: waitSecs(3),
-      // rotate --self's wait for its tab (RISA-1082): the stand-in tab marks the record within
-      // half a second, so a few seconds (scaled) cover it, never the 30 s default.
-      RISA_ROTATE_START_WAIT: waitSecs(3),
-      BACKLOG_BY: "",
-      STUB_STATE: state,
-      FRONT: scripts("commands/cli.ts"),
-      NODE: process.execPath,
-      RISA_CONFIG: config,
-      SAMPLE_STACK_STATE: join(root, "stack-state"),
-    };
-    // A tab that opens (the stand-in osascript, FAKE_TAB): for --self's hand-off tests.
-    tabEnv = {
-      PATH: `${tabBin}:${env.PATH}`,
-      RISA_ITERM_APP: join(root, "iTerm.app"),
-      SESSIONS_MJS: scripts("sessions/sessions.ts"),
-    };
+    const p = pathsAt(realpathSync(tempDir("rotate-test-")));
+    buildRepo(p.root);
+    addWorktree(p);
+    ({ root, main, loops, sessions, state, stub, env, wt, tabEnv } = p);
   }, scaledWait(60_000));
   afterAll(() => removeTemp(root));
   beforeEach(() => {
@@ -254,48 +358,73 @@ export const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 export const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
 
-export const briefs = () => join(loops, ".briefs");
-export const briefFile = (name = "backlog") => join(briefs(), `${name}.md`);
+/** A rotate --self test file's limits: they follow the load as the file starts, not only as the run did (RISA-994). */
+const rotateSelfLimits = () =>
+  vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+/**
+ * A test that failed or timed out leaves its stub sessions running, and they write the shared
+ * state folder (ready, rotate.out) under the next test's feet: a cascade of false failures. End
+ * whatever of ROOT's repo still runs once each test is done; and no briefs at a test's start.
+ */
+const rotateSelfEach = (at) => {
+  afterEach(() => {
+    spawnSync("pkill", ["-KILL", "-f", `${at().root}/`]);
+  });
+  beforeEach(() => rmSync(join(at().loops, ".briefs"), { recursive: true, force: true }));
+};
 
 /** A rotate --self test file's setup: its limits, the throwaway repo, no briefs, no stub left running. */
 export function useRotateSelf() {
-  // The limits follow the load as the file starts, not only as the run did (RISA-994).
-  vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+  rotateSelfLimits();
   useRotateRepo();
-  // A test that failed or timed out leaves its stub sessions running, and they write the shared
-  // state folder (ready, rotate.out) under the next test's feet: a cascade of false failures. End
-  // whatever of this file's repo still runs once each test is done.
-  afterEach(() => {
-    spawnSync("pkill", ["-KILL", "-f", `${root}/`]);
-  });
-  beforeEach(() => rmSync(briefs(), { recursive: true, force: true }));
+  rotateSelfEach(() => ({ root, loops }));
 }
 
-/** A recorded session that runs `rotate --self` from inside itself, then stays up. */
-export const selfSession = async (
-  name,
-  { args = "", cwd = main, claude = ["--model", "sonnet"], remote = name, extra = {}, wait = 10_000 } = {},
-) => {
-  const s = start(
-    "bash",
-    [scripts("sessions/session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
-    { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
-    cwd,
+/** The file's repo, built once, that lanes copy. */
+let template;
+afterAll(() => template && removeTemp(template));
+
+/**
+ * A lane of a rotate --self file (RISA-3998): a copy of the repo of its own, made before its
+ * first test, with useRotateSelf's setup on it; its paths and helpers, run and runInto being
+ * runAsync and runIntoAsync. Rotations are seconds of process starts each: lanes, each
+ * describe({ concurrent: true }) with its tests in order, run side by side. Call it in the
+ * lane's describe; the file calls rotateSelfLimits once through rotateSelfLanes.
+ */
+export function rotateSelfLane() {
+  const p = pathsAt(realpathSync(tempDir("rotate-test-")));
+  beforeAll(() => {
+    if (!template) {
+      template = realpathSync(tempDir("rotate-template-"));
+      buildRepo(template);
+    }
+    for (const f of readdirSync(template)) cpSync(join(template, f), join(p.root, f), { recursive: true });
+    addWorktree(p);
+  }, scaledWait(60_000));
+  afterAll(() => removeTemp(p.root));
+  beforeEach(() => {
+    rmSync(p.state, { recursive: true, force: true });
+    rmSync(p.sessions, { recursive: true, force: true });
+  });
+  rotateSelfEach(() => p);
+  // Each started command's group, ended with its test: the lanes run concurrently, so the
+  // lane's own afterEach stands for the running test's onTestFinished.
+  const stops = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+  const h = helpersOn(
+    () => p,
+    (stop) => stops.push(stop),
   );
-  await until(() => existsSync(join(state, "ready")), wait);
-  return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
-};
+  return { ...p, ...h, run: h.runAsync, runInto: h.runIntoAsync };
+}
+/** A lane file's limits: call once at its top. */
+export const rotateSelfLanes = rotateSelfLimits;
+
 export const finish = async ({ s, pid }) => {
   process.kill(pid, "SIGTERM");
   await s.done;
 };
-export const runInto = (line, name = "backlog") =>
-  spawnSync("bash", ["-c", line], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...env, STUB_MODE: "exit", STUB_NAME: name },
-  });
-/** The new session's args: flags first, the prompt as the rest. */
-export const newArgs = () => stateFile("args").split("\n");
 // The prompt follows the names session.sh passes: --remote-control, then --name.
 export const promptOf = (args) => args.slice(args.indexOf("--name") + 2).join("\n");
