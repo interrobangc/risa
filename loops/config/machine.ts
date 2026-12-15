@@ -66,7 +66,8 @@
 // tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 // `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>" } }`,
-// the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, and the slice builder) runs on; a `codex`
+// the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, the slice builder, and the
+// orchestrator and topic planner sessions, which then run headless) runs on; a `codex`
 // entry needs a model. sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
 // Claude. The same caveat as hub's.
 //
@@ -292,7 +293,15 @@ const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 const TOOL_LIST = /^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$/;
 
 /** The roles `agents` may name: here so this context imports nothing from sessions. */
-export const AGENT_ROLES = ["skeptic", "review", "planner", "slice"] as const;
+/** `planner` is the one-shot planner job; `topic-planner` the topic planner session (kind `plan`). */
+export const AGENT_ROLES = [
+  "skeptic",
+  "review",
+  "planner",
+  "slice",
+  "orchestrator",
+  "topic-planner",
+] as const;
 const AGENT_CLIS = ["claude", "codex"] as const;
 
 export type AgentRole = (typeof AGENT_ROLES)[number];
