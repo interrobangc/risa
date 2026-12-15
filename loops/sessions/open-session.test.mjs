@@ -984,6 +984,18 @@ exec '${process.execPath}' "$@"
     const out = ok(["auto"], shimmed({ ...choice, command: "exit 3", headless: true, fallback: command }));
     expect(out).toMatch(/headless reopen failed \(exit 3\); opened in a tab/);
     expect(readFileSync(join(state, "osascript-args"), "utf8")).toContain(`exec ${command}\n`);
+    const record = JSON.parse(readFileSync(join(loops, ".sessions", "prd-auto.json"), "utf8"));
+    expect(record.headless ?? "").toBe("");
+  });
+
+  it("a failed headless launch with no fallback (Codex's) fails naming its line, no tab, the record kept (RISA-4042)", () => {
+    const record = { headless: "true", sessionId: "s-1", configDir: "/c" };
+    writeRecord("prd-auto", record);
+    const r = open(["auto"], shimmed({ ...choice, command: "echo codex said no; exit 3", headless: true }));
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("codex said no");
+    expect(existsSync(join(state, "osascript-args"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(loops, ".sessions", "prd-auto.json"), "utf8"))).toMatchObject(record);
   });
 });
 
