@@ -42,8 +42,7 @@
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain-core.ts, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
-//      still may (drain-core.ts drainHolds). A kind on Codex (facts.codexKinds) is judged by
-//      Codex's drain (facts.codexDrain); a lone urgent item's hotfix by Claude's (rule 5).
+//      still may (drain-core.ts drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no earlier
 //      planned topic held back only by a running topic's hot files shares one
@@ -688,15 +687,14 @@ export function pick(facts: PickFacts): Pick {
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
   // Near or past a usage limit: nothing new opens (drain-core.ts).
-  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the CLI its role runs on;
-  // a lone urgent item's hotfix (`hotfix`, a Claude session) always by Claude's.
-  const drainFor = (kind: "prd" | "plan" | "hotfix") =>
+  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the CLI its role runs on.
+  const drainFor = (kind: "prd" | "plan") =>
     facts.codexKinds?.includes(kind) ? (facts.codexDrain ?? facts.drain) : facts.drain;
-  const heldOf = (kind: "prd" | "plan" | "hotfix") => {
+  const heldOf = (kind: "prd" | "plan") => {
     const d = drainFor(kind);
     return d && d.state !== "normal" ? d : null;
   };
-  const whyOfHeld = (kind: "prd" | "plan" | "hotfix") => {
+  const whyOfHeld = (kind: "prd" | "plan") => {
     const h = heldOf(kind);
     return h ? `${facts.codexKinds?.includes(kind) ? "Codex " : ""}usage is ${h.state}: ${h.why}` : "";
   };
@@ -704,7 +702,7 @@ export function pick(facts: PickFacts): Pick {
   const heldWhy = whyOfHeld("prd");
   const planHeldWhy = whyOfHeld("plan");
   // Whether the drain holds TOPIC's KIND: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
-  const holds = (topic: string, kind: "prd" | "plan" | "hotfix" = "prd"): boolean => {
+  const holds = (topic: string, kind: "prd" | "plan" = "prd"): boolean => {
     const h = heldOf(kind);
     return !!h && !(h.state === "draining" && h.allow && h.allow === topic);
   };
@@ -748,8 +746,6 @@ export function pick(facts: PickFacts): Pick {
     !!r && flags(r).includes("standing") && !(r.open ?? r.waiting ?? 0) && !hasSlice(r.topic);
   const standing = (r: PickRow | undefined): boolean => flags(r).includes("standing");
   const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
-  // What a planned row's start opens: the urgent row's lone item a hotfix (rule 5), else its orchestrator.
-  const startKind = (r: PickRow): "prd" | "hotfix" => (urgent(r) && loneUrgent(facts) ? "hotfix" : "prd");
   // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
   // A planned urgent row's stranded claims are startable too (RISA-2175).
   const startable = (r: PickRow): number =>
@@ -1002,7 +998,7 @@ export function pick(facts: PickFacts): Pick {
   );
   // The start order: the urgent topic first, then row order (startPick's).
   const planOrder = [...planned.filter(urgent), ...planned.filter((r) => !urgent(r))];
-  const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic, startKind(r)));
+  const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
@@ -1083,7 +1079,7 @@ export function pick(facts: PickFacts): Pick {
     else if (workOff && (r.state === "planned" || planning(r.state))) why = workOff;
     else if (r.state === "planned") {
       why = startBlock(r);
-      if (!why && holds(r.topic, startKind(r))) why = `no start while ${whyOfHeld(startKind(r))}`;
+      if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
       if (!why && short(r))
         why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})${hotKeepersNote(facts, r.topic)}`;
       if (!why && facts.busy) why = "the machine is busy";

@@ -1,16 +1,13 @@
 // Slice worktrees and agent jobs judged by their CLI (codex-adapter-later-2 slice 8): the
 // drain check's `--cli` and commands/new.sh's slice start passing its role's CLI to it; the
 // job tick holding an agent job by its role's CLI's drain, and saying so when that CLI can't
-// be known; the pick judging a lone urgent item's hotfix (a Claude session) by Claude's drain
-// with orchestrators on Codex. Every account, reading and role is made up.
+// be known. Every account, reading and role is made up.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { codexAccount } from "../cost/usage.ts";
 import { agentOnCodex } from "./job-agent.ts";
 import { tickActions } from "./job-tick.ts";
-import { pick } from "./dispatch-pick.ts";
-import { URGENT_TOPIC } from "./urgent-hotfix.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -105,26 +102,6 @@ describe("the job tick's agent CLI when the machine config can't load", () => {
     expect(agentOnCodex(job, { RISA_MACHINE_CONFIG: machine }, (why) => told.push(why))).toBe(false);
     expect(told).toHaveLength(1);
     expect(told[0]).toMatch(/machine config/);
-  });
-});
-
-describe("the pick's urgent hotfix with orchestrators on Codex", () => {
-  const facts = (drain, codexDrain) => ({
-    now: Date.now(),
-    rows: [{ topic: URGENT_TOPIC, flags: ["standing"], after: [], hot: [], state: "planned", waiting: 1 }],
-    urgentItems: [{ id: "RISA-5", status: "triaged" }],
-    drain,
-    codexDrain,
-    codexKinds: ["prd"],
-  });
-  const normal = { state: "normal", why: "under the line" };
-  const limited = { state: "limited", why: "weekly 97%" };
-
-  it("holds the hotfix on Claude's limit, Codex's normal", () => {
-    expect(pick(facts(limited, normal)).action).not.toBe("hotfix");
-  });
-  it("opens the hotfix on Claude's normal drain, Codex's limited", () => {
-    expect(pick(facts(normal, limited)).action).toBe("hotfix");
   });
 });
 
