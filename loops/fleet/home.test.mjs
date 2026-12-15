@@ -14,7 +14,6 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
@@ -186,9 +185,6 @@ beforeAll(() => {
     RISA_CLAUDE_PROJECTS: join(root, "projects"),
     RISA_CLAUDE_CONFIG: join(root, "claude.json"),
     STUB_STATE: join(root, "state"),
-    // The temp root the dirs above are under, so session.sh's RISA-2310 guard reads the
-    // repos' records folders as a test's, whatever TMPDIR is (a slice session's folder, RISA-3976).
-    RISA_TEST_TEMP: process.env.RISA_TEST_TEMP || tmpdir(),
   });
   writeFileSync(join(root, "load"), "1 1 1");
 }, scaledWait(60_000));

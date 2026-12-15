@@ -27,7 +27,8 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
-const CASE_MS = 240_000;
+// Its slowest case took 2.9 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(30_000);
 
 const root = realpathSync(tempDir("asks-clear-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

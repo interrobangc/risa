@@ -31,7 +31,8 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // Each hub call is a child: on the test Postgres a fraction of a second, opening a PGlite folder
 // (no test Postgres) about a second, more under load.
-const CASE_MS = 240_000;
+// Its slowest case took 9.9 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(40_000);
 
 const root = realpathSync(tempDir("dispatch-outage-check-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

@@ -9,7 +9,7 @@
 // test-support/mailbox-fixture.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
@@ -29,8 +29,13 @@ import {
   liveProcess,
   noteOf,
   setup,
+  strayStores,
   wait,
 } from "../test-support/mailbox-fixture.ts";
+
+// No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
+// outside a test (RISA-3987).
+afterEach(() => expect(strayStores()).toEqual([]));
 
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
