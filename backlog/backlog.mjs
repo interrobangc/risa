@@ -48,7 +48,7 @@
 //   backlog inbox to-repo <git url>     move the trunk inbox to a private inbox store (gh must say
 //                                            private): its unfiled lines into <name>.md there, then
 //                                            one commit on origin/dev sets `inbox` and removes the
-//                                            trunk inbox (backlog/inbox-move.mjs); refused once set
+//                                            trunk inbox (backlog/inbox-move.ts); refused once set
 //
 // The inbox commands write through the origin writer (backlog/origin.mjs):
 // a commit built on origin/dev's tip, changing only the inbox, pushed without
@@ -58,7 +58,7 @@
 // skips the pickup (tests).
 //
 // With the config's `inbox` group (an inbox store, backlog/inbox-store.mjs), the inbox
-// commands and the list act on the project's store file instead (backlog/inbox-commands.mjs):
+// commands and the list act on the project's store file instead (backlog/inbox-commands.ts):
 // same arguments, refusals and look-alike stop, one store commit each ("on <repo> <file>
 // as <sha>"), no trunk commit and no pickup. `ingest` files the store file's new lines
 // (each item's inbox note ends with the line's key, `(inbox key <hex>)`; a key already

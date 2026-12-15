@@ -373,8 +373,8 @@ const sleepSync = (/** @type {number} */ ms) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/** @returns {typeof import("./inbox-edit.mjs")} */
-const editsModule = () => require("./inbox-edit.mjs");
+/** @returns {typeof import("./inbox-edit.ts")} */
+const editsModule = () => require("./inbox-edit.ts");
 
 /**
  * The keys (format.mjs lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER

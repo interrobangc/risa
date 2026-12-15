@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addEntry, findEntries, headingFor, moveEntry, removeEntry, rewordEntry } from "./inbox-edit.mjs";
+import { addEntry, findEntries, headingFor, moveEntry, removeEntry, rewordEntry } from "./inbox-edit.ts";
 import { parseInbox } from "./format.mjs";
 
 const INBOX = [

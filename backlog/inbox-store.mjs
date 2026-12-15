@@ -4,7 +4,7 @@
 // export reaches it, and bin/risa preloads the ts hook under node_modules, so it loads none.
 //
 // The inbox store: a private git repo holding the inbox files (`<project>.md`), in the
-// trunk inbox's format, so format.mjs's parsers and inbox-edit.mjs serve both. These
+// trunk inbox's format, so format.mjs's parsers and inbox-edit.ts serve both. These
 // modules are the only code that knows the repo's clone and the only code that runs git
 // in it; every other file asks them. They never touch a project's checkout.
 //

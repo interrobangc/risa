@@ -3,7 +3,7 @@
 // function takes the run (backlog-context.ts) first.
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
-import * as edits from "./inbox-edit.mjs";
+import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.mjs";
 import { toolCmd } from "../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";

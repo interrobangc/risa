@@ -21,7 +21,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "./amend.mjs";
 import * as fmt from "./format.mjs";
-import * as edits from "./inbox-edit.mjs";
+import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { gh } from "../loops/config/host.ts";
@@ -30,29 +30,33 @@ import { gh } from "../loops/config/host.ts";
 export const TRIES = 5;
 const GIT_TIMEOUT_MS = 120_000;
 
-/**
- * @typedef {{
- *   main: string,              the main checkout
- *   gitDir: string,            its git dir, for the temporary index
- *   name: string,              the project's name: its store file is <name>.md
- *   remote: string, trunk: string,
- *   configRel: string,         the config file, relative to the main checkout (risa.json)
- *   inboxRel: string,          the trunk inbox (plans/inbox.md)
- *   hasInbox: boolean,         the loaded config has an `inbox` group
- *   by: string,
- *   backlogFiles: string[],
- *   withLock: <T>(fn: () => T) => T,
- *   env?: Record<string, string | undefined>,
- *   log?: (line: string) => void,
- * }} Move
- */
+type Move = {
+  /** the main checkout */
+  main: string;
+  /** its git dir, for the temporary index */
+  gitDir: string;
+  /** the project's name: its store file is <name>.md */
+  name: string;
+  remote: string;
+  trunk: string;
+  /** the config file, relative to the main checkout (risa.json) */
+  configRel: string;
+  /** the trunk inbox (plans/inbox.md) */
+  inboxRel: string;
+  /** the loaded config has an `inbox` group */
+  hasInbox: boolean;
+  by: string;
+  backlogFiles: string[];
+  withLock: <T>(fn: () => T) => T;
+  env?: Record<string, string | undefined>;
+  log?: (line: string) => void;
+};
 
 /**
  * What gh is asked about: an SSH URL as its https form, an https one without its
  * .git, else the URL as given.
- * @param {string} url
  */
-export const ghTarget = (url) => {
+export const ghTarget = (url: string) => {
   const ssh = /^(?:ssh:\/\/)?[^@/]+@([^:/]+)[:/](.+?)(?:\.git)?\/?$/.exec(url);
   if (ssh) return `https://${ssh[1]}/${ssh[2]}`;
   return /^https?:\/\//.test(url) ? url.replace(/\.git\/?$/, "") : url;
@@ -61,12 +65,9 @@ export const ghTarget = (url) => {
 /**
  * Move the project's trunk inbox to the store at URL. Returns the lines to print;
  * a refusal throws a BacklogError, having written nothing.
- * @param {string} url
- * @param {Move} o
- * @returns {string[]}
  */
-export function moveToRepo(url, o) {
-  const log = o.log ?? ((line) => console.error(line));
+export function moveToRepo(url: string, o: Move): string[] {
+  const log = o.log ?? ((line: string) => console.error(line));
   if (!url?.trim()) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
   if (o.hasInbox)
     throw new fmt.BacklogError(`${o.configRel} already has an inbox group: its inbox is in a store`);
@@ -83,10 +84,7 @@ export function moveToRepo(url, o) {
       `${url} is ${visibility.toLowerCase() || "not known to be private"}: an inbox store must be a private repo; nothing was written`,
     );
 
-  const git = (
-    /** @type {string[]} */ args,
-    /** @type {{ input?: string, env?: Record<string, string> }} */ x = {},
-  ) =>
+  const git = (args: string[], x: { input?: string; env?: Record<string, string> } = {}) =>
     execFileSync("git", ["-C", o.main, ...args], {
       encoding: "utf8",
       input: x.input,
@@ -95,14 +93,14 @@ export function moveToRepo(url, o) {
       stdio: ["pipe", "pipe", "pipe"],
       timeout: GIT_TIMEOUT_MS,
     });
-  const tryGit = (/** @type {string[]} */ args) => {
+  const tryGit = (args: string[]) => {
     try {
       return git(args).trim();
     } catch {
       return null;
     }
   };
-  const show = (/** @type {string} */ rev, /** @type {string} */ rel) => {
+  const show = (rev: string, rel: string) => {
     try {
       return git(["show", `${rev}:${rel}`]);
     } catch {
@@ -143,16 +141,14 @@ export function moveToRepo(url, o) {
   /** Keys of the lines this move has put in the store, across its tries. */
   const copied = new Set();
   let dropped = 0;
-  /** @type {string | null} */
-  let storeSha = null;
+  let storeSha: string | null = null;
   try {
     for (let tries = 1; tries <= TRIES; tries++) {
       const tip = fetch();
       const configText = show(tip, o.configRel);
       if (configText === null)
         throw new fmt.BacklogError(`${o.remote}/${o.trunk} has no ${o.configRel}; nothing was written`);
-      /** @type {Record<string, unknown>} */
-      let parsed;
+      let parsed: Record<string, unknown>;
       try {
         parsed = JSON.parse(configText);
       } catch (e) {
@@ -177,13 +173,13 @@ export function moveToRepo(url, o) {
           .filter((e) => e.id)
           .map(fmt.lineKey),
       );
-      /** @type {string[]} */ let addedKeys = [];
-      /** @type {string[]} */ let droppedKeys = [];
+      let addedKeys: string[] = [];
+      let droppedKeys: string[] = [];
       let sha;
       try {
         sha = store.write(
           file,
-          (t) => {
+          (t: string | null) => {
             addedKeys = [];
             droppedKeys = [];
             if (t === null && !lines.length) return t;
@@ -239,7 +235,7 @@ export function moveToRepo(url, o) {
         const moved = copied.size;
         return [
           moved
-            ? `moved ${moved} inbox line${moved === 1 ? "" : "s"} to ${url} ${file} as ${/** @type {string} */ (storeSha).slice(0, 7)}`
+            ? `moved ${moved} inbox line${moved === 1 ? "" : "s"} to ${url} ${file} as ${(storeSha as string).slice(0, 7)}`
             : lines.length
               ? `the ${lines.length} unfiled inbox line${lines.length === 1 ? " is" : "s are"} already in ${url} ${file}`
               : `no unfiled inbox lines to move: ${url} ${file} is unchanged`,
@@ -264,9 +260,8 @@ export function moveToRepo(url, o) {
 /**
  * The config's text with `"inbox": { "repo": URL }` as its last key and no `paths.inbox`,
  * the rest as written.
- * @param {string} text @param {string} url
  */
-export function withInbox(text, url) {
+export function withInbox(text: string, url: string) {
   const body = withoutTrunkInbox(text).replace(/\s*\}\s*$/, "");
   const empty = /\{\s*$/.test(body);
   return `${body}${empty ? "" : ","}\n  "inbox": { "repo": ${JSON.stringify(url)} }\n}\n`;
@@ -278,9 +273,9 @@ const MEMBER = String.raw`"inbox"\s*:\s*${STR}`;
 /**
  * The config's text without `paths.inbox`, the rest as written: the member goes from the
  * `paths` group with its comma. A text this can't edit cleanly is written again whole.
- * @param {string} text a config's JSON
+ * @param text a config's JSON
  */
-export function withoutTrunkInbox(text) {
+export function withoutTrunkInbox(text: string) {
   const want = JSON.parse(text);
   if (want.paths?.inbox === undefined) return text;
   delete want.paths.inbox;

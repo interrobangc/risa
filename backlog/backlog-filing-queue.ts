@@ -3,7 +3,7 @@
 // (backlog-queue.mjs holds the entries). Every function takes the run (backlog-context.ts)
 // first; backlog-cli.ts loads this module only with `inbox.planning`.
 import * as fmt from "./format.mjs";
-import { LookAlikeStop } from "./inbox-edit.mjs";
+import { LookAlikeStop } from "./inbox-edit.ts";
 import { storeNameOf } from "../loops/config/config.ts";
 import { Checked, FiledEarlier } from "./backlog-context.ts";
 import { parseArgs } from "./backlog-store-io.ts";

@@ -1,10 +1,10 @@
-// The two moves to the inbox store (RISA-3903): `inbox to-repo` (inbox-move.mjs) and
+// The two moves to the inbox store (RISA-3903): `inbox to-repo` (inbox-move.ts) and
 // `to-store` (backlog-move.mjs, then plans-move.mjs). Loaded only for them. Every function
 // takes the run (backlog-context.ts) first.
 import { isAbsolute, relative } from "node:path";
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
-import * as inboxMover from "./inbox-move.mjs";
+import * as inboxMover from "./inbox-move.ts";
 import * as backlogMove from "./backlog-move.mjs";
 import * as plansMove from "./plans-move.mjs";
 import * as fleetClaims from "../loops/fleet/fleet-claims.ts";
@@ -23,7 +23,7 @@ function configRelOf(run: BacklogRun): string {
   return configRel;
 }
 
-/** `inbox to-repo <git url>`: the trunk inbox into a private store (backlog/inbox-move.mjs). */
+/** `inbox to-repo <git url>`: the trunk inbox into a private store (backlog/inbox-move.ts). */
 export function inboxToRepo(run: BacklogRun, args: string[]): void {
   const [url, ...more] = args;
   if (url === undefined || more.length) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
