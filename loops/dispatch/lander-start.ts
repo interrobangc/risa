@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tabsHost } from "../config/host.ts";
+import { headlessHere } from "../sessions/agent-cli.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import {
@@ -29,7 +30,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
-import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
+import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
@@ -169,7 +170,7 @@ const finalHandoff = (deps: any, topic: string, n: number) =>
 /** The machine config's headless kinds, or its error. */
 function machineFact(deps: any) {
   try {
-    return { headless: [...headlessKinds(loadMachineConfig({ env: deps.env }))] };
+    return { headless: headlessHere(loadMachineConfig({ env: deps.env })) };
   } catch (e) {
     return { error: e instanceof Error ? e.message.split("\n")[0] : String(e) };
   }
