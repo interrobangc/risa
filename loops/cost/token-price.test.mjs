@@ -84,8 +84,10 @@ describe("token-price", () => {
     expect(priceOf("claude-unknown-9")).toBeNull();
   });
 
-  it("a cache write costs more than the same tokens read, on every model", () => {
-    for (const p of Object.values(PRICES)) {
+  it("a cache write costs more than the same tokens read, on every Claude model", () => {
+    // OpenAI bills no cache write: its rows' writes are never used.
+    for (const [model, p] of Object.entries(PRICES)) {
+      if (!model.startsWith("claude-")) continue;
       expect(p.write5m).toBeGreaterThan(p.read);
       expect(p.write1h).toBeGreaterThan(p.write5m);
     }
