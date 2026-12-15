@@ -737,7 +737,8 @@ export class AnchorsRefError extends Error {}
  * The anchors run `main` prints: the plan `<plans>/<topic>-plan.md` in REPO checked against
  * REF (default dev, else origin/dev; a ref only origin has reads as `origin/<ref>`).
  * → { result: checkAnchors's, stdout: lines for stdout (ignored, other-repo, misses,
- *     the summary), stderr: warning lines, errors: the plan's field-error lines }.
+ *     the summary), misses: the miss lines, summary: the summary line, stderr: warning
+ *     lines, errors: the plan's field-error lines }.
  * Throws an AnchorsRefError when the ref is missing.
  */
 export function anchorsRun({
@@ -766,16 +767,15 @@ export function anchorsRun({
     merged: mergedSlices([planText, historyText], { subjects, topic }),
     tracked: new Set(base.files),
   });
+  const misses = missLines(r.misses, ref);
+  const summary = summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget });
   return {
     result: r,
     ref,
+    misses,
+    summary,
     stderr: warningLines([...r.warnings, ...budget.warnings]),
-    stdout: [
-      ...ignoredLines(r.ignored),
-      ...foreignLines(r.otherRepo),
-      ...missLines(r.misses, ref),
-      summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget }),
-    ],
+    stdout: [...ignoredLines(r.ignored), ...foreignLines(r.otherRepo), ...misses, summary],
     errors: budget.errors.map(fieldsErrorLine),
   };
 }

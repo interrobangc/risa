@@ -2,18 +2,18 @@
 // preferences, the job list and the anchors run an orchestrator makes at start. It
 // prints this wave's part of each and writes nothing.
 //
-//   digestLines({ topic, planText, jobs, anchors, prefsText })   the lines (pure)
+//   digestLines({ topic, checkout, planText, jobs, anchors, prefsText })   the lines (pure)
 //   startDigest({ topic, cwd, env, plans, trunk })               gathers the four, then digestLines
 //   node start-digest.ts <topic> --plans <dir> --base <ref>
-import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { prefsText as readPrefs } from "../../backlog/prefs-home.ts";
-import { anchorsRun, missLines } from "../checks/anchors.ts";
+import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isFieldsLine, sliceSections } from "../prompts/slice-fields.ts";
-import { ageOf, jobState, jobsDir, readRecords, runnerAlive } from "./job.ts";
+import { ageOf, inCheckout, jobState, jobsDir, mainCheckout, readRecords, runnerAlive } from "./job.ts";
 import type { JobRecord } from "./job.ts";
 
 /** The anchors run as the digest prints it. */
@@ -82,13 +82,17 @@ function readStatus(status: string[]) {
   return { lines: out, open };
 }
 
-/** Whether a job record is the topic's: its `topic`, its owner `prd-<topic>`, or its checkout the topic's worktree. */
-const isTopicJob = (r: JobRecord, topic: string) =>
-  r.topic === topic || r.owner === `prd-${topic}` || (!!r.checkout && basename(String(r.checkout)) === topic);
+/**
+ * Whether a job record is the topic's: its `topic`, its owner `prd-<topic>`, or started in
+ * CHECKOUT, the topic's worktree (`inCheckout`: its checkout, else its cwd), RISA-4021.
+ */
+const isTopicJob = (r: JobRecord, topic: string, checkout: string | null) =>
+  r.topic === topic || r.owner === `prd-${topic}` || inCheckout(r, checkout);
 
 /** The digest's lines, in the PRD's order. */
 export function digestLines({
   topic,
+  checkout = null,
   planText,
   jobs,
   anchors,
@@ -97,6 +101,7 @@ export function digestLines({
   alive = runnerAlive,
 }: {
   topic: string;
+  checkout?: string | null;
   planText: string;
   jobs: JobRecord[];
   anchors: DigestAnchors;
@@ -129,7 +134,7 @@ export function digestLines({
   ]);
 
   const live = jobs
-    .filter((r) => isTopicJob(r, topic))
+    .filter((r) => isTopicJob(r, topic, checkout))
     .filter((r) => ["waiting", "running"].includes(jobState(r, alive(r))))
     .map((r) => {
       const state = jobState(r, alive(r));
@@ -172,20 +177,24 @@ export function startDigest({
   plans: string;
   trunk?: string;
 }) {
-  const repo =
-    spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || cwd;
+  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (top.status !== 0 || !top.stdout.trim()) throw new Error(`start digest: ${cwd} is not in a git repo`);
+  const repo = top.stdout.trim();
   const planFile = join(repo, plans, `${topic}-plan.md`);
   if (!existsSync(planFile)) throw new Error(`start digest: no plan at ${planFile}`);
   const run = anchorsRun({ topic, repo, ref: trunk, plans });
   const anchors: DigestAnchors = {
-    summary: run.stdout[run.stdout.length - 1],
-    misses: missLines(run.result.misses, run.ref),
+    summary: run.summary,
+    misses: run.misses,
     warnings: [...run.stderr, ...run.errors],
   };
   const jobs = readRecords(jobsDir(env, cwd)) as JobRecord[];
+  const main = mainCheckout(cwd);
+  const worktree = main ? join(main, ".loops", topic) : null;
   const { config, root } = loadConfig({ env });
   return digestLines({
     topic,
+    checkout: worktree && existsSync(worktree) ? realpathSync(worktree) : worktree,
     planText: readFileSync(planFile, "utf8"),
     jobs,
     anchors,

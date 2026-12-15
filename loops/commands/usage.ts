@@ -89,6 +89,8 @@ export function usage(n: Names): string {
                               backticked path in an unmerged slice exists there and every symbol named
                               beside a path is in that file; warns (exit 0) on misses and line numbers,
                               exits 1 on a slice's fields error (an unknown Model)
+    orchestrator start <topic>   the wave's start digest: the plan's Status, how it runs, the open wave's slices,
+                              the topic's live jobs, its anchor flags, the preferences one line each
     dispatch [--every <s>]    the dispatcher, left in a tab of its own: every minute it plans, starts and
                               reopens PRDs by itself, one action a tick, in the registry's row order; new code
                               on the main checkout re-execs it between ticks. Every exit logs why and marks
@@ -623,6 +625,7 @@ export function summaries(n: Names): Record<string, string> {
     queue: "put a topic first in the PRD registry: the dispatcher takes it next",
     "status-trim": "keep the plan's _Status_ short: move old hand-offs to the history",
     anchors: "check the plan's anchors (paths and symbols) exist on a ref",
+    orchestrator: "the wave's start digest: plan rows, live jobs, anchor flags, preferences",
     dispatch: "the dispatcher: plans, starts and reopens PRDs each minute; the brakes",
     lander: "a lander wave's state: its slices, exceptions and landing",
     recover: "after a restart, crash or usage limit: bring everything back, then the agent",
