@@ -273,7 +273,7 @@ const brief = (/** @type {string[]} */ args = [], over = {}) =>
 const stored = () => parseBrief(writer.read(BRIEF_FILE));
 
 describe("risa fleet brief", () => {
-  it("writes the first brief with one stub run (Opus, no tools, the prompt on stdin)", () => {
+  it("writes the first brief with one stub run (Sonnet, no tools, the prompt on stdin)", () => {
     const r = brief();
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -282,7 +282,7 @@ describe("risa fleet brief", () => {
     expect(args).toEqual([
       "-p",
       "--model",
-      "opus",
+      "sonnet",
       "--tools",
       "",
       "--strict-mcp-config",
@@ -300,7 +300,7 @@ describe("risa fleet brief", () => {
     expect(b).toMatchObject({
       v: 1,
       machine: "mac-a",
-      model: "opus",
+      model: "sonnet",
       text: expect.stringContaining("Write 0."),
     });
     expect(b?.basis).toMatch(/^[0-9a-f]{64}$/);

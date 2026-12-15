@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { writerArgs } from "../loops/fleet/fleet-brief.ts";
+import { MODEL, writerArgs } from "../loops/fleet/fleet-brief.ts";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.ts";
 
@@ -68,11 +68,11 @@ describe("placeDraft", () => {
 });
 
 describe("writerArgs's model", () => {
-  it("names the model given after --model, opus by default", () => {
+  it("names the model given after --model, the brief writer's by default", () => {
     const env = { CLAUDE_CONFIG_DIR: testTempDir("ship-changelog-claude-") };
     const after = (/** @type {string[]} */ a) => a[a.indexOf("--model") + 1];
-    expect(after(writerArgs(env, "sonnet"))).toBe("sonnet");
-    expect(after(writerArgs(env))).toBe("opus");
+    expect(after(writerArgs(env, "opus"))).toBe("opus");
+    expect(after(writerArgs(env))).toBe(MODEL);
   });
 });
 
