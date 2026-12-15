@@ -76,9 +76,12 @@ describe("the ask format rule", () => {
     for (const key of ["backlog", "coordinator", "hotfixUser"]) {
       const rule = /\*\*The ask format:\*\*[^\n]*/.exec(outs.get(key) ?? "")?.[0] ?? "";
       expect(rule, key).toContain("The explanation is its own message, sent first");
-      expect(rule, key).toContain("always end the same reply with one short AskUserQuestion");
-      expect(rule, key).toContain("full text above");
+      expect(rule, key).toContain("ask in words");
+      expect(rule, key).toContain("past about five lines");
+      expect(rule, key).toContain("one short AskUserQuestion");
+      expect(rule, key).not.toContain("always end the same reply");
     }
+    for (const [key, out] of outs) expect(out, key).not.toMatch(/always end the same reply with/i);
   });
 
   // RISA-2745: a pgrep match also takes the sessions whose prompt holds `messages --wait`.
