@@ -1,7 +1,7 @@
 // The backlog/ modules a test's temp repo needs, found, not listed (RISA-1304). Fixtures
 // once copied backlog/ files by hand, each its own list, so a new import inside
 // backlog/ broke every fixture that missed it (fixes-perf wave 9: a static import of
-// lock.mjs failed about 40 test files).
+// lock.ts failed about 40 test files).
 //
 // - backlogFiles(opts): the backlog/ files reachable from opts.roots (paths from the
 //   repo root; default the two entry points, backlog/backlog.mjs and the plan sync

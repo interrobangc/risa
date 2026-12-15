@@ -3,7 +3,7 @@
 // module only for ci-file, and ci-file loads ci/filing.mjs: every other command works
 // without ci/.
 import { readFileSync } from "node:fs";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { branchKinds, liveHot, neverHot } from "../loops/config/config.ts";

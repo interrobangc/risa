@@ -77,7 +77,7 @@ afterAll(() => removeTemp(root));
 const file = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
 const item = (id) => fmt.parse(file()).items.find((i) => i.id === id);
 const commits = () => Number(git(main, "rev-list", "--count", "HEAD"));
-/** A commit that isn't the backlog's, so the next write adds one instead of amending HEAD (amend.mjs). */
+/** A commit that isn't the backlog's, so the next write adds one instead of amending HEAD (amend.ts). */
 const handCommit = () => git(main, "commit", "-q", "--allow-empty", "-m", "hand commit");
 const prdRow = (topic) => JSON.parse(cli(main, "prd", "list", "--json")).find((r) => r.topic === topic);
 

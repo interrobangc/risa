@@ -1,7 +1,7 @@
 // The store core's writes (RISA-3903): a backlog write on the trunk (one commit of the
-// changed files, amending HEAD when amend.mjs says so) or, with `inbox.planning`, one store
+// changed files, amending HEAD when amend.ts says so) or, with `inbox.planning`, one store
 // commit (or the hub's write). Every function takes the run (backlog-context.ts) first.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +46,7 @@ function amendFacts(
   readHead: string,
   headRaw: string,
   commits: string[],
-): Partial<import("./amend.mjs").AmendFacts> {
+): Partial<import("./amend.ts").AmendFacts> {
   const { git, mainCheckout } = run;
   const trailer = amend.parseMessage(headRaw).backlog;
   // Most HEADs fail the cheap guards; ask git nothing more then (missing facts mean a new commit).
@@ -134,7 +134,7 @@ function refreshIndex(run: BacklogRun, blobs: [string, string][]): void {
 export function commitContents(
   run: BacklogRun,
   contents: Record<string, string>,
-  w: import("./amend.mjs").Write,
+  w: import("./amend.ts").Write,
   readHead: string,
   commits: string[],
 ): boolean {

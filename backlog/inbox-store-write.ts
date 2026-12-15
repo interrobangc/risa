@@ -9,7 +9,7 @@ import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
 import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
-import { withLock } from "./lock.mjs";
+import { withLock } from "./lock.ts";
 import {
   BACKOFF_MS,
   BRANCH,

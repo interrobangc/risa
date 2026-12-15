@@ -29,7 +29,7 @@
 // commit, and is still the HEAD read at the start of the write. Otherwise it
 // makes a new commit. The amended commit's parent is HEAD's parent, its
 // subject lists every id, its body keeps each write's lines, and the ref
-// update still compares against the HEAD it read (backlog/amend.mjs).
+// update still compares against the HEAD it read (backlog/amend.ts).
 //
 //   backlog ingest                      file new inbox bullets (status inbox), tag them (B-n);
 //                                            runs the pickup (`dev-sync`) first, outside the lock
@@ -50,7 +50,7 @@
 //                                            one commit on origin/dev sets `inbox` and removes the
 //                                            trunk inbox (backlog/inbox-move.mjs); refused once set
 //
-// The inbox commands write through the origin writer (backlog/origin.mjs):
+// The inbox commands write through the origin writer (backlog/origin.ts):
 // a commit built on origin/dev's tip, changing only the inbox, pushed without
 // force (retried on a new tip, five tries), touching no working tree, index or
 // HEAD; unpushed backlog commits of local dev go first. Then the pickup, best
@@ -143,7 +143,7 @@
 //   backlog unblock [--dry-run] [--json] [--tell]   each blocked item whose wait landed (staging,
 //                                            live; another project's: finished there) or was dropped
 //                                            to triaged, waits cleared, with a note, in one commit
-//                                            (backlog/unblock.mjs); other projects' items from the fleet's
+//                                            (backlog/unblock.ts); other projects' items from the fleet's
 //                                            digests; one it can't read stays blocked; --tell: one message
 //                                            to the project's backlog session naming the flipped items
 //   backlog archive [B-n…]              move landed, staging, live and dropped items to the archive

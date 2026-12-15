@@ -18,62 +18,70 @@ const SUBJECT_MAX = 72;
 /**
  * The trunk backlog's own tracked files, the only ones a backlog commit changes: the
  * config's paths.backlog, paths.inbox (when set) and paths.archive. `risa upgrade`'s clean
- * step lets a trunk ahead of origin by these alone pass (RISA-3711).
- * @param {Record<string, any>} config a valid config
- * @returns {string[]}
+ * step lets a trunk ahead of origin by these alone pass (RISA-3711). `config` is a valid one.
  */
-export const backlogFiles = (config) =>
-  /** @type {string[]} */ ([config.paths.backlog, config.paths.inbox, config.paths.archive].filter(Boolean));
+export const backlogFiles = (config: Record<string, any>): string[] =>
+  [config.paths.backlog, config.paths.inbox, config.paths.archive].filter(Boolean) as string[];
 
-/**
- * @typedef {object} AmendFacts
- * @property {boolean} trailer HEAD is a backlog commit (the subject prefix and the tool's trailers)
- * @property {boolean} singleParent HEAD has exactly one parent
- * @property {boolean} onlyBacklogFiles HEAD changes only the backlog's files
- * @property {boolean} rewritten HEAD's author and committer times differ (amended or rebased by hand)
- * @property {number} commitTime HEAD's committer time, in ms
- * @property {number} now in ms
- * @property {boolean} containedElsewhere another ref (a local branch, remote-tracking ref, tag or
- *   stash) or a detached worktree contains HEAD
- * @property {boolean} moved HEAD isn't the commit read at the start of the write
- * @property {boolean} referenced an item's commit field names HEAD
- */
+export interface AmendFacts {
+  /** HEAD is a backlog commit (the subject prefix and the tool's trailers) */
+  trailer: boolean;
+  /** HEAD has exactly one parent */
+  singleParent: boolean;
+  /** HEAD changes only the backlog's files */
+  onlyBacklogFiles: boolean;
+  /** HEAD's author and committer times differ (amended or rebased by hand) */
+  rewritten: boolean;
+  /** HEAD's committer time, in ms */
+  commitTime: number;
+  /** in ms */
+  now: number;
+  /** another ref (a local branch, remote-tracking ref, tag or stash) or a detached worktree contains HEAD */
+  containedElsewhere: boolean;
+  /** HEAD isn't the commit read at the start of the write */
+  moved: boolean;
+  /** an item's commit field names HEAD */
+  referenced: boolean;
+}
 
 /**
  * "amend" only when every guard holds; anything missing or odd is "new".
- * @param {Partial<AmendFacts>} f
- * @returns {"amend" | "new"}
  */
-export function shouldAmend(f) {
+export function shouldAmend(f: Partial<AmendFacts>): "amend" | "new" {
   if (f.trailer !== true || f.singleParent !== true || f.onlyBacklogFiles !== true) return "new";
   if (f.rewritten !== false || f.referenced !== false) return "new";
   if (f.containedElsewhere !== false || f.moved !== false) return "new";
   if (!Number.isFinite(f.commitTime) || !Number.isFinite(f.now)) return "new";
-  const age = /** @type {number} */ (f.now) - /** @type {number} */ (f.commitTime);
+  const age = (f.now as number) - (f.commitTime as number);
   return age >= 0 && age < WINDOW_MS ? "amend" : "new";
 }
 
-/** "B-1, B-2, B-3 +2": the ids, shortened past three. @param {string[]} ids */
-export const idList = (ids) =>
+/** "B-1, B-2, B-3 +2": the ids, shortened past three. */
+export const idList = (ids: string[]) =>
   ids.length <= 3 ? ids.join(", ") : `${ids.slice(0, 3).join(", ")} +${ids.length - 3}`;
 
 /**
  * One write: `tool` is the command, `ids` the items it covered, `text` what
  * goes after the prefix in its subject, `lines` its body lines.
- * @typedef {{ tool: string, ids: string[], text: string, lines: string[] }} Write
  */
+export interface Write {
+  tool: string;
+  ids: string[];
+  text: string;
+  lines: string[];
+}
 
-const subjectOf = (text) => `${PREFIX}${text}`.slice(0, SUBJECT_MAX);
+const subjectOf = (text: string) => `${PREFIX}${text}`.slice(0, SUBJECT_MAX);
 // One Backlog-Tool line however many writes the commit holds (B-767); older
 // commits wrote a line per write, and parseMessage still reads those.
-const trailers = (tools, ids) => [
+const trailers = (tools: string[], ids: string[]) => [
   `${TOOL_TRAILER}: ${tools.join(", ")}`,
   ...(ids.length ? [`${IDS_TRAILER}: ${ids.join(", ")}`] : []),
 ];
-const unique = (xs) => [...new Set(xs)];
+const unique = <T>(xs: T[]) => [...new Set(xs)];
 
-/** The message of a commit holding one write. @param {Write} w */
-export function writeMessage(w) {
+/** The message of a commit holding one write. */
+export function writeMessage(w: Write): string {
   const ids = unique(w.ids);
   return [subjectOf(w.text), w.lines.join("\n"), trailers([w.tool], ids).join("\n")]
     .filter(Boolean)
@@ -83,9 +91,8 @@ export function writeMessage(w) {
 /**
  * A commit message, read back. `tools` is empty unless it's a backlog
  * commit. `blocks` are its writes' descriptions (text, then body lines).
- * @param {string} raw
  */
-export function parseMessage(raw) {
+export function parseMessage(raw: string) {
   const [subject = "", ...rest] = raw.replace(/\s+$/, "").split("\n");
   const paragraphs = rest
     .join("\n")
@@ -95,13 +102,11 @@ export function parseMessage(raw) {
   const last = (paragraphs.at(-1) ?? "").split("\n");
   const re = new RegExp(`^(${TOOL_TRAILER}|${IDS_TRAILER}): (.*)$`);
   const isTrailers = last.length > 0 && last.every((l) => re.test(l));
-  /** @type {string[]} */
-  const tools = [];
-  /** @type {string[]} */
-  const ids = [];
+  const tools: string[] = [];
+  const ids: string[] = [];
   if (isTrailers)
     for (const l of last) {
-      const [, key, value] = /** @type {RegExpExecArray} */ (re.exec(l));
+      const [, key, value] = re.exec(l) as RegExpExecArray;
       const values = value
         .split(",")
         .map((s) => s.trim())
@@ -117,9 +122,8 @@ export function parseMessage(raw) {
 /**
  * The message of HEAD with one more write folded in: the subject lists every
  * id (and the commands), the body keeps each write's lines.
- * @param {string} headRaw @param {Write} w
  */
-export function amendedMessage(headRaw, w) {
+export function amendedMessage(headRaw: string, w: Write): string {
   const prev = parseMessage(headRaw);
   const tools = [...prev.tools, w.tool];
   const ids = unique([...prev.ids, ...w.ids]);

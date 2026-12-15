@@ -34,7 +34,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { backlogFiles } from "../../backlog/amend.mjs";
+import { backlogFiles } from "../../backlog/amend.ts";
 import { checkoutRoot, configIn, getValue, isVersion, loadConfig, storeNameOf } from "../config/config.ts";
 import { peersOf } from "../fleet/peers.ts";
 import { isMain } from "../shared/is-main.mjs";

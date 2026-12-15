@@ -19,7 +19,7 @@
 // up to as much again at random, capped at BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS
 // sets the first wait, 0 none) and is fetched and rebuilt on the new tip, TRIES times
 // in all; then it fails, naming git's last push error, and nothing was written. A
-// write holds a lock folder in the clone (`write.lock`, backlog/lock.mjs's withLock)
+// write holds a lock folder in the clone (`write.lock`, backlog/lock.ts's withLock)
 // across its fetch, edit and push, so this machine's writers queue instead of racing
 // each other (RISA-1295). Its readers' fetches don't queue, so a fetch that loses a
 // race for the tracking ref's lock (git's "cannot lock ref") is tried again, FETCH_TRIES

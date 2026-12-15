@@ -1,5 +1,5 @@
 // Pure edits of the inbox (plans/inbox.md here) for `backlog inbox add|move|edit|remove`: text in,
-// text out. The origin writer (origin.mjs) applies them to origin/dev's copy.
+// text out. The origin writer (origin.ts) applies them to origin/dev's copy.
 //
 // A bullet goes at the end of the first "## " section whose heading has its
 // type (format.mjs's typeForHeading), after the last bullet's details; a type

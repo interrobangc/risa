@@ -13,7 +13,7 @@ const MOST = 3;
 
 /**
  * A backlog bookkeeping commit's subject: the backlog tool's own claim, set, note and add
- * commits (`PREFIX` in `amend.mjs`). They landed no work, so they never count (RISA-3841).
+ * commits (`PREFIX` in `amend.ts`). They landed no work, so they never count (RISA-3841).
  */
 const BOOKKEEPING = /^chore\(backlog\)!?:/;
 

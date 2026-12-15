@@ -3,7 +3,7 @@
 // guards a write runs first. backlog-store-commit.ts writes; backlog-shared.ts holds what
 // several command groups call. Every function takes the run (backlog-context.ts) first.
 import * as fmt from "./format.mjs";
-import { withLock as withLockAt } from "./lock.mjs";
+import { withLock as withLockAt } from "./lock.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
@@ -201,7 +201,7 @@ export function checkFrozen(run: BacklogRun): void {
 
 // ---- the lock and the guards ------------------------------------------------
 
-/** Run `fn` under the backlog lock (lock.mjs: a stale one is taken over under its guard, as lib.sh does). */
+/** Run `fn` under the backlog lock (lock.ts: a stale one is taken over under its guard, as lib.sh does). */
 export const withLock = <T>(run: BacklogRun, fn: () => T): T =>
   withLockAt(run.lockDir, fn, { Error: fmt.BacklogError });
 

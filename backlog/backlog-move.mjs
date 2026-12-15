@@ -19,11 +19,11 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import { ghTarget } from "./inbox-move.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { pushBacklogAhead } from "./origin.mjs";
+import { pushBacklogAhead } from "./origin.ts";
 import { planningStore } from "../loops/config/config.ts";
 import { gh } from "../loops/config/host.ts";
 
