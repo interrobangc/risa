@@ -26,7 +26,7 @@
 // the four add up to the turn's tokens. Codex may restate the same usage in a second
 // token_count (a rate-limit update): one whose total_token_usage equals the last
 // counted one's is not a new turn.
-import { type Dirent, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -129,7 +129,9 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 
 const gone = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";
 
-function list(dir: string): Dirent[] {
+type Entry = { name: string; isFile(): boolean; isDirectory(): boolean };
+
+function list(dir: string): Entry[] {
   try {
     return readdirSync(dir, { withFileTypes: true });
   } catch (e) {
