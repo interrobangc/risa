@@ -115,7 +115,8 @@ describe("tidy's sessions' temp folders", () => {
     const { main, other, env } = machine();
     writeFileSync(join(other, ".loops", ".sessions", "prd-gone.json"), "{ half");
     const facts = collectSessionTmp({ main, env });
-    expect(facts.dirs.find((d) => d.name === "prd-gone")?.live).toBe(true);
+    // A held name's folder isn't walked, so never listed.
+    expect(facts.dirs.map((d) => d.name)).not.toContain("prd-gone");
     expect(tidy({ sessionTmp: facts }).safe.filter((f) => f.kind === "session-tmp")).toEqual([]);
   });
 });
