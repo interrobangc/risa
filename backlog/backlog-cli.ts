@@ -224,7 +224,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
     case "plans":
       return (await import("./backlog-topics.ts")).plans(
         run,
-        await import("./plan-copy.mjs"),
+        await import("./plan-copy.ts"),
         pos,
         opts,
         usageLines,

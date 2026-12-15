@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { parse, render } from "./format.ts";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { planAnswer } from "./plan-copy.mjs";
+import { planAnswer } from "./plan-copy.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {

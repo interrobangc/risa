@@ -2,7 +2,7 @@
 // sees, tracked or untracked, less those git ignores, instead of over `.`.
 //
 // Why (RISA-1246): a worktree's store plan copies (`plans/<topic>-plan.md`, `-prd.md`,
-// `-history.md`; backlog/plan-copy.mjs) are untracked and listed in the repo's
+// `-history.md`; backlog/plan-copy.ts) are untracked and listed in the repo's
 // `info/exclude`, which Prettier never reads: it takes `.gitignore` and `.prettierignore`
 // only, and an `--ignore-path` resolves its patterns against the ignore file's own folder,
 // so the common git dir's `info/exclude` can't be handed to it. `prettier --check .` then

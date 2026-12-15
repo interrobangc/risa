@@ -13,7 +13,7 @@
   "backlog/lock.ts": 4,
   "backlog/memory-copy.ts": 4,
   "backlog/origin.ts": 4,
-  "backlog/plan-copy.mjs": 7,
+  "backlog/plan-copy.ts": 7,
   "backlog/plan-home.ts": 1,
   "backlog/plan-sync.ts": 1,
   "backlog/plans-move.ts": 5,

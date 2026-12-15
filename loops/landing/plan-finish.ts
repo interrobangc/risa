@@ -44,7 +44,7 @@ import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate
 import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { formatted, localPath } from "../../backlog/plan-copy.mjs";
+import { formatted, localPath } from "../../backlog/plan-copy.ts";
 import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.ts";
 import {
   SkepticError,
@@ -77,7 +77,7 @@ const backlog = (repo: string, args: string[]) => {
 
 /**
  * Where land formats TOPIC's card to compare it with the saved PRD: the worktree copy plans
- * save formats (plan-copy.mjs), so a project's Prettier override or ignore for its plans folder
+ * save formats (plan-copy.ts), so a project's Prettier override or ignore for its plans folder
  * applies alike; the store path only with no worktree copy (RISA-3167).
  */
 export function cardFormatPath(config: Record<string, any>, repo: string, topic: string): string {
