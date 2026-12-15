@@ -832,6 +832,8 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
       () => q.err,
     );
     expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(true); // the quiet run holds the third slot
+    // The load falls within twice the bound (RISA-4073): from here the quiet run holds new takes off.
+    writeFileSync(load, "7.00 18.00 20.00\n");
     const slice = start(["hold", "check", "--label", "slice check"], extra);
     await until(
       () => slice.err.includes("A quiet run holds new check takes off"),
@@ -841,7 +843,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     // A held check ends and its slot is free, yet the slice check takes none while the load is high.
     held[0].child.stdin.end();
     await held[0].exit;
-    writeFileSync(load, "10.00 18.00 20.00\n");
+    writeFileSync(load, "6.00 18.00 20.00\n");
     await sleep(POLLS);
     expect(holdLine(slice)).toBeNull();
     expect(q.seen()).toBeNull();
@@ -853,6 +855,35 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     expect(q.seen()).toBe("3.50 1");
     // Its hold ended with it: the slice check takes a slot.
     await until(() => holdLine(slice), 8000);
+    slice.child.stdin.end();
+    await slice.exit;
+  });
+
+  // RISA-4073: a quiet run held every check off for its whole 20-minute ceiling at a load
+  // that never neared its bound. Above twice the bound it holds nothing off.
+  it("lets a check take a free slot while the load stays well above the quiet run's bound", async () => {
+    const load = join(root, "quiet-high-load");
+    writeFileSync(load, "20.00 20.00 20.00\n");
+    const extra = {
+      [ROOT_VAR]: join(root, "quiet-high", "leases"),
+      RISA_CHECK_SLOTS: "3",
+      RISA_LEASE_LOAD_FILE: load,
+      RISA_LEASE_CORES: "16",
+    };
+    const held = await holdAll("check", ["one", "two"], extra);
+    const q = quiet("high", extra);
+    await until(
+      () => q.err.includes("waiting for the 1-minute load"),
+      10_000,
+      () => q.err,
+    );
+    const slice = start(["hold", "check", "--label", "slice check"], extra);
+    await sleep(POLLS);
+    held[0].child.stdin.end();
+    await held[0].exit;
+    await until(() => holdLine(slice), 8000);
+    expect(slice.err).not.toContain("quiet run");
+    expect(q.seen()).toBeNull(); // still waiting for its quiet machine, holding its slot
     slice.child.stdin.end();
     await slice.exit;
   });
@@ -893,7 +924,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
   // the short slot past the waiting quiet run.
   it("keeps a short check off the short slot while a quiet run waits behind a landing", async () => {
     const load = join(root, "quiet-landing-load");
-    writeFileSync(load, "20.00 20.00 20.00\n");
+    writeFileSync(load, "6.00 6.00 6.00\n"); // within the quiet run's near bound: its hold stands
     const extra = {
       [ROOT_VAR]: join(root, "quiet-landing", "leases"),
       RISA_CHECK_SLOTS: "1",
