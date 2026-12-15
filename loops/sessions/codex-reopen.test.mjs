@@ -121,8 +121,8 @@ describe("a Codex planner's rotation and reopen", () => {
     git(main, "worktree", "add", "-q", "-b", "plan/w", planDir, "dev");
     // The settings files a headless start reads (the fixture copies only scripts).
     const here = new URL("..", import.meta.url).pathname;
-    for (const f of readdirSync(here).filter((f) => f.endsWith(".json")))
-      copyFileSync(join(here, f), scripts(f));
+    const settings = readdirSync(here).filter((f) => f.endsWith(".json"));
+    for (const f of settings) copyFileSync(join(here, f), scripts(f));
     const bins = join(root, "codex-bin");
     mkdirSync(bins, { recursive: true });
     writeFileSync(join(bins, "codex"), FAKE_CODEX);
