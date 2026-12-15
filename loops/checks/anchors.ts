@@ -717,27 +717,67 @@ function main(argv: string[]) {
     process.cwd();
   const planFile = join(repo, opts.plans, `${topic}-plan.md`);
   if (!existsSync(planFile)) return die(`anchors: no ${opts.plans}/${topic}-plan.md in ${repo}`, 2);
-  const historyFile = join(repo, opts.plans, `${topic}-history.md`);
-  let ref = opts.base;
+  let run;
+  try {
+    run = anchorsRun({ topic, repo, ref: opts.base, plans: opts.plans });
+  } catch (e) {
+    if (e instanceof AnchorsRefError) return die(e.message, 2);
+    throw e;
+  }
+  for (const line of run.stderr) process.stderr.write(`${line}\n`);
+  for (const line of run.stdout) process.stdout.write(`${line}\n`);
+  for (const line of run.errors) process.stderr.write(`${line}\n`);
+  return run.errors.length ? 1 : 0;
+}
+
+/** A base ref the anchors run can't find. */
+export class AnchorsRefError extends Error {}
+
+/**
+ * The anchors run `main` prints: the plan `<plans>/<topic>-plan.md` in REPO checked against
+ * REF (default dev, else origin/dev; a ref only origin has reads as `origin/<ref>`).
+ * → { result: checkAnchors's, stdout: lines for stdout (ignored, other-repo, misses,
+ *     the summary), stderr: warning lines, errors: the plan's field-error lines }.
+ * Throws an AnchorsRefError when the ref is missing.
+ */
+export function anchorsRun({
+  topic,
+  repo,
+  ref: wanted = "",
+  plans,
+}: {
+  topic: string;
+  repo: string;
+  ref?: string;
+  plans: string;
+}) {
+  const planFile = join(repo, plans, `${topic}-plan.md`);
+  const historyFile = join(repo, plans, `${topic}-history.md`);
+  let ref = wanted;
   if (!ref) ref = refExists(repo, "dev") ? "dev" : "origin/dev";
   else if (!refExists(repo, ref) && refExists(repo, `origin/${ref}`)) ref = `origin/${ref}`;
-  if (!refExists(repo, ref)) return die(`anchors: no ${ref} in ${repo}`, 2);
+  if (!refExists(repo, ref)) throw new AnchorsRefError(`anchors: no ${ref} in ${repo}`);
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   const subjects = gitSubjects(repo, ref);
-  const base = gitBase(repo, ref, { exclude: inRepo(opts.plans) });
+  const base = gitBase(repo, ref, { exclude: inRepo(plans) });
   const r = checkAnchors({ planText, historyText, subjects, topic, base });
   const budget = planBudget(planText, {
     merged: mergedSlices([planText, historyText], { subjects, topic }),
     tracked: new Set(base.files),
   });
-  for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
-  for (const line of ignoredLines(r.ignored)) process.stdout.write(`${line}\n`);
-  for (const line of foreignLines(r.otherRepo)) process.stdout.write(`${line}\n`);
-  for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
-  process.stdout.write(`${summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget })}\n`);
-  for (const e of budget.errors) process.stderr.write(`${fieldsErrorLine(e)}\n`);
-  return budget.errors.length ? 1 : 0;
+  return {
+    result: r,
+    ref,
+    stderr: warningLines([...r.warnings, ...budget.warnings]),
+    stdout: [
+      ...ignoredLines(r.ignored),
+      ...foreignLines(r.otherRepo),
+      ...missLines(r.misses, ref),
+      summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget }),
+    ],
+    errors: budget.errors.map(fieldsErrorLine),
+  };
 }
 
 function die(msg: string, code = 2) {
