@@ -339,6 +339,7 @@ export function resumePrep(
         started: r.record.started ?? null,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
+        cli: r.record.cli ?? null,
       })),
     worktrees: g.facts.worktrees,
     rows: g.facts.rows,
@@ -347,6 +348,7 @@ export function resumePrep(
     journals: held,
     commands,
     drain,
+    codexDrain: g.facts.codexDrain,
     paused: g.facts.paused,
     now,
   });

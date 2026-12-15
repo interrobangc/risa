@@ -1076,16 +1076,27 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN>` (and --dry-run on a
- * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
- * fails is one line, never the tick's failure.
+ * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN> --codex-drain <CODEXDRAIN>`
+ * (and --dry-run on a dry tick) in the main checkout, each line it prints logged as
+ * `jobs: <line>`; one that fails is one line, never the tick's failure. DRAIN and CODEXDRAIN are
+ * this tick's Claude and Codex drain states (limitsOf's facts): a Codex-role agent job is held by
+ * Codex's.
  */
 export function jobStep(
   p: ReturnType<typeof pathsOf>,
   drain: string,
+  codexDrain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [join(HERE, "dispatch", "job.ts"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const args = [
+    join(HERE, "dispatch", "job.ts"),
+    "tick",
+    "--drain",
+    drain,
+    "--codex-drain",
+    codexDrain,
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

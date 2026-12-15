@@ -48,6 +48,8 @@ export type ResumeSession = {
   started?: string | null;
   rotating?: boolean;
   rotatingAt?: number | string | null;
+  /** The CLI its record runs on (sessions.ts `cli`): `codex` is resumed by Codex's drain. */
+  cli?: string | null;
 };
 /**
  * at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
@@ -100,6 +102,7 @@ export function resumeDecision({
   journals = [],
   commands = new Set(),
   drain,
+  codexDrain,
   paused = false,
   now,
   endWaitMs = END_WAIT_MS,
@@ -113,6 +116,8 @@ export function resumeDecision({
   journals?: ResumeJournal[];
   commands?: Set<string> | null;
   drain: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  /** Codex's drain: a session whose record runs on Codex is resumed by it (none: unknown, never holds). */
+  codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
   paused?: boolean;
   now: number;
   endWaitMs?: number;
@@ -133,30 +138,35 @@ export function resumeDecision({
     const s = sessionOfBranch(w.branch);
     if (s) trees.set(s, w.name);
   }
+  // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
+  // CLI (not the machine config's, which may have changed since it started).
+  const unread = { state: "normal" as const, why: "no Codex reading" };
+  const drainOf = (session: string) =>
+    records.get(session)?.cli === "codex" ? (codexDrain ?? unread) : drain;
   const rowOf = (session: string) => rows.find((r) => r.topic === session.replace(/^(prd|plan)-/, ""));
   const claims: Record<string, Claim> = { ...claimed };
 
   // ---- the marks whose reset has passed ----
   const hand: string[] = [];
-  if (drain.state !== "limited")
-    for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
-      // A swap's mark is reset at once: the session moves to the current account.
-      if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
-      const rec = records.get(m.session);
-      if (claims[m.session] || /^(slice|side)-/.test(m.session)) out.clear.push(m.session);
-      else if (trees.has(m.session) && rec?.managed) {
-        const pid = Number(m.stalled.pid);
-        const claim = {
-          at: now,
-          since: timeOf(m.stalled.at),
-          pid: Number.isInteger(pid) && pid > 0 ? pid : null,
-          error: String(m.stalled.error ?? "rate_limit"),
-        };
-        claims[m.session] = claim;
-        out.claim.push({ session: m.session, claim });
-      } else if (rec && !rec.managed) hand.push(m.session);
-      else out.clear.push(m.session);
-    }
+  for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
+    if (drainOf(m.session).state === "limited") continue;
+    // A swap's mark is reset at once: the session moves to the current account.
+    if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
+    const rec = records.get(m.session);
+    if (claims[m.session] || /^(slice|side)-/.test(m.session)) out.clear.push(m.session);
+    else if (trees.has(m.session) && rec?.managed) {
+      const pid = Number(m.stalled.pid);
+      const claim = {
+        at: now,
+        since: timeOf(m.stalled.at),
+        pid: Number.isInteger(pid) && pid > 0 ? pid : null,
+        error: String(m.stalled.error ?? "rate_limit"),
+      };
+      claims[m.session] = claim;
+      out.claim.push({ session: m.session, claim });
+    } else if (rec && !rec.managed) hand.push(m.session);
+    else out.clear.push(m.session);
+  }
   if (hand.length)
     out.report = {
       sessions: hand,
@@ -176,8 +186,11 @@ export function resumeDecision({
     else if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
       out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
     else if (paused) out.waits.push({ session, why: "the dispatcher is paused" });
-    else if (drainHolds(drain, session.replace(/^(prd|plan)-/, "")))
-      out.waits.push({ session, why: `usage is ${drain.state}` });
+    else if (drainHolds(drainOf(session), session.replace(/^(prd|plan)-/, "")))
+      out.waits.push({
+        session,
+        why: `${records.get(session)?.cli === "codex" ? "Codex " : ""}usage is ${drainOf(session).state}`,
+      });
     else if (row?.flags?.includes("hold")) out.waits.push({ session, why: "its topic is on hold" });
     else if (landing.has(session) || journals.some((j) => j.session === session)) {
       out.waits.push({ session, why: "it has a landing marker: a landing first" });

@@ -47,6 +47,20 @@ export const agentRoleOfKind = (kind: string): string => {
   return role === "planner" ? "topic-planner" : role;
 };
 
+/**
+ * The model a session of KIND starts on when it runs on Codex: its role's `agents` entry's
+ * on MACHINE (default this machine's config), else FALLBACK (a Codex record's own model, when
+ * the machine no longer names Codex for it).
+ */
+export const codexModelOfKind = (
+  kind: string,
+  machine: Machine | null = loadMachineConfig(),
+  fallback?: string,
+): string | undefined => {
+  const agent = agentFor(agentRoleOfKind(kind), machine);
+  return (agent.cli === CODEX ? agent.model : undefined) ?? fallback;
+};
+
 /** The kinds a Codex role runs headless (a Codex session has no tab). */
 const CODEX_HEADLESS = ["slice", "prd", "plan"];
 
