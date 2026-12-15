@@ -4,7 +4,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Commands
 
-`{{prd}} help` lists them. **At start,** fix what `{{prd}} anchors` flags.
+`{{prd}} help` lists them. **At start,** fix what the digest's _Anchors_ part flags (`{{prd}} anchors <topic>` to re-check).
 
 ## Models
 
