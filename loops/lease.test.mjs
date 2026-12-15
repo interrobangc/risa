@@ -788,8 +788,9 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
 // here by a file the test rewrites as held checks end), or its ceiling passes.
 describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
   const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
-  // quiet(name, extra) → `lease run --quiet` whose command writes the load it ran at.
-  const quiet = (name, extra) => {
+  // quiet(name, extra, args, then) → `lease run --quiet ARGS` whose command writes the load
+  // it ran at, then runs THEN (a shell line).
+  const quiet = (name, extra, args = [], then = ":") => {
     const seen = join(root, `${name}.seen`);
     const child = spawnGroup(
       "bash",
@@ -797,12 +798,13 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
         RUN_SH,
         "run",
         "--quiet",
+        ...args,
         "--label",
         name,
         "--",
         "bash",
         "-c",
-        `echo "$RISA_QUIET_LOAD $RISA_QUIET" > "${seen}"`,
+        `echo "$RISA_QUIET_LOAD $RISA_QUIET" > "${seen}"; ${then}`,
       ],
       { env: { ...env, ...extra }, stdio: ["ignore", "ignore", "pipe"] },
     );
@@ -853,6 +855,72 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     await until(() => holdLine(slice), 8000);
     slice.child.stdin.end();
     await slice.exit;
+  });
+
+  // RISA-4067: two quiet runs at once each waited behind the other's mark to their ceiling.
+  it("lets two quiet runs at once run one after the other", async () => {
+    const load = join(root, "quiet-two-load");
+    const order = join(root, "quiet-two-order");
+    writeFileSync(load, "20.00 20.00 20.00\n");
+    const extra = {
+      [ROOT_VAR]: join(root, "quiet-two", "leases"),
+      RISA_CHECK_SLOTS: "1",
+      RISA_CHECK_SHORT_SLOTS: "0",
+      RISA_CHECK_WAIT: "15",
+      RISA_LEASE_LOAD_FILE: load,
+      RISA_LEASE_CORES: "16",
+    };
+    const one = await hold("check", "one", extra);
+    const step = (name) => `echo "start ${name}" >> "${order}"; sleep 0.3; echo "end ${name}" >> "${order}"`;
+    const runs = ["a", "b"].map((name) => quiet(`two-${name}`, extra, [], step(name)));
+    // Both marked and queued before either takes: the case that waited.
+    await until(
+      () => runs.every((q) => q.err.includes("(up to")),
+      10_000,
+      () => runs.map((q) => q.err).join("\n--\n"),
+    );
+    expect(readdirSync(join(extra[ROOT_VAR], "check", ".quiet"))).toHaveLength(2);
+    writeFileSync(load, "1.00 1.00 1.00\n");
+    one.child.stdin.end();
+    await one.exit;
+    expect(await Promise.all(runs.map((q) => q.exit))).toEqual([0, 0]);
+    const lines = readFileSync(order, "utf8").trim().split("\n");
+    expect(lines.map((l) => l.split(" ")[0])).toEqual(["start", "end", "start", "end"]);
+    expect(lines[0].split(" ")[1]).toBe(lines[1].split(" ")[1]);
+  });
+
+  // RISA-4068: with a landing's check queued, the hold went unread, and a short check took
+  // the short slot past the waiting quiet run.
+  it("keeps a short check off the short slot while a quiet run waits behind a landing", async () => {
+    const load = join(root, "quiet-landing-load");
+    writeFileSync(load, "20.00 20.00 20.00\n");
+    const extra = {
+      [ROOT_VAR]: join(root, "quiet-landing", "leases"),
+      RISA_CHECK_SLOTS: "1",
+      RISA_LEASE_LOAD_FILE: load,
+      RISA_LEASE_CORES: "16",
+    };
+    await hold("check", "one", extra);
+    const landing = start(["hold", "check", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
+    await until(
+      () => landing.err.includes("as a landing's check"),
+      10_000,
+      () => landing.err,
+    );
+    const q = quiet("landing-quiet", extra, ["--expect", "600"]);
+    await until(
+      () => q.err.includes("(up to"),
+      10_000,
+      () => q.err,
+    );
+    const short = start(["hold", "check", "--label", "short"], { ...extra, RISA_LEASE_EXPECT: "10" });
+    await until(
+      () => holdLine(short) || short.err.includes("A quiet run holds new check takes off"),
+      10_000,
+      () => short.err,
+    );
+    await sleep(POLLS);
+    expect(holdLine(short)).toBeNull();
   });
 
   it("runs past its ceiling anyway and records the load it ran at", async () => {
