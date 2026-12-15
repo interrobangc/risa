@@ -56,6 +56,7 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
  *   narrowedFile: the narrowed-run list's path (the tier data's narrowedFile); unset reads every run as whole
  * @typedef {{ tier: string, total: number, ceiling: number, speed?: number, grew: { file: string, seconds: number, by: number }[] }} Breach
  *   total, seconds and by are at the table's speed; speed is the run's ratio to it, unset when it can't be read (runSpeeds)
+ *   or the run was faster (its seconds as run, RISA-3999)
  * @typedef {{ name: string, status: string, conclusion?: string | null, startedAt?: string, completedAt?: string }} Job
  */
 
@@ -292,9 +293,12 @@ export function settle(
  * Each tier of TABLE whose total in TIMES (a run's per-file seconds, tiers from MAP) is
  * over its ceiling, with the total and the files that grew most against the table's
  * seconds (a file the table lacks grew by all of it), all at the table's speed, so a slow
- * run isn't read as grown tests (RISA-3897). A tier with no speed is one only when its
- * total with the noise out (settle) is over too (RISA-3899). SCALEDBY: the run's speeds (runSpeeds), given
- * when TIMES is at the table's speed already. A table without tiers: none.
+ * run isn't read as grown tests (RISA-3897). A run faster than the table is compared as
+ * run: its speed can't tell a fast runner from tests that got faster, and dividing an
+ * uneven speedup by its median read every file that sped up less as grown (RISA-3999). A
+ * tier with no speed is one only when its total with the noise out (settle) is over too
+ * (RISA-3899). SCALEDBY: the run's speeds (runSpeeds), given when TIMES is at the table's
+ * speed already (the refresh, whose division is its own). A table without tiers: none.
  * @returns {Breach[]}
  */
 export function tierBreaches(
@@ -305,7 +309,9 @@ export function tierBreaches(
 ) {
   if (!table.tiers) return [];
   const speeds = scaledBy ?? runSpeeds(table, map, times);
-  const scaled = scaledBy ? times : atTableSpeed(times, map, speeds);
+  /** The speeds TIMES is divided by: those of a slower run (all of SCALEDBY, already divided). */
+  const divisors = scaledBy ?? Object.fromEntries(Object.entries(speeds).filter(([, s]) => s >= 1));
+  const scaled = scaledBy ? times : atTableSpeed(times, map, divisors);
   const totals = tierTotals(scaled, map);
   const settled = tierTotals(settle(table, map, scaled, speeds), map);
   /** @type {Breach[]} */
@@ -313,7 +319,7 @@ export function tierBreaches(
   for (const [tier, { ceiling }] of Object.entries(table.tiers)) {
     const total = totals[tier] ?? 0;
     if (ceiling === undefined || total <= ceiling || settled[tier] <= ceiling) continue;
-    const speed = speeds[tier];
+    const speed = divisors[tier];
     const grew = Object.entries(scaled)
       .filter(([path]) => map[path] === tier)
       .map(([file, seconds]) => ({ file, seconds, by: round(seconds - (table.files[file] ?? 0)) }))
