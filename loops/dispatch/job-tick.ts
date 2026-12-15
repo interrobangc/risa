@@ -2,7 +2,7 @@
 // again what a reboot (or a crash) left without a runner. `job.ts` owns the records;
 // this module reads and writes them through its reader and writer.
 //
-//   job.ts tick [--drain <state>] [--dry-run]
+//   job.ts tick [--drain <state>] [--codex-drain <state>] [--dry-run]
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
