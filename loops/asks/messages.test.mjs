@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -37,7 +37,7 @@ import {
 import { age } from "./asks.ts";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
 import { readEnv, recordOf, runStop } from "./wait-stop.ts";
-import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -601,7 +601,7 @@ describe("messages --stop", () => {
       { orphans: false, session: null, sessionPid: null, project: null, self: [], ...opts },
       {
         ps: () =>
-          execFileSync("ps", ["-o", "pid=,ppid=,command=", "-p", pids.join(",")], { encoding: "utf8" }),
+          runShort("ps", ["-o", "pid=,ppid=,command=", "-p", pids.join(",")], { encoding: "utf8" }).stdout,
         env: readEnv,
         kill: (pid, signal) => process.kill(pid, signal),
         alive,
