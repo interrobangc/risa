@@ -27,7 +27,7 @@ import { readLoadGate } from "./load-gate.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
-import { archiveText } from "../../backlog/backlog-home.mjs";
+import { archiveText } from "../../backlog/backlog-home.ts";
 import {
   cwdOf,
   isSessionName,

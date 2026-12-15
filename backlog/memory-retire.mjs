@@ -17,7 +17,7 @@ import {
   sync,
 } from "./memory-copy.mjs";
 import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.mjs";
-import { prefsHome } from "./prefs-home.mjs";
+import { prefsHome } from "./prefs-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 
 export { MARKER };

@@ -1,7 +1,7 @@
 // loops/checks/require-async.ts: the require-async rule check (RISA-2822). A module loaded by
 // require() can't hold a top-level await anywhere in its import graph: Node throws
 // ERR_REQUIRE_ASYNC_MODULE at the call, at run time, on the path that first reaches it
-// (backlog/backlog-home.mjs requires backlog-rows.ts, which reaches registry.mjs; an import of
+// (backlog/backlog-home.ts requires backlog-rows.ts, which reaches registry.mjs; an import of
 // loops/context-map.ts there, with its top-level await, broke it). The check collects each
 // tracked non-test .mjs or .ts module under loops/, backlog/ and ci/ that requires a relative
 // literal (`require("./x.mjs")`), and one `node` child requires each target through

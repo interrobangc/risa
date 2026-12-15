@@ -3,7 +3,7 @@
 // `<folder>/brief-<session>.md` (`<folder>` the inbox file's stem, as the planning
 // folder), its first line a stamp naming the session, the machine and the time it was
 // put; with none there is no store home and every call is a no-op (a put throws).
-// Modelled on the preferences home (backlog/prefs-home.mjs): reads fetch first, else
+// Modelled on the preferences home (backlog/prefs-home.ts): reads fetch first, else
 // read the last fetched copy; a store it can't fetch and has no fetched copy of throws
 // the store module's StoreError. The store module (backlog/inbox-store.mjs) alone runs
 // git there, used as it is: a drop writes the file empty, never removes it.

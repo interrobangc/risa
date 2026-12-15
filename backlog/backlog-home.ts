@@ -20,18 +20,23 @@ import { hubCall } from "../loops/store/hub.ts";
 import { hubEnv } from "../loops/store/live-backend.ts";
 import { HUB_VAR } from "../loops/config/machine.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.ts";
+import type { Hub } from "./backlog-confirm.ts";
+import type { Texts } from "./backlog-rows.ts";
+import type { EditedText } from "./inbox-store-read.ts";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
 
 export { rowsOf, snapshotOf };
+export type { Hub };
+
+type Config = Record<string, any>;
+type Env = Record<string, string | undefined>;
 
 // format.mjs reads the project's config as it loads (and exits without one), so it and
 // backlog-rows.ts load on a moved project's first hub use, never with this module: a
 // reader of a git-form backlog needs neither, and the store CLI names the config first.
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./backlog-rows.ts")} */
-const rowsModule = () => require("./backlog-rows.ts");
-/** @returns {typeof import("./format.mjs")} */
-const fmtModule = () => require("./format.mjs");
+const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
+const fmtModule = (): typeof import("./format.mjs") => require("./format.mjs");
 
 /** The switch file's name, in the project's folder of the store. */
 export const ON_HUB = "backlog-on-hub.json";
@@ -40,41 +45,34 @@ export const HUB_LIMIT_MS = 10_000;
 
 /** A moved project on a machine with no hub URL: not an outage, and nothing queues. */
 export class NoHub extends Error {
-  /** @param {string} project */
-  constructor(project) {
+  declare project: string;
+  constructor(project: string) {
     super(`${project}'s backlog is on the hub and this machine has no hub configured`);
     this.name = "NoHub";
     this.project = project;
   }
 }
 
-/**
- * Whether this machine has a hub URL (machine config or RISA_HUB_URL).
- * @param {Record<string, any>} _config @param {Record<string, string | undefined>} [env]
- */
-export const hubConfigured = (_config, env = process.env) =>
-  !!hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR];
+/** Whether this machine has a hub URL (machine config or RISA_HUB_URL). */
+export const hubConfigured = (_config: Config, env: Env = process.env) =>
+  !!hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR];
 
-/**
- * NoHub when this machine has no hub URL: a moved project's commands check it first.
- * @param {Record<string, any>} config @param {Record<string, string | undefined>} [env]
- */
-export function checkHub(config, env = process.env) {
+/** NoHub when this machine has no hub URL: a moved project's commands check it first. */
+export function checkHub(config: Config, env: Env = process.env) {
   if (!hubConfigured(config, env)) throw new NoHub(storeNameOf(config));
 }
 
 /**
  * The switch file's store path (`<folder>/backlog-on-hub.json`), or null without a
  * planning store.
- * @param {Record<string, any>} config a valid config
  */
-export function switchPath(config) {
+export function switchPath(config: Config) {
   const planning = planningStore(config);
   return planning ? `${planning.folder}/${ON_HUB}` : null;
 }
 
 /** The switch's value: its JSON, or {} when it can't be parsed (its presence decides). */
-const parseSwitch = (/** @type {string} */ text) => {
+const parseSwitch = (text: string) => {
   try {
     const v = JSON.parse(text);
     return v && typeof v === "object" ? v : {};
@@ -87,12 +85,11 @@ const parseSwitch = (/** @type {string} */ text) => {
  * The switch as read: from the clone with no fetch first (a moved project never moves
  * back), then, absent there and with FETCH, from a fetched tip. `fetched` says whether a
  * fetch ran, so the read that follows needn't fetch again.
- * @param {Record<string, any>} config @param {{ fetch?: boolean, env?: Record<string, string | undefined> }} opts
  */
-function switchOf(config, { fetch = true, env = process.env }) {
+function switchOf(config: Config, { fetch = true, env = process.env }: ReadOpts) {
   const planning = planningStore(config);
   if (!planning) return { value: null, fetched: false };
-  const path = /** @type {string} */ (switchPath(config));
+  const path = switchPath(config) as string;
   const st = storeFor(planning.repo, { env });
   // The backlog and archive come in the same read (RISA-3645): a git-form command reads them next.
   let text = st.readMany([path, planning.backlog, planning.archive], { fetch: false })[path];
@@ -107,36 +104,24 @@ function switchOf(config, { fetch = true, env = process.env }) {
 /**
  * The project's switch file from the store's clone, parsed; null when absent (the backlog
  * is in git). With `fetch` a clone without it fetches once; one holding it never does.
- * @param {Record<string, any>} config a valid config
- * @param {ReadOpts} [opts]
  */
-export const onHub = (config, opts = {}) => switchOf(config, opts).value;
+export const onHub = (config: Config, opts: ReadOpts = {}) => switchOf(config, opts).value;
 
-/**
- * @typedef {(op: string, args?: any) => any} Hub a hub call, as hubCall makes it
- * @typedef {ReadOpts & { hub?: Hub }} HubOpts `hub` injects the hub (default: hubCall with
- *   this machine's hub URL and HUB_LIMIT_MS)
- */
+/** `hub` injects the hub (default: hubCall with this machine's hub URL and HUB_LIMIT_MS). */
+export type HubOpts = ReadOpts & { hub?: Hub };
 
 /**
  * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call.
- * @param {Record<string, any>} config @param {Record<string, string | undefined>} env @param {Hub} [hub]
- * @returns {Hub}
  */
-export function hubOf(config, env, hub) {
+export function hubOf(config: Config, env: Env, hub?: Hub): Hub {
   if (hub) return hub;
-  const withUrl = hubEnv(/** @type {NodeJS.ProcessEnv} */ (env));
+  const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
   return (op, args) => hubCall(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
 }
 
 /** One hub read of PROJECT's rows; a project the hub holds none of is refused. */
-function hubRead(
-  /** @type {Hub} */ call,
-  /** @type {string} */ project,
-  /** @type {boolean} */ archived,
-  /** @type {string | undefined} */ queue = undefined,
-) {
+function hubRead(call: Hub, project: string, archived: boolean, queue: string | undefined = undefined) {
   const r = call("backlog.read", { project, archived, ...(queue ? { queue } : {}) });
   if (!r)
     throw new (fmtModule().BacklogError)(
@@ -146,21 +131,21 @@ function hubRead(
 }
 
 /**
- * @typedef {{ fetch?: boolean, env?: Record<string, string | undefined> }} ReadOpts
- *   `fetch: false` reads the store clone's last fetched copy with no network; `env`
- *   finds the store's clones (RISA_INBOX_STORE)
+ * `fetch: false` reads the store clone's last fetched copy with no network; `env`
+ * finds the store's clones (RISA_INBOX_STORE).
  */
+export type ReadOpts = { fetch?: boolean; env?: Env };
 
 /**
  * One of the backlog's files: the store's copy with the setting, else the main
  * checkout's; null when there is none.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {"backlog" | "archive"} which
- * @param {HubOpts} opts
- * @returns {string | null}
  */
-function textOf(config, main, which, { fetch = true, env = process.env, hub }) {
+function textOf(
+  config: Config,
+  main: string,
+  which: "backlog" | "archive",
+  { fetch = true, env = process.env, hub }: HubOpts,
+): string | null {
   const planning = planningStore(config);
   if (planning) {
     const s = switchOf(config, { fetch, env });
@@ -181,29 +166,25 @@ function textOf(config, main, which, { fetch = true, env = process.env, hub }) {
  * The backlog's text: the store's copy with `inbox.planning`, else the main
  * checkout's paths.backlog; null when missing. On the hub (the switch in the store's
  * clone) it is rendered from the hub's rows; the hub's errors pass through.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {HubOpts} [opts]
  */
-export const backlogText = (config, main, opts = {}) => textOf(config, main, "backlog", opts);
+export const backlogText = (config: Config, main: string, opts: HubOpts = {}) =>
+  textOf(config, main, "backlog", opts);
 
-/**
- * The archive's text, as backlogText reads the backlog's (paths.archive without the setting).
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {HubOpts} [opts]
- */
-export const archiveText = (config, main, opts = {}) => textOf(config, main, "archive", opts);
+/** The archive's text, as backlogText reads the backlog's (paths.archive without the setting). */
+export const archiveText = (config: Config, main: string, opts: HubOpts = {}) =>
+  textOf(config, main, "archive", opts);
 
 /**
  * The backlog's and archive's texts: on the hub from one read (one state, one call), whose
  * failure throws; else backlogText's, whose failure throws, then the archive's with no
  * second fetch, read through READ (it gets the read and may answer for its failure).
- * @param {Record<string, any>} config @param {string} main @param {HubOpts} opts
- * @param {(read: () => string | null) => string | null} read
- * @returns {{ backlog: string | null, archive: string | null }}
  */
-function textsOf(config, main, { fetch = true, env = process.env, hub }, read) {
+function textsOf(
+  config: Config,
+  main: string,
+  { fetch = true, env = process.env, hub }: HubOpts,
+  read: (read: () => string | null) => string | null,
+): { backlog: string | null; archive: string | null } {
   if (planningStore(config)) {
     const s = switchOf(config, { fetch, env });
     if (s.value) {
@@ -218,12 +199,9 @@ function textsOf(config, main, { fetch = true, env = process.env, hub }, read) {
 /**
  * The backlog's and archive's texts together: on the hub from one read (one state, one
  * call); else backlogText's, then archiveText's with no second fetch.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {HubOpts} [opts]
- * @returns {{ backlog: string | null, archive: string | null }}
  */
-export const backlogTexts = (config, main, opts = {}) => textsOf(config, main, opts, (read) => read());
+export const backlogTexts = (config: Config, main: string, opts: HubOpts = {}) =>
+  textsOf(config, main, opts, (read) => read());
 
 /**
  * backlogTexts for a reader that ranks by the rows (the asks relay: asks/ask.ts openRows,
@@ -231,12 +209,12 @@ export const backlogTexts = (config, main, opts = {}) => textsOf(config, main, o
  * WARN told why: an unreadable archive marks no topic archived, never hides the backlog's
  * rows. A failure of the hub, the switch or the backlog throws with its own cause, and
  * nothing is read again (RISA-3044).
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {HubOpts & { warn?: (line: string) => void }} [opts]
- * @returns {{ backlog: string | null, archive: string | null }}
  */
-export function backlogTextsOrNoArchive(config, main, { warn = (l) => console.error(l), ...opts } = {}) {
+export function backlogTextsOrNoArchive(
+  config: Config,
+  main: string,
+  { warn = (l) => console.error(l), ...opts }: HubOpts & { warn?: (line: string) => void } = {},
+) {
   return textsOf(config, main, opts, (read) => {
     try {
       return read();
@@ -260,17 +238,27 @@ export class SwitchFound extends Error {
   }
 }
 
+type Edit = (texts: { backlog: string | null; archive: string | null; inbox?: string | null }) => {
+  backlog?: string | null;
+  archive?: string | null;
+  inbox?: string | null;
+};
 /**
- * @typedef {(texts: { backlog: string | null, archive: string | null, inbox?: string | null }) =>
- *   { backlog?: string | null, archive?: string | null, inbox?: string | null }} Edit
- * @typedef {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
- *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number, already?: boolean },
- *   sleep?: (ms: number) => void, stopOnSwitch?: boolean, input?: string }} WriteOpts `queue` (a filing
- *   queue's entry, backlog-queue.ts): the hub stores its number once; a replay it had stored
- *   before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip throws
- *   SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
- *   failed store write has no edit to keep (inbox-store.mjs)
+ * `queue` (a filing queue's entry, backlog-queue.ts): the hub stores its number once; a replay
+ * it had stored before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip
+ * throws SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
+ * failed store write has no edit to keep (inbox-store.mjs).
  */
+type WriteOpts = {
+  log?: (line: string) => void;
+  env?: Env;
+  inbox?: boolean;
+  hub?: Hub;
+  queue?: { key: string; n: number; already?: boolean };
+  sleep?: (ms: number) => void;
+  stopOnSwitch?: boolean;
+  input?: string;
+};
 
 /**
  * The backlog's write: EDIT gets the backlog's and archive's texts (null: no file yet)
@@ -298,18 +286,13 @@ export class SwitchFound extends Error {
  * MESSAGE is called and not stored. With `inbox`, the entries EDIT took out of the store
  * inbox's text are then removed by their key (format.mjs lineKey), whole, from the store's tip in one store write under MESSAGE, as backlog.mjs dropFiled
  * removes them (one already gone skipped). Returns null. No lock, and no fetch but the inbox's.
- * @param {Record<string, any>} config a valid config
- * @param {Edit} edit
- * @param {string | (() => string)} message the commit message
- * @param {WriteOpts} [opts]
- * @returns {string | null} the store commit
  */
 export function writeBacklog(
-  config,
-  edit,
-  message,
-  { env = process.env, inbox = false, hub, queue, sleep, stopOnSwitch = false, ...opts } = {},
-) {
+  config: Config,
+  edit: Edit,
+  message: string | (() => string),
+  { env = process.env, inbox = false, hub, queue, sleep, stopOnSwitch = false, ...opts }: WriteOpts = {},
+): string | null {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: the backlog is on the trunk (no inbox.planning)`);
   const hubOpts = { env, inbox, hub, queue, sleep, log: opts.log };
@@ -319,12 +302,12 @@ export function writeBacklog(
     return hubWrite(config, edit, message, hubOpts);
   }
   const { backlog, archive } = planning;
-  const switchFile = /** @type {string} */ (switchPath(config));
-  const inboxFile = inbox ? /** @type {{ file: string }} */ (inboxStore(config)).file : null;
+  const switchFile = switchPath(config) as string;
+  const inboxFile = inbox ? (inboxStore(config) as { file: string }).file : null;
   let moved = false;
   const sha = storeFor(planning.repo, { env }).writeFiles(
     [backlog, archive, switchFile, ...(inboxFile ? [inboxFile] : [])],
-    (texts) => {
+    (texts): Record<string, EditedText> => {
       moved = texts[switchFile] != null;
       if (moved) return {};
       const next =
@@ -350,13 +333,12 @@ export function writeBacklog(
  * Confirm a moved project live over its switch (read from the store's fetched tip), its
  * frozen files imported again when the hub answers stale: the first write after a crash
  * between the move's switch and its confirm, when another move's import came since.
- * @param {Record<string, any>} config @param {Hub} call @param {Record<string, string | undefined>} env
  */
-function restoreMove(config, call, env) {
-  const planning = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
+function restoreMove(config: Config, call: Hub, env: Env) {
+  const planning = planningStore(config) as NonNullable<ReturnType<typeof planningStore>>;
   const project = storeNameOf(config);
   const store = storeFor(planning.repo, { env });
-  const text = store.read(/** @type {string} */ (switchPath(config)), { fetch: true });
+  const text = store.read(switchPath(config) as string, { fetch: true });
   try {
     confirmMove(call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
       backlog: store.read(planning.backlog, { fetch: false }),
@@ -369,19 +351,17 @@ function restoreMove(config, call, env) {
   }
 }
 
-const sleepSync = (/** @type {number} */ ms) => {
+const sleepSync = (ms: number) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/** @returns {typeof import("./inbox-edit.ts")} */
-const editsModule = () => require("./inbox-edit.ts");
+const editsModule = (): typeof import("./inbox-edit.ts") => require("./inbox-edit.ts");
 
 /**
  * The keys (format.mjs lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER
  * lacks them): what the cleanup drops from the tip.
- * @param {string} before @param {string} after
  */
-function takenKeys(before, after) {
+function takenKeys(before: string, after: string) {
   const fmt = fmtModule();
   const kept = new Set(fmt.newInboxEntries(after).map(fmt.lineKey));
   return new Set(
@@ -395,9 +375,8 @@ function takenKeys(before, after) {
 /**
  * TEXT (the store inbox's tip) without its whole entries (bullet and details) whose key is
  * in KEYS, as backlog.mjs dropFiled drops them; null stays null.
- * @param {string | null} text @param {Set<string>} keys
  */
-function dropKeys(text, keys) {
+function dropKeys(text: string | null, keys: Set<string>) {
   if (text === null) return text;
   const fmt = fmtModule();
   // Parsed again after each removal: removeEntry also collapses blank lines anywhere in the
@@ -410,24 +389,23 @@ function dropKeys(text, keys) {
   }
 }
 
-/**
- * writeBacklog on the hub.
- * @param {Record<string, any>} config @param {Edit} edit @param {string | (() => string)} message
- * @param {WriteOpts} opts
- * @returns {null}
- */
-function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue, sleep = sleepSync, log }) {
-  const planning = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
+/** writeBacklog on the hub. */
+function hubWrite(
+  config: Config,
+  edit: Edit,
+  message: string | (() => string),
+  { env = process.env, inbox, hub, queue, sleep = sleepSync, log }: WriteOpts,
+): null {
+  const planning = planningStore(config) as NonNullable<ReturnType<typeof planningStore>>;
   const project = storeNameOf(config);
   const call = hubOf(config, env, hub);
   const { changes, normal, toRows, toTexts } = rowsModule();
-  const inboxFile = inbox ? /** @type {{ file: string }} */ (inboxStore(config)).file : null;
+  const inboxFile = inbox ? (inboxStore(config) as { file: string }).file : null;
   const store = storeFor(planning.repo, { env });
   const inboxText = inboxFile ? store.read(inboxFile) : null;
   const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
   const base = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : undefined;
-  /** @type {string | null | undefined} */
-  let inboxAfter;
+  let inboxAfter: string | null | undefined;
   let stored = false;
   // The first write on a project not yet live confirms it, over the switch's snapshot only.
   const snapshot = snapshotOf(switchOf(config, { fetch: false, env }).value);
@@ -442,8 +420,7 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
     }
     const rows = rowsOf(read);
     const texts = toTexts(rows);
-    /** @type {{ backlog: string | null, archive: string | null }} */
-    let after;
+    let after: Texts;
     try {
       const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
       if (typeof message === "function") message();
@@ -458,7 +435,9 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
       // An edit refused on a project not yet live: the rows may be another machine's older
       // import, lacking what only the switch's frozen files hold. Repaired once, edited again.
       // By name too: a caller's own import of format.mjs (a test's) is another class.
-      const refused = e instanceof fmtModule().BacklogError || e?.constructor?.name === "BacklogError";
+      const refused =
+        e instanceof fmtModule().BacklogError ||
+        (e as { constructor?: { name?: string } } | null | undefined)?.constructor?.name === "BacklogError";
       if (!refused || !snapshot || restored) throw e;
       restored = true;
       if (call("backlog.state", { project })?.live) throw e;

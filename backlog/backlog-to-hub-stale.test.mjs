@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { hashOf } from "./backlog-frozen.ts";
-import { snapshotOf, writeBacklog } from "./backlog-home.mjs";
+import { snapshotOf, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.mjs";
 import {

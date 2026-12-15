@@ -1,10 +1,10 @@
 // The move's confirm (fleet-backlog slice 7): what backlog-to-hub.ts's move and
-// backlog-home.mjs's first write after an interrupted move share. A confirm names the
+// backlog-home.ts's first write after an interrupted move share. A confirm names the
 // switch's snapshot (its two files' hashes); the hub answers stale while its rows are
 // another import's, and the confirm imports the tip's frozen files again (checked against
 // the switch's hashes, then byte for byte) and confirms again.
 //
-// Loaded by backlog-home.mjs as it loads, so it imports no module with a top-level await
+// Loaded by backlog-home.ts as it loads, so it imports no module with a top-level await
 // (inbox-store.mjs, config.ts) and loads backlog-rows.ts (whose format.mjs reads the
 // project's config as it loads) only on first use.
 import { createHash } from "node:crypto";

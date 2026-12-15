@@ -83,7 +83,7 @@ export const ids = (pos: string[]): string[] => {
 export const HUB_EXIT = 69;
 
 /**
- * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.mjs
+ * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.ts
  * onHub). With FETCH a clone without it fetches once to look; one holding it never does.
  * Once seen, a moved project stays moved for the command (it never moves back).
  */

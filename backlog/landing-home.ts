@@ -5,7 +5,7 @@
 // `.md` files) and the plan-topic listing (`<folder>/…-plan.md`) never see it. Without
 // the setting there is no store home (land keeps the checkout's `to-test/` file).
 // Read and written through the store module (inbox-store.mjs), which alone runs git
-// there. Modelled on the plan's home (plan-home.mjs): a store read fetches first, else
+// there. Modelled on the plan's home (plan-home.ts): a store read fetches first, else
 // reads the last fetched copy; a store it can't fetch and has no fetched copy of is an
 // error (a StoreError naming the store), never an empty folder. Each write is one
 // store commit.
@@ -15,16 +15,19 @@ import { StoreError, storeFor } from "./inbox-store.mjs";
 /** A report's name (no `.md`): `<YYYY-MM-DD>-<HHMM>-<topic slug>`, the slug maybe `-<n>`. */
 export const LANDING_NAME = /^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([\w][\w.-]*)$/;
 
+type Config = Record<string, any>;
+type Env = Record<string, string | undefined>;
+
 /**
- * @typedef {{ fetch?: boolean, env?: Record<string, string | undefined> }} ReadOpts
- *   `fetch: false` reads the store clone's last fetched copy with no network; `env`
- *   finds the store's clones (RISA_INBOX_STORE)
+ * `fetch: false` reads the store clone's last fetched copy with no network; `env`
+ * finds the store's clones (RISA_INBOX_STORE).
  */
+export type ReadOpts = { fetch?: boolean; env?: Env };
+type WriteOpts = { log?: (line: string) => void; env?: Env };
 
 /** A name the module refuses (malformed, or no such report for an append). */
 export class LandingRefusal extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "LandingRefusal";
   }
@@ -33,24 +36,22 @@ export class LandingRefusal extends Error {
 /**
  * The project's reports folder in the store (`to-test-<folder>`), or null without
  * `inbox.planning`.
- * @param {Record<string, any>} config a valid config
- * @returns {string | null}
  */
-export function landingsPath(config) {
+export function landingsPath(config: Config): string | null {
   const planning = planningStore(config);
   return planning ? `to-test-${planning.folder}` : null;
 }
 
-/** NAME without a trailing `.md`, checked. @param {string} name */
-const bare = (name) => {
+/** NAME without a trailing `.md`, checked. */
+const bare = (name: string) => {
   const n = name.replace(/\.md$/, "");
   if (!LANDING_NAME.test(n) || n.includes(".."))
     throw new LandingRefusal(`${name}: not a landing report's name (<YYYY-MM-DD>-<HHMM>-<topic>)`);
   return n;
 };
 
-/** The config's store and folder; throws without `inbox.planning`. @param {Record<string, any>} config @param {Record<string, string | undefined>} env */
-const home = (config, env) => {
+/** The config's store and folder; throws without `inbox.planning`. */
+const home = (config: Config, env: Env) => {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: no landing reports in the store (no inbox.planning)`);
   return { store: storeFor(planning.repo, { env }), folder: `to-test-${planning.folder}` };
@@ -61,11 +62,11 @@ const home = (config, env) => {
  * HH:MM`, from the name) and its topic (the rest of the name). None without
  * `inbox.planning`. Throws a StoreError when the store can't be fetched and has no
  * fetched copy.
- * @param {Record<string, any>} config a valid config
- * @param {ReadOpts} [opts]
- * @returns {{ name: string, date: string, topic: string }[]}
  */
-export function listLandings(config, { env = process.env, fetch = true } = {}) {
+export function listLandings(
+  config: Config,
+  { env = process.env, fetch = true }: ReadOpts = {},
+): { name: string; date: string; topic: string }[] {
   if (!planningStore(config)) return [];
   const { store, folder } = home(config, env);
   return store
@@ -81,12 +82,12 @@ export function listLandings(config, { env = process.env, fetch = true } = {}) {
 /**
  * The report NAME's text (with or without `.md`), or null when there is none or no
  * `inbox.planning`. Throws as listLandings does, and a LandingRefusal on a bad name.
- * @param {Record<string, any>} config a valid config
- * @param {string} name
- * @param {ReadOpts} [opts]
- * @returns {string | null}
  */
-export function landingText(config, name, { env = process.env, fetch = true } = {}) {
+export function landingText(
+  config: Config,
+  name: string,
+  { env = process.env, fetch = true }: ReadOpts = {},
+): string | null {
   const n = bare(name);
   if (!planningStore(config)) return null;
   const { store, folder } = home(config, env);
@@ -103,13 +104,13 @@ class Taken extends Error {}
  * landing writes no second report). One store commit. Throws without
  * `inbox.planning`, a LandingRefusal on a bad stem, and a StoreError as the store's
  * write does.
- * @param {Record<string, any>} config a valid config
- * @param {string} stem
- * @param {string} text
- * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [opts]
- * @returns {string} the report's name
  */
-export function writeLanding(config, stem, text, { env = process.env, ...opts } = {}) {
+export function writeLanding(
+  config: Config,
+  stem: string,
+  text: string,
+  { env = process.env, ...opts }: WriteOpts = {},
+): string {
   const s = bare(stem);
   const { store, folder } = home(config, env);
   for (let race = 0; race < 5; race++) {
@@ -124,7 +125,7 @@ export function writeLanding(config, stem, text, { env = process.env, ...opts } 
     try {
       store.write(
         `${folder}/${name}.md`,
-        (/** @type {string | null} */ base) => {
+        (base: string | null) => {
           if (base !== null && base !== text) throw new Taken();
           return text;
         },
@@ -144,18 +145,18 @@ export function writeLanding(config, stem, text, { env = process.env, ...opts } 
  * Returns the commit, or null when nothing changed. Throws without `inbox.planning`,
  * a LandingRefusal on a bad name or no such report, and a StoreError as the store's
  * write does.
- * @param {Record<string, any>} config a valid config
- * @param {string} name
- * @param {string} line
- * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [opts]
- * @returns {string | null} the store commit
  */
-export function appendLanding(config, name, line, { env = process.env, ...opts } = {}) {
+export function appendLanding(
+  config: Config,
+  name: string,
+  line: string,
+  { env = process.env, ...opts }: WriteOpts = {},
+): string | null {
   const n = bare(name);
   const { store, folder } = home(config, env);
   return store.write(
     `${folder}/${n}.md`,
-    (/** @type {string | null} */ base) => {
+    (base: string | null) => {
       if (base === null) throw new LandingRefusal(`${n}: no such landing report`);
       return `${base.replace(/\n*$/, "\n")}${line.replace(/\n+$/, "")}\n`;
     },

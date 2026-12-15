@@ -279,7 +279,7 @@ export function write<T>(
 
 /**
  * `write` with `inbox.planning`: one store commit of the backlog, the archive and the
- * project's store inbox (backlog-home.mjs's writeBacklog), under the same lock. CHANGE
+ * project's store inbox (backlog-home.ts's writeBacklog), under the same lock. CHANGE
  * runs on the store tip's parse, inside the store's edit, so a refused push re-runs it
  * on the new tip; `ctx.storeInbox.text` is the store inbox's text to change (ingest,
  * doctor --fix), and the trunk inbox (`ctx.inbox`) is neither read nor written. The

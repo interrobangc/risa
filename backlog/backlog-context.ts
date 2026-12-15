@@ -19,10 +19,10 @@ export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
 export interface Loaded {
   /** The inbox store's commands and store (only with a config `inbox` group). */
   store: (typeof import("./inbox-commands.ts") & typeof import("./inbox-store.mjs")) | null;
-  /** The backlog's home (backlog-home.mjs), only with `inbox.planning`. */
-  home: typeof import("./backlog-home.mjs") | null;
-  /** The plan's home (plan-home.mjs), only with `inbox.planning`. */
-  planHome: typeof import("./plan-home.mjs") | null;
+  /** The backlog's home (backlog-home.ts), only with `inbox.planning`. */
+  home: typeof import("./backlog-home.ts") | null;
+  /** The plan's home (plan-home.ts), only with `inbox.planning`. */
+  planHome: typeof import("./plan-home.ts") | null;
   /** The filing queue (backlog-queue.ts), only with `inbox.planning`. */
   queueing: typeof import("./backlog-queue.ts") | null;
   /** The frozen files' check and the sender, for the commands that fetch the store (prd, ingest, doctor). */

@@ -25,7 +25,7 @@ import { OPS } from "../loops/store/hub-ops.ts";
 import { hubCall } from "../loops/store/hub.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
+import { ON_HUB, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.mjs";
 import { HUB_DOWN_LINE } from "./inbox-commands.ts";

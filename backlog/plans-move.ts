@@ -17,7 +17,7 @@
 //      without force, removes the moved topics' files. A refused push is fetched and
 //      rebuilt, TRIES times, the store write again over only what this move wrote.
 //
-// The preferences doc (`paths.preferences`, prefs-home.mjs) goes with them when origin's
+// The preferences doc (`paths.preferences`, prefs-home.ts) goes with them when origin's
 // trunk tracks it and no busy branch holds it back (prefsHolds, RISA-1312): to the store's
 // `<folder>/preferences.md` in the same store commit, out of the trunk in the same trunk
 // commit, equal and different store copies as for a topic's kinds. A busy topic's branch
@@ -38,8 +38,8 @@ import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.ts";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { PLAN_KINDS, type PlanKind } from "./plan-home.mjs";
-import { PREFS_FILE } from "./prefs-home.mjs";
+import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
+import { PREFS_FILE } from "./prefs-home.ts";
 import type { Row } from "./registry.mjs";
 
 const GIT_TIMEOUT_MS = 120_000;

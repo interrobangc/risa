@@ -9,7 +9,7 @@ import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { writeBacklog } from "./backlog-home.mjs";
+import { writeBacklog } from "./backlog-home.ts";
 import { refreeze } from "./backlog-to-hub.ts";
 import { storeFor } from "./inbox-store.mjs";
 import {

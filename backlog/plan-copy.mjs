@@ -1,4 +1,4 @@
-// The pulled copy: a store topic's plan files (plan-home.mjs) as files in a worktree, so a
+// The pulled copy: a store topic's plan files (plan-home.ts) as files in a worktree, so a
 // session edits them as it edits a repo plan, and saves them back in one store commit.
 //
 // `pull` writes the store's copies into `<dir>/<paths.plans>/<topic>-<kind>.md`, adds those
@@ -43,10 +43,10 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
 import { BacklogError } from "./format.mjs";
-import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.mjs";
+import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 
-/** @typedef {import("./plan-home.mjs").PlanKind} PlanKind */
+/** @typedef {import("./plan-home.ts").PlanKind} PlanKind */
 /** @typedef {{ env?: Record<string, string | undefined>, log?: (line: string) => void }} Opts */
 /** @typedef {Opts & { fresh?: boolean, keep?: boolean }} PullOpts */
 /** What a command prints, and its exit code. @typedef {{ code: number, lines: string[] }} Result */

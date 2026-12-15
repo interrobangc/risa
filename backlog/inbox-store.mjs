@@ -40,8 +40,8 @@
 // later fetch. `storeFor`'s `hub` option injects the call.
 //
 // Run directly, it is the store CLI (the inbox session's entry point; inbox-store-write.ts's
-// CLI section). backlog-home.mjs imports this door, so the CLI's main runs unawaited: the
-// door finishes loading before the CLI's import of backlog-home.mjs needs it.
+// CLI section). backlog-home.ts imports this door, so the CLI's main runs unawaited: the
+// door finishes loading before the CLI's import of backlog-home.ts needs it.
 import { isMain } from "../loops/shared/is-main.mjs";
 
 const read = await import("./inbox-store-read.ts");

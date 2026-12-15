@@ -24,7 +24,7 @@
 # started (prd.sh hotfix --by), its own session otherwise; a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
 #
-# A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.mjs):
+# A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.ts):
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
@@ -433,7 +433,7 @@ read_queue_live() {
   fi
 }
 
-# A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
+# A store topic's planning (inbox.planning; backlog/plan-home.ts, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
 planning=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1

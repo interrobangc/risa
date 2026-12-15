@@ -1,5 +1,5 @@
 // The plan check's wave cap and the cross-repo gate read a topic's plan through the
-// plan's home (backlog/plan-home.mjs): the store's copy for a store topic, else the
+// plan's home (backlog/plan-home.ts): the store's copy for a store topic, else the
 // branch's file. A temp bare repo stands in for the private store, its clones live
 // in the test's folder (RISA_INBOX_STORE), the config is a temp file (RISA_CONFIG)
 // and the project a temp repo, so nothing reads ~/.risa.
@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writePlans } from "../backlog/plan-home.mjs";
+import { writePlans } from "../backlog/plan-home.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.ts";
 import { run } from "./landing/cross-gate.ts";
 import { tempDir } from "./test-support/test-temp.mjs";

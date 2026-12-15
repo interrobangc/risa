@@ -4,7 +4,7 @@
 // reads no backlog, says its line once, starts, plans and reopens nothing, keeps the
 // standing memory and still resumes; the next full tick clears it. The digest's `running`
 // from an injected tool folder. And the in-process readers on an unreadable backlog
-// (backlog-home.mjs mocked to throw HubDown). Projects, machines and items are fictional.
+// (backlog-home.ts mocked to throw HubDown). Projects, machines and items are fictional.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +29,7 @@ import { digestOf } from "../fleet/fleet-digest.ts";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
-vi.mock("../../backlog/backlog-home.mjs", async (load) => {
+vi.mock("../../backlog/backlog-home.ts", async (load) => {
   const real = /** @type {any} */ (await load());
   const down = () => {
     throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { name: "HubDown" });

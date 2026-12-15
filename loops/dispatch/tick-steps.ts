@@ -11,7 +11,7 @@ import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
 import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.ts";
-import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
+import { onHub as backlogOnHub } from "../../backlog/backlog-home.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
@@ -69,7 +69,7 @@ export const backlogOutageLine = (said: string) =>
     : `backlog: ${said.replace(/^backlog: /, "")}; running work is tended, nothing starts, plans or reopens`;
 
 /**
- * Whether the project ENV's config names has its backlog on the hub (backlog-home.mjs
+ * Whether the project ENV's config names has its backlog on the hub (backlog-home.ts
  * onHub, the switch in the store's clone, no fetch); an unreadable config or store: not.
  */
 export function backlogOnHubOf(env: NodeJS.ProcessEnv) {

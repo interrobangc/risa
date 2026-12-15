@@ -347,14 +347,14 @@ export function fileRequest(
 }
 
 /**
- * Reads a topic's plan through the project's config (plan-home.mjs planText: the store's
+ * Reads a topic's plan through the project's config (plan-home.ts planText: the store's
  * current copy for a store topic). A failure (no config that loads, an unreachable store,
  * a git error) throws from the reader, so heldEditLine names it and files the task as before.
  */
 async function configPlanReader(): Promise<PlanReader> {
   try {
     const { loadConfig } = await import("../config/config.ts");
-    const { planText } = await import("../../backlog/plan-home.mjs");
+    const { planText } = await import("../../backlog/plan-home.ts");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();
     return (topic) => planText(config, main, topic, "plan");
