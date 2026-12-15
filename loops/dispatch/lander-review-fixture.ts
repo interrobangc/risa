@@ -6,40 +6,13 @@ import { newWave } from "./lander-plan.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { commands } from "./lander-review.ts";
 import { readWave, writeWave } from "./lander-store.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { GIT_ENV, git, gitOut, hubAt } from "./lander-hub-fixture.ts";
+
+export { git, gitOut };
 
 export const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 export const iso = (t: number) => new Date(t).toISOString();
-export const GIT_ENV = {
-  GIT_AUTHOR_NAME: "Baker",
-  GIT_AUTHOR_EMAIL: "baker@example.test",
-  GIT_COMMITTER_NAME: "Baker",
-  GIT_COMMITTER_EMAIL: "baker@example.test",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
-export const git = (cwd: string, args: string[]) => {
-  const r = runGroup("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
-  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
-};
-export const gitOut = (cwd: string, args: string[]) => git(cwd, args).stdout.trim();
-
-function memoryHub() {
-  const rows = new Map<string, { kind: string; key: string; record: string }>();
-  return (op: string, a: any) => {
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { kind: a.kind, key: a.key, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .sort((x, y) => (x.key < y.key ? -1 : 1))
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-}
-
 export const PLAN = `# crust plan
 
 ## Slice 1: A crisper crust
@@ -103,7 +76,7 @@ export function fixture(o: { codexOut?: boolean; machine?: string } = {}) {
     RISA_JOBS_DIR: join(root, "jobs"),
     RISA_SKEPTIC_DIR: join(root, "skeptic"),
   };
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+  const hub = hubAt(env, root);
   writeWave(
     newWave({
       project,

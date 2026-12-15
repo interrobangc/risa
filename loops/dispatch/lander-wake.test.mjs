@@ -12,44 +12,13 @@ import { readBack, readWave, writeWave } from "./lander-store.ts";
 import { doJob, FRONT, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { GIT_ENV, git, gitOut, hubAt } from "./lander-hub-fixture.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: "Baker",
-  GIT_AUTHOR_EMAIL: "baker@example.test",
-  GIT_COMMITTER_NAME: "Baker",
-  GIT_COMMITTER_EMAIL: "baker@example.test",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
 const { resolve, back } = wakeSeam.commands;
-
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
-  const r = runGroup("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
-  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
-};
-const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
-
-/** The hub's records.put and records.list, in memory. */
-function memoryHub() {
-  /** @type {Map<string, { kind: string, key: string, record: string }>} */
-  const rows = new Map();
-  return (/** @type {string} */ op, /** @type {any} */ a) => {
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { kind: a.kind, key: a.key, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .sort((x, y) => (x.key < y.key ? -1 : 1))
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-}
 
 const PLAN = `# crust plan
 
@@ -139,7 +108,7 @@ function fixture(o = {}) {
     RISA_CONFIG: join(root, "risa.json"),
     RISA_CONFIG_FOUND: "",
   };
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+  const hub = hubAt(env, root);
   const wave = newWave({
     project: "bakery",
     topic: "crust",

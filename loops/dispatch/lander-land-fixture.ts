@@ -8,11 +8,14 @@ import { expect } from "vitest";
 import { frontDoor } from "../commands/launch.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import * as landSeam from "./lander-land.ts";
 import { newWave } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { doJob, stepWave } from "./lander.ts";
+import { GIT_ENV, git, gitOut, hubAt } from "./lander-hub-fixture.ts";
+
+export { git, gitOut };
 
 type FixtureOptions = { ext?: string; trunk?: string; plans?: string; store?: boolean | "none" | "fail" };
 type StartedJob = { id: string; label: string; cmd: string[]; cwd: string };
@@ -21,38 +24,7 @@ export type Fixture = ReturnType<typeof fixture>;
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", "..")).join(" ");
 export const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 export const iso = (t: number) => new Date(t).toISOString();
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: "Baker",
-  GIT_AUTHOR_EMAIL: "baker@example.test",
-  GIT_COMMITTER_NAME: "Baker",
-  GIT_COMMITTER_EMAIL: "baker@example.test",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
 export const PR_URL = "https://git.example.test/bakery/pull/7";
-
-export const git = (cwd: string, args: string[]) => {
-  const r = runGroup("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
-  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
-};
-export const gitOut = (cwd: string, args: string[]) => git(cwd, args).stdout.trim();
-
-/** The hub's records.put and records.list, in memory. */
-function memoryHub() {
-  const rows = new Map<string, { kind: string; key: string; record: string }>();
-  return (op: string, a: any) => {
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { kind: a.kind, key: a.key, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .sort((x, y) => (x.key < y.key ? -1 : 1))
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-}
 
 const PLAN = `# Plan: crust
 
@@ -144,7 +116,7 @@ export function fixture(o: FixtureOptions = {}) {
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
     RISA_CONFIG: configFile,
   };
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+  const hub = hubAt(env, root);
   writeWave(wave, hub);
   const runs: string[][] = [];
   const started: StartedJob[] = [];
