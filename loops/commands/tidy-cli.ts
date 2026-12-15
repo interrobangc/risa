@@ -74,6 +74,7 @@ import {
   LOOSE_FILE_DAYS,
   RELEASE_NAME,
   SESSION_TMP_SECS,
+  TMP_FOLDER_ENTRIES,
   TMP_WALK_ENTRIES,
   formatTidy,
   newestReleases,
@@ -464,6 +465,25 @@ export function newestMtime(
   }
 }
 
+/** The first entries of a folder's top level that topMtime reads. */
+const TOP_ENTRIES = 200;
+
+/**
+ * PATH's own mtime and its first TOP_ENTRIES top-level entries' (lstat, never followed), the
+ * newest: a big folder's cheap age (RISA-4038). Null when PATH can't be read.
+ */
+export function topMtime(path: string) {
+  try {
+    let newest = lstatSync(path).mtimeMs;
+    for (const name of readdirSync(path).slice(0, TOP_ENTRIES))
+      newest = Math.max(newest, lstatSync(join(path, name)).mtimeMs);
+    return newest;
+  } catch {
+    // fallback: unreadable is unaged, so the folder isn't listed
+    return null;
+  }
+}
+
 /**
  * The sessions' temp folders (session.sh: <root>/<name>, the root RISA_TMP_ROOT else
  * ~/.risa/tmp, RISA-2538): each folder (never a loose file or a symlink) whose newest
@@ -472,8 +492,11 @@ export function newestMtime(
  * and caretook's backlog share one). The machine's repos come from its config
  * (landing/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`. A held
- * name's folder is never walked; the walks read at most BOUND entries in all, the folders
- * past it counted in `unchecked` (RISA-4038). PROBE: liveState's, for the records read.
+ * name's folder is never walked. A walk reads at most FOLDER entries of one folder and BOUND
+ * in all (RISA-4038); a folder past either is aged by its top level alone (topMtime), marked
+ * `shallow`, and the walk goes on: a folder too big to read never stops the ones after it,
+ * and `--yes` reads a shallow one whole before removing it. PROBE: liveState's, for the
+ * records read.
  */
 export function collectSessionTmp({
   main,
@@ -482,6 +505,7 @@ export function collectSessionTmp({
   probe = undefined,
   pass = undefined,
   bound = TMP_WALK_ENTRIES,
+  folder = TMP_FOLDER_ENTRIES,
 }: {
   main: string;
   env?: Record<string, string | undefined>;
@@ -490,9 +514,10 @@ export function collectSessionTmp({
   /** the records already read this list, by folder then name (readRecords: their daemon read is shared) */
   pass?: Map<string, Map<string, SessionRecord>>;
   bound?: number;
+  folder?: number;
 }) {
   const root = env.RISA_TMP_ROOT || join(env.HOME || homedir(), ".risa", "tmp");
-  const dirs: { name: string; path: string; ageSecs: number; live?: boolean }[] = [];
+  const dirs: { name: string; path: string; ageSecs: number; live?: boolean; shallow?: boolean }[] = [];
   let names;
   try {
     names = readdirSync(root);
@@ -500,8 +525,7 @@ export function collectSessionTmp({
     return { root, dirs };
   }
   let where: ReturnType<typeof sessionRecordDirs> | undefined;
-  const left = { entries: bound };
-  let unchecked = 0;
+  let spent = 0;
   for (const name of names) {
     const path = join(root, name);
     try {
@@ -516,19 +540,25 @@ export function collectSessionTmp({
       where.dirs.some((rd) => nameHeldIn(rd, name, now, probe, pass?.get(rd)?.get(name)))
     )
       continue;
-    const newest = newestMtime(path, { after: now - SESSION_TMP_SECS * 1000, left });
-    if (newest === undefined) {
-      unchecked++;
-      continue;
-    }
-    if (newest === null) continue;
+    const allotted = Math.max(0, Math.min(folder, bound - spent));
+    const left = { entries: allotted };
+    let newest = newestMtime(path, { after: now - SESSION_TMP_SECS * 1000, left });
+    spent += allotted - Math.max(0, left.entries);
+    const shallow = newest === undefined;
+    if (shallow) newest = topMtime(path);
+    if (newest == null) continue;
     const ageSecs = Math.floor((now - newest) / 1000);
     if (ageSecs > SESSION_TMP_SECS)
-      dirs.push({ name, path, ageSecs, ...("skipped" in where ? {} : { live: false }) });
+      dirs.push({
+        name,
+        path,
+        ageSecs,
+        ...("skipped" in where ? {} : { live: false }),
+        ...(shallow ? { shallow } : {}),
+      });
   }
-  const more = unchecked ? { unchecked, bound } : {};
-  if (where && "skipped" in where && dirs.length) return { root, dirs, skipped: where.skipped, ...more };
-  return { root, dirs, ...more };
+  if (where && "skipped" in where && dirs.length) return { root, dirs, skipped: where.skipped };
+  return { root, dirs };
 }
 
 /**

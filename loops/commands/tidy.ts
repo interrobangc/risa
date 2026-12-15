@@ -34,8 +34,9 @@
 //           topic has no prd/ worktree (backlog archive <ids>);
 //         - a session's temp folder under ~/.risa/tmp (RISA_TMP_ROOT) whose name no
 //           live or rotating session on the machine holds and whose tree's newest
-//           mtime is over a day old (loose files and symlinks stay); the folders past
-//           the walk's bound (TMP_WALK_ENTRIES) are kept unchecked, for the next run;
+//           mtime is over a day old (loose files and symlinks stay); a folder past the
+//           walk's bounds (TMP_FOLDER_ENTRIES, TMP_WALK_ENTRIES) aged by its top level, and
+//           read whole by --yes before it goes;
 //         - a moved asks folder's sent ask files (asks/asks-import.ts clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
@@ -95,6 +96,8 @@ export const SESSION_TMP_SECS = 86400;
  * folder old reads its whole tree, and a machine's ~/.risa/tmp held near a million entries.
  */
 export const TMP_WALK_ENTRIES = 50_000;
+/** The most entries one list reads of a single temp folder: past it, its top level ages it. */
+export const TMP_FOLDER_ENTRIES = 5_000;
 /**
  * A dead headless record is marked ended only once neither it nor its start changed for this
  * long: a session just started may not have its daemon row yet (RISA-3360).
@@ -264,11 +267,9 @@ export interface TidyFacts {
   /** the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.ts collectSessionTmp); skipped: why liveness wasn't read */
   sessionTmp?: {
     root: string;
-    dirs: { name: string; path: string; ageSecs: number; live?: boolean }[];
+    /** shallow: past the walk's bounds, aged by its top level alone */
+    dirs: { name: string; path: string; ageSecs: number; live?: boolean; shallow?: boolean }[];
     skipped?: string;
-    /** folders not read: the walk reached its bound (TMP_WALK_ENTRIES, or the caller's) */
-    unchecked?: number;
-    bound?: number;
   };
   /** the release folders and what uses them (tidy-cli.ts collectReleases) */
   releases?: TidyReleases;
@@ -611,16 +612,10 @@ export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept:
         safe.push({
           kind: "session-tmp",
           target: d.name,
-          why: `no live session of that name; unchanged for ${Math.floor(d.ageSecs / 86400)} days`,
+          why: `no live session of that name; unchanged for ${Math.floor(d.ageSecs / 86400)} days${d.shallow ? " at its top level (too big to read whole: --yes reads it all first)" : ""}`,
           how: "delete the folder",
           path: d.path,
         });
-  if (tmp?.unchecked)
-    kept.push({
-      kind: "session-tmp",
-      target: `${tmp.unchecked} folder${tmp.unchecked === 1 ? "" : "s"} in ${tmp.root}`,
-      why: `not checked: past the walk's bound of ${tmp.bound} entries (${toolCmd.prd} tidy --yes clears those listed; the next run reads on)`,
-    });
 
   const sent = facts.sentAsks;
   if (sent?.go.length)

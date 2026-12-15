@@ -315,25 +315,31 @@ describe("a list over many ended sessions", () => {
 });
 
 describe("the temp folders' walk", () => {
-  it("stops at its bound and keeps the folders past it unchecked", () => {
+  // Codex on PR #1008: an old folder bigger than the bound took it all, unlisted, and every
+  // folder after it went unchecked on every run.
+  it("ages a folder past its bound by its top level and goes on to the next", () => {
     const tmpRoot = join(root, "bounded-tmp");
     const twoDays = new Date(Date.now() - 2 * 86400_000);
-    for (const name of ["a-gone", "b-gone", "c-gone"]) {
+    const make = (name, files) => {
       const dir = join(tmpRoot, name, "sub");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "f"), "x\n");
-      for (const p of [join(dir, "f"), dir, join(tmpRoot, name)]) utimesSync(p, twoDays, twoDays);
-    }
+      for (let i = 0; i < files; i++) writeFileSync(join(dir, `f${i}`), "x\n");
+      for (const f of readdirSync(dir)) utimesSync(join(dir, f), twoDays, twoDays);
+      for (const p of [dir, join(tmpRoot, name)]) utimesSync(p, twoDays, twoDays);
+    };
+    // Oversized first: twelve entries against a folder bound of four.
+    make("a-big", 10);
+    make("b-gone", 1);
+    make("c-gone", 1);
     try {
-      // Three entries a folder: the bound reads the first whole, then stops in the second.
-      const tmp = collectSessionTmp({ main, env: { ...env, RISA_TMP_ROOT: tmpRoot }, bound: 5 });
-      expect(tmp.dirs.map((d) => d.name)).toEqual(["a-gone"]);
-      expect(tmp.unchecked).toBe(2);
-      const { safe, kept } = sortFacts({ sessionTmp: tmp });
-      expect(safe.map((f) => f.target)).toEqual(["a-gone"]);
-      expect(kept).toEqual([
-        expect.objectContaining({ kind: "session-tmp", target: `2 folders in ${tmpRoot}` }),
+      const tmp = collectSessionTmp({ main, env: { ...env, RISA_TMP_ROOT: tmpRoot }, folder: 4 });
+      expect(tmp.dirs.map((d) => [d.name, !!d.shallow])).toEqual([
+        ["a-big", true],
+        ["b-gone", false],
+        ["c-gone", false],
       ]);
+      const { safe } = sortFacts({ sessionTmp: tmp });
+      expect(safe.map((f) => f.target)).toEqual(["a-big", "b-gone", "c-gone"]);
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
