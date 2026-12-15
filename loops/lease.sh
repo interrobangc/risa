@@ -49,19 +49,21 @@
 # landing's check takes it. Once no landing waits, the others take slots in
 # their queue order. `run` drops the variable for its command.
 #
-# Shortest expected first (RISA-1516): a take with RISA_LEASE_EXPECT=<seconds>
+# Shortest expected first (RISA-1516, RISA-4040): a take with RISA_LEASE_EXPECT=<seconds>
 # is one expected to hold its lease that long (prd.sh check sets it from the
 # check log's usual time, check-budget.ts --expect). Its waiting mark and its
-# lease record expect=; the queue orders each class by the time a waiter queued
-# plus its expected time (none recorded: RISA_<KIND>_EXPECT, else 600 s), so a
-# short check goes ahead of a long one queued less than their difference before
-# it, and a long one is passed only by checks that queued within that much after
-# it, never starved. An expected time counts in the rank at most RISA_LEASE_PASS
-# seconds (default 300; RISA-2611), so no waiter is passed by one queued more
-# than that after it: a `lease run --expect 900` once waited 13m27s while every
-# ~2-minute slice check queued in the next 13 minutes went first. With no
-# expect anywhere (every kind but check) that is the plain queue order. A waiter prints what it waits behind (the holders, each
-# with its time left by its usual time, and the waiters ahead) and the expected
+# lease record expect=. Each class's waiters go shortest expected first (none
+# recorded: RISA_<KIND>_EXPECT, else 600 s; a tie in queue order), up to an age
+# bound: a waiter that has waited RISA_LEASE_PASS seconds (default 600) goes
+# ahead of every younger one, the aged ones in queue order, so no waiter is
+# passed by one queued more than that after it and none starves. The old rank
+# (queue time plus the expected time, at most 300 s) put a 4-minute quick
+# check behind seven long ones for 20 minutes; the 2-lease, 9-waiter case
+# simulated (RISA-4040): total wait 133m05s to 121m55s, the quick check's
+# 20m20s to 1m50s. With no expect anywhere (every kind but check) that is the
+# plain queue order. A waiter prints what it waits behind (the holders, each
+# with its time left by its usual time, and the waiters ahead), its place in
+# the queue and the expected
 # wait, counting usual times slowed a little by a load over the cores (RISA-1844,
 # RISA-3877; lease_slow_x100_to). `run`
 # drops the variable for its command, as the priority one.
@@ -1024,23 +1026,36 @@ lease_expect_default_to() {
   [[ $_lv =~ ^[0-9]+$ ]] || _lv=600
   printf -v "$1" '%d' "$((10#$_lv))"
 }
-# lease_pass_max → the most seconds of expected time a rank counts
-# (RISA_LEASE_PASS, else 300): the longest a later waiter can queue after
-# another and still pass it (RISA-2611).
+# lease_pass_max → the age bound (RISA_LEASE_PASS, else 600 s): a waiter that
+# has waited this long is passed by no later one (RISA-2611, RISA-4040).
 lease_pass_max_to() {
-  local _lv=${RISA_LEASE_PASS:-300}
-  [[ $_lv =~ ^[0-9]+$ ]] || _lv=300
+  local _lv=${RISA_LEASE_PASS:-600}
+  [[ $_lv =~ ^[0-9]+$ ]] || _lv=600
   printf -v "$1" '%d' "$((10#$_lv))"
 }
-# lease_rank KIND ORDER EXPECT → a waiter's place in its class: its queue key
-# plus its expected time (EXPECT, else the kind's default; at most
-# lease_pass_max) in nanoseconds.
+# lease_now_ns → the time in nanoseconds, as a queue key counts it (lease_clock's globals untouched).
+lease_now_ns_to() {
+  local _lt=${EPOCHREALTIME:-}
+  if [[ $_lt =~ ^([0-9]+)[.,]([0-9]{6})$ ]]; then
+    printf -v "$1" '%s' "${BASH_REMATCH[1]}${BASH_REMATCH[2]}000"
+  else
+    printf -v "$1" '%s' "$(($(date +%s) * 1000000000))"
+  fi
+}
+# lease_rank KIND ORDER EXPECT NOW → a waiter's place in its class at NOW (ns),
+# lower first (RISA-4040): one that has waited lease_pass_max by its queue key,
+# else past every such one by its expected time (EXPECT, else the kind's default),
+# then its queue key in seconds.
 lease_rank_to() {
   local _le=$4 _lm
   [[ $_le =~ ^[0-9]+$ ]] || lease_expect_default_to _le "$2"
+  ((10#$_le <= 100000000)) || _le=100000000
   lease_pass_max_to _lm
-  ((10#$_le <= _lm)) || _le=$_lm
-  printf -v "$1" '%s' $(($3 + 10#$_le * 1000000000))
+  if (($3 + _lm * 1000000000 <= $5)); then
+    printf -v "$1" '%s' "$3"
+  else
+    printf -v "$1" '%s' $((4000000000000000000 + 10#$_le * 10000000000 + $3 / 1000000000))
+  fi
 }
 # lease_key DIR → a waiting mark's queue key (order; a mark from before keys:
 # its started seconds), or nothing.
@@ -1056,15 +1071,15 @@ lease_key_to() {
 }
 # lease_waiter_ahead KIND DIR [SHORT] → true when the waiting mark DIR is a live waiter
 # ahead of this taker in the queue (RISA-1449): a priority waiter of an ordinary
-# taker, else one of the same class with a lower rank (lease_rank: its key and
-# its expected time, RISA-1516), the lower pid on a tie. A dead waiter
+# taker, else one of the same class with a lower rank (lease_rank: aged ones by
+# key, then shortest expected first, RISA-1516, RISA-4040), the lower pid on a tie. A dead waiter
 # (lease_alive) and one still in its first try (taking=1) are no one's waiter
 # ahead; a priority taker yields to no ordinary one. Nor is a load run that the
 # load runs' limit keeps from the shared slots (RISA-2611), but to another load
 # run, which keeps its place behind it, and for the short slots (SHORT given),
 # which the limit doesn't cover.
 lease_waiter_ahead() {
-  local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r pid v e
+  local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r pid v e now
   ! lease_priority || prio=1
   [[ -f $d/name && $d != "$lease_waiting" ]] || return 1
   lease_field_to v "$d" taking
@@ -1077,10 +1092,11 @@ lease_waiter_ahead() {
     [[ -n $mine ]] || return 1
     lease_key_to k "$d"
     [[ -n $k ]] || return 1
+    lease_now_ns_to now
     lease_field_to e "$d" expect
-    lease_rank_to r "$1" "$k" "$e"
+    lease_rank_to r "$1" "$k" "$e" "$now"
     lease_expect_to e
-    lease_rank_to mine "$1" "$mine" "$e"
+    lease_rank_to mine "$1" "$mine" "$e" "$now"
     lease_field_to pid "$d" pid
     ((r < mine)) || { ((r == mine)) && [[ $pid =~ ^[0-9]+$ ]] && ((pid < me)); } || return 1
   fi
@@ -1267,7 +1283,8 @@ lease_slow_x100_to() {
 # holder (its worktree, and its time left by its usual time, expect=), the
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
 # the waiters ahead, in rank order, each take the slot that frees first, and
-# this one the next (RISA-1516). With a holder or a waiter ahead that records
+# this one the next (RISA-1516), and its place in the queue: 1 + the waiters
+# ahead, of all live waiters (RISA-4040). With a holder or a waiter ahead that records
 # no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
 # load over the cores, each usual time counts as longer by lease_slow_x100_to (a
 # holder past its usual time still has its slowed time left), and the line says
@@ -1276,7 +1293,7 @@ lease_slow_x100_to() {
 # is kept in lease_behind_wait, in seconds (empty when unknown; RISA-3508).
 lease_behind_wait=""
 lease_behind() {
-  local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait slots after nums
+  local kind=$1 dir now d n e s left held="" ahead="" passed=0 behind=0 known=1 k mine rank i best wait slots after nums ns
   local slow=100 l1 c note="" all w v1 v2
   local -a free=() queue=()
   local over="" # a load run over the limit waits for a load run's slot alone (RISA-2611)
@@ -1327,6 +1344,7 @@ lease_behind() {
     fi
   done
   mine=${lease_waiting_key:-0}
+  lease_now_ns_to ns
   for d in "$dir"/.waiting/*/; do
     d=${d%/}
     [[ -f $d/name && $d != "$lease_waiting" ]] || continue
@@ -1334,7 +1352,7 @@ lease_behind() {
     if lease_waiter_ahead "$kind" "$d"; then
       [[ $e =~ ^[0-9]+$ ]] || known=""
       lease_key_to k "$d"
-      lease_rank_to rank "$kind" "$k" "$e"
+      lease_rank_to rank "$kind" "$k" "$e" "$ns"
       queue+=("$rank ${e:-0}")
       lease_field_to w "$d" worktree
       ahead+=", $w"
@@ -1342,9 +1360,12 @@ lease_behind() {
     else
       lease_field_to v1 "$d" priority
       lease_field_to v2 "$d" taking
-      if [[ $v1 != 1 && $v2 != 1 ]] && ! lease_priority; then
-        lease_key_to k "$d"
-        if [[ -n $k ]] && ((k < mine)) && lease_alive "$d" "$kind"; then passed=$((passed + 1)); fi
+      if [[ $v2 != 1 ]] && lease_alive "$d" "$kind"; then
+        behind=$((behind + 1))
+        if [[ $v1 != 1 ]] && ! lease_priority; then
+          lease_key_to k "$d"
+          if [[ -n $k ]] && ((k < mine)); then passed=$((passed + 1)); fi
+        fi
       fi
     fi
   done
@@ -1364,6 +1385,7 @@ lease_behind() {
   [[ -n $held ]] || printf 'no holder'
   [[ -z $ahead ]] || printf '; then %d waiter(s) ahead: %s' "${#queue[@]}" "${ahead#, }"
   ((passed == 0)) || printf '; ahead of %d longer waiter(s) queued before it (shortest expected first)' "$passed"
+  printf '; place %d of %d in the queue' "$((${#queue[@]} + 1))" "$((${#queue[@]} + 1 + behind))"
   if [[ -n $known ]]; then
     printf '. Expected wait: about %s%s.\n' "$(fmt_secs "$wait")" "${note:+ (${note#, })}"
   else
