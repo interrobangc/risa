@@ -137,7 +137,8 @@
 # other take of the kind takes no slot (shared, load-free or short) and waits
 # behind it, as behind a landing's check (lease_quiet_ahead_to); a landing's
 # check, a take its command makes (RISA_LEASE_QUIET_RUN names its pid) and a
-# check of no tests pass it, and no running holder is stopped. The quiet run's
+# check of no tests pass it, and no running holder is stopped; two quiet runs
+# take turns, the earlier mark first (RISA-4067). The quiet run's
 # own take yields to no ordinary waiter (lease_waiter_ahead), so the slots its
 # hold frees go to it. A timing pass once polled 3 h for a 1-minute load of 4 while
 # other loops' checks kept the load at 4.4-143.
@@ -1296,12 +1297,18 @@ lease_quiet_clear() {
 }
 # lease_quiet_ahead KIND → a live quiet run's mark this take waits behind, as its
 # directory: none for a landing's check, the quiet run itself or a take its
-# command makes (RISA_LEASE_QUIET_RUN); a dead one's mark is dropped. Nothing (and
-# false) when none is.
+# command makes (RISA_LEASE_QUIET_RUN); a dead one's mark is dropped. A quiet run
+# waits only behind an earlier one (the mark's time, then the lower pid), so of
+# two at once the first runs and the other waits its turn (RISA-4067). Nothing
+# (and false) when none is.
 lease_quiet_ahead_to() {
-  local _lq _ldir _lp
+  local _lq _ldir _lp _lt _mt="" _mp=""
   printf -v "$1" '%s' ""
   ! lease_priority || return 1
+  if [[ -n $lease_quiet ]]; then
+    lease_field_to _mt "$lease_quiet" started
+    lease_field_to _mp "$lease_quiet" pid
+  fi
   lease_dir_to _ldir "$2"
   for _lq in "$_ldir"/.quiet/*/; do
     _lq=${_lq%/}
@@ -1309,6 +1316,11 @@ lease_quiet_ahead_to() {
     lease_field_to _lp "$_lq" pid
     [[ $_lp != "${RISA_LEASE_QUIET_RUN:-}" ]] || continue
     lease_alive "$_lq" "$2" || { rm -rf "$_lq"; continue; }
+    if [[ $_mt =~ ^[0-9]+$ && $_mp =~ ^[0-9]+$ ]]; then
+      lease_field_to _lt "$_lq" started
+      # A later quiet run is behind this one, not ahead (an unreadable mark stays ahead).
+      [[ ! $_lt =~ ^[0-9]+$ || ! $_lp =~ ^[0-9]+$ ]] || ((_lt < _mt || (_lt == _mt && _lp < _mp))) || continue
+    fi
     printf -v "$1" '%s' "$_lq"
     return 0
   done
@@ -1895,9 +1907,10 @@ lease_take() {
     # else an earlier one of the same class) takes the next slot: this taker
     # takes none this round, freed or not.
     lease_ahead_to ahead "$kind" || :
-    # A quiet run holds every other take off (RISA-4065): its mark is ahead of all.
-    quiet=""
-    [[ -n $ahead ]] || ! lease_quiet_ahead_to quiet "$kind" || ahead=$quiet
+    # A quiet run holds every other take off (RISA-4065): its mark is ahead of
+    # all, read with a queue ahead too, so the short slots stay held (RISA-4068).
+    lease_quiet_ahead_to quiet "$kind" || :
+    [[ -n $ahead ]] || ahead=$quiet
     prio_ahead=""
     v=""
     [[ -z $ahead ]] || lease_field_to v "$ahead" priority
