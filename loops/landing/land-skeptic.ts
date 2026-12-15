@@ -27,7 +27,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
-import { CONTEXT_MAP, CONTEXT_PAIRS, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.ts";
+import {
+  CONTEXT_MAP,
+  CONTEXT_PAIRS,
+  carryReport,
+  TEST_TIMES,
+  testsRefusal,
+  withTestTimes,
+} from "./codex-review.ts";
 import { toolCmd } from "../config/config.ts";
 import {
   FIX_FIRST,
@@ -152,7 +159,9 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * since (a map or CI list the carry took is named in the line: RISA-2711, RISA-2708), the code diff
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606, or where TRUNK
  * made the branch's own change in the reviewed content: RISA-2353; context-pairs.json counts
- * carry too, named: RISA-3672), so an older go
+ * carry too, named: RISA-3672), or where that refuses, testsRefusal: only the reviewed
+ * diff's own test files and docs since, on plain commits, named in the line (RISA-4056;
+ * a non-test file or a test file new to the diff still needs its own review), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
  * review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
@@ -181,6 +190,7 @@ export function codeGo(
   let tookPairs = false;
   let tookLists: string[] = [];
   let shifted = false;
+  let tookTests: string[] = [];
   for (const r of records) {
     if (r.tip === tip) {
       found = r;
@@ -194,6 +204,13 @@ export function codeGo(
       tookPairs = seen.pairs;
       break;
     }
+    // A fix to the reviewed diff's own tests only (a baseline, say) keeps the review, as
+    // Codex's clean does (RISA-4056, RISA-4051).
+    const tests = testsRefusal(repo, trunk, r.tip as string, tip, carries);
+    if (!tests.why) {
+      [found, carried, tookTests] = [r, r.tip, tests.tests];
+      break;
+    }
   }
   const took = [
     carried && refreshedTimes(repo, trunk, carried, tip) && `a ${TEST_TIMES} refresh`,
@@ -201,9 +218,11 @@ export function codeGo(
     tookPairs && `${CONTEXT_PAIRS} counts`,
     tookLists.length && `the trunk's CI lists (${tookLists.join(", ")})`,
   ].filter(Boolean);
-  const since = took.length
-    ? `only trunk merges, docs and ${took.join(" and ")}`
-    : "only trunk merges and docs";
+  const since = tookTests.length
+    ? `only docs and ${[...took, `the reviewed diff's tests (${tookTests.join(", ")})`].join(" and ")}`
+    : took.length
+      ? `only trunk merges, docs and ${took.join(" and ")}`
+      : "only trunk merges and docs";
   // A clean sync merge that only shifted the hunks' context lines (RISA-2947).
   const past = shifted ? ", past a clean sync merge that only shifted context lines" : "";
   const from = carried ? `, carried from ${short(carried)}: ${since} since${past}` : "";

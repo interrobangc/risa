@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { creditsGo, landGo } from "./land-skeptic.ts";
+import { codeGo, creditsGo, landGo } from "./land-skeptic.ts";
 import { getRecord, recordVerdict } from "../asks/skeptics.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -81,5 +81,36 @@ describe("landGo: --no-review with Codex's credits", () => {
     const r = landGo([getRecord(store, id)], { topic: TOPIC, tip, action: "no-review" });
     expect(r.ok).toBe(false);
     expect(r.reason).toContain(id);
+  });
+});
+
+// A fix to the reviewed diff's own tests only (a baseline, say) keeps the code go, as it
+// keeps Codex's clean (RISA-4056); anything else since needs its own review.
+describe("codeGo: a go carries past a fix to the reviewed diff's own tests", () => {
+  const reviewed = () => {
+    const s = setup();
+    s.commit("b.ts", "one");
+    const from = s.commit("b.test.mjs", "expect one");
+    s.code(from);
+    return { ...s, from };
+  };
+
+  it("carries to a tip changing only test files the reviewed diff touched, naming them", () => {
+    const { repo, store, commit, from } = reviewed();
+    const tip = commit("b.test.mjs", "expect one, baseline fixed");
+    const r = codeGo(store, TOPIC, tip, "dev", repo);
+    expect(r.ok, r.line).toBe(true);
+    expect(r.line).toContain(from.slice(0, 7));
+    expect(r.line).toContain("b.test.mjs");
+  });
+
+  it("leaves the go stale past a code file or a test file new to the diff", () => {
+    for (const file of ["b.ts", "c.test.mjs"]) {
+      const { repo, store, commit } = reviewed();
+      commit("b.test.mjs", "expect one, baseline fixed");
+      const tip = commit(file, "more");
+      const r = codeGo(store, TOPIC, tip, "dev", repo);
+      expect(r.ok, `${file}: ${r.line}`).toBe(false);
+    }
   });
 });
