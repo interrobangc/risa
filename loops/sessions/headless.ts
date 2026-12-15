@@ -507,6 +507,23 @@ export function codexSessionId(text: string): string | null {
   return null;
 }
 
+/**
+ * SIGTERM to a Codex run PID's process tree and its process group (launchCodex starts it as
+ * the group's leader). Null when sent, else what failed, both failures named.
+ */
+function stopCodexRun(pid: number): string | null {
+  const left = [terminateTree(pid)];
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch (e) {
+    // A group already gone is stopped; any other failure is said.
+    if ((e as NodeJS.ErrnoException).code !== "ESRCH")
+      left.push(`signalling group ${pid} failed: ${(e as Error).message}`);
+  }
+  const said = left.filter(Boolean);
+  return said.length ? said.join("; ") : null;
+}
+
 /** A fresh headless Codex session: longRun detached, its first event's id, and the record's fields. */
 function launchCodex(name: string, kind: string, rest: string[]) {
   const { model, prompt } = codexArgs(rest);
@@ -564,17 +581,19 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       .filter(Boolean)
       .at(-1) ?? "";
   if (!pid) throw new Refusal(`${name} didn't start headless: ${cmd} didn't start`);
-  const stopIt = () => terminateTree(pid as number);
+  // A run that names no session is stopped, its failure to stop said (no record will find it).
+  const stopped = () => {
+    const left = stopCodexRun(pid as number);
+    return left ? `; stopping it failed: ${left}` : "; stopped";
+  };
   const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
   const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
   let sessionId: string | null;
   while (!(sessionId = codexSessionId(readFileSync(log, "utf8")))) {
     if (!processOf(pid))
-      throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}`);
-    if (Date.now() >= deadline) {
-      stopIt();
-      throw new Refusal(`${name} didn't start headless: no session id from codex in time; stopped`);
-    }
+      throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}${stopped()}`);
+    if (Date.now() >= deadline)
+      throw new Refusal(`${name} didn't start headless: no session id from codex in time${stopped()}`);
     sleep(200);
   }
   const startedMs = startOf(pid);
@@ -691,14 +710,7 @@ if (isMain(import.meta.url)) {
       if (isCodex(record)) {
         // No daemon: the run is its own process tree, in its own group (launchCodex).
         if (isLive(record, processOf(record.pid))) {
-          const left = terminateTree(record.pid);
-          try {
-            process.kill(-record.pid, "SIGTERM");
-          } catch (e) {
-            // A group already gone is stopped; any other failure joins the tree's.
-            if ((e as NodeJS.ErrnoException).code !== "ESRCH" && !left)
-              throw new Refusal(`couldn't stop ${name}: ${(e as Error).message}`);
-          }
+          const left = stopCodexRun(record.pid);
           if (left) throw new Refusal(`couldn't stop ${name}: ${left}`);
         }
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });

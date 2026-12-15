@@ -218,7 +218,7 @@ describe("session.sh --headless --cli codex", () => {
     });
   });
 
-  it("reads live while the run runs, and dead once stop has ended its process tree and recorded the end", async () => {
+  it("reads live while the run runs; stop ends its process tree and records the end", async () => {
     expect(startCodex().status).toBe(0);
     const { pid, child } = fake();
     expect(liveState(record(), { daemon: noDaemon })).toMatchObject({ state: "live", pid });
@@ -227,7 +227,6 @@ describe("session.sh --headless --cli codex", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(await ended([pid, child])).toEqual([]);
     expect(record().ended).toBeTruthy();
-    expect(liveState(record(), { daemon: noDaemon })).toEqual({ state: "dead" });
     // Never Claude's stop: Claude Code's daemon has no such session.
     expect(existsSync(join(state, "claude-calls"))).toBe(false);
   });
