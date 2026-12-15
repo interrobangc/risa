@@ -4,6 +4,8 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
+import { loadMachineConfig } from "../config/machine.ts";
+import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
 import { createNotice } from "../asks/notices.ts";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.ts";
 import { moveNote } from "../asks/asks-import.ts";
@@ -292,6 +294,16 @@ export function limitsOf(
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  // Codex's own drain, and the kinds whose role runs on Codex: judged by it, not Claude's.
+  const codex = drainOf(p, g, env, acct.account, false, "codex");
+  facts.codexDrain = { state: codex.state, why: codex.why, allow: codex.allow ?? null };
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch (e) {
+    out(`drain: loading the machine config failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  facts.codexKinds = ["prd", "plan"].filter((k) => agentFor(agentRoleOfKind(k), machine).cli === "codex");
   // The account swap (drain-core.ts swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;

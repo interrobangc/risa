@@ -526,6 +526,9 @@ export function gather(
       waited: waitedOf(p.main, env),
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
+      // Codex's drain (limitsOf), and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it.
+      codexDrain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
+      codexKinds: [] as string[],
     },
   };
   // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;

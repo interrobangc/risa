@@ -8,10 +8,11 @@
 //                        [--planner <topic> <main checkout>]
 //       prints shell assignments for rotate-into.sh's eval: rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote (a field absent: empty); live_pid (the live session's pid, sessions.ts
+//       remote cli (a field absent: empty); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when
 //       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
-//       planner_model (--planner's model, only when the record names none).
+//       planner_model (--planner's model, only when the record names none); codex_model (a
+//       Codex record's: its role's model on Codex, sessions/agent-cli.ts, else the record's).
 //   node rotate-facts.ts ended-wait <name> <secs>
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
@@ -59,6 +60,7 @@ export const FACT_FIELDS = [
   "dir",
   "model",
   "remote",
+  "cli",
 ] as const;
 
 /** A record field as the script's old field() printed it: absent is empty, anything else String(). */
@@ -241,6 +243,17 @@ if (isMain(import.meta.url)) {
       }
     }
     out.push(["planner_model", planner]);
+    let codex = "";
+    if (fieldText(record, "cli") === "codex")
+      try {
+        // Loaded only for a Codex record: the adapter (and the machine config), off a Claude rotation's start.
+        const { codexModelOfKind } = await import("./agent-cli.ts");
+        codex = codexModelOfKind(kind, undefined, fieldText(record, "model") || undefined) ?? "";
+      } catch (e) {
+        console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
+        codex = fieldText(record, "model");
+      }
+    out.push(["codex_model", codex]);
     console.log(out.map(([k, v]) => `${k}=${quoted(v)}`).join("\n"));
   } else if (cmd === "rotation") {
     const [plan = "", rname = "", project = "", dir = "-", ...slices] = rest;
