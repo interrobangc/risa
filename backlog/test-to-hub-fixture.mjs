@@ -16,8 +16,8 @@ import { hashOf } from "./backlog-frozen.ts";
 import { ON_HUB, rowsOf } from "./backlog-home.ts";
 import { normal, toTexts } from "./backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "./format.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import * as fmt from "./format.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 

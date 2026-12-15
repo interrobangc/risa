@@ -1,8 +1,10 @@
 // `risa backlog`'s read commands (RISA-3903): list, show, the archive of finished items,
 // the findings and the doctor that fixes them. Every function takes the run
 // (backlog-context.ts) first.
-import * as fmt from "./format.mjs";
-import * as reg from "./registry.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { archiveNow, backlogNow, checkFrozen, driftNow, read, readArchive } from "./backlog-store-io.ts";
 import {
@@ -17,8 +19,8 @@ import { write, type WriteContext } from "./backlog-store-commit.ts";
 import { dropFiled, settleStore } from "./backlog-ingest.ts";
 import { readText, type BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.mjs").Item;
-type Backlog = import("./format.mjs").Backlog;
+type Item = import("./format.ts").Item;
+type Backlog = import("./format.ts").Backlog;
 /** The command line's flags (parseArgs). */
 type Opts = Record<string, string | true | undefined>;
 
@@ -114,7 +116,7 @@ export function archiveFinished(
   }
   b.items = b.items.filter((i) => !done.includes(i));
   const gone = done.map((i) => i.id);
-  ctx.inbox.edit = (text: string) => fmt.removeInboxEntries(text, gone);
+  ctx.inbox.edit = (text: string) => inboxFmt.removeInboxEntries(text, gone);
   return done;
 }
 
@@ -147,9 +149,9 @@ export function findings(run: BacklogRun): Finding[] {
   if (inboxText !== null) {
     const all = [...b.items, ...archived];
     const tagged = new Map();
-    for (const e of fmt.parseInbox(inboxText)) {
+    for (const e of inboxFmt.parseInbox(inboxText)) {
       if (!e.id) continue;
-      const where = `inbox line ${e.line + 1} ("${fmt.titleFromBullet(e.text).slice(0, 60)}")`;
+      const where = `inbox line ${e.line + 1} ("${inboxFmt.titleFromBullet(e.text).slice(0, 60)}")`;
       if (tagged.has(e.id))
         out.push({
           id: e.id,
@@ -164,7 +166,7 @@ export function findings(run: BacklogRun): Finding[] {
           problem: `${where} is tagged with it, but there's no such item`,
           fixable: false,
         });
-      else if (!fmt.titleFromEntry(e, it))
+      else if (!inboxFmt.titleFromEntry(e, it))
         out.push({
           id: e.id,
           problem: `${where} is tagged with it, but its title ("${it.title.slice(0, 60)}") didn't come from that line`,
@@ -211,7 +213,7 @@ export function findings(run: BacklogRun): Finding[] {
 
   // The PRD registry (an old prose table is no one's to check).
   const registry = reg.parseRegistry(b.preamble);
-  if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows(run)));
+  if (registry.format === "new") out.push(...checks.findings(registry.rows, b.items, archivedRows(run)));
   if (STORE) out.push(...storeFindings(run));
   if (STORE && !PLANNING) out.push(...strandedFindings(run));
   // After storeFindings' fetch: the store commits that wrote the frozen files after the move.

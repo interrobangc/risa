@@ -9,7 +9,8 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { BRANCH } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

@@ -56,7 +56,8 @@
 // answer, a refused contract or a failed file. A machine config that doesn't load: 2.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
+import { StoreError } from "../../backlog/inbox-store-read.ts";
+import { findStoreRepo, storeFor } from "../../backlog/inbox-store-write.ts";
 import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
 import { digestsNow } from "../fleet/fleet-budget.ts";
@@ -86,7 +87,7 @@ import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";
 // dispatch/autostart.ts, db-cutover.ts, db-drill.ts and db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
-// backlog/format.mjs's ids, skeptics.ts's toolCmd), which `migrate --db` never reads, so it
+// backlog/format.ts's ids, skeptics.ts's toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =

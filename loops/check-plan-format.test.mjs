@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { status } from "../backlog/plan-copy.mjs";
+import { status } from "../backlog/plan-copy.ts";
 import { formatPlanCopies, loadPrettier } from "./check-plan-format.ts";
 import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";

@@ -6,7 +6,7 @@
 // backlog's and the store's refusals 1. The usage is the door's header comment.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
@@ -224,7 +224,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
     case "plans":
       return (await import("./backlog-topics.ts")).plans(
         run,
-        await import("./plan-copy.mjs"),
+        await import("./plan-copy.ts"),
         pos,
         opts,
         usageLines,
@@ -291,7 +291,11 @@ export async function runBacklog(): Promise<void> {
   >;
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
-    ? { ...(await import("./inbox-commands.ts")), ...(await import("./inbox-store.mjs")) }
+    ? {
+        ...(await import("./inbox-commands.ts")),
+        ...(await import("./inbox-store-read.ts")),
+        ...(await import("./inbox-store-write.ts")),
+      }
     : null;
   /** With `inbox.planning` (the store files the backlog and archive are). */
   const planning = planningStore(config) !== null;

@@ -25,7 +25,7 @@
 //   - verifyCard(prdText, { dir, topic, unwaitedOk, format }): the PRD's `## Card` section against
 //     the asks in DIR (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason
 //     naming what to run. It writes nothing. FORMAT (Markdown to Markdown, null when it can't
-//     run: plan-copy.mjs's `formatted`, as the saved PRD was formatted) lets a quote or answer
+//     run: plan-copy.ts's `formatted`, as the saved PRD was formatted) lets a quote or answer
 //     match the ask's card as Prettier rewrites it (`land-*` saved as `land-_`, RISA-3160).
 //   - stampCard(dir, ask, { topic, now }): after a verify passed: on an unanswered card,
 //     `planned: { at }`, the ask re-read under its lock (answered meanwhile with anything but

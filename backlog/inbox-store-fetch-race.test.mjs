@@ -6,7 +6,8 @@ import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH, FETCH_BACKOFF_MS, FETCH_TRIES, StoreError, refLockLost, storeFor } from "./inbox-store.mjs";
+import { BRANCH, FETCH_BACKOFF_MS, FETCH_TRIES, StoreError, refLockLost } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -104,7 +105,7 @@ case " $* " in
     if [ ! -e ${JSON.stringify(marker)} ]; then
       : > ${JSON.stringify(marker)}
       ${JSON.stringify(realGit)} "$@"; s=$?
-      PATH=${JSON.stringify(process.env.PATH ?? "")} RISA_INBOX_STORE=${JSON.stringify(join(root, "clones-other"))} ${JSON.stringify(process.execPath)} --input-type=module -e ${JSON.stringify(`import { storeFor } from ${JSON.stringify(new URL("./inbox-store.mjs", import.meta.url).pathname)}; storeFor(${JSON.stringify(remote)}).write(${JSON.stringify(FILE)}, (t) => (t ?? "# Inbox\n") + "- born\n", "born", { log: () => {} });`)}
+      PATH=${JSON.stringify(process.env.PATH ?? "")} RISA_INBOX_STORE=${JSON.stringify(join(root, "clones-other"))} ${JSON.stringify(process.execPath)} --input-type=module -e ${JSON.stringify(`import { storeFor } from ${JSON.stringify(new URL("./inbox-store-write.ts", import.meta.url).pathname)}; storeFor(${JSON.stringify(remote)}).write(${JSON.stringify(FILE)}, (t) => (t ?? "# Inbox\n") + "- born\n", "born", { log: () => {} });`)}
       exit $s
     fi;;
 esac

@@ -7,7 +7,7 @@
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
 import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry, plannerModel } from "../../backlog/registry.mjs";
+import { parseRegistry, plannerModel } from "../../backlog/registry.ts";
 
 export { plannerModel };
 

@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { HOMES_FILE } from "./home.ts";
 import { peersOf } from "./peers.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";

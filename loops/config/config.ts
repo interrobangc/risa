@@ -310,7 +310,7 @@ export const SHAPE: [string, string][] = [
   ["claude.configDir", "text?"],
   // The boundary lint: the project's own folders, which no core file may name.
   ["boundary.appPaths", "path[]?"],
-  // The inbox store (backlog/inbox-store.mjs): a private repo's git URL, and this project's
+  // The inbox store (backlog/inbox-store-read.ts and inbox-store-write.ts): a private repo's git URL, and this project's
   // file there (default <name>.md). With it set, the inbox is the store's, not paths.inbox.
   ["inbox.repo", "text?"],
   ["inbox.file", "path?"],

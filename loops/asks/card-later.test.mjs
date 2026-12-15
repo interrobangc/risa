@@ -2,7 +2,7 @@
 // held follow-on row through a fake backlog command that records each call.
 import { describe, expect, it } from "vitest";
 
-import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
+import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
 import { fileLater, followOnRow, laterOf } from "./card-later.ts";
 
 // The shape of a real card (fictional topic and items).

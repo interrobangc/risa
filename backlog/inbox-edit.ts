@@ -2,12 +2,13 @@
 // text out. The origin writer (origin.ts) applies them to origin/dev's copy.
 //
 // A bullet goes at the end of the first "## " section whose heading has its
-// type (format.mjs's typeForHeading), after the last bullet's details; a type
+// type (inbox-format.ts's typeForHeading), after the last bullet's details; a type
 // with no section gets one at the end of the file. A bullet is found by its
 // words: the folded words are a part of its text (tag left out), and when
 // several bullets hold them, the one whose whole text they are wins.
-import { BacklogError, IDS, checkType, parseInbox, similarLine, typeForHeading } from "./format.mjs";
-import type { similarItems } from "./format.mjs";
+import { BacklogError, IDS, checkType } from "./format.ts";
+import { parseInbox, similarLine, typeForHeading } from "./inbox-format.ts";
+import type { similarItems } from "./inbox-format.ts";
 
 /** The heading a new section gets, by type. */
 const HEADING_FOR = {

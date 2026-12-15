@@ -7,7 +7,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
 import { connect } from "./hub-db.ts";

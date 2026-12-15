@@ -420,7 +420,7 @@ async function backlogItems(
     archived?: boolean;
   }[]
 > {
-  const fmt = await import("../../backlog/format.mjs");
+  const fmt = await import("../../backlog/format.ts");
   const read = (t: string | null) => (t === null ? [] : fmt.parse(t, { lenient: true }).items);
   return [
     ...read(backlogText(config, main)),

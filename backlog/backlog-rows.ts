@@ -1,16 +1,17 @@
 // The backlog as rows, and back (fleet-backlog): the two files' texts (the backlog and its
 // archive) to items, topics and the two preambles around them, and the rows back to the
-// same bytes through today's renderer (format.mjs) and registry (registry.mjs). Pure: no
+// same bytes through today's renderer (format.ts) and registry (registry.ts). Pure: no
 // file system, no git, no hub. The hub's backlog home stores the rows; every reader keeps
 // parsing the text rendered from them.
 //
 // An item row: ITEM_COLUMNS (an optional field unset is ""), with `n` (its id's number) and
 // `archived`. A topic row: TOPIC_COLUMNS (`held` and `review` null when unset), with `pos`
 // (its place in its table) and `archived` (in the archive's PRD table).
-import * as fmt from "./format.mjs";
-import * as reg from "./registry.mjs";
+import * as fmt from "./format.ts";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 
-/** The item fields the rows carry, in a hub row's order; the test pins it to format.mjs's fields. */
+/** The item fields the rows carry, in a hub row's order; the test pins it to format.ts's fields. */
 export const ITEM_COLUMNS = [
   "id",
   "type",
@@ -23,7 +24,7 @@ export const ITEM_COLUMNS = [
   "notify",
   "notes",
 ];
-/** The topic row keys the rows carry (registry.mjs's Row). */
+/** The topic row keys the rows carry (registry.ts's Row). */
 export const TOPIC_COLUMNS = ["topic", "flags", "held", "after", "hot", "notes", "review"];
 
 /** Columns written only when set: "" in a row, absent in an item. */
@@ -85,7 +86,7 @@ const topicRow = (r: reg.Row, pos: number, archived: boolean): TopicRow => ({
   archived,
 });
 
-/** An item row back to format.mjs's item. */
+/** An item row back to format.ts's item. */
 const toItem = (row: ItemRow): fmt.Item => {
   const it: Record<string, any> = Object.fromEntries(
     ITEM_COLUMNS.map((c) => [c, (row as unknown as Record<string, any>)[c]]),
@@ -94,7 +95,7 @@ const toItem = (row: ItemRow): fmt.Item => {
   return it as fmt.Item;
 };
 
-/** A topic row back to registry.mjs's row. */
+/** A topic row back to registry.ts's row. */
 const toRow = (row: TopicRow): reg.Row => ({
   topic: row.topic,
   flags: [...row.flags],
@@ -114,7 +115,7 @@ const byPos = (a: TopicRow, b: TopicRow) => a.pos - b.pos;
 export function toRows({ backlog, archive }: Texts): Rows {
   const b = fmt.parse(backlog);
   const a = archive == null ? null : fmt.parse(archive);
-  const archivedTopics = a ? reg.archivedRowsOf(a.preamble) : [];
+  const archivedTopics = a ? checks.archivedRowsOf(a.preamble) : [];
   return {
     items: [...b.items.map((it) => itemRow(it, false)), ...(a?.items ?? []).map((it) => itemRow(it, true))],
     topics: [
@@ -149,7 +150,7 @@ export function toTexts(rows: Rows): Texts {
   const base = rows.archivePreamble ?? fmt.ARCHIVE_PREAMBLE;
   const preamble =
     archivedTopics.length || reg.parseRegistry(base).format !== "none"
-      ? reg.withArchivedRows(base, archivedTopics)
+      ? checks.withArchivedRows(base, archivedTopics)
       : base;
   return { backlog, archive: fmt.render({ preamble, items: archivedItems }) };
 }

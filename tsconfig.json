@@ -50,8 +50,6 @@
     "test-support"
   ],
   "checkJsSkip": [
-    "backlog/format.mjs",
-    "backlog/plan-copy.mjs",
     "ci/blame.mjs",
     "ci/ci-commits.mjs",
     "ci/ci-file.mjs",

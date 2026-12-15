@@ -2,7 +2,8 @@
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
 // function takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
 import { toolCmd } from "../loops/config/config.ts";
@@ -20,7 +21,7 @@ import { ingest, similarPool } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.mjs").Item;
+type Item = import("./format.ts").Item;
 type Filed = ReturnType<typeof ingest>;
 
 /**
@@ -82,8 +83,8 @@ export function settleStore(run: BacklogRun): string[] {
  */
 export function dropFiled(text: string | null, items: Item[]): { text: string | null; gone: number } {
   if (text === null) return { text, gone: 0 };
-  const keys = fmt.inboxKeys(items);
-  const drop = fmt.newInboxEntries(text).filter((e) => keys.has(fmt.lineKey(e)));
+  const keys = inboxFmt.inboxKeys(items);
+  const drop = inboxFmt.newInboxEntries(text).filter((e) => keys.has(inboxFmt.lineKey(e)));
   // Bottom up: a removal never moves the lines above it.
   return { text: drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), text), gone: drop.length };
 }
@@ -92,7 +93,7 @@ export function dropFiled(text: string | null, items: Item[]): { text: string | 
 function sayFiled(filed: Filed): void {
   for (const { item: it, similar } of filed) {
     console.log(`${it.id}  ${it.type.padEnd(8)}  ${it.title}`);
-    for (const m of similar) console.log(`  looks like ${fmt.similarLine(m)}`);
+    for (const m of similar) console.log(`  looks like ${inboxFmt.similarLine(m)}`);
   }
   console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
 }
@@ -152,7 +153,7 @@ export function ingestCommand(run: BacklogRun): void {
 export function similarCommand(run: BacklogRun, pos: string[]): void {
   const text = pos.join(" ");
   if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…>");
-  const matches = fmt.similarItems(text, similarPool(run, read(run, { lenient: true }).items));
-  for (const m of matches) console.log(fmt.similarLine(m));
+  const matches = inboxFmt.similarItems(text, similarPool(run, read(run, { lenient: true }).items));
+  for (const m of matches) console.log(inboxFmt.similarLine(m));
   if (!matches.length) console.log("no look-alikes");
 }

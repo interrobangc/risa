@@ -18,7 +18,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
+import { BRANCH } from "../backlog/inbox-store-read.ts";
+import { storeFor } from "../backlog/inbox-store-write.ts";
 import { sync } from "../backlog/memory-copy.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./config/host.ts";

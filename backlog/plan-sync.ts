@@ -15,7 +15,7 @@
 //                                 that reads, falls back to the worktree's.
 //   restore <topic> <dir>         after the merge took the deletion (the merged config, as
 //                                 loaded): the copies back into
-//                                 the worktree as its pulled copy (plan-copy.mjs's pull
+//                                 the worktree as its pulled copy (plan-copy.ts's pull
 //                                 --keep), saved to the store when they differ from it; one
 //                                 line naming what moved and the store commit. A pull
 //                                 that fails (the store unreachable or unreadable) keeps
@@ -44,7 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkoutRoot, ConfigError, loadConfig } from "../loops/config/config.ts";
-import { exclude, pull, save, status } from "./plan-copy.mjs";
+import { exclude, pull, save, status } from "./plan-copy.ts";
 import { PLAN_KINDS, planHome } from "./plan-home.ts";
 
 interface Opts {

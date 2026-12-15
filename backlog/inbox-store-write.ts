@@ -1,14 +1,34 @@
-// The inbox store's writing half (backlog/inbox-store.mjs is its door, and has the store's
-// whole story): the write under the clone's lock (fetch, edit, push, and a refused push's
-// backoff), the store-moved wake-up after a push, a failed write's saved edit, storeFor
-// (inbox-store-read.ts's reads and these writes on one clone), finding the store, and
-// the store CLI the door runs.
+// The inbox store's writing half (inbox-store-read.ts has the clone and the reads): a write
+// builds a commit on the tracking ref's tip from a temporary index, changing only its file,
+// and pushes it without force. A write can remove a file: its edit gives REMOVE in place of
+// text, and a file at the tip is deleted in the commit (one absent is unchanged). A refused
+// push waits a backoff (BACKOFF_MS doubling, plus up to as much again at random, capped at
+// BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS sets the first wait, 0 none) and is fetched
+// and rebuilt on the new tip, TRIES times in all; then it fails, naming git's last push
+// error, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
+// backlog/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
+// queue instead of racing each other (RISA-1295). A write that fails once its edit ran
+// saves the edited files under storeRoot's `unwritten/` and its error names that folder,
+// the store and the git step it stopped at, so a note is never lost (RISA-3110).
+//
+// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, while the
+// pushed commit's marker (fleet-live.json, loops/store/live-backend.ts) lists `messages`, the
+// write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
+// fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
+// this machine's hub state says down (hubQuiet), every error swallowed and the state never
+// written: it never fails or holds up a write by more than that, and a missed one is only a
+// later fetch. `storeFor`'s `hub` option injects the call.
+//
+// Also here: storeFor (the reads and these writes on one clone), finding the store, and the
+// store CLI (the inbox session's entry point), run by path; under node_modules the ts hook
+// in NODE_OPTIONS (bin/risa, loops/shared/lib.sh) lets Node run it. Its main runs unawaited.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
 import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
+import { isMain } from "../loops/shared/is-main.mjs";
 import { withLock } from "./lock.ts";
 import {
   BACKOFF_MS,
@@ -433,8 +453,8 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 
 // ---- CLI ---------------------------------------------------------------------
 //
-//   node <tool>/backlog/inbox-store.mjs <add|edit|move|remove|list> --project <name> …
-//   node <tool>/backlog/inbox-store.mjs projects [--no-fetch]
+//   node <tool>/backlog/inbox-store-write.ts <add|edit|move|remove|list> --project <name> …
+//   node <tool>/backlog/inbox-store-write.ts projects [--no-fetch]
 //
 // `projects` prints storeProjectList's, one a line: the name `--project` takes, its
 // config's name and its main checkout, tab-separated (the last two empty for a store
@@ -449,9 +469,9 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 //
-// backlog-home.ts loads by import() once the command runs: it imports the door, which
-// runs `main` without waiting on it, so the door has loaded by then (a static import here
-// would close a cycle through the door's top-level await).
+// backlog-home.ts imports this module, so its `main` runs unawaited at the last line: an
+// awaited top-level call would wait on this module's own loading. backlog-home.ts is loaded
+// by import() once the command runs (a static import here would close a cycle).
 
 async function cli(argv: string[]): Promise<void> {
   // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
@@ -483,15 +503,15 @@ async function cli(argv: string[]): Promise<void> {
   const verbs = ["add", "edit", "move", "remove", "list"];
   if (!verbs.includes(verb) || typeof opts.project !== "string")
     throw new StoreError(
-      `usage: inbox-store.mjs <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
+      `usage: inbox-store-write.ts <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
     );
   const file = `${opts.project}.md`;
   if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
   const repo = findStoreRepo();
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
-  // format.mjs reads a project config as it loads: the project's own when it is here.
+  // format.ts reads a project config as it loads: the project's own when it is here.
   if (project) process.env.RISA_CONFIG = project.configPath;
-  const fmt = await import("./format.mjs");
+  const fmt = await import("./format.ts");
   const { storeInbox } = await import("./inbox-commands.ts");
   const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
   /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
@@ -527,7 +547,7 @@ async function cli(argv: string[]): Promise<void> {
   }
 }
 
-/** The store CLI on ARGV (the door's, run directly): a store or machine config fault prints and exits 1. */
+/** The store CLI on ARGV (run directly): a store or machine config fault prints and exits 1. */
 export async function main(argv: string[]): Promise<void> {
   try {
     await cli(argv);
@@ -537,3 +557,5 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(1);
   }
 }
+
+if (isMain(import.meta.url)) main(process.argv.slice(2));

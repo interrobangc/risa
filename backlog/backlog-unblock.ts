@@ -3,7 +3,7 @@
 // waits read from the fleet's digests. backlog-cli.ts loads this module only for unblock,
 // and unblock loads the pass, the fleet's digest reader and the message sender.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
 import { containment } from "./backlog-shared.ts";
 import { read, readArchive } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
@@ -11,7 +11,7 @@ import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
 
-type Item = import("./format.mjs").Item;
+type Item = import("./format.ts").Item;
 
 /** The pass, the fleet's digest reader and the message sender, loaded for unblock. */
 interface Unblocking {

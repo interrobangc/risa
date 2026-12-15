@@ -21,7 +21,13 @@ describe("backlogFiles", () => {
   it("holds every backlog/ module this checkout's entry points import, and their imports", () => {
     const files = backlogFiles();
     expect(files).toEqual(
-      expect.arrayContaining(["backlog.mjs", "plan-sync.ts", "inbox-store.mjs", "lock.ts"]),
+      expect.arrayContaining([
+        "backlog.mjs",
+        "plan-sync.ts",
+        "inbox-store-read.ts",
+        "inbox-store-write.ts",
+        "lock.ts",
+      ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's backlog/ imports are listed too.
@@ -157,7 +163,7 @@ describe("the fixtures", () => {
   });
 
   it("sees a hand-written list of a .ts backlog/ module as well as a .mjs one (RISA-3993)", () => {
-    for (const mod of ["plan-sync.ts", "registry.mjs"]) {
+    for (const mod of ["plan-sync.ts", "backlog.mjs"]) {
       const root = testTempDir("backlog-files-guard-");
       tree(root, {
         [`backlog/${mod}`]: "export const x = 1;\n",

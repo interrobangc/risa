@@ -1,6 +1,6 @@
 // The pulled copy of the preferences: the store's doc (prefs-home.ts) as a file in a
 // worktree, so a session edits it as it edits the repo's, and saves it back in one store
-// commit. Modelled on the plan's pulled copy (plan-copy.mjs), with its own small helpers.
+// commit. Modelled on the plan's pulled copy (plan-copy.ts), with its own small helpers.
 //
 // `pull` writes the store's copy to `<dir>/<paths.preferences>`, adds
 // `/<paths.preferences>` to the repo's `info/exclude` (once), and records the base, the
@@ -16,9 +16,9 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
-import { BacklogError } from "./format.mjs";
+import { BacklogError } from "./format.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 type Opts = { env?: Record<string, string | undefined>; log?: (line: string) => void };
 /** What a command prints, and its exit code. */

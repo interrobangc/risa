@@ -10,7 +10,7 @@ import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, s
 import type { Files, Result as SyncResult } from "./memory-copy.ts";
 import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
 import { prefsHome } from "./prefs-home.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 export { MARKER };
 

@@ -2,7 +2,7 @@
 // live. Without `inbox.planning` they are the main checkout's files (paths.backlog,
 // paths.archive); with it they are the inbox store's `<store>/backlog.md` and
 // `<store>/backlog-archive.md` (config.ts's planningStore), read and written through
-// the store module (inbox-store.mjs), which alone runs git there. Every reader outside
+// the store module (inbox-store-write.ts), which alone runs git there. Every reader outside
 // backlog.mjs asks it.
 //
 // The third home (fleet-backlog): with the switch file `<folder>/backlog-on-hub.json` in
@@ -23,7 +23,8 @@ import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.
 import type { Hub } from "./backlog-confirm.ts";
 import type { Texts } from "./backlog-rows.ts";
 import type { EditedText } from "./inbox-store-read.ts";
-import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
+import { StoreError, TRIES, backoffMs } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 export { rowsOf, snapshotOf };
 export type { Hub };
@@ -31,12 +32,13 @@ export type { Hub };
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
 
-// format.mjs reads the project's config as it loads (and exits without one), so it and
+// format.ts reads the project's config as it loads (and exits without one), so it and
 // backlog-rows.ts load on a moved project's first hub use, never with this module: a
 // reader of a git-form backlog needs neither, and the store CLI names the config first.
 const require = createRequire(import.meta.url);
 const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
-const fmtModule = (): typeof import("./format.mjs") => require("./format.mjs");
+const fmtModule = (): typeof import("./format.ts") => require("./format.ts");
+const inboxFmtModule = (): typeof import("./inbox-format.ts") => require("./inbox-format.ts");
 
 /** The switch file's name, in the project's folder of the store. */
 export const ON_HUB = "backlog-on-hub.json";
@@ -247,7 +249,7 @@ type Edit = (texts: { backlog: string | null; archive: string | null; inbox?: st
  * `queue` (a filing queue's entry, backlog-queue.ts): the hub stores its number once; a replay
  * it had stored before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip
  * throws SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
- * failed store write has no edit to keep (inbox-store.mjs).
+ * failed store write has no edit to keep (inbox-store-write.ts).
  */
 type WriteOpts = {
   log?: (line: string) => void;
@@ -284,7 +286,7 @@ type WriteOpts = {
  * confirm refused throws "move can't be confirmed". On a live project the BacklogError
  * throws at once.
  * MESSAGE is called and not stored. With `inbox`, the entries EDIT took out of the store
- * inbox's text are then removed by their key (format.mjs lineKey), whole, from the store's tip in one store write under MESSAGE, as backlog.mjs dropFiled
+ * inbox's text are then removed by their key (inbox-format.ts lineKey), whole, from the store's tip in one store write under MESSAGE, as backlog.mjs dropFiled
  * removes them (one already gone skipped). Returns null. No lock, and no fetch but the inbox's.
  */
 export function writeBacklog(
@@ -358,11 +360,11 @@ const sleepSync = (ms: number) => {
 const editsModule = (): typeof import("./inbox-edit.ts") => require("./inbox-edit.ts");
 
 /**
- * The keys (format.mjs lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER
+ * The keys (inbox-format.ts lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER
  * lacks them): what the cleanup drops from the tip.
  */
 function takenKeys(before: string, after: string) {
-  const fmt = fmtModule();
+  const fmt = inboxFmtModule();
   const kept = new Set(fmt.newInboxEntries(after).map(fmt.lineKey));
   return new Set(
     fmt
@@ -378,7 +380,7 @@ function takenKeys(before: string, after: string) {
  */
 function dropKeys(text: string | null, keys: Set<string>) {
   if (text === null) return text;
-  const fmt = fmtModule();
+  const fmt = inboxFmtModule();
   // Parsed again after each removal: removeEntry also collapses blank lines anywhere in the
   // text, so an entry's saved line can move even above the one removed.
   for (let acc = text; ;) {
@@ -434,7 +436,7 @@ function hubWrite(
     } catch (e) {
       // An edit refused on a project not yet live: the rows may be another machine's older
       // import, lacking what only the switch's frozen files hold. Repaired once, edited again.
-      // By name too: a caller's own import of format.mjs (a test's) is another class.
+      // By name too: a caller's own import of format.ts (a test's) is another class.
       const refused =
         e instanceof fmtModule().BacklogError ||
         (e as { constructor?: { name?: string } } | null | undefined)?.constructor?.name === "BacklogError";

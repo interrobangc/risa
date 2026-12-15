@@ -75,7 +75,7 @@
 # (`backlog plans show <topic> plan --ref <branch>`: the store's copy for a store topic),
 # and a worktree whose pulled copy has unsaved edits (`plans status`) is refused before
 # anything is removed, --force too: `plans save <topic>` first. A copy only reformatted
-# (the same through Prettier as its pull or the store's copy: plan-copy.mjs, RISA-1348) is saved.
+# (the same through Prettier as its pull or the store's copy: plan-copy.ts, RISA-1348) is saved.
 # A merged slice's pulled copy is not looked at (RISA-2185): its plan is saved from the integration worktree.
 #
 # A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo

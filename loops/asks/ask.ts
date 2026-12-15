@@ -687,7 +687,8 @@ async function gatherFacts(dir: string): Promise<AskFacts> {
  * gatherFacts). MAIN is the project's main checkout.
  */
 async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
-  const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../../backlog/registry.mjs");
+  const { parseRegistry } = await import("../../backlog/registry.ts");
+  const { archivedRowsOf, openRowsOf } = await import("../../backlog/registry-checks.ts");
   const { backlogTextsOrNoArchive } = await import("../../backlog/backlog-home.ts");
   const { config } = loadConfig();
   // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll

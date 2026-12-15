@@ -34,7 +34,7 @@
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import { fableRow, parseRegistry } from "../../backlog/registry.mjs";
+import { fableRow, parseRegistry } from "../../backlog/registry.ts";
 import { backlogIds } from "../config/config.ts";
 import type { Churn } from "./cost-churn.ts";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
@@ -138,7 +138,7 @@ export function topicKinds(...texts: (string | null | undefined)[]): Record<stri
   return kinds;
 }
 
-/** Each item's topic by its id (normalized), from backlog ITEMS (format.mjs parse). */
+/** Each item's topic by its id (normalized), from backlog ITEMS (format.ts parse). */
 export function itemTopics(
   items: { id: string; prd?: string }[],
   ids: ReturnType<typeof backlogIds> = backlogIds(),

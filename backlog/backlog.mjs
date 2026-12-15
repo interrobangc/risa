@@ -57,7 +57,7 @@
 // effort: a busy main checkout only prints why it skipped. BACKLOG_PICKUP=off
 // skips the pickup (tests).
 //
-// With the config's `inbox` group (an inbox store, backlog/inbox-store.mjs), the inbox
+// With the config's `inbox` group (an inbox store, backlog/inbox-store-write.ts), the inbox
 // commands and the list act on the project's store file instead (backlog/inbox-commands.ts):
 // same arguments, refusals and look-alike stop, one store commit each ("on <repo> <file>
 // as <sha>"), no trunk commit and no pickup. `ingest` files the store file's new lines
@@ -152,7 +152,7 @@
 //   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
-// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.mjs): the
+// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.ts): the
 // pulled copy is the files under <dir>/<paths.plans>, excluded from git, their store
 // blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
@@ -188,7 +188,7 @@
 //                                            refused, nothing written
 //   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0
 //
-// The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
+// The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.ts):
 //   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
 //                                            the archived ones), from the store's last fetched copy (--fetch:
 //                                            fetch it first); the done rows left out, then their count
