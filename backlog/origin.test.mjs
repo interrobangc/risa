@@ -203,7 +203,10 @@ describe("inbox add", () => {
   });
 
   it("with the pickup on, reads each ref, fetch and blob once (a git shim counts them)", () => {
-    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const realGit = (process.env.PATH ?? "")
+      .split(":")
+      .map((d) => join(d, "git"))
+      .find((f) => existsSync(f));
     const bin = join(root, "shim");
     const log = join(root, "git.log");
     mkdirSync(bin);

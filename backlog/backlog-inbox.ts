@@ -40,6 +40,7 @@ const inMain = (main: string, dir: string): boolean => {
   try {
     rel = relative(realpathSync(main), realpathSync(dir));
   } catch {
+    // fallback: a missing folder is left to `git worktree list`, which says where it is, if anywhere.
     return false;
   }
   if (rel.startsWith("..") || rel.startsWith(sep)) return false;
