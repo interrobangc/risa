@@ -36,6 +36,7 @@ import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -1306,6 +1307,8 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
   });
 
   it("a launcher that ran beside a session already live under the name is refused at its wait's end, never spinning", () => {
+    // The tab's process stays up with no claim or record, so only the wait's end refuses it:
+    // one that ended at once would race that end with the ended-process refusal (66, RISA-4005).
     const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
     mkdirSync(sessions(), { recursive: true });
     writeFileSync(
@@ -1317,7 +1320,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
       [
         join(main, "loops/sessions/open-session.sh"),
         "--command",
-        "true",
+        "sleep 30",
         "--title",
         "x",
         "--session",
@@ -1328,6 +1331,8 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     );
     expect(r.status, r.stderr).toBe(65);
     expect(r.stderr).toMatch(/the tab ran its line, but x didn't start/);
+    const ran = Number(r.stderr.match(/its process \(pid (\d+)\) was stopped/)?.[1]);
+    expect(waitFor(() => !alive(ran), scaledWait(5_000))).toBe(true);
     expect(alive(live.pid)).toBe(true);
   });
 
