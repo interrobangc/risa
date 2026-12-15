@@ -253,7 +253,7 @@ export function fixture(o: FixtureOptions = {}) {
       ? readFileSync(env.RISA_RUN_LOG, "utf8")
           .split("\n")
           .filter(Boolean)
-          .map((l): any => JSON.parse(l))
+          .map((l: string): any => JSON.parse(l))
       : [];
   return {
     trunk,
