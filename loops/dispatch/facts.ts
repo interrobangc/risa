@@ -511,6 +511,7 @@ export function gather(
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
       planRestarts: state.planRestarts ?? {},
+      codexFailed: state.codexFailed ?? {},
       busy: gate.busy,
       paused: Boolean(state.paused),
       caps: {

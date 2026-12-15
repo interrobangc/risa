@@ -3,7 +3,7 @@
 // Codex line, and a tick on dispatch-fixture.mjs's throwaway repo whose `prd` start runs the
 // real session.sh and headless.ts against a fake `codex` first on PATH (nothing real is
 // started). All projects, machines and models are fictional.
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sessionLine } from "./base.ts";
@@ -11,6 +11,11 @@ import { machineProblems } from "../config/machine.ts";
 import { agentFor, agentRoleOfKind, headlessHere } from "../sessions/agent-cli.ts";
 import {
   HERE,
+  dstate,
+  env as fixtureEnv,
+  git,
+  loops,
+  main,
   ok,
   openCalls,
   root,
@@ -20,6 +25,7 @@ import {
   state,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
 
 const CODEX_ORCH = { orchestrator: { cli: "codex", model: "gpt-test" } };
 const machine = (/** @type {Record<string, unknown>} */ agents) => ({ repos: [], path: "/m.json", agents });
@@ -146,5 +152,86 @@ setTimeout(() => process.exit(0), 120000);
     expect(out).toContain("nothing started");
     expect(openCalls()).toEqual([]);
     expect(existsSync(join(root, "repo", ".loops", "a"))).toBe(false);
+  });
+
+  // RISA-4035: a failed Codex start counts as the death check's deaths; at the limit it is no
+  // longer launched but asked about, and its orderer hears once, with the failure line.
+  describe("a Codex start that keeps failing", () => {
+    useTickProcess();
+    const FAILS = { FAKE_CODEX: "silent", RISA_HEADLESS_WAIT: "0" };
+    /** One tick in this process on the Codex machine, EXTRA in its environment; TOLD its mailbox. */
+    const tickOnce = async (
+      /** @type {Record<string, string>} */ extra,
+      /** @type {string[]} */ told = [],
+    ) => {
+      const { pathsOf, tick } = await loadDispatch();
+      const env = { ...fixtureEnv, ...codexMachine(), ...extra };
+      Object.assign(process.env, env);
+      return tick(pathsOf(main, env), { env, say: () => {}, tell: (t) => void told.push(t) });
+    };
+    // The fixture's rm.sh leaves the branch a failed start made; the next start makes it again.
+    const launched = (/** @type {string} */ topic) => {
+      try {
+        git(main, "branch", "-D", `prd/${topic}`);
+      } catch {
+        /* no start made one */
+      }
+      const file = join(state, "codex.json");
+      const was = existsSync(file);
+      if (was) afterEachKill(file);
+      return was;
+    };
+    const afterEachKill = (/** @type {string} */ file) => {
+      const { pid } = JSON.parse(readFileSync(file, "utf8"));
+      for (const target of [-pid, pid])
+        try {
+          process.kill(target, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      rmSync(file);
+    };
+
+    it("stops launching at the limit, asks with the failure line, and tells its orderer once", async () => {
+      const { writeGo } = await import(scripts("dispatch/wave-min.ts"));
+      writeGo(join(loops, ".wave-go"), "c", {
+        by: "coordinator",
+        why: "one bug",
+        at: "2026-12-06T00:00:00Z",
+      });
+      setRows([{ topic: "c", state: "planned" }]);
+      /** @type {string[]} */
+      const told = [];
+      for (let i = 0; i < 2; i++) {
+        const r = await tickOnce(FAILS, told);
+        expect(r.action).toBe("start");
+        expect(launched("c")).toBe(true);
+      }
+      const line = dstate().codexFailed["prd-c"];
+      expect(line).toBeTruthy();
+      expect(dstate().reopens["prd-c"]).toBe(2);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain(line);
+      const third = await tickOnce(FAILS, told);
+      expect(third.action).toBe("ask");
+      expect(launched("c")).toBe(false);
+      expect(third.lines.join("\n")).toContain(line);
+      // While the ask is open the topic waits on it: still no launch.
+      expect((await tickOnce(FAILS, told)).action).not.toBe("start");
+      expect(existsSync(join(state, "codex.json"))).toBe(false);
+      expect(told).toHaveLength(1);
+      setRows([]);
+    });
+
+    it("one success after a failure clears its count", async () => {
+      setRows([{ topic: "d", state: "planned" }]);
+      await tickOnce(FAILS);
+      launched("d");
+      expect(dstate().reopens["prd-d"]).toBe(1);
+      const r = await tickOnce({ FAKE_CODEX: "", RISA_HEADLESS_WAIT: "10" });
+      expect(r.lines.join("\n")).toContain("prd-d: started headless");
+      expect(dstate().reopens?.["prd-d"]).toBeUndefined();
+      expect(dstate().codexFailed?.["prd-d"]).toBeUndefined();
+    });
   });
 });
