@@ -62,6 +62,11 @@
 // after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
 // counts its `ci run` and `land` calls; --ci prices them per topic.
 //
+// Codex runs count too (codexRows): each Codex log under Codex's home (RISA_CODEX_HOME, else
+// CODEX_HOME, else ~/.codex; cost/codex-log.ts reads them) whose working folder is one of the
+// topic's worktrees gives a row per turn, keyed by the log's path and the turn's index, tied
+// to planning, a slice or orchestration by that folder as a Claude folder's rows are.
+//
 // The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
 // CLI read; the CLI only reads, and writes only the hub's cost rows. The hub is
 // RISA_HUB_URL, else the machine config's hub.url (live-backend.ts hubEnv); with
@@ -95,6 +100,7 @@ import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
+import { codexHome, codexLogs, parseCodexLog } from "./codex-log.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -573,6 +579,27 @@ export function isTopic(
 }
 
 /**
+ * TOPIC's worktree a `.loops` worktree named REST is (WANT: TOPIC as REST spells it):
+ * TOPIC, plan-<topic> unless PLANTOPIC, or <topic>-<n> with its slice n; null for none.
+ */
+function worktreeNamed(rest: string, want: string, topic: string, planTopic: boolean) {
+  if (rest === want) return { worktree: topic };
+  if (rest === `plan-${want}`) return planTopic ? null : { worktree: `plan-${topic}` };
+  const slice = rest.startsWith(`${want}-`) ? /^(\d+)$/.exec(rest.slice(want.length + 1))?.[1] : undefined;
+  return slice ? { worktree: `${topic}-${slice}`, slice } : null;
+}
+
+/**
+ * Whether a worktree's sessions' BRANCH says it is another kind's: a <topic>-<n> worktree
+ * (SLICE n) whose branch isn't TOPIC's slice n (topic <topic>-<n>'s own, say), or the
+ * topic's or plan worktree on a slice branch. No branch: TOPIC's.
+ */
+function theirs(branch: string | null, slice: string | undefined, topic: string, kinds = branchKinds()) {
+  const s = kinds.sliceOf(branch);
+  return slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
+}
+
+/**
  * The projects folders of TOPIC's worktrees under PROJECTS (one folder or several), each with its
  * worktree's name. A folder whose sessions' branch says it is another kind (a
  * <topic>-<n> folder that is topic <topic>-<n>'s own, say) is left out, and so
@@ -593,26 +620,12 @@ export function topicFolders(
   for (const root of foldersOf(projects))
     for (const name of list(root)) {
       if (!name.startsWith(prefix)) continue;
-      const rest = name.slice(prefix.length);
       const folder = join(root, name);
-      const slice = rest.startsWith(`${want}-`)
-        ? /^(\d+)$/.exec(rest.slice(want.length + 1))?.[1]
-        : undefined;
-      const worktree =
-        rest === want
-          ? topic
-          : rest === `plan-${want}` && !planTopic
-            ? `plan-${topic}`
-            : slice
-              ? `${topic}-${slice}`
-              : null;
-      if (!worktree) continue;
+      const named = worktreeNamed(name.slice(prefix.length), want, topic, planTopic);
+      if (!named) continue;
       if (since && !transcriptFiles(folder, { since }).length) continue;
-      const branch = branchOf(folder);
-      const s = kinds.sliceOf(branch);
-      const theirs = slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
-      if (theirs) continue;
-      out.push({ folder, worktree });
+      if (theirs(branchOf(folder), named.slice, topic, kinds)) continue;
+      out.push({ folder, worktree: named.worktree });
     }
   return out;
 }
@@ -652,7 +665,7 @@ export function readLedger(main: string, topic: string) {
 
 /**
  * TOPIC's transcript rows (attributed, one per message id, from every account's projects
- * folder: claudeProjectDirs), the malformed count and the files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
+ * folder: claudeProjectDirs; and one per Codex turn: codexRows), the malformed count and the files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
  * REGISTRY gives the registry's topics (registryOnce shares one read across topics).
  */
 export function transcriptRows(
@@ -663,9 +676,12 @@ export function transcriptRows(
 ) {
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
-  const parsed = topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic, since).flatMap(
-    ({ folder, worktree }) => readFolder(folder, worktree, { since }),
-  );
+  const parsed = [
+    ...topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic, since).flatMap(
+      ({ folder, worktree }) => readFolder(folder, worktree, { since }),
+    ),
+    ...codexRows(main, topic, env, { since, planTopic, kinds }),
+  ];
   const fresh = attribute(
     parsed.flatMap((p) => p.rows),
     topic,
@@ -676,6 +692,94 @@ export function transcriptRows(
     malformed: parsed.reduce((n, p) => n + p.malformed, 0),
     files: parsed.length,
   };
+}
+
+/** Codex's home the report reads: RISA_CODEX_HOME (tests), else codexHome (CODEX_HOME, else ~/.codex). */
+export const reportCodexHome = (env: NodeJS.ProcessEnv = process.env) =>
+  env.RISA_CODEX_HOME || codexHome(env);
+
+/** PATH's real path, else PATH itself (a folder not made yet). */
+const realOr = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The worktree name (TOPIC, plan-<topic> unless PLANTOPIC, <topic>-<n>) of a Codex log's
+ * working folder CWD among MAIN's `.loops` worktrees (a folder inside one counts as it),
+ * else null; its git BRANCH leaves out another kind's as topicFolders does (worktreeNamed,
+ * theirs).
+ */
+export function codexWorktree(
+  main: string,
+  topic: string,
+  cwd: string | null,
+  branch: string | null,
+  kinds = branchKinds(),
+  planTopic = false,
+) {
+  if (!cwd) return null;
+  for (const root of new Set([join(main, ".loops"), join(realOr(main), ".loops")])) {
+    if (!cwd.startsWith(`${root}/`)) continue;
+    const named = worktreeNamed(cwd.slice(root.length + 1).split("/")[0], topic, topic, planTopic);
+    if (named && !theirs(branch, named.slice, topic, kinds)) return named.worktree;
+  }
+  return null;
+}
+
+/**
+ * TOPIC's Codex runs in MAIN as transcriptRows' parsed shape: per Codex log (codexLogs
+ * under ENV's reportCodexHome) whose working folder is one of TOPIC's worktrees,
+ * not another kind's by its branch (codexWorktree), a row per turn, its id the log's path and the turn's index: the
+ * uncached input as input, the cached input as cache reads, output and reasoning as
+ * output, no cache write, the turn's model (else the log's). With SINCE (YYYY-MM-DD), a
+ * log last written before its day isn't read. No Codex home: none.
+ */
+export function codexRows(
+  main: string,
+  topic: string,
+  env: NodeJS.ProcessEnv = process.env,
+  {
+    since,
+    planTopic = false,
+    kinds = branchKinds(),
+  }: { since?: string; planTopic?: boolean; kinds?: ReturnType<typeof branchKinds> } = {},
+) {
+  const from = startOf(since);
+  const out: { rows: Row[]; malformed: number }[] = [];
+  for (const file of codexLogs({ home: reportCodexHome(env), ...(from ? { since: from } : {}) })) {
+    let log;
+    try {
+      // The working folder is on the log's first lines: the whole log is read only when its
+      // head is cut before it or it is one of TOPIC's.
+      const head = headOf(file);
+      const first = parseCodexLog(head.text);
+      if (first.cwd && !codexWorktree(main, topic, first.cwd, first.branch, kinds, planTopic)) continue;
+      log = head.whole ? parseCodexLog(head.text) : parseCodexLog(readFileSync(file, "utf8"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code === "ENOENT") continue; // fallback: a log removed since the listing
+      throw e;
+    }
+    const worktree = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
+    if (!worktree) continue;
+    const rows = log.turns.map((t, i): Row => ({
+      id: `${file}#${i}`,
+      model: t.model ?? log.model ?? "codex (no model)",
+      input: t.input,
+      output: t.output + t.reasoning,
+      cacheRead: t.cachedInput,
+      cacheWrite: 0,
+      ...(t.at && Number.isFinite(Date.parse(t.at)) ? { at: new Date(t.at).toISOString() } : {}),
+      file,
+      worktree,
+      subagent: false,
+    }));
+    out.push({ rows, malformed: 0 });
+  }
+  return out;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

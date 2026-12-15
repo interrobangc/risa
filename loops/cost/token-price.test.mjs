@@ -82,10 +82,16 @@ describe("token-price", () => {
     expect(priceOf("claude-haiku-4-5-20251001")).toBe(PRICES["claude-haiku-4-5"]);
     expect(priceOf("claude-opus-5-5")).toBe(PRICES["claude-opus-5-5"]);
     expect(priceOf("claude-unknown-9")).toBeNull();
+    // An OpenAI model matches only its own row: an unlisted variant is unpriced.
+    expect(priceOf("gpt-5.3-codex")).toBe(PRICES["gpt-5.3-codex"]);
+    expect(priceOf("gpt-5.3-codex-spark")).toBeNull();
+    expect(priceOf("gpt-5.1-codex-mini")).toBeNull();
   });
 
-  it("a cache write costs more than the same tokens read, on every model", () => {
-    for (const p of Object.values(PRICES)) {
+  it("a cache write costs more than the same tokens read, on every Claude model", () => {
+    // OpenAI bills no cache write: its rows' writes are never used.
+    for (const [model, p] of Object.entries(PRICES)) {
+      if (!model.startsWith("claude-")) continue;
       expect(p.write5m).toBeGreaterThan(p.read);
       expect(p.write1h).toBeGreaterThan(p.write5m);
     }

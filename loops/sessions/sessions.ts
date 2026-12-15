@@ -109,7 +109,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { claudeBin, claudeEnv, claudeName as hostClaudeName } from "../config/host.ts";
+import { CODEX, claudeBin, claudeEnv, claudeName as hostClaudeName } from "../config/host.ts";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -152,6 +152,8 @@ export type SessionRecord = {
   lander?: string;
   landerBack?: number;
   bgId?: string;
+  /** `codex` for a headless Codex session (headless.ts's Codex launch); else Claude's. */
+  cli?: string;
   plain?: boolean;
   /** any other field a `set` wrote (key=value) */
   [key: string]: unknown;
@@ -628,6 +630,7 @@ type LiveOpts = {
  * records makes one call, not one each (RISA-3500). A ps or daemon call that fails is `unknown` with
  * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
  * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
+ * A headless Codex record (cli codex) has no daemon: it is live by its pid and start alone.
  */
 export function liveState(
   record: SessionRecord | null | undefined,
@@ -637,6 +640,10 @@ export function liveState(
   const p = probe(record.pid, now);
   if (p.state === "unknown") return p;
   const ask = daemon ?? daemonPid;
+  if (record.cli === CODEX)
+    return p.state === "running" && isLive(record, p.proc, now)
+      ? { state: "live", pid: record.pid, startedMs: p.proc.startedMs }
+      : { state: "dead" };
   if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now))) {
     // A husk (RISA-3458): the daemon dropped the session, its pid kept by a child it left.
     if (

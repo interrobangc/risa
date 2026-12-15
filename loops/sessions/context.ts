@@ -8,7 +8,7 @@
 // UserPromptSubmit and Notification. Every event
 // feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
 // slice's hand-off (slice-handoff.ts runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
-// it is handed, writes the size record and stays silent under the limit. Over
+// it is handed (a Codex run's is its Codex log, read by cost/codex-log.ts), writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
 // `$(…)` or a placeholder), and any error in it is swallowed (exit 0, no output). Whose session the hook
@@ -103,6 +103,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { isCodexLog, parseCodexLog } from "../cost/codex-log.ts";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
@@ -143,6 +144,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN_MS = 60_000;
 /** How much of a transcript's end is read first; it doubles until a usage is found. */
 const TAIL_BYTES = 256 * 1024;
+/** How much of a file's start is read to tell a Codex log; it doubles to its first line's end. */
+const HEAD_BYTES = 16 * 1024;
+const HEAD_MAX_BYTES = 1024 * 1024;
 const LOCK_WAIT_MS = 1000;
 const LOCK_STALE_MS = 5000;
 const LOOP_SOFT = 175_000;
@@ -242,16 +246,35 @@ export function sizeFromTranscript(text: string, { agent = false }: { agent?: bo
   return null;
 }
 
-/** The size from a transcript file, reading only as much of its end as it takes. */
+/** The text of COUNT bytes of FD from AT. */
+function readText(fd: number, at: number, count: number) {
+  const buf = Buffer.alloc(count);
+  readSync(fd, buf, 0, count, at);
+  return buf.toString("utf8");
+}
+
+/** Whether FD (TOTAL bytes) is a Codex log (codex-log.ts), by its first line. */
+function codexFile(fd: number, total: number) {
+  for (let want = HEAD_BYTES; ; want *= 2) {
+    const n = Math.min(want, total);
+    const head = readText(fd, 0, n);
+    if (head.includes("\n") || n === total || n >= HEAD_MAX_BYTES) return isCodexLog(head);
+  }
+}
+
+/**
+ * The size from a transcript file, a Claude transcript or a Codex log, reading only as
+ * much of its end as it takes.
+ */
 export function readSize(file: string, opts: { agent?: boolean } = {}) {
   const fd = openSync(file, "r");
   try {
     const total = fstatSync(fd).size;
+    const codex = codexFile(fd, total);
     for (let want = TAIL_BYTES; ; want *= 2) {
       const n = Math.min(want, total);
-      const buf = Buffer.alloc(n);
-      readSync(fd, buf, 0, n, total - n);
-      const size = sizeFromTranscript(buf.toString("utf8"), opts);
+      const tail = readText(fd, total - n, n);
+      const size = codex ? parseCodexLog(tail).size : sizeFromTranscript(tail, opts);
       if (size !== null || n === total) return size;
     }
   } finally {
