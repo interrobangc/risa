@@ -63,7 +63,7 @@
 // landerModelOf reads it, undefined without it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 // `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>" } }`,
-// the CLI and model a one-shot role (AGENT_ROLES: skeptic, review, planner) runs on; a `codex`
+// the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, and the slice builder) runs on; a `codex`
 // entry needs a model. sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
 // Claude. The same caveat as hub's.
 //
@@ -287,7 +287,7 @@ export const INBOX_MODEL = "sonnet";
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
 /** The roles `agents` may name: here so this context imports nothing from sessions. */
-export const AGENT_ROLES = ["skeptic", "review", "planner"] as const;
+export const AGENT_ROLES = ["skeptic", "review", "planner", "slice"] as const;
 const AGENT_CLIS = ["claude", "codex"] as const;
 
 export type AgentRole = (typeof AGENT_ROLES)[number];
