@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as fmt from "./format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 

@@ -30,7 +30,8 @@ const BULLET = /^[-*+] +(.*\S)\s*$/;
 const TAG = new RegExp(`\\s\\((${IDS.lookupPattern})\\)\\s*$`);
 const TITLE_MAX = 100;
 
-export const typeForHeading = (heading: string) => HEADING_TYPES.find(([re]) => re.test(heading))?.[1] ?? "feature";
+export const typeForHeading = (heading: string) =>
+  HEADING_TYPES.find(([re]) => re.test(heading))?.[1] ?? "feature";
 
 export type InboxEntry = { line: number; type: string; text: string; details: string; id: string | null };
 
@@ -136,7 +137,9 @@ export function removeInboxEntries(text: string, ids: string[]) {
   // Collapse the blank lines a removal leaves behind (an emptied section's
   // two blanks become one, as Prettier would), so the inbox stays formatted.
   const kept = lines.filter((_, i) => !drop.has(i));
-  const out = kept.filter((l, i) => !(drop.size && l.trim() === "" && i > 0 && (kept[i - 1] as string).trim() === ""));
+  const out = kept.filter(
+    (l, i) => !(drop.size && l.trim() === "" && i > 0 && (kept[i - 1] as string).trim() === ""),
+  );
   while (drop.size && out.length > 1 && out.at(-1) === "" && out.at(-2) === "") out.pop();
   return out.join("\n");
 }
