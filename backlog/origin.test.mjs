@@ -18,9 +18,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config/config.ts";
+import { ENTRY_POINTS, copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
+import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -42,6 +44,19 @@ const BASE_INBOX = [
   "## Questions",
   "",
 ].join("\n");
+
+/**
+ * The scripts into DIR: what backlog.mjs imports, lib.sh (the pickup sources it) and the
+ * fixture project's config, not all of loops/ (RISA-3994).
+ */
+const copyScripts = (dir) => {
+  copyBacklog(dir);
+  copyLoops(dir, { roots: ENTRY_POINTS, extra: ["shared/lib.sh"] });
+  cpSync(join(HERE, "../loops/fixture-project"), join(dir, "loops/fixture-project"), { recursive: true });
+};
+
+/** The copied scripts, git-ignored: the fixtures' commits carry only their own files. */
+const SCRIPTS_IGNORED = "scripts/\nloops/\nbacklog/\n";
 
 let root, repo, other, origin;
 const gitIn = (dir, ...a) =>
@@ -98,11 +113,21 @@ const snapshot = () => ({
   merging: existsSync(join(repo, ".git/MERGE_HEAD")),
 });
 
-beforeEach(() => {
-  root = realpathSync(tempDir("inbox-origin-"));
+/** Points the globals at AT (realpath'd): the main checkout, the other clone and their bare origin. */
+const at = (dir) => {
+  root = realpathSync(dir);
   repo = join(root, "repo");
   other = join(root, "other");
   origin = join(root, "origin.git");
+};
+
+// The fixture is built once and copied per case, its clones' origin pointed at the copy's:
+// building it (two inits, a commit, a push and a clone) in every case was about a second each
+// (RISA-3994).
+let template;
+beforeAll(() => {
+  template = tempDir("inbox-origin-template-");
+  at(template);
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   for (const [k, v] of [
@@ -113,12 +138,10 @@ beforeEach(() => {
   ])
     git("config", k, v);
   git("remote", "add", "origin", origin);
-  for (const dir of ["loops", "backlog"])
-    cpSync(join(HERE, "..", dir), join(repo, dir), {
-      recursive: true,
-      filter: (src) => !src.endsWith(".test.mjs"),
-    });
-  put(repo, { ".gitignore": "scripts/\n" });
+  copyScripts(repo);
+  // The scripts stay untracked (a project runs Risa's from an install, never its own commits),
+  // so no commit, push, clone or status walks loops/ (RISA-3994).
+  put(repo, { ".gitignore": SCRIPTS_IGNORED });
   commitIn(
     repo,
     { [INBOX]: BASE_INBOX, "plans/backlog.md": "# Backlog\n\n## Items\n", "a.txt": "a\n" },
@@ -132,6 +155,14 @@ beforeEach(() => {
     ["core.hooksPath", "/dev/null"],
   ])
     gitIn(other, "config", k, v);
+});
+afterAll(() => removeTemp(template));
+
+beforeEach(() => {
+  at(tempDir("inbox-origin-"));
+  cpSync(template, root, { recursive: true });
+  gitIn(repo, "remote", "set-url", "origin", origin);
+  gitIn(other, "remote", "set-url", "origin", origin);
 });
 afterEach(() => removeTemp(root));
 
@@ -416,12 +447,8 @@ describe("the pickup and the listing", () => {
       ["commit.gpgsign", "false"],
     ])
       gitIn(rel, "config", k, v);
-    for (const dir of ["loops", "backlog"])
-      cpSync(join(HERE, "..", dir), join(rel, dir), {
-        recursive: true,
-        filter: (src) => !src.endsWith(".test.mjs"),
-      });
-    commitIn(rel, { [INBOX]: BASE_INBOX }, "release");
+    copyScripts(rel);
+    commitIn(rel, { [INBOX]: BASE_INBOX, ".gitignore": SCRIPTS_IGNORED }, "release");
     gitIn(rel, "remote", "add", "origin", relOrigin);
     commitIn(rel, { "b.txt": "b\n" }, "release 2");
     gitIn(rel, "push", "-q", "-u", "origin", "dev");
