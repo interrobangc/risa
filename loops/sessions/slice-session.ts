@@ -420,6 +420,7 @@ function start(
   // A brief this start leads with isn't named again: it goes once the session starts.
   // prompt.sh's stderr is this command's as it is written (RISA-3527): a --continue prompt's
   // slot wait says so while it waits, and a failure's reason is above the line naming it.
+  // A Codex builder's prompt takes the foreground-wait branch: a `codex exec` run ends with its turn.
   const promptEnv: Record<string, string | undefined> = {
     ...process.env,
     RISA_SLICE_HEADLESS: "1",
@@ -438,7 +439,6 @@ function start(
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
-
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n} exited ${p.status ?? p.signal} (its stderr above)`);
   // The --continue prompt waits for a slice slot: a rotation's successor may be up by now.
