@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
 import { storeOf } from "../../backlog/memory-copy.mjs";
 import { markerAt } from "../../backlog/memory-retired.mjs";
-import { writePrefs } from "../../backlog/prefs-home.mjs";
+import { writePrefs } from "../../backlog/prefs-home.ts";
 import { loadConfig } from "../config/config.ts";
 import { renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

@@ -1,6 +1,6 @@
 {
   "backlog/backlog-context.ts": 2,
-  "backlog/backlog-home.mjs": 1,
+  "backlog/backlog-home.ts": 1,
   "backlog/backlog-inbox.ts": 1,
   "backlog/backlog-move.mjs": 4,
   "backlog/backlog-queue.ts": 3,
@@ -14,7 +14,7 @@
   "backlog/memory-copy.mjs": 4,
   "backlog/origin.ts": 5,
   "backlog/plan-copy.mjs": 7,
-  "backlog/plan-home.mjs": 1,
+  "backlog/plan-home.ts": 1,
   "backlog/plan-sync.mjs": 1,
   "backlog/plans-move.mjs": 5,
   "backlog/prefs-copy.mjs": 1,

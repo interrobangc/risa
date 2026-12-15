@@ -1839,7 +1839,7 @@ async function capped(
   const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
   // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home):
   // imported here, so a checkout carrying loops/ alone still runs every other mode.
-  const { planText } = await import("../backlog/plan-home.mjs");
+  const { planText } = await import("../backlog/plan-home.ts");
   const shown = planText(loadConfig().config, repo, topic, "plan", { ref: head });
   const left = shown === null ? null : slicesLeft(shown);
   const last = !left || !left.length;

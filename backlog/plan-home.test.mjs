@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig, planningStore } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.mjs";
+import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

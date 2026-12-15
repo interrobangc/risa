@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PLAN_KINDS } from "../backlog/plan-home.mjs";
+import { PLAN_KINDS } from "../backlog/plan-home.ts";
 import { reformat } from "../backlog/plan-copy.mjs";
 import { isMain } from "./shared/is-main.mjs";
 

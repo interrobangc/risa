@@ -303,8 +303,8 @@ export async function runBacklog(): Promise<void> {
       : null;
   const loaded: Loaded = {
     store,
-    home: planning ? await import("./backlog-home.mjs") : null,
-    planHome: planning ? await import("./plan-home.mjs") : null,
+    home: planning ? await import("./backlog-home.ts") : null,
+    planHome: planning ? await import("./plan-home.ts") : null,
     queueing: planning ? await import("./backlog-queue.ts") : null,
     frozen,
   };

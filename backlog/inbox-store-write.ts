@@ -444,18 +444,18 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 // The inbox commands (backlog/inbox-commands.ts) on the store file `<name>.md`, from
 // any folder, inside a repo or not: it needs no project config. The store is
 // findStoreRepo's. When a machine config repo's inbox file is that one, its config is
-// the one read (the ids' form) and its backlog (backlog-home.mjs: the store's copy
+// the one read (the ids' form) and its backlog (backlog-home.ts: the store's copy
 // with inbox.planning, else its main checkout's) joins the look-alikes;
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 //
-// backlog-home.mjs loads by import() once the command runs: it imports the door, which
+// backlog-home.ts loads by import() once the command runs: it imports the door, which
 // runs `main` without waiting on it, so the door has loaded by then (a static import here
 // would close a cycle through the door's top-level await).
 
 async function cli(argv: string[]): Promise<void> {
   // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
-  const { archiveText, backlogText } = await import("./backlog-home.mjs");
+  const { archiveText, backlogText } = await import("./backlog-home.ts");
   const [verb, ...rest] = argv;
   if (verb === "projects") {
     const bad = rest.find((a) => a !== "--no-fetch");
@@ -494,7 +494,7 @@ async function cli(argv: string[]): Promise<void> {
   const fmt = await import("./format.mjs");
   const { storeInbox } = await import("./inbox-commands.ts");
   const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
-  /** The project's backlog and archive items, from where its backlog lives (backlog-home.mjs). */
+  /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
   const pool = () => {
     if (!project) return [];
     const items = (text: string | null) => (text === null ? [] : fmt.parse(text, { lenient: true }).items);

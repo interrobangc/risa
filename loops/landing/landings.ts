@@ -1,5 +1,5 @@
 // Landing reports: what a landing leaves for the user to try, kept in the inbox store's
-// `to-test-<folder>/` folder (backlog/landing-home.mjs) when the project keeps its
+// `to-test-<folder>/` folder (backlog/landing-home.ts) when the project keeps its
 // planning there (`inbox.planning`). It works from any folder, in a repo or not:
 // `--project` names a project of this machine's config (its store name or its config's
 // name), else the current checkout's config is read (RISA_CONFIG when set).
@@ -26,7 +26,7 @@ import {
   landingsPath,
   listLandings,
   writeLanding,
-} from "../../backlog/landing-home.mjs";
+} from "../../backlog/landing-home.ts";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";

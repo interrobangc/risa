@@ -94,7 +94,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
+import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
 import { createAsk } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";

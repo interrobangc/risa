@@ -16,7 +16,7 @@ import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.m
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { ON_HUB } from "./backlog-home.mjs";
+import { ON_HUB } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { BRANCH, TRACKING, storeFor } from "./inbox-store.mjs";

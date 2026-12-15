@@ -130,7 +130,7 @@ fi
 # are a plan/ worktree's.
 detached_plan=""
 [[ -n $gone || -n $branch || $name != plan-* ]] || detached_plan=${name#plan-}
-# With inbox.planning (the plan's home, backlog/plan-home.mjs), the worktree's topic and
+# With inbox.planning (the plan's home, backlog/plan-home.ts), the worktree's topic and
 # its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
 planning="" plan_topic="" plan_status=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1

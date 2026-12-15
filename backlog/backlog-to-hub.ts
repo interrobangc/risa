@@ -1,6 +1,6 @@
 // The move (fleet-backlog slice 7): `risa backlog to-hub`, run by the user once per
 // project, copies the project's backlog and archive from the inbox store into the hub's
-// rows, checks the copy, and writes the switch file (backlog-home.mjs ON_HUB) beside them.
+// rows, checks the copy, and writes the switch file (backlog-home.ts ON_HUB) beside them.
 // The two git files stay where they are, frozen (backlog-frozen.ts).
 //
 // moveToHub refuses, writing no switch, while: the backlog isn't in the inbox store; this
@@ -22,7 +22,7 @@
 // rows imported from the switch's files. Two machines moving while the backlog changes can
 // import in either order, so a confirm the hub answers stale imports again from the tip's
 // frozen files (checked against the switch's hashes, then byte for byte) and confirms again
-// (backlog-confirm.ts confirmMove; backlog-home.mjs for the first write after a crash
+// (backlog-confirm.ts confirmMove; backlog-home.ts for the first write after a crash
 // before the confirm). Once
 // live, import is refused, so no later import replaces the rows.
 //
@@ -39,7 +39,7 @@ import { listRecords } from "../loops/store/hub-records.ts";
 import { runningRelease } from "../loops/landing/pin.ts";
 import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "./backlog-confirm.ts";
 import { hashOf } from "./backlog-frozen.ts";
-import { hubOf, snapshotOf, switchPath } from "./backlog-home.mjs";
+import { hubOf, snapshotOf, switchPath } from "./backlog-home.ts";
 import { normal, type Texts } from "./backlog-rows.mjs";
 import { storeFor } from "./inbox-store-write.ts";
 

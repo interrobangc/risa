@@ -45,7 +45,7 @@ import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { formatted, localPath } from "../../backlog/plan-copy.mjs";
-import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.mjs";
+import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.ts";
 import {
   SkepticError,
   markPlanStart,
@@ -142,8 +142,8 @@ export type FinishResult = {
 /**
  * Judge, and unless CHECK finish, TOPIC's plan.
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
- * to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
- * PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
+ * to plan-home.ts's planHome (the leak check is only a store topic's); planText to the
+ * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic);
  * asksDir to card-gate.ts's.
  */
 export function finishPlan({

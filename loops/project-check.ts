@@ -126,7 +126,7 @@ export function projectProblems({
   const exists = (p: string) => existsSync(join(root, p));
 
   // The preferences doc: with inbox.planning and no repo copy, the planning store's
-  // last fetched copy, read with no fetch (prefs-home.mjs). One there counts as present
+  // last fetched copy, read with no fetch (prefs-home.ts). One there counts as present
   // and gets the brief's check; none there, or a store that can't be read, skips the
   // doc's checks (CI has no fetched copy).
   // The store's modules: null without backlog/ beside loops/ (skeptics.ts's optional).

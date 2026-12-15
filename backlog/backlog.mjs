@@ -68,7 +68,7 @@
 //
 // With `inbox.planning` too (config.ts's planningStore), the backlog and archive live in
 // the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`, not on the
-// trunk: reads go through the backlog's home (backlog/backlog-home.mjs), and a write is
+// trunk: reads go through the backlog's home (backlog/backlog-home.ts), and a write is
 // one store commit (its writeBacklog), CHANGE run on the store tip's copies, again on a
 // new tip when another machine pushed first; it prints once, after the push. The
 // message is a trunk commit's (subject, `By:`, `Statuses from git:`, the trailers). No
@@ -165,7 +165,7 @@
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
-// The preferences (paths.preferences; their home is backlog/prefs-home.mjs, the pulled
+// The preferences (paths.preferences; their home is backlog/prefs-home.ts, the pulled
 // copy backlog/prefs-copy.mjs): with the store home, the doc's copy in a worktree.
 //   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
 //                                            refuses over an unsaved copy; the repo home: nothing

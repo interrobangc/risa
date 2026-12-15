@@ -45,7 +45,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkoutRoot, ConfigError, loadConfig } from "../loops/config/config.ts";
 import { exclude, pull, save, status } from "./plan-copy.mjs";
-import { PLAN_KINDS, planHome } from "./plan-home.mjs";
+import { PLAN_KINDS, planHome } from "./plan-home.ts";
 
 /** @typedef {{ env?: Record<string, string | undefined> }} Opts */
 /**

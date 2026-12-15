@@ -33,7 +33,7 @@ import { hubCall } from "../loops/store/hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { ON_HUB } from "./backlog-home.mjs";
+import { ON_HUB } from "./backlog-home.ts";
 import { queueDir } from "./backlog-queue.ts";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";

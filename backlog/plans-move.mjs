@@ -17,7 +17,7 @@
 //      without force, removes the moved topics' files. A refused push is fetched and
 //      rebuilt, TRIES times, the store write again over only what this move wrote.
 //
-// The preferences doc (`paths.preferences`, prefs-home.mjs) goes with them when origin's
+// The preferences doc (`paths.preferences`, prefs-home.ts) goes with them when origin's
 // trunk tracks it and no busy branch holds it back (prefsHolds, RISA-1312): to the store's
 // `<folder>/preferences.md` in the same store commit, out of the trunk in the same trunk
 // commit, equal and different store copies as for a topic's kinds. A busy topic's branch
@@ -37,8 +37,8 @@ import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { PLAN_KINDS } from "./plan-home.mjs";
-import { PREFS_FILE } from "./prefs-home.mjs";
+import { PLAN_KINDS } from "./plan-home.ts";
+import { PREFS_FILE } from "./prefs-home.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
@@ -46,7 +46,7 @@ const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
 /**
  * @typedef {import("../loops/fleet/fleet-claims.ts").Claims} Claims
  * @typedef {import("./registry.mjs").Row} Row
- * @typedef {import("./plan-home.mjs").PlanKind} PlanKind
+ * @typedef {import("./plan-home.ts").PlanKind} PlanKind
  * @typedef {{
  *   branch: string,            the branch's name (`prd/x`)
  *   remote: boolean,           read from the remote (another machine's claim), else the local branch

@@ -688,7 +688,7 @@ async function gatherFacts(dir: string): Promise<AskFacts> {
  */
 async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
   const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../../backlog/registry.mjs");
-  const { backlogTextsOrNoArchive } = await import("../../backlog/backlog-home.mjs");
+  const { backlogTextsOrNoArchive } = await import("../../backlog/backlog-home.ts");
   const { config } = loadConfig();
   // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll
   // spent three hub-ops processes a run). An unreadable archive: no topic read as archived (a

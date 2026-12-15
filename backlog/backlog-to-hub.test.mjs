@@ -7,7 +7,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { HubDown, HubOld } from "../loops/store/hub-db.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.mjs";
+import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.mjs";
 import { moveToHub } from "./backlog-to-hub.ts";
 import * as fmt from "./format.mjs";
