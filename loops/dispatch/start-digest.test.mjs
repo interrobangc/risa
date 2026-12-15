@@ -1,0 +1,197 @@
+// The orchestrator's start digest (start-digest.ts): the pure lines on fictional plan text,
+// job records, anchors and preferences, and the reader once on a temp worktree.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { digestLines, startDigest } from "./start-digest.ts";
+
+/** A fictional plan whose Slice cells are `cell(n)`; wave 1 landed. */
+function plan(cell) {
+  return [
+    "# gizmo: plan",
+    "",
+    "## Status",
+    "",
+    "**From the user:**",
+    "",
+    "- keep it small",
+    "",
+    "**Landing mode:** run through.",
+    "",
+    "**Now:** wave 2 starting.",
+    "",
+    "**Next:** wave 2 merge.",
+    "",
+    "| Slice | Wave | State | Merge SHAs |",
+    "| ----- | ---- | ----- | ---------- |",
+    `| ${cell(1, "Alpha")} | 1 | landed | abc1234 |`,
+    `| ${cell(2, "Beta")} | 2 | to do | |`,
+    `| ${cell(3, "Gamma")} | 2 | building | |`,
+    `| ${cell(4, "Delta")} | 3 | to do | |`,
+    "",
+    "## How to run this plan",
+    "",
+    "Wave 2: slices 2 and 3 at once.",
+    "",
+    ...[1, 2, 3, 4].flatMap((n) => [
+      `## Slice ${n}: Name ${n}`,
+      "",
+      `Stack: no · Reads: none${n} · Tests: unit`,
+      "",
+      `Body text ${n} that stays out.`,
+      "",
+    ]),
+  ].join("\n");
+}
+
+const numbered = (n, name) => `${n}. ${name}`;
+const bare = (n) => String(n);
+const none = { misses: [], warnings: [] };
+const base = { topic: "gizmo", jobs: [], anchors: none, prefsText: null };
+const text = (lines) => lines.join("\n");
+
+describe("digestLines: plan parts", () => {
+  for (const [name, cell] of [
+    ["n. Name cells", numbered],
+    ["bare-number cells", bare],
+  ]) {
+    it(`cuts landed rows and lists the open wave's headings and fields lines (${name})`, () => {
+      const out = text(digestLines({ ...base, planText: plan(cell) }));
+      for (const kept of ["keep it small", "**Landing mode:**", "**Now:**", "**Next:**"])
+        expect(out).toContain(kept);
+      expect(out).not.toContain("abc1234");
+      expect(out).toContain("Wave 2: slices 2 and 3 at once.");
+      expect(out).toContain("## Slice 2: Name 2");
+      expect(out).toContain("## Slice 3: Name 3");
+      expect(out).toContain("Reads: none3");
+      expect(out).not.toContain("## Slice 1:");
+      expect(out).not.toContain("## Slice 4:");
+      expect(out).not.toContain("Body text");
+    });
+  }
+
+  it("prints the other parts and no open wave for a plan with no Status table", () => {
+    const out = text(
+      digestLines({
+        ...base,
+        planText: "# p\n\n## Status\n\n**Now:** idle.\n\n## How to run this plan\n\nGo.\n",
+      }),
+    );
+    expect(out).toContain("no open wave");
+    expect(out).toContain("**Now:** idle.");
+    expect(out).toContain("Go.");
+    expect(out).toContain("none");
+    expect(out).toContain("clean");
+  });
+});
+
+describe("digestLines: jobs, anchors, preferences", () => {
+  const rec = (id, fields) => ({
+    id,
+    state: "running",
+    started: "2026-12-15T10:00:00.000Z",
+    cwd: "/x",
+    runnerPid: 1,
+    cmd: ["risa", "check"],
+    ...fields,
+  });
+  const now = Date.parse("2026-12-15T10:05:00.000Z");
+  const jobs = [
+    rec("j-topic", { topic: "gizmo" }),
+    rec("j-owner", { owner: "prd-gizmo" }),
+    rec("j-checkout", { checkout: "/repo/.loops/gizmo" }),
+    rec("j-other", { topic: "widget", owner: "prd-widget", checkout: "/repo/.loops/widget" }),
+    rec("j-gone", { topic: "gizmo" }),
+  ];
+  const alive = (r) => r.id !== "j-gone";
+
+  it("lists the topic's live jobs by topic, owner or checkout, leaving out other topics and lost ones", () => {
+    const out = text(digestLines({ ...base, planText: plan(bare), jobs, now, alive }));
+    for (const id of ["j-topic", "j-owner", "j-checkout"]) expect(out).toContain(id);
+    expect(out).not.toContain("j-other");
+    expect(out).not.toContain("j-gone");
+    expect(out).toContain("5m risa check");
+  });
+
+  it("says none without jobs", () => {
+    const out = digestLines({ ...base, planText: plan(bare), jobs: [jobs[3]], now, alive });
+    expect(out[out.indexOf("### Jobs") + 1]).toBe("none");
+  });
+
+  it("lists a miss and a warning, or says clean", () => {
+    const flagged = text(
+      digestLines({
+        ...base,
+        planText: plan(bare),
+        anchors: {
+          summary: "1 anchor(s) missing",
+          misses: ["slice 2: `x.ts` missing"],
+          warnings: ["slice 3: odd"],
+        },
+      }),
+    );
+    expect(flagged).toContain("slice 2: `x.ts` missing");
+    expect(flagged).toContain("slice 3: odd");
+    expect(text(digestLines({ ...base, planText: plan(bare) }))).toContain("### Anchors\nclean");
+  });
+
+  it("gives one line per preference's bold lead and the full-text line", () => {
+    const prefs = "# Prefs\n\n- **Be brief.** Long text\n  that goes on.\n- **Ask first:** more.\n\nProse.\n";
+    const out = digestLines({ ...base, planText: plan(bare), prefsText: prefs });
+    const at = out.indexOf("### Preferences");
+    expect(out.slice(at + 1)).toEqual(["- Be brief", "- Ask first", "full text: `risa backlog prefs show`"]);
+  });
+});
+
+describe("startDigest", () => {
+  function worktree() {
+    const dir = testTempDir("start-digest-");
+    const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    mkdirSync(join(dir, "plans"));
+    writeFileSync(join(dir, "plans", "gizmo-plan.md"), plan(numbered));
+    const config = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    config.paths.preferences = "prefs.md";
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(config));
+    writeFileSync(join(dir, "prefs.md"), "- **Keep it fictional.** x\n");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    const jobs = join(dir, "jobs");
+    mkdirSync(jobs);
+    writeFileSync(
+      join(jobs, "j1.json"),
+      JSON.stringify({
+        id: "j1",
+        state: "done",
+        started: "2026-12-15T10:00:00.000Z",
+        cwd: dir,
+        topic: "gizmo",
+      }),
+    );
+    const env = {
+      ...process.env,
+      RISA_JOBS_DIR: jobs,
+      RISA_CONFIG: join(dir, "risa.json"),
+      RISA_CONFIG_FOUND: "",
+    };
+    return { dir, env };
+  }
+
+  it("prints all six parts from a plan file and a job store", () => {
+    const { dir, env } = worktree();
+    const lines = startDigest({ topic: "gizmo", cwd: dir, env, plans: "plans", trunk: "main" });
+    for (const head of ["Status", "How to run this plan", "The open wave", "Jobs", "Anchors", "Preferences"])
+      expect(lines.some((l) => l.startsWith(`### ${head}`))).toBe(true);
+    expect(text(lines)).toContain("- Keep it fictional");
+  });
+
+  it("throws naming the path when the plan is missing", () => {
+    const { dir, env } = worktree();
+    expect(() => startDigest({ topic: "nope", cwd: dir, env, plans: "plans", trunk: "main" })).toThrow(
+      join(dir, "plans", "nope-plan.md"),
+    );
+  });
+});
