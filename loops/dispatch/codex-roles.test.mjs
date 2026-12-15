@@ -94,10 +94,14 @@ describe("the tick starts a Codex orchestrator headless", () => {
   // Codex's session id, as its first `--json` event gives it (fictional).
   const THREAD = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
   // The fake codex: its call to <state>/codex.json, the first event (none with FAKE_CODEX
-  // silent), then a sleep, killed by the test (gone on its own after two minutes).
+  // silent), then a sleep, killed by the test (gone on its own after two minutes). The call
+  // is written whole, a temp file renamed over it, so a reader never sees half of it: a launch
+  // can stop the fake mid-write (RISA-4077).
   const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
-fs.writeFileSync(path.join(process.env.STUB_STATE, "codex.json"), JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }));
+const file = path.join(process.env.STUB_STATE, "codex.json"), tmp = file + ".tmp-" + process.pid;
+fs.writeFileSync(tmp, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }));
+fs.renameSync(tmp, file);
 if (process.env.FAKE_CODEX !== "silent") console.log(JSON.stringify({ type: "thread.started", thread_id: "${THREAD}" }));
 setTimeout(() => process.exit(0), 120000);
 `;
