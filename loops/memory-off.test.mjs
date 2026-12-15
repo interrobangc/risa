@@ -1,5 +1,5 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
-// its store folder, backlog/memory-retired.mjs) gets `autoMemoryEnabled: false` in the
+// its store folder, backlog/memory-retired.ts) gets `autoMemoryEnabled: false` in the
 // settings each seam hands its claude: session.sh's (host.ts sessionLines) and a headless
 // launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub

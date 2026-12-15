@@ -27,9 +27,9 @@ import {
   readLocal,
   status,
   sync,
-} from "./memory-copy.mjs";
+} from "./memory-copy.ts";
 
-const MODULE = new URL("./memory-copy.mjs", import.meta.url).pathname;
+const MODULE = new URL("./memory-copy.ts", import.meta.url).pathname;
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
