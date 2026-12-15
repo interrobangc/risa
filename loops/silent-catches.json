@@ -12,7 +12,7 @@
   "backlog/inbox-store-write.ts": 3,
   "backlog/lock.ts": 4,
   "backlog/memory-copy.ts": 4,
-  "backlog/origin.ts": 5,
+  "backlog/origin.ts": 4,
   "backlog/plan-copy.mjs": 7,
   "backlog/plan-home.ts": 1,
   "backlog/plan-sync.ts": 1,
