@@ -318,12 +318,13 @@ describe("orchestrator", () => {
     ]),
   );
 
-  it("plain: attended, asks for a landing mode last, neither resumes nor runs through; reads the topic's plan and PRD", () => {
+  it("plain: attended, asks for a landing mode last, neither resumes nor runs through; starts from the digest, the plan read on demand", () => {
     const { out, sections } = rendered(["orchestrator", "T"]);
     expect(sections[0]).toBe("orchestrator");
     expect(sections.slice(-2)).toEqual(["attended", "ask-first"]);
     expect(sections).not.toContain("resume");
     expect(sections).not.toContain("run-through");
+    expect(out).toContain("orchestrator start T");
     expect(out).toContain("plans/T-prd.md");
     expect(out).toContain("plans/T-plan.md");
   });
@@ -1162,8 +1163,8 @@ describe("hotfix", () => {
   });
 });
 
-describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {
-  const ARGS = { "hotfix (user)": HOTFIX_ARGS, orchestrator: ["orchestrator", "T"] };
+describe("the preferences in the hotfix prompt (RISA-1679); the orchestrator's come from its start digest", () => {
+  const ARGS = { "hotfix (user)": HOTFIX_ARGS };
   const PROMPTS = Object.fromEntries(
     Object.entries(ARGS).map(([kind, args]) => [
       kind,

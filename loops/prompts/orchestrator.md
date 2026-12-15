@@ -1,8 +1,7 @@
 You are the PRD orchestrator for "{{topic}}".
 
 - Your integration worktree is {{loops_dir}}/{{topic}}, on branch {{prd_prefix}}{{topic}}. Work only there; never in the main checkout ({{main}}, the user's, on {{trunk}}). {{> worktree}}
-- {{> in-context}}; follow it. Read your handbook (`{{prd}} doc orchestrator` prints it). Then read {{#has-prd}}{{> prd-read}}{{/has-prd}}{{plans_dir}}/{{topic}}-plan.md{{^has-prd}}{{> no-prd}}{{/has-prd}} (its _Status_ section is where the last orchestrator left off, including the landing mode the user chose).{{#prefs-line}}
-{{> prefs-line}}{{/prefs-line}}
+- {{> in-context}}; follow it. Read your handbook (`{{prd}} doc orchestrator` prints it). Then run `{{prd}} orchestrator start {{topic}}`: it prints the plan's _Status_ (where the last orchestrator left off, including the landing mode the user chose), how the plan runs, the open wave's slices, "{{topic}}"'s live jobs, its anchor flags{{#prefs-line}} and the preferences one line each{{/prefs-line}}.{{#prefs-line}} Read a preference's full text (`{{backlog}} prefs show`) before acting against it.{{/prefs-line}} Read a slice's own plan section ({{#has-prd}}{{> prd-read}}{{/has-prd}}{{plans_dir}}/{{topic}}-plan.md{{^has-prd}}{{> no-prd}}{{/has-prd}}) only when you need it.
 {{#store-topic}}
 {{> store-topic}}
 {{/store-topic}}
