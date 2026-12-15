@@ -19,8 +19,8 @@
 // runClaude: one print run of the Claude CLI (host.ts claudeBin, so RISA_CLAUDE_BIN), on
 // the account a new backlog session here would open on (claudeChoiceFor, claudeEnv), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
-// names them: `-p` (--print: print the reply and exit), `--model opus` (its `model`
-// option, opus by default), `--tools ""` (no
+// names them: `-p` (--print: print the reply and exit), `--model sonnet` (its `model`
+// option, sonnet by default), `--tools ""` (no
 // built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
 // `--no-session-persistence` (no session saved to disk), then `--settings` with what the
 // tender drops (host.ts dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
@@ -48,7 +48,7 @@ export const RANKS_FILE = "fleet-ranks.json";
 export const LEDGER_FILE = "fleet-ledger.json";
 export const BRIEF_V = 1;
 /** The writer's model (a print run's default). */
-export const MODEL = "opus";
+export const MODEL = "sonnet";
 /** The print run's flags on MODEL (the prompt goes on stdin). */
 export const CLAUDE_ARGS = [
   "-p",
