@@ -155,6 +155,9 @@ prefs_start_section() {
 # Claude they run `skeptic run` in place of the subagent. A read that fails leaves Claude's.
 skeptic_cli=$(node "$loops_lib_dir/sessions/agent-cli.ts" cli skeptic || true)
 [[ -z $skeptic_cli || $skeptic_cli == claude ]] || section skeptic-run
+# A session the launch runs on Codex (RISA_AGENT_CLI, set in the prompt env) reads the
+# codex section: no Agent tool, foreground waits, skeptics through `skeptic run`.
+[[ ${RISA_AGENT_CLI:-} != codex ]] || section codex
 # Why the rules of shared.md exist, and who prints them. default and skeptic go into the
 # unattended prompts (run-through orchestrators, --auto planners): what silence means for
 # a question, and the skeptic it goes past first. The skeptic's topic is the prompt's own

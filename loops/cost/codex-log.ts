@@ -21,6 +21,12 @@
 //       info null (a rate-limit update alone), or { total_token_usage,
 //       last_token_usage, model_context_window }, each usage { input_tokens,
 //       cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens }
+//       rate_limits null, or RateLimitSnapshot { limit_id, limit_name, normal_model_slug,
+//       primary, secondary, credits, individual_limit, spend_control_reached, plan_type,
+//       rate_limit_reached_type }; primary and secondary each null or RateLimitWindow
+//       { used_percent (0-100), window_minutes (300: the 5-hour, 10080: the weekly),
+//       resets_at (Unix seconds) }. limit_id "codex" (or none, in older logs) is Codex's
+//       own plan limit; another id is a separately metered one and is skipped.
 //     other types (response_item, compacted, …) are skipped.
 //
 // OpenAI counts cached input inside input_tokens and reasoning inside output_tokens; a
@@ -128,6 +134,44 @@ export function parseCodexLog(text: string): CodexLog {
     }
   }
   return { sessionId, cwd, branch, model, size, turns };
+}
+
+/** One limit window as of the newest log line that carried it: percent used, reset (ISO or null). */
+export type CodexWindow = { percent: number; resetsAt: string | null };
+
+/** A run's latest limits: the 5-hour and the weekly window, each absent when no line carried it. */
+export type CodexLimits = { fiveHour?: CodexWindow; sevenDay?: CodexWindow };
+
+const WINDOW_MINUTES: Record<number, keyof CodexLimits> = { 300: "fiveHour", 10080: "sevenDay" };
+
+/** A resets_at (Unix seconds; ms past 1e12) as ISO, else null. */
+const resetIso = (v: unknown) => {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
+  return new Date(v > 1e12 ? v : v * 1000).toISOString();
+};
+
+/**
+ * TEXT's (a Codex log's) latest limits: each window from the newest token_count whose
+ * rate_limits carries it (a 300-minute window is fiveHour, a 10080-minute one sevenDay,
+ * any other skipped); {} when none does. Pure.
+ */
+export function limitsOf(text: string): CodexLimits {
+  const out: CodexLimits = {};
+  for (const row of rows(text)) {
+    const p = row.payload;
+    if (row.type !== "event_msg" || p?.type !== "token_count") continue;
+    const limits = p.rate_limits;
+    if (!limits || typeof limits !== "object") continue;
+    if (limits.limit_id != null && limits.limit_id !== "codex") continue;
+    for (const w of [limits.primary, limits.secondary]) {
+      if (!w || typeof w !== "object") continue;
+      const name = WINDOW_MINUTES[w.window_minutes];
+      const percent = w.used_percent;
+      if (!name || typeof percent !== "number" || !Number.isFinite(percent)) continue;
+      out[name] = { percent: Math.max(0, percent), resetsAt: resetIso(w.resets_at) };
+    }
+  }
+  return out;
 }
 
 /** Codex's home folder: CODEX_HOME, else ~/.codex. */

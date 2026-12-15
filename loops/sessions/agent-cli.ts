@@ -15,6 +15,7 @@ import {
   AGENT_ROLES,
   MACHINE_DIR,
   MachineConfigError,
+  headlessKinds,
   loadMachineConfig,
   permissionModeOf,
   type AgentCli,
@@ -35,6 +36,13 @@ export function agentFor(
   const entry = machine?.agents?.[role as AgentRole];
   if (!entry) return { cli: CLAUDE };
   return { cli: entry.cli, ...(entry.model ? { model: entry.model } : {}) };
+}
+
+/** The session kinds that run headless on MACHINE: its `headless` list, plus `slice` when slices run on Codex. */
+export function headlessHere(machine: Machine | null | undefined): string[] {
+  const kinds: string[] = [...headlessKinds(machine as Machine)];
+  if (agentFor("slice", machine).cli === CODEX) kinds.push("slice");
+  return [...new Set(kinds)];
 }
 
 /** What goes before a Codex prompt: the Claude tools the role prompts name, and their stand-ins. */

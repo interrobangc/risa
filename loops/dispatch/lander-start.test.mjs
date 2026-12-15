@@ -51,7 +51,7 @@ function gitOk(/** @type {string[]} */ args) {
  * a machine config with headless slice and side, a live dispatcher and fake `risa` commands.
  * @param {{ headless?: string[], auto?: boolean, row?: { status: number, flags?: string[] },
  *   dispatcher?: boolean, hubUrl?: string, hubDown?: boolean, final?: number[], note?: number,
- *   logged?: boolean, putFails?: boolean, record?: Record<string, unknown>, tabs?: boolean }} [o]
+ *   logged?: boolean, agents?: Record<string, unknown>, putFails?: boolean, record?: Record<string, unknown>, tabs?: boolean }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-start-");
@@ -59,7 +59,14 @@ function fixture(o = {}) {
   mkdirSync(main);
   const sessions = join(root, "sessions");
   const machineFile = join(root, "machine.json");
-  writeFileSync(machineFile, JSON.stringify({ repos: [], headless: o.headless ?? ["prd", "slice", "side"] }));
+  writeFileSync(
+    machineFile,
+    JSON.stringify({
+      repos: [],
+      headless: o.headless ?? ["prd", "slice", "side"],
+      ...(o.agents ? { agents: o.agents } : {}),
+    }),
+  );
   const env = {
     ...process.env,
     RISA_HUB_URL: o.hubUrl ?? "pglite:/nowhere",
@@ -154,6 +161,16 @@ describe("risa lander start's refusals", () => {
     ["a down hub", { hubDown: true }, /hub is down/],
     ["headless without side", { headless: ["slice"] }, /headless lacks side/],
     [
+      "headless without slice and no Codex slice agent",
+      { headless: ["side", "prd"] },
+      /headless lacks slice/,
+    ],
+    [
+      "a Codex slice agent but headless without side",
+      { headless: ["prd"], agents: { slice: { cli: "codex", model: "gpt-5" } } },
+      /headless lacks side/,
+    ],
+    [
       "a machine where no terminal tab can open (RISA-2065)",
       { tabs: false },
       /no terminal tab can open here/,
@@ -230,6 +247,16 @@ describe("risa lander start's refusals", () => {
 });
 
 describe("a good start", () => {
+  it("accepts a machine whose slices run on Codex though headless lacks slice (RISA-4015)", async () => {
+    const f = fixture({
+      headless: ["side", "prd"],
+      agents: { slice: { cli: "codex", model: "gpt-5" } },
+      record: { landerBack: 2 },
+    });
+    expect(await f.start()).toBe(0);
+    expect(f.lines.join("\n")).not.toMatch(/headless lacks/);
+  });
+
   it("writes the marker, marks the record, writes the wave, notes the coordinator and ends, in that order", async () => {
     const f = fixture({ record: { landerBack: 2 } });
     expect(await f.start()).toBe(0);
