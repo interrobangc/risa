@@ -44,6 +44,18 @@ export type Use = { at: number; model: string; tokens: ReturnType<typeof tokensO
 /** When PRICES was read: Anthropic's published pricing page (platform.claude.com/docs/en/about-claude/pricing). */
 export const PRICES_READ = "2026-12-05";
 
+/** When PRICES' OpenAI rows were read: OpenAI's published pricing page (developers.openai.com/api/docs/pricing). */
+export const OPENAI_PRICES_READ = "2026-12-14";
+
+/** OpenAI's Standard-tier prices (input, cached input, output) as a Price: no cache write is billed. */
+const openai = (input: number, read: number, output: number): Price => ({
+  input,
+  output,
+  write5m: input,
+  write1h: input,
+  read,
+});
+
 /**
  * US dollars per million tokens, Anthropic first-party rates: input, output, a
  * 5-minute and a 1-hour cache write, a cache read. Haiku 5.5 is its rate card for
@@ -73,6 +85,22 @@ export const PRICES: Prices = {
   "claude-sonnet-4-20250514": { input: 3, output: 15, write5m: 3.75, write1h: 6, read: 0.3 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, write5m: 0.125, write1h: 0.2, read: 0.01 },
   "claude-haiku-4-5": { input: 1, output: 5, write5m: 1.25, write1h: 2, read: 0.1 },
+  // The GPT models Codex runs on, OpenAI's Standard tier read OPENAI_PRICES_READ (short-context
+  // rates where two are given). A pro model has no cached-input price: its cached input is input.
+  // Each pro and mini is keyed so it never prices as its base model by prefix.
+  "gpt-5.6-sol": openai(5, 0.5, 30),
+  "gpt-5.6-terra": openai(2, 0.2, 12),
+  "gpt-5.6-luna": openai(0.2, 0.02, 1.2),
+  "gpt-5.5": openai(5, 0.5, 30),
+  "gpt-5.5-pro": openai(30, 30, 180),
+  "gpt-5.4": openai(2.5, 0.25, 15),
+  "gpt-5.4-pro": openai(30, 30, 180),
+  "gpt-5.4-mini": openai(0.75, 0.075, 4.5),
+  "gpt-5.4-nano": openai(0.2, 0.02, 1.25),
+  "gpt-5.3-codex": openai(1.75, 0.175, 14),
+  "gpt-5.2": openai(1.75, 0.175, 14),
+  "gpt-5.2-pro": openai(21, 21, 168),
+  "gpt-5.1": openai(1.25, 0.125, 10),
 };
 
 /** The model whose input price per token is a weighted token's. */
@@ -122,7 +150,7 @@ export function formatWeights(w = weights()) {
   const rows = [["model", ...WEIGHT_KINDS]];
   for (const [model, k] of Object.entries(w)) rows.push([model, ...WEIGHT_KINDS.map((x) => num(k[x]))]);
   return [
-    `Weighted tokens: each kind's price over ${BASE_MODEL} input (prices read ${PRICES_READ}).`,
+    `Weighted tokens: each kind's price over ${BASE_MODEL} input (prices read ${PRICES_READ}, OpenAI's ${OPENAI_PRICES_READ}).`,
     table(rows),
   ].join("\n");
 }
