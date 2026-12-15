@@ -831,6 +831,17 @@ describe("a clean verdict carried over dev merges", () => {
     expect(check(pr(code, [fixed, "completed"])).state).toBe("stale");
   });
 
+  // RISA-4051 (PR #1011, Codex round 2): a sync merge dropping the trunk's change, then a test fix.
+  it("doesn't carry a test fix over a merge that kept the branch's side of the trunk's change", () => {
+    const from = commit({ "a.test.mjs": "t1\n" }, "work with its test");
+    git("checkout", "-q", "dev");
+    commit({ "other.txt": "dev\n" }, "dev work");
+    git("checkout", "-q", "prd/x");
+    git("merge", "-q", "-s", "ours", "-m", "merge dev, dropping its change", "dev");
+    const head = commit({ "a.test.mjs": "t2\n" }, "fix the test's baseline");
+    expect(check(pr(head, [from, "completed"])).state).toBe("stale");
+  });
+
   describe("over docs commits after the approval (--docs)", () => {
     const docs = "\\.md$"; // lib.sh's docs_re
     const checkDocs = (json) => carried(json, { repo, trunk: "dev", docs });

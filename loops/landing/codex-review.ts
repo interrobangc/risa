@@ -975,7 +975,8 @@ export const TEST_FILE = /\.test\.mjs$/;
 
 /**
  * Why a clean verdict on reviewedSha does not carry to headSha over test fixes,
- * or null when it does (RISA-4051): the head builds on the reviewed commit, and
+ * or null when it does (RISA-4051): the head builds on the reviewed commit with no
+ * merge between them (one could drop the trunk's changes unseen), and
  * every file changed between them (both sides of a rename) is a test file
  * (TEST_FILE) the PR's reviewed diff against TRUNK already touched, or matches
  * docs (a RegExp source, when given). A non-test file, or a test file new to the
@@ -1005,6 +1006,10 @@ export function testsRefusal(
       // fallback: the refusal returned here reports it
       return { why: `the head doesn't build on ${short(reviewedSha)}`, tests: [], tried: false };
     }
+    // Only the branch's own plain commits: a merge since could drop the trunk's changes,
+    // which reviewedSha..headSha wouldn't show (carryCheck judges merges).
+    if (git("rev-list", "--merges", `${reviewedSha}..${headSha}`).trim())
+      return { why: "a merge came since the review", tests: [], tried: false };
     const reviewed = new Set(names(git("merge-base", trunk, reviewedSha).trim(), reviewedSha));
     const changed = names(reviewedSha, headSha).filter((file) => !rule?.test(file));
     const tests = changed.filter((file) => TEST_FILE.test(file) && reviewed.has(file));
