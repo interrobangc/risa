@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
 import type { loadConfigOrExit } from "../loops/config/config.ts";
@@ -18,16 +18,16 @@ export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
 /** The modules a run loads only with a setting or for one command (backlog.mjs loads them). */
 export interface Loaded {
   /** The inbox store's commands and store (only with a config `inbox` group). */
-  store: (typeof import("./inbox-commands.mjs") & typeof import("./inbox-store.mjs")) | null;
-  /** The backlog's home (backlog-home.mjs), only with `inbox.planning`. */
-  home: typeof import("./backlog-home.mjs") | null;
-  /** The plan's home (plan-home.mjs), only with `inbox.planning`. */
-  planHome: typeof import("./plan-home.mjs") | null;
-  /** The filing queue (backlog-queue.mjs), only with `inbox.planning`. */
-  queueing: typeof import("./backlog-queue.mjs") | null;
+  store: (typeof import("./inbox-commands.ts") & typeof import("./inbox-store.mjs")) | null;
+  /** The backlog's home (backlog-home.ts), only with `inbox.planning`. */
+  home: typeof import("./backlog-home.ts") | null;
+  /** The plan's home (plan-home.ts), only with `inbox.planning`. */
+  planHome: typeof import("./plan-home.ts") | null;
+  /** The filing queue (backlog-queue.ts), only with `inbox.planning`. */
+  queueing: typeof import("./backlog-queue.ts") | null;
   /** The frozen files' check and the sender, for the commands that fetch the store (prd, ingest, doctor). */
   frozen:
-    | (typeof import("./backlog-frozen.mjs") & {
+    | (typeof import("./backlog-frozen.ts") & {
         send: (m: { main: string; project: string; text: string; session: string }) => string;
       })
     | null;
@@ -122,7 +122,7 @@ export interface BacklogRun extends Loaded {
   /** Once seen, a moved project stays moved for the command (it never moves back). */
   movedSeen: boolean;
   /** frozenDrift's answer, once a command: undefined until asked. */
-  drift: import("./backlog-frozen.mjs").Drift | null | undefined;
+  drift: import("./backlog-frozen.ts").Drift | null | undefined;
   /** The repo's context map (context-map.ts), read once when first asked; null with none (RISA-1908). */
   contextMap: unknown;
   /** The commit a `done` resolved (its first run, which only checks its arguments). */

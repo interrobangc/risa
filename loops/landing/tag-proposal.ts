@@ -77,7 +77,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
+import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
 import { parse } from "../../backlog/format.mjs";
 import {
   goBetweenLive,

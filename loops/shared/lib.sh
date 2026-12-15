@@ -1792,7 +1792,7 @@ _lock_older() {
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces
 # it only while still stale. A guard held by another taker means waiting; one
 # whose owner file is older than 10 s is a crashed taker's and is removed
-# (_clear_stale_guard). The same rules as backlog/lock.mjs.
+# (_clear_stale_guard). The same rules as backlog/lock.ts.
 _take_stale_lock() {
   local lock=$1 guard=$1.takeover taken=1 owner
   if ! owner=$(_take_guard "$guard"); then
@@ -2043,7 +2043,7 @@ _dev_sync() {
 }
 # _inbox_merge BASE OURS THEIRS OUT → the inbox merge of three files, into OUT.
 _inbox_merge() {
-  node "$loops_lib_dir/../backlog/inbox-merge.mjs" "$1" "$2" "$3" > "$4"
+  node "$loops_lib_dir/../backlog/inbox-merge.ts" "$1" "$2" "$3" > "$4"
 }
 # _merge_trees BASE OURS THEIRS → the merged tree (BASE empty: git's own). A
 # conflict only in the inbox is resolved by the inbox merge; any other fails.

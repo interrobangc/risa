@@ -532,7 +532,7 @@ if ((stack)); then
 fi
 
 # A store topic's planner (RISA-1280): with inbox.planning on, a topic whose plans are
-# the store's (plan-home.mjs planHome) or in neither place (the pull below makes it a
+# the store's (plan-home.ts planHome) or in neither place (the pull below makes it a
 # new store topic) gets a checkout detached at the trunk tip, and no plan/ branch: its
 # plans are saved to the store, and a branch is made there (`git switch -c`) only to
 # change area docs. A topic the trunk holds the PRD or plan of stays on its plan/
@@ -562,7 +562,7 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
         const { loadConfig } = await import(configMod);
         const { planHome } = await import(homeMod);
         console.log(planHome(loadConfig().config, topic));
-      ' "$topic" "$loops_lib_dir/config/config.ts" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
+      ' "$topic" "$loops_lib_dir/config/config.ts" "$loops_lib_dir/../backlog/plan-home.ts" 2>/dev/null
     ) || home=""
     [[ $home != store ]] || plan_detached=1
   fi

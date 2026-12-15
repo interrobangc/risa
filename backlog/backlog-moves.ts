@@ -1,12 +1,12 @@
-// The two moves to the inbox store (RISA-3903): `inbox to-repo` (inbox-move.mjs) and
-// `to-store` (backlog-move.mjs, then plans-move.mjs). Loaded only for them. Every function
+// The two moves to the inbox store (RISA-3903): `inbox to-repo` (inbox-move.ts) and
+// `to-store` (backlog-move.ts, then plans-move.ts). Loaded only for them. Every function
 // takes the run (backlog-context.ts) first.
 import { isAbsolute, relative } from "node:path";
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
-import * as inboxMover from "./inbox-move.mjs";
-import * as backlogMove from "./backlog-move.mjs";
-import * as plansMove from "./plans-move.mjs";
+import * as inboxMover from "./inbox-move.ts";
+import * as backlogMove from "./backlog-move.ts";
+import * as plansMove from "./plans-move.ts";
 import * as fleetClaims from "../loops/fleet/fleet-claims.ts";
 import { machineName } from "../loops/fleet/home.ts";
 import { pickup } from "./backlog-inbox.ts";
@@ -23,7 +23,7 @@ function configRelOf(run: BacklogRun): string {
   return configRel;
 }
 
-/** `inbox to-repo <git url>`: the trunk inbox into a private store (backlog/inbox-move.mjs). */
+/** `inbox to-repo <git url>`: the trunk inbox into a private store (backlog/inbox-move.ts). */
 export function inboxToRepo(run: BacklogRun, args: string[]): void {
   const [url, ...more] = args;
   if (url === undefined || more.length) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
@@ -46,8 +46,8 @@ export function inboxToRepo(run: BacklogRun, args: string[]): void {
 }
 
 /**
- * `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.mjs),
- * then its plans (backlog/plans-move.mjs); with inbox.planning already set, the plans only.
+ * `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.ts),
+ * then its plans (backlog/plans-move.ts); with inbox.planning already set, the plans only.
  */
 export function toStore(run: BacklogRun, args: string[]): void {
   const { mainCheckout, gitDir, REMOTE, TRUNK, PLANNING, STORE, config } = run;
@@ -107,7 +107,7 @@ export function toStore(run: BacklogRun, args: string[]): void {
 }
 
 /**
- * What tells the topics running or being planned (plans-move.mjs's busyTopics and
+ * What tells the topics running or being planned (plans-move.ts's busyTopics and
  * busyBranches): the main checkout's worktrees' branches, this project's fleet claims
  * in the store (after one fetch of it; a failed fetch reads the last fetched copy) and
  * the PRD rows.

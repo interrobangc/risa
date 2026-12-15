@@ -103,6 +103,7 @@ import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { nvmNode } from "./host.mjs";
 import type { MachineAccount } from "./machine.ts";
 
@@ -1206,8 +1207,8 @@ function relayGh(args: string[], env: NodeJS.ProcessEnv) {
 /** The settings that turn Claude Code's auto memory off when OFF, else null. Pure. */
 export const memoryOffSettings = (off: boolean) => (off ? { autoMemoryEnabled: false } : null);
 
-/** The memory reader (backlog/memory-retired.mjs), two folders above this module's own. */
-const RETIRED_SCRIPT = join(HERE, "../../backlog/memory-retired.mjs");
+/** The memory reader (backlog/memory-retired.ts), two folders above this module's own. */
+const RETIRED_SCRIPT = join(HERE, "../../backlog/memory-retired.ts");
 /** How long the reader may take before the launch counts memory as on. */
 export const MEMORY_OFF_MS = 5_000;
 
@@ -1224,7 +1225,7 @@ export function memoryOff(
   { script = RETIRED_SCRIPT, timeoutMs = MEMORY_OFF_MS }: { script?: string; timeoutMs?: number } = {},
 ): boolean {
   if (!main || !existsSync(script)) return false;
-  const r = spawnSync(process.execPath, [script, main], {
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, script, main], {
     env,
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],

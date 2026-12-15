@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
-import { writeBacklog } from "./backlog-home.mjs";
-import { refreeze } from "./backlog-to-hub.mjs";
+import { frozenDrift, hashOf } from "./backlog-frozen.ts";
+import { writeBacklog } from "./backlog-home.ts";
+import { refreeze } from "./backlog-to-hub.ts";
 import { storeFor } from "./inbox-store.mjs";
 import {
   ROOT,
@@ -89,7 +89,7 @@ describe("backlog to-hub, as a child", () => {
       const home = join(root, "home");
       const rel = join(home, ".risa", "releases", "v9.9.9");
       // The command and what it loads (the move lazily), and the hub child hubCall spawns.
-      copyBacklog(rel, { roots: ["backlog/backlog.mjs", "backlog/backlog-to-hub.mjs"] });
+      copyBacklog(rel, { roots: ["backlog/backlog.mjs", "backlog/backlog-to-hub.ts"] });
       copyLoops(rel, { roots: ["loops/store/hub-ops.ts", "loops/store/hub.ts"] });
       cpSync(join(ROOT, "db"), join(rel, "db"), { recursive: true });
       cpSync(join(ROOT, "package.json"), join(rel, "package.json"));

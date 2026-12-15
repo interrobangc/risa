@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.mjs";
-import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
+import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
@@ -79,11 +79,11 @@ function refuseUnknownFlags(cmd: string, argv: string[]): void {
 // ---- the commands the entry runs itself -----------------------------------
 
 /**
- * `to-hub [--refreeze]` (backlog-to-hub.mjs): the move, or the frozen files' hashes again.
+ * `to-hub [--refreeze]` (backlog-to-hub.ts): the move, or the frozen files' hashes again.
  * Refused: one line, exit 1.
  */
 async function toHub(run: BacklogRun, opts: Opts): Promise<void> {
-  const m = await import("./backlog-to-hub.mjs");
+  const m = await import("./backlog-to-hub.ts");
   const { config, nowMs } = run;
   if (opts.refreeze) {
     const r = m.refreeze(config, { now: nowMs() });
@@ -230,12 +230,12 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
         usageLines,
       );
     case "prefs":
-      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.mjs"), pos, opts);
+      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.ts"), pos, opts);
     case "memory":
       return (await import("./backlog-topics.ts")).memory(
         run,
-        await import("./memory-copy.mjs"),
-        await import("./memory-retire.mjs"),
+        await import("./memory-copy.ts"),
+        await import("./memory-retire.ts"),
         pos,
         opts,
       );
@@ -291,7 +291,7 @@ export async function runBacklog(): Promise<void> {
   >;
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
-    ? { ...(await import("./inbox-commands.mjs")), ...(await import("./inbox-store.mjs")) }
+    ? { ...(await import("./inbox-commands.ts")), ...(await import("./inbox-store.mjs")) }
     : null;
   /** With `inbox.planning` (the store files the backlog and archive are). */
   const planning = planningStore(config) !== null;
@@ -299,13 +299,13 @@ export async function runBacklog(): Promise<void> {
   // --fetch, ingest, doctor): on a moved project they check the frozen files.
   const frozen =
     planning && ["prd", "ingest", "doctor"].includes(cmd ?? "")
-      ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.ts")).send }
+      ? { ...(await import("./backlog-frozen.ts")), send: (await import("../loops/asks/message.ts")).send }
       : null;
   const loaded: Loaded = {
     store,
-    home: planning ? await import("./backlog-home.mjs") : null,
-    planHome: planning ? await import("./plan-home.mjs") : null,
-    queueing: planning ? await import("./backlog-queue.mjs") : null,
+    home: planning ? await import("./backlog-home.ts") : null,
+    planHome: planning ? await import("./plan-home.ts") : null,
+    queueing: planning ? await import("./backlog-queue.ts") : null,
     frozen,
   };
   // A new context per run: the in-process tests evaluate the door afresh while this module stays loaded.

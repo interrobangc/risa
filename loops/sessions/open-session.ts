@@ -111,7 +111,7 @@ import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
-import { backlogText } from "../../backlog/backlog-home.mjs";
+import { backlogText } from "../../backlog/backlog-home.ts";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
@@ -484,7 +484,7 @@ export function chooseMainFor(
   });
 }
 
-/** The registry row of TOPIC in MAIN's backlog (backlog-home.mjs, a hub read time-limited), else null. */
+/** The registry row of TOPIC in MAIN's backlog (backlog-home.ts, a hub read time-limited), else null. */
 function registryRow(
   topic: string,
   main: string,

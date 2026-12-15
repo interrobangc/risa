@@ -34,32 +34,47 @@ export const LOCK_WAIT_MS = 5_000;
 /** A session start skips the store when the base's read is younger than this and nothing changed. */
 export const FRESH_MS = 10 * 60_000;
 
-/** @typedef {Record<string, string>} Files a memory folder's files: name to text */
-/** @typedef {Record<string, string | null>} Changes name to the text to write, or null to delete */
-/** @typedef {{ read: string | null, files: Files }} Base */
-/**
- * @typedef {{ env?: Record<string, string | undefined>, configDir?: string,
- *   when?: "start" | "end", log?: (line: string) => void, sleep?: (ms: number) => void,
- *   now?: () => Date, beforeLocal?: () => void, onEdit?: (attempt: number) => void }} Opts
- */
-/**
- * @typedef {{ status: "off" | "no-store" | "busy" | "fresh" | "unchanged" | "synced", commit?: string | null,
- *   sent?: string[], taken?: string[], kept?: string[], copies?: string[], lines: string[] }} Result
- */
+/** A memory folder's files: name to text. */
+export type Files = Record<string, string>;
+/** Name to the text to write, or null to delete. */
+type Changes = Record<string, string | null>;
+type Base = { read: string | null; files: Files };
+type Env = Record<string, string | undefined>;
+type Config = Record<string, any>;
+type Opts = {
+  env?: Env;
+  configDir?: string;
+  when?: "start" | "end";
+  log?: (line: string) => void;
+  sleep?: (ms: number) => void;
+  now?: () => Date;
+  beforeLocal?: () => void;
+  onEdit?: (attempt: number) => void;
+};
+export type Result = {
+  status: "off" | "no-store" | "busy" | "fresh" | "unchanged" | "synced";
+  commit?: string | null;
+  sent?: string[];
+  taken?: string[];
+  kept?: string[];
+  copies?: string[];
+  lines: string[];
+};
 
-const sleepSync = (/** @type {number} */ ms) =>
-  void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleepSync = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 /** A name the memory folder may hold: a `.md` file directly in it. */
-export const safeName = (/** @type {string} */ name) =>
+export const safeName = (name: string) =>
   /\.md$/.test(name) && !/[/\\\0]/.test(name) && name !== "." && name !== "..";
 
 /**
  * The project's memory folder: `<projects>/<projectFolder(main)>/memory`, the projects
  * folder under CONFIGDIR, else as claudeProjects(ENV) gives it; a link is followed.
- * @param {string} main the project's main checkout
- * @param {{ env?: Record<string, string | undefined>, configDir?: string }} [opts]
+ * MAIN: the project's main checkout.
  */
-export function memoryDir(main, { env = process.env, configDir } = {}) {
+export function memoryDir(
+  main: string,
+  { env = process.env, configDir }: { env?: Env; configDir?: string } = {},
+) {
   const projects = configDir ? join(configDir, "projects") : claudeProjects(env);
   const dir = join(projects, projectFolder(main), "memory");
   try {
@@ -69,22 +84,21 @@ export function memoryDir(main, { env = process.env, configDir } = {}) {
   }
 }
 
-/** The base's file, beside the memory folder DIR. @param {string} dir */
-export const basePath = (dir) => join(dirname(dir), "memory.risa-base.json");
-/** The sync's lock, beside the base. @param {string} dir */
-const lockPath = (dir) => join(dirname(dir), "memory.risa-lock");
+/** The base's file, beside the memory folder DIR. */
+export const basePath = (dir: string) => join(dirname(dir), "memory.risa-base.json");
+/** The sync's lock, beside the base. */
+const lockPath = (dir: string) => join(dirname(dir), "memory.risa-lock");
 
-/** The `.md` files directly in DIR (a missing folder: none). @param {string} dir @returns {Files} */
-export function readLocal(dir) {
-  /** @type {Files} */
-  const files = {};
-  let names;
+/** The `.md` files directly in DIR (a missing folder: none). */
+export function readLocal(dir: string): Files {
+  const files: Files = {};
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch (e) {
     // Only a missing folder is an empty one: any other failure stops the sync before it
     // writes, never reads as every file deleted.
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return files;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return files;
     throw unreadable(dir, e);
   }
   for (const name of names.sort()) {
@@ -96,25 +110,25 @@ export function readLocal(dir) {
 }
 
 /** One local file's text, null when it is missing or no file. */
-function readOne(/** @type {string} */ dir, /** @type {string} */ name) {
+function readOne(dir: string, name: string) {
   const path = join(dir, name);
   try {
     if (!statSync(path).isFile()) return null;
     return readFileSync(path, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw unreadable(path, e);
   }
 }
 
 /** The error for a memory file or folder that exists but can't be read. */
-const unreadable = (/** @type {string} */ path, /** @type {unknown} */ e) =>
+const unreadable = (path: string, e: unknown) =>
   new BacklogError(
-    `couldn't read ${path} (${/** @type {NodeJS.ErrnoException} */ (e).code ?? String(e)}): nothing was synced`,
+    `couldn't read ${path} (${(e as NodeJS.ErrnoException).code ?? String(e)}): nothing was synced`,
   );
 
-/** The base at DIR's base file, null when there is none. @param {string} dir @returns {Base | null} */
-export function readBase(dir) {
+/** The base at DIR's base file, null when there is none. */
+export function readBase(dir: string): Base | null {
   try {
     const raw = JSON.parse(readFileSync(basePath(dir), "utf8"));
     return { read: typeof raw.read === "string" ? raw.read : null, files: raw.files ?? {} };
@@ -124,7 +138,7 @@ export function readBase(dir) {
 }
 
 /** Writes TEXT to PATH through a temp file beside it, renamed onto it. */
-function writeAtomic(/** @type {string} */ path, /** @type {string} */ text, tmpDir = dirname(path)) {
+function writeAtomic(path: string, text: string, tmpDir = dirname(path)) {
   const tmp = join(tmpDir, `.${basename(path)}.${process.pid}.tmp`);
   writeFileSync(tmp, text);
   renameSync(tmp, path);
@@ -133,26 +147,22 @@ function writeAtomic(/** @type {string} */ path, /** @type {string} */ text, tmp
 // ---- the merge --------------------------------------------------------------
 
 /** A text's lines, without the last line's newline. */
-const linesOf = (/** @type {string} */ text) => (text === "" ? [] : text.replace(/\n$/, "").split("\n"));
-const joinLines = (/** @type {string[]} */ lines) => (lines.length ? `${lines.join("\n")}\n` : "");
+const linesOf = (text: string) => (text === "" ? [] : text.replace(/\n$/, "").split("\n"));
+const joinLines = (lines: string[]) => (lines.length ? `${lines.join("\n")}\n` : "");
 
 /**
  * The index line of a conflict copy.
- * @param {string} stem the file it came from, without `.md`
- * @param {string} machine the machine whose copy it is
- * @param {string} copy the copy's file name
+ * STEM: the file it came from, without `.md`; MACHINE: whose copy it is; COPY: its file name.
  */
-export const copyLine = (stem, machine, copy) =>
+export const copyLine = (stem: string, machine: string, copy: string) =>
   `- [${stem} (${machine})](${copy}) — conflict copy from ${machine}: merge it into ${stem}.md, then delete this file and this line`;
 const COPY_LINE =
   /^- \[(.+) \(([^()]+)\)\]\(([^()]+)\) — conflict copy from \2: merge it into \1\.md, then delete this file and this line$/;
 
 /**
  * The conflict copies FILES hold: each file whose index line is its copy line.
- * @param {Files} files
- * @returns {string[]}
  */
-export function copiesIn(files) {
+export function copiesIn(files: Files): string[] {
   const index = files[INDEX];
   if (index === undefined) return [];
   return linesOf(index)
@@ -164,11 +174,8 @@ export function copiesIn(files) {
  * The index merged: STORE's lines in their order, without those LOCAL removed since
  * BASE, then LOCAL's own new lines (not in STORE, not in BASE: a line the store removed
  * stays removed), each once. With no base: the union.
- * @param {string | undefined} base
- * @param {string} local
- * @param {string} store
  */
-function mergeIndex(base, local, store) {
+function mergeIndex(base: string | undefined, local: string, store: string) {
   const b = new Set(base === undefined ? [] : linesOf(base));
   const l = linesOf(local);
   const s = linesOf(store);
@@ -176,7 +183,7 @@ function mergeIndex(base, local, store) {
   const sSet = new Set(s);
   const kept = s.filter((line) => !(b.has(line) && !lSet.has(line)) || line === "");
   const seen = new Set(kept);
-  const added = [];
+  const added: string[] = [];
   for (const line of l) {
     if (sSet.has(line) || b.has(line) || seen.has(line)) continue;
     seen.add(line);
@@ -193,15 +200,21 @@ function mergeIndex(base, local, store) {
  * and the local one is kept beside it as `<stem>.<machine>.md`, with an index line on
  * both sides. The index (`MEMORY.md`) changed on both is merged line by line instead.
  * A file on one side only, with no base, is copied to the other.
- * @param {{ base: Files, local: Files, store: Files, machine: string }} args
- * @returns {{ local: Changes, store: Changes, base: Files }} each side's changes, and the
- *   files both sides hold after them
+ * Returns each side's changes, and the files both sides hold after them.
  */
-export function mergeMemory({ base, local, store, machine }) {
-  /** @type {Record<string, string | undefined>} */
-  const final = {};
-  /** @type {{ name: string, text: string }[]} */
-  const conflicts = [];
+export function mergeMemory({
+  base,
+  local,
+  store,
+  machine,
+}: {
+  base: Files;
+  local: Files;
+  store: Files;
+  machine: string;
+}): { local: Changes; store: Changes; base: Files } {
+  const final: Record<string, string | undefined> = {};
+  const conflicts: { name: string; text: string }[] = [];
   const names = [...new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(store)])].sort();
   for (const name of names) {
     const b = base[name];
@@ -234,8 +247,7 @@ export function mergeMemory({ base, local, store, machine }) {
   }
   // The copies are named only once every name is resolved, so no later name's rule can
   // overwrite or delete one: a name the resolved files hold with other text is skipped.
-  /** @type {string[]} */
-  const conflictLines = [];
+  const conflictLines: string[] = [];
   for (const { name, text } of conflicts) {
     const stem = name.replace(/\.md$/, "");
     let copy = `${stem}.${machine}.md`;
@@ -249,12 +261,9 @@ export function mergeMemory({ base, local, store, machine }) {
     const have = new Set(linesOf(index));
     final[INDEX] = joinLines([...linesOf(index), ...conflictLines.filter((line) => !have.has(line))]);
   }
-  /** @type {Changes} */
-  const toLocal = {};
-  /** @type {Changes} */
-  const toStore = {};
-  /** @type {Files} */
-  const after = {};
+  const toLocal: Changes = {};
+  const toStore: Changes = {};
+  const after: Files = {};
   for (const name of Object.keys(final).sort()) {
     const text = final[name];
     if (text !== undefined) after[name] = text;
@@ -267,16 +276,16 @@ export function mergeMemory({ base, local, store, machine }) {
 // ---- the store --------------------------------------------------------------
 
 /** The store's repo and the project's memory file there, or null: no store. */
-export function storeOf(/** @type {Record<string, any>} */ config) {
+export function storeOf(config: Config) {
   const s = inboxStore(config);
   if (!s) return null;
   return { repo: s.repo, file: `${s.file.replace(/\.md$/, "")}/memory.json` };
 }
 
-/** The store file's `files`, all of them (null text: an empty object). @param {string | null} text */
-export function parseStore(text) {
+/** The store file's `files`, all of them (null text: an empty object). */
+export function parseStore(text: string | null): Files {
   if (text === null || !text.trim()) return {};
-  let raw;
+  let raw: { files?: unknown } | null;
   try {
     raw = JSON.parse(text);
   } catch {
@@ -284,10 +293,10 @@ export function parseStore(text) {
   }
   if (!raw || typeof raw !== "object" || (raw.files && typeof raw.files !== "object"))
     throw new BacklogError("the store's memory.json is not a memory file: nothing was synced");
-  return /** @type {Files} */ ({ ...(raw.files ?? {}) });
+  return { ...((raw.files ?? {}) as Files) };
 }
-/** The store file's text for FILES, keys sorted. @param {Files} files */
-const storeText = (files) =>
+/** The store file's text for FILES, keys sorted. */
+const storeText = (files: Files) =>
   `${JSON.stringify(
     {
       files: Object.fromEntries(
@@ -299,23 +308,23 @@ const storeText = (files) =>
     null,
     2,
   )}\n`;
-/** Only the names a memory folder may hold. @param {Files} files @returns {Files} */
-export const safeOnly = (files) =>
+/** Only the names a memory folder may hold. */
+export const safeOnly = (files: Files): Files =>
   Object.fromEntries(Object.entries(files).filter(([name]) => safeName(name)));
 
 // ---- the lock ---------------------------------------------------------------
 
-const alive = (/** @type {number} */ pid) => {
+const alive = (pid: number) => {
   if (!(pid > 0)) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 /** The pid a lock file names: null when there is no file, 0 when it names none (empty, malformed). */
-const holder = (/** @type {string} */ path) => {
+const holder = (path: string) => {
   try {
     const pid = Number(readFileSync(path, "utf8").trim());
     return Number.isInteger(pid) && pid > 0 ? pid : 0;
@@ -326,7 +335,7 @@ const holder = (/** @type {string} */ path) => {
 /** An empty or malformed lock is a holder still writing it until it is this old. */
 export const EMPTY_LOCK_GRACE_MS = 2_000;
 /** Whether the lock at PATH, naming PID, is stale: a dead pid, or no pid past the grace. */
-const stale = (/** @type {string} */ path, /** @type {number | null} */ pid) => {
+const stale = (path: string, pid: number | null) => {
   if (pid === null) return false;
   if (pid > 0) return !alive(pid);
   try {
@@ -336,12 +345,12 @@ const stale = (/** @type {string} */ path, /** @type {number | null} */ pid) => 
   }
 };
 /** Tries to make PATH holding this pid; false when it exists. */
-const make = (/** @type {string} */ path) => {
+const make = (path: string) => {
   try {
     writeFileSync(path, `${process.pid}\n`, { flag: "wx" });
     return true;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "EEXIST") return false;
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw e;
   }
 };
@@ -350,7 +359,7 @@ const make = (/** @type {string} */ path) => {
  * Takes the lock at PATH: true once held, false when a live holder kept it past WAIT.
  * A dead holder's lock is taken over under a guard file, so two takers never both win.
  */
-function lock(/** @type {string} */ path, wait = LOCK_WAIT_MS, sleep = sleepSync) {
+function lock(path: string, wait = LOCK_WAIT_MS, sleep: (ms: number) => void = sleepSync) {
   mkdirSync(dirname(path), { recursive: true });
   const until = Date.now() + wait;
   for (;;) {
@@ -375,17 +384,14 @@ function lock(/** @type {string} */ path, wait = LOCK_WAIT_MS, sleep = sleepSync
 
 // ---- the commands -----------------------------------------------------------
 
-/** Each side's changes as one name list. @param {Changes} changes */
-const listOf = (changes) => Object.keys(changes).sort();
+/** Each side's changes as one name list. */
+const listOf = (changes: Changes) => Object.keys(changes).sort();
 
 /**
  * What a sync would do, and the conflict copies open: reads the store, writes nothing.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {Opts} [opts]
- * @returns {Result}
+ * CONFIG: a valid config; MAIN: the project's main checkout.
  */
-export function status(config, main, { env = process.env, configDir } = {}) {
+export function status(config: Config, main: string, { env = process.env, configDir }: Opts = {}): Result {
   if (env.RISA_MEMORY_SYNC === "off")
     return { status: "off", lines: ["memory sync is off (RISA_MEMORY_SYNC)"] };
   const at = storeOf(config);
@@ -419,16 +425,13 @@ export function status(config, main, { env = process.env, configDir } = {}) {
  * written. WHEN (a session's start or end, session.sh) skips the store when the local
  * files match the base: at `end` always (`unchanged`), at `start` only while the base's
  * read is under FRESH_MS old (`fresh`). BEFORELOCAL and ONEDIT are a test's seams.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {Opts} [opts]
- * @returns {Result}
+ * CONFIG: a valid config; MAIN: the project's main checkout.
  */
 export function sync(
-  config,
-  main,
-  { env = process.env, configDir, when, log, sleep, now = () => new Date(), beforeLocal, onEdit } = {},
-) {
+  config: Config,
+  main: string,
+  { env = process.env, configDir, when, log, sleep, now = () => new Date(), beforeLocal, onEdit }: Opts = {},
+): Result {
   if (env.RISA_MEMORY_SYNC === "off")
     return { status: "off", lines: ["memory sync is off (RISA_MEMORY_SYNC)"] };
   const at = storeOf(config);
@@ -448,8 +451,7 @@ export function sync(
     const machine = machineName(env);
     const local = readLocal(dir);
     const oldBase = readBase(dir)?.files ?? {};
-    /** @type {ReturnType<typeof mergeMemory> | null} */
-    let merged = null;
+    let merged: ReturnType<typeof mergeMemory> | null = null;
     let attempt = 0;
     const commit = storeFor(at.repo, { env }).write(
       at.file,
@@ -468,12 +470,10 @@ export function sync(
       `chore(memory): sync ${machine}'s memory`,
       { ...(log ? { log } : { log: () => {} }), ...(sleep ? { sleep } : {}) },
     );
-    const m = /** @type {ReturnType<typeof mergeMemory>} */ (/** @type {unknown} */ (merged));
+    const m = merged as unknown as ReturnType<typeof mergeMemory>;
     beforeLocal?.();
-    /** @type {Files} */
-    const base = { ...m.base };
-    /** @type {string[]} */
-    const kept = [];
+    const base: Files = { ...m.base };
+    const kept: string[] = [];
     const taken = listOf(m.local);
     for (const name of taken) {
       const next = m.local[name];
@@ -513,8 +513,8 @@ export function sync(
   }
 }
 
-/** Whether DIR's files match its base (a session start's skip reads it). @param {string} dir */
-export function matchesBase(dir) {
+/** Whether DIR's files match its base (a session start's skip reads it). */
+export function matchesBase(dir: string) {
   const base = readBase(dir);
   if (!base) return false;
   const local = readLocal(dir);

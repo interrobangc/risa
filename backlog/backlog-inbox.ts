@@ -1,15 +1,15 @@
 // `risa backlog inbox` on the trunk inbox or the store's (RISA-3903): add, move, edit,
-// remove and the list, written through the origin writer (origin.mjs), and the pickup
+// remove and the list, written through the origin writer (origin.ts), and the pickup
 // (`dev-sync`) after a push. Every function takes the run (backlog-context.ts) first.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.mjs";
-import * as edits from "./inbox-edit.mjs";
-import { LookAlikeStop } from "./inbox-edit.mjs";
-import { mergeInbox } from "./inbox-merge.mjs";
-import { pushInboxEdit } from "./origin.mjs";
+import * as edits from "./inbox-edit.ts";
+import { LookAlikeStop } from "./inbox-edit.ts";
+import { mergeInbox } from "./inbox-merge.ts";
+import { pushInboxEdit } from "./origin.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { GIT_TIMEOUT_MS, readText } from "./backlog-context.ts";
 import { read, showAt, withLock } from "./backlog-store-io.ts";

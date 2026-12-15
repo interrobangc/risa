@@ -4,7 +4,7 @@
 // export reaches it, and bin/risa preloads the ts hook under node_modules, so it loads none.
 //
 // The inbox store: a private git repo holding the inbox files (`<project>.md`), in the
-// trunk inbox's format, so format.mjs's parsers and inbox-edit.mjs serve both. These
+// trunk inbox's format, so format.mjs's parsers and inbox-edit.ts serve both. These
 // modules are the only code that knows the repo's clone and the only code that runs git
 // in it; every other file asks them. They never touch a project's checkout.
 //
@@ -19,7 +19,7 @@
 // up to as much again at random, capped at BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS
 // sets the first wait, 0 none) and is fetched and rebuilt on the new tip, TRIES times
 // in all; then it fails, naming git's last push error, and nothing was written. A
-// write holds a lock folder in the clone (`write.lock`, backlog/lock.mjs's withLock)
+// write holds a lock folder in the clone (`write.lock`, backlog/lock.ts's withLock)
 // across its fetch, edit and push, so this machine's writers queue instead of racing
 // each other (RISA-1295). Its readers' fetches don't queue, so a fetch that loses a
 // race for the tracking ref's lock (git's "cannot lock ref") is tried again, FETCH_TRIES
@@ -40,8 +40,8 @@
 // later fetch. `storeFor`'s `hub` option injects the call.
 //
 // Run directly, it is the store CLI (the inbox session's entry point; inbox-store-write.ts's
-// CLI section). backlog-home.mjs imports this door, so the CLI's main runs unawaited: the
-// door finishes loading before the CLI's import of backlog-home.mjs needs it.
+// CLI section). backlog-home.ts imports this door, so the CLI's main runs unawaited: the
+// door finishes loading before the CLI's import of backlog-home.ts needs it.
 import { isMain } from "../loops/shared/is-main.mjs";
 
 const read = await import("./inbox-store-read.ts");

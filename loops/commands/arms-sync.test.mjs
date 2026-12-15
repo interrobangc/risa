@@ -4,7 +4,7 @@
 // repo with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date). Nothing sync runs is a stub: the bash library and the
-// unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
+// unsynced-merge script, the plan-files module (backlog/plan-sync.ts, on a temp bare store), the
 // changelog rebuild (landing/sync-changelog.ts), what dev brought (landing/dev-brought.ts) and the types relink
 // (types-link.ts) run as they are; only the notice board is silenced. Each case checks what it
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
@@ -86,7 +86,7 @@ function installTool(/** @type {string} */ dir) {
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
-  copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
+  copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.ts"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).
   for (const rel of underDir(reachable(["loops/landing/dev-brought.ts"]), join(ROOT, "ci"))) {
     mkdirSync(dirname(join(dir, "ci", rel)), { recursive: true });

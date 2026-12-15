@@ -1,6 +1,6 @@
 // Moving a project's backlog and archive off its trunk into its inbox store, the
 // planning store (config.ts's planningStore): `backlog to-store`, the user's one
-// command for it, on the inbox move's model (backlog/inbox-move.mjs).
+// command for it, on the inbox move's model (backlog/inbox-move.ts).
 //
 //   1. refuse without an `inbox` group, with `inbox.planning` already set (here or on
 //      origin's trunk), when gh doesn't say the store repo is private, or when the
@@ -19,11 +19,11 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
-import { ghTarget } from "./inbox-move.mjs";
+import { ghTarget } from "./inbox-move.ts";
 import { storeFor } from "./inbox-store.mjs";
-import { pushBacklogAhead } from "./origin.mjs";
+import { pushBacklogAhead } from "./origin.ts";
 import { planningStore } from "../loops/config/config.ts";
 import { gh } from "../loops/config/host.ts";
 
@@ -31,41 +31,45 @@ import { gh } from "../loops/config/host.ts";
 export const TRIES = 5;
 const GIT_TIMEOUT_MS = 120_000;
 
-/**
- * @typedef {{
- *   main: string,              the main checkout
- *   gitDir: string,            its git dir, for the temporary index
- *   store: { repo: string, file: string } | null,   the inbox store (inboxStore), null: no group
- *   planning: boolean,         the loaded config sets inbox.planning
- *   name: string,              the project's name, which the temporary index carries
- *   remote: string, trunk: string,
- *   configRel: string,         the config file, relative to the main checkout (risa.json)
- *   backlogRel: string, archiveRel: string,
- *   by: string,
- *   backlogFiles: string[],
- *   withLock: <T>(fn: () => T) => T,
- *   env?: Record<string, string | undefined>,
- *   log?: (line: string) => void,
- * }} Move
- */
+interface Move {
+  /** The main checkout. */
+  main: string;
+  /** Its git dir, for the temporary index. */
+  gitDir: string;
+  /** The inbox store (inboxStore), null: no group. */
+  store: { repo: string; file: string } | null;
+  /** The loaded config sets inbox.planning. */
+  planning: boolean;
+  /** The project's name, which the temporary index carries. */
+  name: string;
+  remote: string;
+  trunk: string;
+  /** The config file, relative to the main checkout (risa.json). */
+  configRel: string;
+  backlogRel: string;
+  archiveRel: string;
+  by: string;
+  backlogFiles: string[];
+  withLock: <T>(fn: () => T) => T;
+  env?: Record<string, string | undefined>;
+  log?: (line: string) => void;
+}
 
-/**
- * The store files the backlog and archive go to: planningStore's, with the key set.
- * @param {{ repo: string, file: string }} store
- */
-export const movedTo = (store) =>
-  /** @type {{ repo: string, folder: string, backlog: string, archive: string }} */ (
-    planningStore({ inbox: { repo: store.repo, file: store.file, planning: true } })
-  );
+/** The store files the backlog and archive go to: planningStore's, with the key set. */
+export const movedTo = (store: { repo: string; file: string }) =>
+  planningStore({ inbox: { repo: store.repo, file: store.file, planning: true } }) as {
+    repo: string;
+    folder: string;
+    backlog: string;
+    archive: string;
+  };
 
 /**
  * Move the project's trunk backlog and archive to its inbox store. Returns the lines
  * to print; a refusal throws a BacklogError, having written nothing.
- * @param {Move} o
- * @returns {string[]}
  */
-export function moveBacklog(o) {
-  const log = o.log ?? ((line) => console.error(line));
+export function moveBacklog(o: Move): string[] {
+  const log = o.log ?? ((line: string) => console.error(line));
   if (!o.store)
     throw new fmt.BacklogError(
       `${o.configRel} has no inbox group: move the inbox to a store first (inbox to-repo <git url>); nothing was written`,
@@ -75,10 +79,7 @@ export function moveBacklog(o) {
   const { repo } = o.store;
   const to = movedTo(o.store);
 
-  const git = (
-    /** @type {string[]} */ args,
-    /** @type {{ input?: string, env?: Record<string, string> }} */ x = {},
-  ) =>
+  const git = (args: string[], x: { input?: string; env?: Record<string, string> } = {}): string =>
     execFileSync("git", ["-C", o.main, ...args], {
       encoding: "utf8",
       input: x.input,
@@ -87,14 +88,14 @@ export function moveBacklog(o) {
       stdio: ["pipe", "pipe", "pipe"],
       timeout: GIT_TIMEOUT_MS,
     });
-  const tryGit = (/** @type {string[]} */ args) => {
+  const tryGit = (args: string[]) => {
     try {
       return git(args).trim();
     } catch {
       return null;
     }
   };
-  const show = (/** @type {string} */ rev, /** @type {string} */ rel) => {
+  const show = (rev: string, rel: string) => {
     try {
       return git(["show", `${rev}:${rel}`]);
     } catch {
@@ -116,13 +117,12 @@ export function moveBacklog(o) {
     return tip;
   };
   /** Origin's config at TIP, refused unless it has the group and not the key. */
-  const originConfig = (/** @type {string} */ tip) => {
+  const originConfig = (tip: string) => {
     const where = `${o.remote}/${o.trunk}'s ${o.configRel}`;
     const text = show(tip, o.configRel);
     if (text === null)
       throw new fmt.BacklogError(`${o.remote}/${o.trunk} has no ${o.configRel}; nothing was written`);
-    /** @type {Record<string, any>} */
-    let parsed;
+    let parsed: Record<string, any>;
     try {
       parsed = JSON.parse(text);
     } catch (e) {
@@ -144,8 +144,7 @@ export function moveBacklog(o) {
 
   const store = storeFor(repo, { env: o.env ?? process.env });
   const held = () => [to.backlog, to.archive].filter((f) => store.read(f, { fetch: false }) !== null);
-  /** @param {string[]} files */
-  const holds = (files) =>
+  const holds = (files: string[]) =>
     new fmt.BacklogError(
       `the inbox store (${repo}) already holds ${files.join(" and ")}: nothing was written`,
     );
@@ -161,10 +160,8 @@ export function moveBacklog(o) {
 
   const tmpIndex = join(o.gitDir, `${o.name}-backlog-move-index-${process.pid}`);
   /** What this move last wrote to the store: a later try may write over it, nothing else. */
-  /** @type {Record<string, string | null> | null} */
-  let wrote = null;
-  /** @type {string | null} */
-  let storeSha = null;
+  let wrote: Record<string, string | null> | null = null;
+  let storeSha: string | null = null;
   try {
     for (let tries = 1; tries <= TRIES; tries++) {
       const tip = fetch();
@@ -234,11 +231,8 @@ export function moveBacklog(o) {
   );
 }
 
-/**
- * Refuses unless gh says REPO is private.
- * @param {string} repo
- */
-export function checkPrivate(repo) {
+/** Refuses unless gh says REPO is private. */
+export function checkPrivate(repo: string) {
   const view = gh(["repo", "view", ghTarget(repo), "--json", "visibility"]);
   if (!view.ok) throw new fmt.BacklogError(`gh can't find ${repo} (or isn't signed in); nothing was written`);
   let visibility = "";
@@ -253,12 +247,8 @@ export function checkPrivate(repo) {
     );
 }
 
-/**
- * The index just past the JSON string that opens at I, or -1 when it never closes.
- * @param {string} text
- * @param {number} i
- */
-function stringEnd(text, i) {
+/** The index just past the JSON string that opens at I, or -1 when it never closes. */
+function stringEnd(text: string, i: number) {
   for (let j = i + 1; j < text.length; j++) {
     if (text[j] === "\\") j++;
     else if (text[j] === '"') return j + 1;
@@ -269,12 +259,9 @@ function stringEnd(text, i) {
 /**
  * A group's members (the text inside its braces), split at each comma outside strings
  * and nested groups, as [from, to] ranges; null when it doesn't nest.
- * @param {string} text
- * @returns {Array<[number, number]> | null}
  */
-function members(text) {
-  /** @type {Array<[number, number]>} */
-  const out = [];
+function members(text: string): Array<[number, number]> | null {
+  const out: Array<[number, number]> = [];
   let at = 0;
   let depth = 0;
   for (let j = 0; j < text.length; j++) {
@@ -298,10 +285,8 @@ function members(text) {
 /**
  * The inside of the config's top-level `inbox` group (between its braces), found
  * outside strings and other groups: a `roles.inbox` before it is someone else's.
- * @param {string} text
- * @returns {{ start: number, end: number } | null}
  */
-function inboxGroup(text) {
+function inboxGroup(text: string): { start: number; end: number } | null {
   const open = text.indexOf("{");
   if (open < 0) return null;
   let depth = 1;
@@ -337,10 +322,9 @@ function inboxGroup(text) {
  * The config's text with `"planning": true` in its top-level `inbox` group (after the
  * group's last member, in its style; a `"planning": false` becomes true), the rest as
  * written, so a prettier-clean file stays clean. A text this can't edit cleanly is
- * written again whole.
- * @param {string} text a config's JSON, with an `inbox` group
+ * written again whole. TEXT is a config's JSON, with an `inbox` group.
  */
-export function withPlanning(text) {
+export function withPlanning(text: string) {
   const want = JSON.parse(text);
   want.inbox = { ...want.inbox, planning: true };
   const at = inboxGroup(text);

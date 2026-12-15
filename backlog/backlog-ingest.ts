@@ -1,10 +1,10 @@
 // `risa backlog ingest` and `similar` (RISA-3903): the new inbox lines filed as items, and
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
 // function takes the run (backlog-context.ts) first.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
-import * as edits from "./inbox-edit.mjs";
-import { pushBacklogAhead } from "./origin.mjs";
+import * as edits from "./inbox-edit.ts";
+import { pushBacklogAhead } from "./origin.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";
 import {

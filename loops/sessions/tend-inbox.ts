@@ -3,7 +3,7 @@
 // lines there; `backlog ingest` files each once, writing its line key (format.mjs lineKey)
 // into the filed item's note, and drops the line from the store only once origin has the
 // item. Until then the store still holds a filed line: the count leaves out every line
-// whose key is among the inbox keys of the backlog and its archive (backlog-home.mjs), as
+// whose key is among the inbox keys of the backlog and its archive (backlog-home.ts), as
 // the backlog command's doctor (storeFindings) tells them.
 //
 // format.mjs loads the process's project config at import and exits when it can't, so
@@ -40,7 +40,7 @@ export async function inboxPending(
     const fmt = await import("../../backlog/format.mjs");
     const entries = fmt.newInboxEntries(text);
     if (!entries.length) return 0;
-    const { archiveText, backlogText } = await import("../../backlog/backlog-home.mjs");
+    const { archiveText, backlogText } = await import("../../backlog/backlog-home.ts");
     const items = [backlogText(config, main, { fetch }), archiveText(config, main, { fetch })].flatMap((t) =>
       t === null ? [] : fmt.parse(t, { lenient: true }).items,
     );

@@ -29,7 +29,7 @@
 // commit, and is still the HEAD read at the start of the write. Otherwise it
 // makes a new commit. The amended commit's parent is HEAD's parent, its
 // subject lists every id, its body keeps each write's lines, and the ref
-// update still compares against the HEAD it read (backlog/amend.mjs).
+// update still compares against the HEAD it read (backlog/amend.ts).
 //
 //   backlog ingest                      file new inbox bullets (status inbox), tag them (B-n);
 //                                            runs the pickup (`dev-sync`) first, outside the lock
@@ -48,9 +48,9 @@
 //   backlog inbox to-repo <git url>     move the trunk inbox to a private inbox store (gh must say
 //                                            private): its unfiled lines into <name>.md there, then
 //                                            one commit on origin/dev sets `inbox` and removes the
-//                                            trunk inbox (backlog/inbox-move.mjs); refused once set
+//                                            trunk inbox (backlog/inbox-move.ts); refused once set
 //
-// The inbox commands write through the origin writer (backlog/origin.mjs):
+// The inbox commands write through the origin writer (backlog/origin.ts):
 // a commit built on origin/dev's tip, changing only the inbox, pushed without
 // force (retried on a new tip, five tries), touching no working tree, index or
 // HEAD; unpushed backlog commits of local dev go first. Then the pickup, best
@@ -58,7 +58,7 @@
 // skips the pickup (tests).
 //
 // With the config's `inbox` group (an inbox store, backlog/inbox-store.mjs), the inbox
-// commands and the list act on the project's store file instead (backlog/inbox-commands.mjs):
+// commands and the list act on the project's store file instead (backlog/inbox-commands.ts):
 // same arguments, refusals and look-alike stop, one store commit each ("on <repo> <file>
 // as <sha>"), no trunk commit and no pickup. `ingest` files the store file's new lines
 // (each item's inbox note ends with the line's key, `(inbox key <hex>)`; a key already
@@ -68,7 +68,7 @@
 //
 // With `inbox.planning` too (config.ts's planningStore), the backlog and archive live in
 // the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`, not on the
-// trunk: reads go through the backlog's home (backlog/backlog-home.mjs), and a write is
+// trunk: reads go through the backlog's home (backlog/backlog-home.ts), and a write is
 // one store commit (its writeBacklog), CHANGE run on the store tip's copies, again on a
 // new tip when another machine pushed first; it prints once, after the push. The
 // message is a trunk commit's (subject, `By:`, `Statuses from git:`, the trailers). No
@@ -84,20 +84,20 @@
 // the store inbox. `path` names the hub, `commit` has nothing to commit. A hub down, too
 // old, or not configured here ends the command in one line, exit 69, nothing read or written.
 // The six queueing commands (add, note, set, done, claim, release) there always go through
-// the filing queue (backlog/backlog-queue.mjs, `<main>/.loops/.backlog-queue`): the entry
+// the filing queue (backlog/backlog-queue.ts, `<main>/.loops/.backlog-queue`): the entry
 // is written first, then the queue filed in number order, this entry last (drainQueue).
 // Filed: the usual output. Not filed: `queued f<n>: <the command> (…)`, exit 0. Every other
 // command there files the queue first when it holds an entry, waiting for no one.
 //   backlog to-store                   move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
-//                                            inbox.planning and removes both (backlog/backlog-move.mjs);
+//                                            inbox.planning and removes both (backlog/backlog-move.ts);
 //                                            then the plans of every topic not running or being
-//                                            planned (backlog/plans-move.mjs), one store and one trunk
+//                                            planned (backlog/plans-move.ts), one store and one trunk
 //                                            commit. With inbox.planning already set, the plans only.
 //   backlog to-hub [--refreeze]        move the store's backlog and archive to the hub, once per project:
 //                                            copied, read back and compared byte for byte, then the switch
-//                                            file beside them (backlog/backlog-to-hub.mjs); the git files
+//                                            file beside them (backlog/backlog-to-hub.ts); the git files
 //                                            stay, frozen. Refused (exit 1) without a hub, the hub down or
 //                                            old, from a checkout, or while the project's dispatcher runs an
 //                                            older release; --refreeze records the frozen files' new hashes
@@ -143,7 +143,7 @@
 //   backlog unblock [--dry-run] [--json] [--tell]   each blocked item whose wait landed (staging,
 //                                            live; another project's: finished there) or was dropped
 //                                            to triaged, waits cleared, with a note, in one commit
-//                                            (backlog/unblock.mjs); other projects' items from the fleet's
+//                                            (backlog/unblock.ts); other projects' items from the fleet's
 //                                            digests; one it can't read stays blocked; --tell: one message
 //                                            to the project's backlog session naming the flipped items
 //   backlog archive [B-n…]              move landed, staging, live and dropped items to the archive
@@ -165,8 +165,8 @@
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
-// The preferences (paths.preferences; their home is backlog/prefs-home.mjs, the pulled
-// copy backlog/prefs-copy.mjs): with the store home, the doc's copy in a worktree.
+// The preferences (paths.preferences; their home is backlog/prefs-home.ts, the pulled
+// copy backlog/prefs-copy.ts): with the store home, the doc's copy in a worktree.
 //   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
 //                                            refuses over an unsaved copy; the repo home: nothing
 //   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
@@ -174,7 +174,7 @@
 //                                            commit it on the branch
 //   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
 //
-// The project's Claude memory through its store (backlog/memory-copy.mjs): the memory
+// The project's Claude memory through its store (backlog/memory-copy.ts): the memory
 // folder of the main checkout, as one file in the store; RISA_MEMORY_SYNC=off: nothing.
 //   backlog memory sync [--config-dir D] [--when start|end] [--quiet]   both ways under a lock: the
 //                                            store's file in one commit, then the local files, then
@@ -183,7 +183,7 @@
 //                                            minutes ago); --quiet prints only a failure
 //   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
 //   backlog memory retire [--config-dir D] [--undo]   retires the project's auto memory for every
-//                                            machine (backlog/memory-retire.mjs): a full sync, then
+//                                            machine (backlog/memory-retire.ts): a full sync, then
 //                                            the marker in the store; --undo turns it back; exit 2:
 //                                            refused, nothing written
 //   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0

@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
+import { queueDir, unfiled } from "../../backlog/backlog-queue.ts";
 
 import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.ts";

@@ -2,7 +2,7 @@
 // preferences and memory copies. Every function takes the run (backlog-context.ts) first; a
 // command's own module (plan-copy and the rest, loaded by backlog.mjs only when it runs) and
 // backlog.mjs's usage lines come as arguments.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { existsSync } from "node:fs";
@@ -441,13 +441,8 @@ export function plans(
   if (r.code) process.exitCode = r.code;
 }
 
-/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.mjs). */
-export function prefs(
-  run: BacklogRun,
-  c: typeof import("./prefs-copy.mjs"),
-  pos: string[],
-  opts: Opts,
-): void {
+/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.ts). */
+export function prefs(run: BacklogRun, c: typeof import("./prefs-copy.ts"), pos: string[], opts: Opts): void {
   const { config, here } = run;
   // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
   const m = pos.indexOf("-m");
@@ -468,11 +463,11 @@ export function prefs(
   if (r.code) process.exitCode = r.code;
 }
 
-/** `memory sync|status|retire|notice`: the project's Claude memory through its store (memory-copy.mjs, memory-retire.mjs). */
+/** `memory sync|status|retire|notice`: the project's Claude memory through its store (memory-copy.ts, memory-retire.ts). */
 export function memory(
   run: BacklogRun,
-  c: typeof import("./memory-copy.mjs"),
-  m: typeof import("./memory-retire.mjs"),
+  c: typeof import("./memory-copy.ts"),
+  m: typeof import("./memory-retire.ts"),
   pos: string[],
   opts: Opts,
 ): void {

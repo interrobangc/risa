@@ -3,7 +3,7 @@
 // guards a write runs first. backlog-store-commit.ts writes; backlog-shared.ts holds what
 // several command groups call. Every function takes the run (backlog-context.ts) first.
 import * as fmt from "./format.mjs";
-import { withLock as withLockAt } from "./lock.mjs";
+import { withLock as withLockAt } from "./lock.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
@@ -83,7 +83,7 @@ export const ids = (pos: string[]): string[] => {
 export const HUB_EXIT = 69;
 
 /**
- * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.mjs
+ * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.ts
  * onHub). With FETCH a clone without it fetches once to look; one holding it never does.
  * Once seen, a moved project stays moved for the command (it never moves back).
  */
@@ -158,8 +158,8 @@ export const projectStore = (run: BacklogRun) =>
 
 // ---- the frozen files -------------------------------------------------------
 
-/** The frozen files' drift on a moved project (backlog-frozen.mjs), from the clone as fetched: once a command. */
-export const driftNow = (run: BacklogRun): import("./backlog-frozen.mjs").Drift | null =>
+/** The frozen files' drift on a moved project (backlog-frozen.ts), from the clone as fetched: once a command. */
+export const driftNow = (run: BacklogRun): import("./backlog-frozen.ts").Drift | null =>
   run.drift === undefined
     ? (run.drift = run.frozen && onHubNow(run) ? run.frozen.frozenDrift(run.config) : null)
     : run.drift;
@@ -201,7 +201,7 @@ export function checkFrozen(run: BacklogRun): void {
 
 // ---- the lock and the guards ------------------------------------------------
 
-/** Run `fn` under the backlog lock (lock.mjs: a stale one is taken over under its guard, as lib.sh does). */
+/** Run `fn` under the backlog lock (lock.ts: a stale one is taken over under its guard, as lib.sh does). */
 export const withLock = <T>(run: BacklogRun, fn: () => T): T =>
   withLockAt(run.lockDir, fn, { Error: fmt.BacklogError });
 

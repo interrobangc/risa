@@ -1,7 +1,7 @@
 // The store core's writes (RISA-3903): a backlog write on the trunk (one commit of the
-// changed files, amending HEAD when amend.mjs says so) or, with `inbox.planning`, one store
+// changed files, amending HEAD when amend.ts says so) or, with `inbox.planning`, one store
 // commit (or the hub's write). Every function takes the run (backlog-context.ts) first.
-import * as amend from "./amend.mjs";
+import * as amend from "./amend.ts";
 import * as fmt from "./format.mjs";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +46,7 @@ function amendFacts(
   readHead: string,
   headRaw: string,
   commits: string[],
-): Partial<import("./amend.mjs").AmendFacts> {
+): Partial<import("./amend.ts").AmendFacts> {
   const { git, mainCheckout } = run;
   const trailer = amend.parseMessage(headRaw).backlog;
   // Most HEADs fail the cheap guards; ask git nothing more then (missing facts mean a new commit).
@@ -134,7 +134,7 @@ function refreshIndex(run: BacklogRun, blobs: [string, string][]): void {
 export function commitContents(
   run: BacklogRun,
   contents: Record<string, string>,
-  w: import("./amend.mjs").Write,
+  w: import("./amend.ts").Write,
   readHead: string,
   commits: string[],
 ): boolean {
@@ -279,7 +279,7 @@ export function write<T>(
 
 /**
  * `write` with `inbox.planning`: one store commit of the backlog, the archive and the
- * project's store inbox (backlog-home.mjs's writeBacklog), under the same lock. CHANGE
+ * project's store inbox (backlog-home.ts's writeBacklog), under the same lock. CHANGE
  * runs on the store tip's parse, inside the store's edit, so a refused push re-runs it
  * on the new tip; `ctx.storeInbox.text` is the store inbox's text to change (ingest,
  * doctor --fix), and the trunk inbox (`ctx.inbox`) is neither read nor written. The

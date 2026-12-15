@@ -314,7 +314,7 @@ export const SHAPE: [string, string][] = [
   // file there (default <name>.md). With it set, the inbox is the store's, not paths.inbox.
   ["inbox.repo", "text?"],
   ["inbox.file", "path?"],
-  // The planning store (planningStore, backlog/backlog-home.mjs): true keeps the backlog
+  // The planning store (planningStore, backlog/backlog-home.ts): true keeps the backlog
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
@@ -862,7 +862,7 @@ export const storeNameOf = (config: Config): string => {
  * repo, the project's planning folder there (`folder`, named for the project's store
  * name: its inbox file's stem, as peers.ts's storeNameOf has it) and the backlog's
  * and archive's files in it. A topic's plan files are `<folder>/<topic>-prd.md`,
- * `-plan.md` and `-history.md` (backlog/plan-home.mjs).
+ * `-plan.md` and `-history.md` (backlog/plan-home.ts).
  */
 export function planningStore(
   config: Config,

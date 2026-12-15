@@ -4,7 +4,7 @@
 // store holding the topic's plan or PRD, they are the store's `<folder>/<topic>-<kind>.md`
 // (config.ts's planningStore), read and written through the store module
 // (inbox-store.mjs), which alone runs git there. Modelled on the backlog's home
-// (backlog-home.mjs), and as best effort: a store read fetches first, else reads the
+// (backlog-home.ts), and as best effort: a store read fetches first, else reads the
 // last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
 // StoreError naming the store), never an empty store.
 import { execFileSync } from "node:child_process";
@@ -14,28 +14,27 @@ import { planningStore } from "../loops/config/config.ts";
 import { storeFor } from "./inbox-store.mjs";
 
 /** A topic's plan files, in the order writePlans names them. */
-export const PLAN_KINDS = /** @type {const} */ (["prd", "plan", "history"]);
+export const PLAN_KINDS = ["prd", "plan", "history"] as const;
 
-/** @typedef {(typeof PLAN_KINDS)[number]} PlanKind */
+export type PlanKind = (typeof PLAN_KINDS)[number];
+
+type Config = Record<string, any>;
+type Env = Record<string, string | undefined>;
 
 /**
- * @typedef {{ fetch?: boolean, env?: Record<string, string | undefined> }} ReadOpts
- *   `fetch: false` reads the store clone's last fetched copy with no network; `env`
- *   finds the store's clones (RISA_INBOX_STORE)
+ * `fetch: false` reads the store clone's last fetched copy with no network; `env`
+ * finds the store's clones (RISA_INBOX_STORE).
  */
+export type ReadOpts = { fetch?: boolean; env?: Env };
 
-/** The file's name, as on the trunk and in the store. @param {string} topic @param {PlanKind} kind */
-const fileName = (topic, kind) => `${topic}-${kind}.md`;
+/** The file's name, as on the trunk and in the store. */
+const fileName = (topic: string, kind: PlanKind) => `${topic}-${kind}.md`;
 
 /**
  * The topic's KIND file in the planning store's folder (`<folder>/<topic>-<kind>.md`),
  * or null without `inbox.planning`.
- * @param {Record<string, any>} config a valid config
- * @param {string} topic
- * @param {PlanKind} kind
- * @returns {string | null}
  */
-export function planPath(config, topic, kind) {
+export function planPath(config: Config, topic: string, kind: PlanKind): string | null {
   const planning = planningStore(config);
   return planning ? `${planning.folder}/${fileName(topic, kind)}` : null;
 }
@@ -44,17 +43,17 @@ export function planPath(config, topic, kind) {
  * Where the topic's planning lives: "store" with `inbox.planning` and the store
  * holding the topic's plan or PRD, else "repo". Throws a StoreError when the store
  * can't be fetched and has no fetched copy.
- * @param {Record<string, any>} config a valid config
- * @param {string} topic
- * @param {ReadOpts} [opts]
- * @returns {"store" | "repo"}
  */
-export function planHome(config, topic, { env = process.env, fetch = true } = {}) {
+export function planHome(
+  config: Config,
+  topic: string,
+  { env = process.env, fetch = true }: ReadOpts = {},
+): "store" | "repo" {
   const planning = planningStore(config);
   if (!planning) return "repo";
   const store = storeFor(planning.repo, { env });
-  const has = (/** @type {PlanKind} */ kind, /** @type {boolean} */ f) =>
-    store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch: f, strict: true }) !== null;
+  const has = (kind: PlanKind, f: boolean) =>
+    store.read(planPath(config, topic, kind) as string, { fetch: f, strict: true }) !== null;
   return has("plan", fetch) || has("prd", false) ? "store" : "repo";
 }
 
@@ -62,23 +61,17 @@ export function planHome(config, topic, { env = process.env, fetch = true } = {}
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
  * when missing.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {string} topic
- * @param {PlanKind} kind
- * @param {ReadOpts & { ref?: string, dir?: string }} [opts]
- * @returns {string | null}
  */
 export function planText(
-  config,
-  main,
-  topic,
-  kind,
-  { ref = "HEAD", dir, env = process.env, fetch = true } = {},
-) {
+  config: Config,
+  main: string,
+  topic: string,
+  kind: PlanKind,
+  { ref = "HEAD", dir, env = process.env, fetch = true }: ReadOpts & { ref?: string; dir?: string } = {},
+): string | null {
   if (planHome(config, topic, { env, fetch }) === "store") {
-    const planning = /** @type {{ repo: string }} */ (planningStore(config));
-    return storeFor(planning.repo, { env }).read(/** @type {string} */ (planPath(config, topic, kind)), {
+    const planning = planningStore(config) as { repo: string };
+    return storeFor(planning.repo, { env }).read(planPath(config, topic, kind) as string, {
       fetch: false,
     });
   }
@@ -104,25 +97,26 @@ export function planText(
  * (null or left out: unchanged), run again on the new tip when another push came
  * first. One commit changes every file that changed; null when nothing changed.
  * MESSAGE may be a function, called after each EDIT. Throws without the setting.
- * @param {Record<string, any>} config a valid config
- * @param {string} topic
- * @param {(texts: Record<PlanKind, string | null>) => Partial<Record<PlanKind, string | null>>} edit
- * @param {string | (() => string)} message the commit message
- * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [opts]
- * @returns {string | null} the store commit
  */
-export function writePlans(config, topic, edit, message, { env = process.env, ...opts } = {}) {
+export function writePlans(
+  config: Config,
+  topic: string,
+  edit: (texts: Record<PlanKind, string | null>) => Partial<Record<PlanKind, string | null>>,
+  message: string | (() => string),
+  { env = process.env, ...opts }: { log?: (line: string) => void; env?: Env } = {},
+): string | null {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: ${topic}'s plan is in the repo (no inbox.planning)`);
-  const paths = PLAN_KINDS.map((kind) => /** @type {string} */ (planPath(config, topic, kind)));
+  const paths = PLAN_KINDS.map((kind) => planPath(config, topic, kind) as string);
   return storeFor(planning.repo, { env }).writeFiles(
     paths,
     (texts) => {
       const next =
         edit(
-          /** @type {Record<PlanKind, string | null>} */ (
-            Object.fromEntries(PLAN_KINDS.map((kind, i) => [kind, texts[paths[i]] ?? null]))
-          ),
+          Object.fromEntries(PLAN_KINDS.map((kind, i) => [kind, texts[paths[i]] ?? null])) as Record<
+            PlanKind,
+            string | null
+          >,
         ) ?? {};
       return Object.fromEntries(PLAN_KINDS.map((kind, i) => [paths[i], next[kind] ?? null]));
     },
@@ -134,11 +128,8 @@ export function writePlans(config, topic, edit, message, { env = process.env, ..
 /**
  * The topics with a plan in the store (`<folder>/<topic>-plan.md`), sorted; none
  * without `inbox.planning`. Throws as planHome does on a store it can't read.
- * @param {Record<string, any>} config a valid config
- * @param {ReadOpts} [opts]
- * @returns {string[]}
  */
-export function storeTopics(config, { env = process.env, fetch = true } = {}) {
+export function storeTopics(config: Config, { env = process.env, fetch = true }: ReadOpts = {}): string[] {
   const planning = planningStore(config);
   if (!planning) return [];
   return storeFor(planning.repo, { env })

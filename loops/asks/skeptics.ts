@@ -935,8 +935,8 @@ const optional = <T>(spec: string): Promise<T | null> =>
     throw e;
   });
 /** The preferences home, or null without backlog/. */
-export const prefsHomeModule = await optional<typeof import("../../backlog/prefs-home.mjs")>(
-  "../../backlog/prefs-home.mjs",
+export const prefsHomeModule = await optional<typeof import("../../backlog/prefs-home.ts")>(
+  "../../backlog/prefs-home.ts",
 );
 /** The store module (its StoreError), or null without backlog/. */
 export const storeModule = await optional<typeof import("../../backlog/inbox-store.mjs")>(
@@ -944,10 +944,10 @@ export const storeModule = await optional<typeof import("../../backlog/inbox-sto
 );
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
-const prefsHome = (): typeof import("../../backlog/prefs-home.mjs") => {
+const prefsHome = (): typeof import("../../backlog/prefs-home.ts") => {
   if (!prefsHomeModule)
     throw new SkepticError(
-      "the brief needs the preferences home (backlog/prefs-home.mjs), and it's missing",
+      "the brief needs the preferences home (backlog/prefs-home.ts), and it's missing",
       "doc-missing",
     );
   return prefsHomeModule;
@@ -966,7 +966,7 @@ const readDoc = (root: string, file: string): string => {
 /**
  * The rules a skeptic judges by, as the docs have them today. A doc that lost
  * its rule is refused: a brief without the never list must not go out. The
- * preferences doc is read by its home (backlog/prefs-home.mjs: the planning store's
+ * preferences doc is read by its home (backlog/prefs-home.ts: the planning store's
  * copy, fetching first, else the checkout's `paths.preferences`); a store it can't
  * read throws its StoreError. Without backlog/ beside loops/, only a project with no `inbox.planning` reads.
  * @param root the checkout whose docs to read
@@ -978,12 +978,12 @@ const readDoc = (root: string, file: string): string => {
 export function readRules(
   root: string,
   config: Record<string, any> = loadConfig({ path: configIn(root) ?? root }).config,
-  opts: import("../../backlog/prefs-home.mjs").ReadOpts = {},
+  opts: import("../../backlog/prefs-home.ts").ReadOpts = {},
 ): { preferences: string; neverList: string; whatToAsk: string; fixesRules: string; sliceRules: string } {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath)
     throw new SkepticError("the brief needs the preferences doc, and the config names none", "doc-unnamed");
-  // Without inbox.planning the home is the checkout's file (prefs-home.mjs says so too).
+  // Without inbox.planning the home is the checkout's file (prefs-home.ts says so too).
   const preferences = planningStore(config)
     ? prefsHome().prefsText(config, root, opts)
     : readDoc(root, prefsPath);

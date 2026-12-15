@@ -41,7 +41,7 @@
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
 // for landing the plan; past urgent, hand over at the next commit; past hard, land it if
 // that is the next step, else hand over (commit what is written with a _Hand-over_ note,
-// for a fresh planner on the same worktree; a store topic's, plan-home.mjs planHome, saves
+// for a fresh planner on the same worktree; a store topic's, plan-home.ts planHome, saves
 // it with `plans save` instead, read from the store's last fetched copy only when a
 // message is due).
 //
@@ -1613,7 +1613,7 @@ function sizeReminder(
 }
 
 /**
- * Whether TOPIC's plans are the planning store's (plan-home.mjs planHome, from the store
+ * Whether TOPIC's plans are the planning store's (plan-home.ts planHome, from the store
  * clone's last fetched copy: a hook never fetches). Asked of a child node only when a
  * message is due: the store module's graph has a top-level await, so this sync hook can't
  * load it, and loading it on every tool call would cost each one. False on any failure
@@ -1629,7 +1629,7 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
       const { loadConfig } = await import(configMod);
       const { planHome } = await import(homeMod);
       process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
-    const homeMod = join(here, "..", "..", "backlog", "plan-home.mjs");
+    const homeMod = join(here, "..", "..", "backlog", "plan-home.ts");
     const home = execFileSync(
       process.execPath,
       [

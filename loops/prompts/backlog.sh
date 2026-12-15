@@ -123,7 +123,7 @@ fi
 [[ $(config_get tool.self 2>/dev/null || true) != true ]] || section self
 # The go-between (asks-relay): every other session's question reaches the user through the
 # main backlog session, which relays it here (asks/ask.ts: --relay, --watch, --relayed).
-# With inbox.planning on the store may hold them (backlog/prefs-home.mjs): name the
+# With inbox.planning on the store may hold them (backlog/prefs-home.ts): name the
 # command that prints them wherever they live, and how a stated rule is written there.
 [[ -z $prefs_doc ]] || switch prefs-doc
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || section prefs-store

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.mjs";
+import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const INBOX_REL = "plans/inbox.md";

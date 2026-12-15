@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { INDEX, copyLine, memoryDir, readLocal, sync } from "./memory-copy.mjs";
-import { memoryNotice, retire, undo } from "./memory-retire.mjs";
-import { memoryRetired } from "./memory-retired.mjs";
+import { INDEX, copyLine, memoryDir, readLocal, sync } from "./memory-copy.ts";
+import { memoryNotice, retire, undo } from "./memory-retire.ts";
+import { memoryRetired } from "./memory-retired.ts";
 
-const READER = new URL("./memory-retired.mjs", import.meta.url).pathname;
+const READER = new URL("./memory-retired.ts", import.meta.url).pathname;
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
