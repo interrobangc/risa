@@ -325,6 +325,7 @@ describe("orchestrator", () => {
     expect(sections).not.toContain("resume");
     expect(sections).not.toContain("run-through");
     expect(out).toContain("orchestrator start T");
+    expect(out).toContain("plans/T-prd.md");
     expect(out).toContain("plans/T-plan.md");
   });
 
@@ -1193,10 +1194,5 @@ describe("the preferences in the hotfix prompt (RISA-1679); the orchestrator's c
       expect(stored.out, kind).not.toContain(doc);
       for (const s of ["prefs-doc", "prefs-store"]) expect(render(none).sections, kind).not.toContain(s);
     }
-  });
-
-  it("the orchestrator's prompt carries no preferences line of its own", () => {
-    const named = rendered(["orchestrator", "T"], {});
-    for (const s of ["prefs-doc", "prefs-store", "prefs-line"]) expect(named.sections).not.toContain(s);
   });
 });

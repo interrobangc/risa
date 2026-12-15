@@ -31,6 +31,7 @@ standing_row="" code_model=opus
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"standing\" ]] || standing_row=1
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"(code-skeptic-fable|skeptic-fable|design-fable)\" ]] || code_model=fable
 [[ $topic != fixes-* ]] || section fixes-topic
+[[ -z $prefs_doc ]] || section prefs-line
 fix_topics_section
 [[ -z $store_topic ]] || switch store-topic
 [[ -z $doc_budget_cmd ]] || switch doc-budget
