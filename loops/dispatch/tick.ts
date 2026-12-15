@@ -19,6 +19,7 @@ import { check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
+  MAX_REOPENS,
   coordinatorOrdered,
   coordinatorTells,
   formatPick,
@@ -410,8 +411,10 @@ function tickOnce(
         delete s.asked?.[session];
         if (what) delete s.reopens?.[session];
         if (what && planTopic) delete s.planRestarts?.[planTopic];
+        if (what) delete s.codexFailed?.[session];
       });
       if (what) delete facts.reopens[session];
+      if (what && facts.codexFailed) delete facts.codexFailed[session];
       if (what && planTopic && facts.planRestarts) delete facts.planRestarts[planTopic];
     }
     // A planner's restart count resets once its row's draft clears (a finished plan).
@@ -429,7 +432,9 @@ function tickOnce(
     const wtSessions = new Set(
       facts.worktrees.map((w) => (w.detached ? w.name : w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2"))),
     );
+    // A failed Codex start's count has no worktree (its start undid it): it stays (RISA-4035).
     const stale = Object.keys(facts.reopens).filter((name) => {
+      if (facts.codexFailed?.[name] !== undefined) return false;
       const r = records.find((x) => x.name === name);
       if (!wtSessions.has(name)) return true;
       return r?.live && now - Date.parse(r.record.started ?? "") >= REOPEN_RESET_MS;
@@ -1312,23 +1317,50 @@ function tickOnce(
       const agent = agentFor(agentRoleOfKind(kind), machineOrNull(env));
       const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model, agent };
       let failed = "";
+      let failure = "";
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
         if (bg.ok) {
+          // A start after failed Codex starts clears their count (RISA-4035), before this one's.
+          if (facts.codexFailed?.[session] !== undefined)
+            updateState(p.state, (s) => {
+              delete s.codexFailed?.[session];
+              if (kind === "plan") delete s.planRestarts?.[topic];
+              else delete s.reopens?.[session];
+            });
           restarted();
           out(`  ${session}: started headless (${result(bg)})`);
           break;
         }
-        failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
+        failure = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
+        failed = `headless launch failed (${failure}); `;
       }
       if (agent.cli === "codex") {
-        // No tab to fall back to (Codex has no interactive session): nothing started, as a
-        // tab that never opened, so no death counts and a later tick starts again.
+        // No tab to fall back to (Codex has no interactive session): nothing started. It counts
+        // as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
+        // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic.
+        const why = failure || "headless launch failed";
+        const st = updateState(p.state, (s) => {
+          s.codexFailed = { ...s.codexFailed, [session]: why };
+          if (kind === "plan") countRestart(s, topic);
+          else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
+        });
+        const count = (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
         out(
-          `  ${session}: ${failed}a Codex session never opens in a tab, so nothing started; a later tick retries${fresh ? undo(false) : ""}${unplace()}`,
+          `  ${session}: ${failed}a Codex session never opens in a tab, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
         );
         if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
         if (go) writeGo(p.waveGo, topic, go);
+        if (ordered)
+          tellOnce(
+            p,
+            `start:${topic}`,
+            [
+              `Your order to start ${topic} failed: its Codex launch failed (${why}).`,
+              `Clears: fix what the launch says; the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}; your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
+            ].join("\n"),
+            { tell: tellTo(), out, now },
+          );
         break;
       }
       const opened = openTab(sessionLine(line), session, session);
