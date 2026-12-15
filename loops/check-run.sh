@@ -14,7 +14,8 @@
 # the load waited, and a line after the command says so. A check whose lease take
 # queued (RISA_LEASE_QUEUED=1, lease.sh run) gets no lane: it took a slot another
 # check freed, adding no load, and a gate waited inside the lease holds the slot
-# idle (RISA-2611).
+# idle (RISA-2611). A check whose gate reads under the limit as it starts doesn't
+# wait at all (RISA_CHECK_GATE_START, check_gate; RISA-2714).
 #
 # The budget and the silence limit (check-budget.ts): the budget from the
 # usual time of passing checks like this one, scaled for load, between 10
@@ -172,8 +173,11 @@ elif [[ $mode == full ]]; then export RISA_CHECK_GATE=full; else export RISA_CHE
 if [[ -n ${RISA_CHECK_GATE:-} && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
   export RISA_CHECK_GATE_LIST=$RISA_CHECK_FILES_LIST
 fi
-unset RISA_LEASE_QUEUED
-load_waited=0 load_gated="" end5="" end1="" end_rising=""
+unset RISA_LEASE_QUEUED RISA_CHECK_GATE_START
+# The gate as the check starts: under the limit here, the gate after the static step
+# doesn't wait, whatever the load climbed to meanwhile (lib.sh's check_gate, RISA-2714).
+[[ -z ${RISA_CHECK_GATE:-} ]] || export RISA_CHECK_GATE_START="$(check_gate_start)"
+load_waited=0 load_gated="" end5="" end1="" end_rising="" load_on=""
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
@@ -312,8 +316,10 @@ paused=$((lease_paused + load_waited))
 [[ ! -f $state/load-gated ]] || read -r load_gated < "$state/load-gated" 2>/dev/null
 # The loads at its wait's end and the rising polls it counted (check_gate's `load-end`, RISA-3935).
 [[ ! -f $state/load-end ]] || read -r end5 end1 end_rising < "$state/load-end" 2>/dev/null
+# What it waited on (check_gate's `load-on`), named in its line below.
+[[ ! -f $state/load-on ]] || read -r load_on < "$state/load-on" 2>/dev/null
 ((lease_paused == 0)) || echo "Waited $(fmt_secs "$lease_paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
-((load_waited == 0)) || echo "Waited $(fmt_secs "$load_waited") for the load before the tests; the budget, the silence limit and the seconds logged left it out."
+((load_waited == 0)) || echo "Waited $(fmt_secs "$load_waited") for the load before the tests${load_on:+ (${load_on} as the wait began${l0:+; $l0 as the check started})}; the budget, the silence limit and the seconds logged left it out."
 step=$(cat "$state/step" 2>/dev/null || true)
 # A slice check's output isn't shown, so the lines COMMAND wants seen are in `notes`.
 [[ $mode != slice || ! -f $state/notes ]] || cat "$state/notes"
