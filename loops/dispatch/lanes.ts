@@ -9,7 +9,7 @@ import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from 
 import { CONFIG_DIR_VAR, accountKey } from "../config/host.ts";
 import { runningRelease } from "../landing/pin.ts";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
-import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
+import { isCodexAccount, mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
@@ -207,7 +207,8 @@ function accountFactsOf(
   if (!accounts.length) return null;
   const mod: typeof AccountModule = requireHere("./config/account.ts");
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-  const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
+  // A Codex run's reading (a `codex:` account) is never a Claude account's.
+  const all = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isCodexAccount(r.account));
   const staleMs = staleMsOf(env);
   const watch = !drainSettings(env).off;
   const readings: Record<string, any> = {};
@@ -322,7 +323,9 @@ export function machineTick(
   const build = () => {
     const m = loadMachineConfig({ env });
     const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-    const readings = dirs.flatMap((d) => (d ? readReadings(d) : []));
+    const readings = dirs
+      .flatMap((d) => (d ? readReadings(d) : []))
+      .filter((r) => !isCodexAccount(r.account));
     const merged = (key: string | null) =>
       mergeReadings(
         readings.filter((r) => (r.account ?? null) === key),

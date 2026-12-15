@@ -8,7 +8,8 @@
 // UserPromptSubmit and Notification. Every event
 // feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
 // slice's hand-off (slice-handoff.ts runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
-// it is handed (a Codex run's is its Codex log, read by cost/codex-log.ts), writes the size record and stays silent under the limit. Over
+// it is handed (a Codex run's is its Codex log, read by cost/codex-log.ts, whose limits it writes as
+// the run's usage reading: readSize, usage.ts writeCodexReading), writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
 // `$(…)` or a placeholder), and any error in it is swallowed (exit 0, no output). Whose session the hook
@@ -103,7 +104,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { isCodexLog, parseCodexLog } from "../cost/codex-log.ts";
+import { isCodexLog, limitsOf, parseCodexLog } from "../cost/codex-log.ts";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.ts";
 import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
@@ -263,10 +264,33 @@ function codexFile(fd: number, total: number) {
 }
 
 /**
- * The size from a transcript file, a Claude transcript or a Codex log, reading only as
- * much of its end as it takes.
+ * Write a Codex run's limits (codex-log.ts limitsOf, from TEXT: its log's end) as the usage
+ * reading (usage.ts writeCodexReading) of the session the hook runs as (ENV's
+ * RISA_SESSION_NAME), in ENV's usage folder (usageDirOf); nothing with no session or folder.
+ * Never throws: a failure is said on stderr, and the size watch goes on.
  */
-export function readSize(file: string, opts: { agent?: boolean } = {}) {
+function writeCodexLimits(text: string, env: NodeJS.ProcessEnv, pid: number | null) {
+  const session = env.RISA_SESSION_NAME;
+  if (!session) return;
+  try {
+    // Loaded when first used: usage.ts imports this module.
+    const { usageDirOf, writeCodexReading }: typeof import("../cost/usage.ts") = require("../cost/usage.ts");
+    const dir = usageDirOf(env);
+    if (dir) writeCodexReading(dir, { session, pid, limits: limitsOf(text), env });
+  } catch (e) {
+    say("the Codex usage reading wasn't written", e);
+  }
+}
+
+/**
+ * The size from a transcript file, a Claude transcript or a Codex log, reading only as
+ * much of its end as it takes. With ENV (the hook's), a Codex log's limits are written as
+ * the run's usage reading too (writeCodexLimits), under PID.
+ */
+export function readSize(
+  file: string,
+  opts: { agent?: boolean; env?: NodeJS.ProcessEnv; pid?: number | null } = {},
+) {
   const fd = openSync(file, "r");
   try {
     const total = fstatSync(fd).size;
@@ -275,7 +299,10 @@ export function readSize(file: string, opts: { agent?: boolean } = {}) {
       const n = Math.min(want, total);
       const tail = readText(fd, total - n, n);
       const size = codex ? parseCodexLog(tail).size : sizeFromTranscript(tail, opts);
-      if (size !== null || n === total) return size;
+      if (size !== null || n === total) {
+        if (codex && opts.env) writeCodexLimits(tail, opts.env, opts.pid ?? null);
+        return size;
+      }
     }
   } finally {
     closeSync(fd);
@@ -1600,7 +1627,8 @@ function sizeReminder(
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
   if (typeof transcript !== "string") return { message: null, reason: null };
-  const size = readSize(transcript, { agent: loop });
+  // A Codex run's limits are written as its usage reading (a subagent's transcript is Claude's).
+  const size = readSize(transcript, { agent: loop, ...(loop ? {} : { env, pid }) });
   if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
   const id = c.agent;

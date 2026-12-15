@@ -537,6 +537,11 @@ export function codexAccount(env: NodeJS.ProcessEnv = process.env) {
   return `codex:${codexHome(env)}`;
 }
 
+/** Whether ACCOUNT (a reading's `account`) is a Codex run's (codexAccount's form), never a Claude one's. */
+export function isCodexAccount(account: unknown): account is string {
+  return typeof account === "string" && account.startsWith("codex:");
+}
+
 /**
  * Write Codex run SESSION's reading from LIMITS (codex-log.ts limitsOf's) in DIR, as the
  * status line writes a Claude session's (changedAt kept while a figure is restated), under
