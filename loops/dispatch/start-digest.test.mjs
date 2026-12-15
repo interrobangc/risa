@@ -1,6 +1,6 @@
 // The orchestrator's start digest (start-digest.ts): the pure lines on fictional plan text,
 // job records, anchors and preferences, and the reader once on a temp worktree.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -104,15 +104,27 @@ describe("digestLines: jobs, anchors, preferences", () => {
     rec("j-checkout", { checkout: "/repo/.loops/gizmo" }),
     rec("j-other", { topic: "widget", owner: "prd-widget", checkout: "/repo/.loops/widget" }),
     rec("j-gone", { topic: "gizmo" }),
+    rec("j-namesake", { checkout: "/elsewhere/gizmo" }),
   ];
+  const checkout = "/repo/.loops/gizmo";
   const alive = (r) => r.id !== "j-gone";
 
   it("lists the topic's live jobs by topic, owner or checkout, leaving out other topics and lost ones", () => {
-    const out = text(digestLines({ ...base, planText: plan(bare), jobs, now, alive }));
+    const out = text(digestLines({ ...base, checkout, planText: plan(bare), jobs, now, alive }));
     for (const id of ["j-topic", "j-owner", "j-checkout"]) expect(out).toContain(id);
     expect(out).not.toContain("j-other");
+    expect(out).not.toContain("j-namesake");
     expect(out).not.toContain("j-gone");
     expect(out).toContain("5m risa check");
+  });
+
+  it("counts a record with only a cwd in the topic's checkout (RISA-4021)", () => {
+    const dir = realpathSync(testTempDir("start-digest-cwd-"));
+    const cwdOnly = rec("j-cwd", { cwd: dir });
+    const out = text(
+      digestLines({ ...base, checkout: dir, planText: plan(bare), jobs: [cwdOnly], now, alive }),
+    );
+    expect(out).toContain("j-cwd");
   });
 
   it("says none without jobs", () => {
@@ -188,6 +200,27 @@ describe("startDigest", () => {
     for (const head of ["Status", "How to run this plan", "The open wave", "Jobs", "Anchors", "Preferences"])
       expect(lines.some((l) => l.startsWith(`### ${head}`))).toBe(true);
     expect(text(lines)).toContain("- Keep it fictional");
+  });
+
+  it("lists the anchors run's miss and summary for a plan path missing on the trunk (RISA-4023)", () => {
+    const { dir, env } = worktree();
+    const file = join(dir, "plans", "gizmo-plan.md");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace("Body text 2", "Edits `loops/nowhere-here.ts`. Body text 2"),
+    );
+    const lines = startDigest({ topic: "gizmo", cwd: dir, env, plans: "plans", trunk: "main" });
+    const part = lines.slice(lines.indexOf("### Anchors") + 1, lines.indexOf("### Preferences"));
+    expect(part.some((l) => l.includes("nowhere-here.ts"))).toBe(true);
+    expect(part).not.toContain("clean");
+    expect(part.length).toBeGreaterThan(2);
+  });
+
+  it("throws not in a git repo outside one (RISA-4022)", () => {
+    const dir = testTempDir("start-digest-nogit-");
+    expect(() =>
+      startDigest({ topic: "gizmo", cwd: dir, env: process.env, plans: "plans", trunk: "main" }),
+    ).toThrow("not in a git repo");
   });
 
   it("throws naming the path when the plan is missing", () => {
