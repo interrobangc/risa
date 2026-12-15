@@ -366,7 +366,8 @@ export function sliceRows(text: string) {
       continue;
     }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-    const slice = /^\d+$/.exec(cells[cols.indexOf("slice")] ?? "");
+    // The cell's leading number: a bare `3` or a numbered `3. Name` (RISA-4041).
+    const slice = /^\d+/.exec(cells[cols.indexOf("slice")] ?? "");
     if (!slice) continue;
     rows.push({
       slice: Number(slice[0]),

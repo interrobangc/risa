@@ -89,8 +89,9 @@ export function usage(n: Names): string {
                               backticked path in an unmerged slice exists there and every symbol named
                               beside a path is in that file; warns (exit 0) on misses and line numbers,
                               exits 1 on a slice's fields error (an unknown Model)
-    orchestrator start <topic>   the wave's start digest: the plan's Status, how it runs, the open wave's slices,
-                              the topic's live jobs, its anchor flags, the preferences one line each
+    orchestrator start <topic>   the wave's start digest: the plan's Status, how it runs, the unmerged slices whole,
+                              the open wave's slices, the topic's live jobs, its anchor flags, the preferences
+                              one line each
     dispatch [--every <s>]    the dispatcher, left in a tab of its own: every minute it plans, starts and
                               reopens PRDs by itself, one action a tick, in the registry's row order; new code
                               on the main checkout re-execs it between ticks. Every exit logs why and marks
