@@ -17,10 +17,12 @@
 //       Either way the per-file ceiling is lowered to the slowest file's seconds plus
 //       TIER_MARGIN (never raised) and written with the table; with --check nothing is
 //       written and `per-file ceiling: <old> → <new> s` says what would be set.
-//       A table with tiers holds every file's seconds at one speed, the table's: a run's
-//       seconds are divided by its speed (runSpeeds) before they are merged, so a slow or
-//       fast runner moves no row, total or ceiling, and each tier's line prints the speed
-//       (RISA-3897). A tier with too few files for a speed keeps a file's row until the file
+//       A table with tiers holds every file's seconds at one speed, the table's: a slower
+//       run's seconds are divided by its speed (runSpeeds) before they are merged, so a slow
+//       runner moves no row, total or ceiling (RISA-3897); a faster run's are merged as run,
+//       since its speed can't tell a fast runner from tests that got faster, so a real
+//       speedup lowers the rows and the ceilings (RISA-4004). Each tier's line prints the
+//       speed. A tier with too few files for a speed keeps a file's row until the file
 //       leaves its noise (settle), and a total over its ceiling on that noise alone is no
 //       breach: its line says so (RISA-3899).
 //       A run whose head commit holds the narrowed-run list (tier data's narrowedFile)
@@ -56,6 +58,7 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
  *   narrowedFile: the narrowed-run list's path (the tier data's narrowedFile); unset reads every run as whole
  * @typedef {{ tier: string, total: number, ceiling: number, speed?: number, grew: { file: string, seconds: number, by: number }[] }} Breach
  *   total, seconds and by are at the table's speed; speed is the run's ratio to it, unset when it can't be read (runSpeeds)
+ *   or the run was faster (its seconds as run, RISA-3999)
  * @typedef {{ name: string, status: string, conclusion?: string | null, startedAt?: string, completedAt?: string }} Job
  */
 
@@ -255,6 +258,10 @@ export function runSpeeds(
   return speeds;
 }
 
+/** The speeds of SPEEDS a run's seconds are divided by: a slower run's (1 or more); a faster one is read as run (RISA-3999, RISA-4004). */
+export const slowerSpeeds = (/** @type {Record<string, number>} */ speeds) =>
+  Object.fromEntries(Object.entries(speeds).filter(([, s]) => s >= 1));
+
 /** TIMES at the table's speed: each file's seconds over its tier's entry in SPEEDS; with none, as run. */
 export function atTableSpeed(
   /** @type {Record<string, number>} */ times,
@@ -292,9 +299,12 @@ export function settle(
  * Each tier of TABLE whose total in TIMES (a run's per-file seconds, tiers from MAP) is
  * over its ceiling, with the total and the files that grew most against the table's
  * seconds (a file the table lacks grew by all of it), all at the table's speed, so a slow
- * run isn't read as grown tests (RISA-3897). A tier with no speed is one only when its
- * total with the noise out (settle) is over too (RISA-3899). SCALEDBY: the run's speeds (runSpeeds), given
- * when TIMES is at the table's speed already. A table without tiers: none.
+ * run isn't read as grown tests (RISA-3897). A run faster than the table is compared as
+ * run: its speed can't tell a fast runner from tests that got faster, and dividing an
+ * uneven speedup by its median read every file that sped up less as grown (RISA-3999). A
+ * tier with no speed is one only when its total with the noise out (settle) is over too
+ * (RISA-3899). SCALEDBY: the run's speeds (runSpeeds), given when TIMES is already divided
+ * by the slower ones (slowerSpeeds), as the refresh divides it. A table without tiers: none.
  * @returns {Breach[]}
  */
 export function tierBreaches(
@@ -305,7 +315,9 @@ export function tierBreaches(
 ) {
   if (!table.tiers) return [];
   const speeds = scaledBy ?? runSpeeds(table, map, times);
-  const scaled = scaledBy ? times : atTableSpeed(times, map, speeds);
+  /** The speeds TIMES is divided by: those of a slower run (already, with SCALEDBY). */
+  const divisors = slowerSpeeds(speeds);
+  const scaled = scaledBy ? times : atTableSpeed(times, map, divisors);
   const totals = tierTotals(scaled, map);
   const settled = tierTotals(settle(table, map, scaled, speeds), map);
   /** @type {Breach[]} */
@@ -313,7 +325,7 @@ export function tierBreaches(
   for (const [tier, { ceiling }] of Object.entries(table.tiers)) {
     const total = totals[tier] ?? 0;
     if (ceiling === undefined || total <= ceiling || settled[tier] <= ceiling) continue;
-    const speed = speeds[tier];
+    const speed = divisors[tier];
     const grew = Object.entries(scaled)
       .filter(([path]) => map[path] === tier)
       .map(([file, seconds]) => ({ file, seconds, by: round(seconds - (table.files[file] ?? 0)) }))
@@ -327,7 +339,9 @@ export function tierBreaches(
 
 /** A run's SPEED in words, for a warning or a tier's line. */
 export const speedText = (/** @type {number} */ speed) =>
-  `at the table's speed; the run took ${speed.toFixed(2)}x its seconds`;
+  speed >= 1
+    ? `at the table's speed; the run took ${speed.toFixed(2)}x its seconds`
+    : `as run; the run took ${speed.toFixed(2)}x the table's seconds`;
 
 /** The table's files over its ceiling, slowest first, as [path, seconds]. */
 export function overCeiling(/** @type {Table} */ table) {
@@ -564,7 +578,7 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   }
   const map = table.tiers ? readTierMap(deps) : {};
   const speeds = runSpeeds(table, map, times);
-  const scaled = atTableSpeed(times, map, speeds);
+  const scaled = atTableSpeed(times, map, slowerSpeeds(speeds));
   const exists = (/** @type {string} */ p) => existsSync(join(deps.root, p));
   const merged = mergeTimes(table, settle(table, map, scaled, speeds), exists);
   const check = argv.includes("--check");

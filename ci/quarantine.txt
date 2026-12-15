@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/sessions/open-session.test.mjs	the tab launcher (RISA-2177, RISA-2178) a launcher that ran beside a session already live under the name is refused at its wait's end, never spinning	RISA-4005

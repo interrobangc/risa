@@ -23,6 +23,7 @@ import { claimPending, processOf, readRecord, writeRecord } from "../sessions/se
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { memoryHub } from "./lander-hub-fixture.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -43,24 +44,6 @@ function gitOk(/** @type {string[]} */ args) {
   const r = run("git", args);
   if (r.status !== 0) throw new Error(`git ${args.join(" ")} exited ${r.status}: ${r.stderr.trim()}`);
   return r.stdout;
-}
-
-/** The hub's records.put and records.list in memory; BEFORE runs ahead of each put. */
-function memoryHub(/** @type {(a: any) => void} */ before = () => {}) {
-  /** @type {Map<string, any>} */
-  const rows = new Map();
-  return (/** @type {string} */ op, /** @type {any} */ a) => {
-    if (op === "records.put") {
-      before(a);
-      rows.set(`${a.kind}\0${a.key}`, { key: a.key, kind: a.kind, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
 }
 
 /**
@@ -103,7 +86,7 @@ function fixture(o = {}) {
       `wave marker=${Boolean(readMarker("crust", at))} mark=${readRecord(sessions, "prd-crust")?.lander}`,
     );
   };
-  const call = memoryHub(put);
+  const call = memoryHub({ before: put });
   const hub = {
     env,
     dir: join(root, "hub-cache"),

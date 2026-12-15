@@ -120,28 +120,53 @@ describe("copyBacklog's loops/ modules", () => {
   });
 });
 
+/** A backlog/ module: `.mjs` or `.ts`, not a `.d.ts`, not a test. */
+const isModule = (/** @type {string} */ f) =>
+  (f.endsWith(".mjs") || (f.endsWith(".ts") && !f.endsWith(".d.ts"))) && !f.includes(".test.");
+
+/** The files under ROOT's loops/ and ci/ that keep a hand-written list of backlog/ modules. */
+const handWrittenLists = (/** @type {string} */ root) => {
+  const names = readdirSync(join(root, "backlog"))
+    .filter(isModule)
+    .map((f) => f.replace(".", "\\."));
+  // A bare module name in an array, or a copy of one backlog/ file by its path.
+  const listed = new RegExp(`\\[[^\\]]*["'\`](?:${names.join("|")})["'\`][^\\]]*\\]`);
+  const copied = new RegExp(`(?:copyFileSync|cpSync)\\([^;]*backlog/(?:${names.join("|")})`);
+  const own = ["test-backlog-files.mjs", "test-backlog-files.test.mjs"];
+  /** @type {string[]} */
+  const offenders = [];
+  const walk = (/** @type {string} */ dir) => {
+    if (!existsSync(dir)) return;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, ent.name);
+      if (ent.isDirectory()) walk(path);
+      else if ((ent.name.endsWith(".mjs") || isModule(ent.name)) && !own.includes(ent.name)) {
+        const text = readFileSync(path, "utf8");
+        if (listed.test(text) || copied.test(text)) offenders.push(relative(root, path));
+      }
+    }
+  };
+  walk(join(root, "loops"));
+  walk(join(root, "ci"));
+  return offenders;
+};
+
 describe("the fixtures", () => {
   it("keep no hand-written list of backlog/ modules", () => {
-    const names = readdirSync(join(ROOT, "backlog"))
-      .filter((f) => f.endsWith(".mjs") && !f.includes(".test."))
-      .map((f) => f.replace(".", "\\."));
-    // A bare module name in an array, or a copy of one backlog/ file by its path.
-    const listed = new RegExp(`\\[[^\\]]*["'\`](?:${names.join("|")})["'\`][^\\]]*\\]`);
-    const copied = new RegExp(`(?:copyFileSync|cpSync)\\([^;]*backlog/(?:${names.join("|")})`);
-    const own = ["test-backlog-files.mjs", "test-backlog-files.test.mjs"];
-    const offenders = [];
-    const walk = (/** @type {string} */ dir) => {
-      for (const ent of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, ent.name);
-        if (ent.isDirectory()) walk(path);
-        else if (ent.name.endsWith(".mjs") && !own.includes(ent.name)) {
-          const text = readFileSync(path, "utf8");
-          if (listed.test(text) || copied.test(text)) offenders.push(relative(ROOT, path));
-        }
-      }
-    };
-    walk(join(ROOT, "loops"));
-    walk(join(ROOT, "ci"));
-    expect(offenders).toEqual([]);
+    expect(handWrittenLists(ROOT)).toEqual([]);
+  });
+
+  it("sees a hand-written list of a .ts backlog/ module as well as a .mjs one (RISA-3993)", () => {
+    for (const mod of ["plan-sync.ts", "registry.mjs"]) {
+      const root = testTempDir("backlog-files-guard-");
+      tree(root, {
+        [`backlog/${mod}`]: "export const x = 1;\n",
+        "backlog/types.d.ts": "export {};\n",
+        "loops/clean.test.mjs": 'const others = ["types.d.ts"];\n',
+        "loops/fixture.test.mjs": `const files = ["${mod}"];\n`,
+        "ci/copy.ts": `cpSync(join(ROOT, "backlog/${mod}"), dest);\n`,
+      });
+      expect(handWrittenLists(root).sort(), mod).toEqual(["ci/copy.ts", "loops/fixture.test.mjs"]);
+    }
   });
 });
