@@ -3,7 +3,6 @@
 // argv and env, prints the session's first `--json` event and sleeps, with a child, until
 // killed; its stop, its liveness (pid and start alone) and its hooks' heartbeat. And a
 // Claude launch under the same name, against a stub claude, unchanged by it.
-import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -21,7 +20,7 @@ import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -81,7 +80,7 @@ let root, tool, project, state, sessions, env, sleeper;
 /** A throwaway repo at DIR with the fixture project's config, named NAME. */
 function repo(dir, name) {
   mkdirSync(dir, { recursive: true });
-  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  runShort("git", ["init", "-q", "-b", "dev", dir]);
   const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
@@ -129,7 +128,7 @@ beforeAll(() => {
   chmodSync(join(root, "claude-stub"), 0o755);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
-  sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} });
   env = {
     ...process.env,
     PATH: `${bins}:${process.env.PATH}`,
@@ -146,7 +145,7 @@ beforeAll(() => {
     delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  sleeper?.kill();
+  sleeper?.stopGroup();
   if (existsSync(join(state, "codex.json")))
     for (const pid of [fake().pid, fake().child])
       try {

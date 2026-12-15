@@ -560,17 +560,15 @@ function launchCodex(name: string, kind: string, rest: string[]) {
   const tail = () =>
     readFileSync(log, "utf8")
       .split("\n")
-      .map((l) => l.trim())
+      .map((l: string) => l.trim())
       .filter(Boolean)
       .at(-1) ?? "";
   if (!pid) throw new Refusal(`${name} didn't start headless: ${cmd} didn't start`);
   const stopIt = () => terminateTree(pid as number);
   const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
   const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
-  let sessionId: string | null = null;
-  for (;;) {
-    sessionId = codexSessionId(readFileSync(log, "utf8"));
-    if (sessionId) break;
+  let sessionId: string | null;
+  while (!(sessionId = codexSessionId(readFileSync(log, "utf8")))) {
     if (!processOf(pid))
       throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}`);
     if (Date.now() >= deadline) {
