@@ -12,7 +12,9 @@
 //     archived_sessions/rollout-…-<session id>.jsonl                          archived
 //
 //   One JSON object per line, appended: { timestamp, type, payload }.
-//     type "session_meta": payload { id, timestamp, cwd, originator, cli_version, … }
+//     type "session_meta": payload { id, timestamp, cwd, originator, cli_version, …,
+//       git: { commit_hash, branch, repository_url } } (SessionMetaLine; git absent
+//       outside a repository)
 //     type "turn_context": payload { cwd, model, approval_policy, sandbox_policy, … }
 //       (one per turn; the model a turn ran on)
 //     type "event_msg", payload.type "token_count": payload { info, rate_limits }
@@ -40,10 +42,14 @@ export type CodexTurn = {
   reasoning: number;
 };
 
-/** A parsed Codex log; size is the last turn's input with cached input (null with no turn). */
+/**
+ * A parsed Codex log; branch is the git branch its session started on; size is the last
+ * turn's input with cached input (null with no turn).
+ */
 export type CodexLog = {
   sessionId: string | null;
   cwd: string | null;
+  branch: string | null;
   model: string | null;
   size: number | null;
   turns: CodexTurn[];
@@ -83,10 +89,11 @@ export function isCodexLog(text: string): boolean {
   return first?.type === "session_meta" && typeof first.payload?.id === "string";
 }
 
-/** TEXT (a Codex log) as its session id, working folder, model, size and turns. */
+/** TEXT (a Codex log) as its session id, working folder, git branch, model, size and turns. */
 export function parseCodexLog(text: string): CodexLog {
   let sessionId: string | null = null;
   let cwd: string | null = null;
+  let branch: string | null = null;
   let model: string | null = null;
   let lastTotal: string | null = null;
   const turns: CodexTurn[] = [];
@@ -97,6 +104,7 @@ export function parseCodexLog(text: string): CodexLog {
     if (row.type === "session_meta") {
       sessionId ??= str(p.id);
       cwd ??= str(p.cwd);
+      branch ??= str(p.git?.branch);
     } else if (row.type === "turn_context") {
       model = str(p.model) ?? model;
       cwd ??= str(p.cwd);
@@ -119,7 +127,7 @@ export function parseCodexLog(text: string): CodexLog {
       size = Math.max(n(last.input_tokens), cachedInput);
     }
   }
-  return { sessionId, cwd, model, size, turns };
+  return { sessionId, cwd, branch, model, size, turns };
 }
 
 /** Codex's home folder: CODEX_HOME, else ~/.codex. */
