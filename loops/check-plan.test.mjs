@@ -38,10 +38,10 @@ const CLI = join(HERE, "check-plan.mjs");
 /**
  * runGroup without blocking, so a case's CLI runs go at once: CMD ARGS in a process group
  * of its own, INPUT on its stdin (none: stdin closed), killed at LIMIT seconds; its status
- * and output. ONFINISHED: a concurrent case's own onTestFinished.
+ * and output.
  * @param {string} cmd
  * @param {string[]} args
- * @param {{ input?: string, env?: NodeJS.ProcessEnv, cwd?: string, limit?: number, onFinished?: (fn: () => void) => void }} [opts]
+ * @param {{ input?: string, env?: NodeJS.ProcessEnv, cwd?: string, limit?: number }} [opts]
  * @returns {Promise<{ status: number | null, stdout: string, stderr: string }>}
  */
 function runAsync(cmd, args, { input, limit = 30, ...opts } = {}) {
@@ -1831,61 +1831,55 @@ describe("planRules and --plan before the skeptic", () => {
     expect(workFiles(build("Stay out of `b/`. Edit `a.mjs`."))).toEqual(["a.mjs"]);
   });
 
-  // The two cases on the shared registry go at once: each reads it with a plan of its own.
-  it.concurrent(
-    "--plan reads the running topics as prd list does: a line each and exit 1, the same through its door under node_modules, where Node strips no types; a clean plan exits 0",
-    async ({ expect, onTestFinished }) => {
-      // beta runs, gamma doesn't, and sample (the plan's own topic) is never its own blocker.
-      const { main, env } = sharedRegistry();
-      const file = join(main, "work/plans/sample-plan.md");
-      // The clean plan in a folder of its own, its name the same: all three runs go at once.
-      const cleanFile = join(main, "work/plans/clean/sample-plan.md");
-      mkdirSync(dirname(cleanFile), { recursive: true });
-      const run = (script = CLI, plan = file) =>
-        runAsync("node", [script, "--plan", plan], { env, onFinished: onTestFinished });
+  // Never it.concurrent: nodeModulesCopy's temp dir goes with the test the global
+  // onTestFinished picks, which may be the other one, while the door still reads it.
+  it("--plan reads the running topics as prd list does: a line each and exit 1, the same through its door under node_modules, where Node strips no types; a clean plan exits 0", async () => {
+    // beta runs, gamma doesn't, and sample (the plan's own topic) is never its own blocker.
+    const { main, env } = sharedRegistry();
+    const file = join(main, "work/plans/sample-plan.md");
+    // The clean plan in a folder of its own, its name the same: all three runs go at once.
+    const cleanFile = join(main, "work/plans/clean/sample-plan.md");
+    mkdirSync(dirname(cleanFile), { recursive: true });
+    const run = (script = CLI, plan = file) => runAsync("node", [script, "--plan", plan], { env });
 
-      writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
-      writeFileSync(cleanFile, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
-      const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
-      const [r, door, clean] = await Promise.all([
-        run(),
-        run(join(copy, "loops/check-plan.mjs")),
-        run(CLI, cleanFile),
-      ]);
-      expect(r.status).toBe(1);
-      expect(r.stderr.trim().split("\n")).toEqual([
-        "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
-        "slice 3: Build changes 5 files (budget: about 4): split it",
-      ]);
-      expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
-      expect(door).toEqual(r);
+    writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
+    writeFileSync(cleanFile, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
+    const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
+    const [r, door, clean] = await Promise.all([
+      run(),
+      run(join(copy, "loops/check-plan.mjs")),
+      run(CLI, cleanFile),
+    ]);
+    expect(r.status).toBe(1);
+    expect(r.stderr.trim().split("\n")).toEqual([
+      "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
+      "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+      "slice 3: Build changes 5 files (budget: about 4): split it",
+    ]);
+    expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
+    expect(door).toEqual(r);
 
-      expect(clean).toMatchObject({
-        status: 0,
-        stderr: "",
-        stdout: "plan ok; waves from the slices' Blocked by chains\n",
-      });
-    },
-  );
+    expect(clean).toMatchObject({
+      status: 0,
+      stderr: "",
+      stdout: "plan ok; waves from the slices' Blocked by chains\n",
+    });
+  });
 
   // One run: its slice 1's unknown Model is an error line naming the allowed models
   // (planBudget's "reports an unknown Model …").
-  it.concurrent(
-    "--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292), and names an unknown Model as an error",
-    async ({ expect, onTestFinished }) => {
-      const { root, main, env } = sharedRegistry();
-      const file = join(root, "drafts", "sample-plan.md");
-      mkdirSync(dirname(file), { recursive: true });
-      const haiku = slice(1, " · Blocked by: none · Check: web/1.test.js", undefined, " · Model: haiku");
-      writeFileSync(file, budgetPlan([haiku, hot].join("\n")));
-      const r = await runAsync("node", [CLI, "--plan", file], { cwd: main, env, onFinished: onTestFinished });
-      expect(r.stderr).not.toContain("weren't checked");
-      expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
-      expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
-      expect(r.status).toBe(1);
-    },
-  );
+  it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292), and names an unknown Model as an error", async () => {
+    const { root, main, env } = sharedRegistry();
+    const file = join(root, "drafts", "sample-plan.md");
+    mkdirSync(dirname(file), { recursive: true });
+    const haiku = slice(1, " · Blocked by: none · Check: web/1.test.js", undefined, " · Model: haiku");
+    writeFileSync(file, budgetPlan([haiku, hot].join("\n")));
+    const r = await runAsync("node", [CLI, "--plan", file], { cwd: main, env });
+    expect(r.stderr).not.toContain("weren't checked");
+    expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
+    expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
+    expect(r.status).toBe(1);
+  });
 });
 
 describe("sliceWaves on Blocked by chains", () => {
