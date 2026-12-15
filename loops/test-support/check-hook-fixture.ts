@@ -162,10 +162,10 @@ export function hookAt(script: string, root: string) {
       const child = spawnGroup("bash", argv, { ...opts, stdio: ["ignore", "pipe", "pipe"], onFinished });
       let out = "";
       let err = "";
-      child.stdout?.on("data", (d) => (out += d));
-      child.stderr?.on("data", (d) => (err += d));
+      child.stdout?.on("data", (d: Buffer) => (out += d));
+      child.stderr?.on("data", (d: Buffer) => (err += d));
       child.on("error", reject);
-      child.on("close", (status) => resolve(result(status, out, err)));
+      child.on("close", (status: number | null) => resolve(result(status, out, err)));
     });
   /** A run's exit STATUS, its OUT and ERR, read with the stubs' log and the state files. */
   const result = (status: number | null, out: string, err: string) => {
