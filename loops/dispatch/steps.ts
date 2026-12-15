@@ -9,7 +9,6 @@ import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
-import { readDrain } from "./drain-core.ts";
 import {
   STUCK_SESSION,
   backgroundSessions,
@@ -1077,21 +1076,18 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN>` (and --dry-run on a
- * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
- * fails is one line, never the tick's failure.
+ * The job tick (job-tick.ts, RISA-1202): `job.ts tick --drain <DRAIN> --codex-drain <CODEXDRAIN>`
+ * (and --dry-run on a dry tick) in the main checkout, each line it prints logged as
+ * `jobs: <line>`; one that fails is one line, never the tick's failure. DRAIN and CODEXDRAIN are
+ * this tick's Claude and Codex drain states (limitsOf's facts): a Codex-role agent job is held by
+ * Codex's.
  */
 export function jobStep(
   p: ReturnType<typeof pathsOf>,
   drain: string,
+  codexDrain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  let codexDrain = drain;
-  try {
-    codexDrain = readDrain(p.usage, { env, cli: "codex" }).state;
-  } catch {
-    // fallback: a reading that can't be had never holds (watching never hurts the work)
-  }
   const args = [
     join(HERE, "dispatch", "job.ts"),
     "tick",

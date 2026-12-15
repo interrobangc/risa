@@ -576,18 +576,21 @@ export function parseAgentArgs(args: string[]): {
 
 /**
  * Whether the agent job RECORD runs on Codex: its role (when it has one) is on Codex in the
- * machine config, as startAgent resolved it. A config that doesn't load, or no role: no.
+ * machine config, as startAgent resolves it. A config that doesn't load is no, and FAILED hears
+ * why (the job tick says so: the job is judged by Claude's drain); startAgent refuses it itself.
  */
 export function agentOnCodex(
   record: { kind?: string; role?: string },
   env: Record<string, string | undefined>,
+  failed: (why: string) => void,
 ): boolean {
   if (record.kind !== "agent" || !record.role) return false;
   try {
     const machine = machineMod().loadMachineConfig({ env });
     return agentCliMod().agentFor(record.role, machine).cli === "codex";
-  } catch {
-    // fallback: a config that cannot load holds nothing here (startAgent refuses it itself)
+  } catch (e) {
+    const problems = (e as { problems?: string[] }).problems;
+    failed(problems ? `machine config: ${problems.join("; ")}` : e instanceof Error ? e.message : String(e));
     return false;
   }
 }

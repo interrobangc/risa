@@ -726,7 +726,12 @@ export function drainJobsStep(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
   try {
-    if (jobsToTick(p, env)) jobStep(p, g.facts.drain?.state ?? "normal", { dryRun, env, out });
+    if (jobsToTick(p, env))
+      jobStep(p, g.facts.drain?.state ?? "normal", g.facts.codexDrain?.state ?? "normal", {
+        dryRun,
+        env,
+        out,
+      });
   } catch (e) {
     out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
   }
