@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.ts";
+import { collectSessionTmp, collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.ts";
 import { collectFacts } from "./inventory-facts.ts";
 import { tidy as sortFacts } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
@@ -248,6 +248,97 @@ describe("tidy (no --yes)", () => {
     ]);
     expect(ask.map((f) => f.target)).toEqual(["slice/t/9"]);
     expect(kept.map((f) => f.target)).toEqual(["t-2"]);
+  });
+});
+
+// RISA-4038: a list over a machine's many ended sessions ran a ps per record and walked
+// each temp folder's whole tree; it timed out. Wrappers on PATH count every git, gh and ps
+// call: one ended session or forty, the list makes the same calls.
+describe("a list over many ended sessions", () => {
+  const ENDED = 40;
+  const names = Array.from({ length: ENDED }, (_, i) => `slice-back-to-normal-${i}`);
+  const counted = (n) => {
+    const bin = join(root, "count-bin");
+    const calls = join(root, "count.log");
+    mkdirSync(bin, { recursive: true });
+    for (const cmd of ["git", "ps"]) {
+      const real = execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim();
+      writeFileSync(join(bin, cmd), `#!/bin/sh\necho ${cmd} >> "${calls}"\nexec ${real} "$@"\n`);
+    }
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\necho gh >> "${calls}"\nexit 1\n`);
+    for (const cmd of ["git", "ps", "gh"]) chmodSync(join(bin, cmd), 0o755);
+    const twoDays = new Date(Date.now() - 2 * 86400_000);
+    for (const name of names.slice(0, n)) {
+      // Half ended by their session, half crashed (a pid gone, no `ended`).
+      const i = Number(name.split("-").pop());
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({
+          pid: 990000 + i,
+          kind: "slice",
+          started: "2026-01-01T00:00:00Z",
+          ...(i % 2 ? {} : { ended: "2026-01-01T01:00:00Z" }),
+        }),
+      );
+      const tmp = join(env.RISA_TMP_ROOT, name);
+      mkdirSync(join(tmp, "tasks"), { recursive: true });
+      writeFileSync(join(tmp, "tasks", "out.log"), "done\n");
+      for (const p of [join(tmp, "tasks", "out.log"), join(tmp, "tasks"), tmp])
+        utimesSync(p, twoDays, twoDays);
+    }
+    rmSync(calls, { force: true });
+    try {
+      const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.ts"), "--json"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, PATH: `${bin}:${env.PATH}` },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const tally = {};
+      for (const c of readFileSync(calls, "utf8").split("\n").filter(Boolean)) tally[c] = (tally[c] ?? 0) + 1;
+      return { tally, safe: JSON.parse(r.stdout).safe };
+    } finally {
+      for (const name of names) {
+        rmSync(join(sessions, `${name}.json`), { force: true });
+        rmSync(join(env.RISA_TMP_ROOT, name), { recursive: true, force: true });
+      }
+    }
+  };
+
+  it("makes as many git, gh and ps calls over forty as over one", () => {
+    const one = counted(1);
+    const forty = counted(ENDED);
+    expect(forty.tally).toEqual(one.tally);
+    // Every dead session's temp folder is still listed.
+    expect(forty.safe.filter((f) => f.kind === "session-tmp").map((f) => f.target)).toEqual(
+      expect.arrayContaining(names),
+    );
+  });
+});
+
+describe("the temp folders' walk", () => {
+  it("stops at its bound and keeps the folders past it unchecked", () => {
+    const tmpRoot = join(root, "bounded-tmp");
+    const twoDays = new Date(Date.now() - 2 * 86400_000);
+    for (const name of ["a-gone", "b-gone", "c-gone"]) {
+      const dir = join(tmpRoot, name, "sub");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "f"), "x\n");
+      for (const p of [join(dir, "f"), dir, join(tmpRoot, name)]) utimesSync(p, twoDays, twoDays);
+    }
+    try {
+      // Three entries a folder: the bound reads the first whole, then stops in the second.
+      const tmp = collectSessionTmp({ main, env: { ...env, RISA_TMP_ROOT: tmpRoot }, bound: 5 });
+      expect(tmp.dirs.map((d) => d.name)).toEqual(["a-gone"]);
+      expect(tmp.unchecked).toBe(2);
+      const { safe, kept } = sortFacts({ sessionTmp: tmp });
+      expect(safe.map((f) => f.target)).toEqual(["a-gone"]);
+      expect(kept).toEqual([
+        expect.objectContaining({ kind: "session-tmp", target: `2 folders in ${tmpRoot}` }),
+      ]);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });
 

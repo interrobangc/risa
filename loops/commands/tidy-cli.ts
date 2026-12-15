@@ -60,6 +60,7 @@ import {
   isHeadless,
   liveIn,
   liveState,
+  passProbe,
   processTable,
   isSessionName,
   readPending,
@@ -69,7 +70,16 @@ import {
   recordLive,
   writeRecord,
 } from "../sessions/sessions.ts";
-import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
+import {
+  LOOSE_FILE_DAYS,
+  RELEASE_NAME,
+  SESSION_TMP_SECS,
+  TMP_WALK_ENTRIES,
+  formatTidy,
+  newestReleases,
+  reportText,
+  tidy,
+} from "./tidy.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
@@ -91,6 +101,8 @@ const run = (cmd: string, args: string[], opts = {}) => {
 };
 const git = (cwd: string, args: string[]) => run("git", ["--no-optional-locks", "-C", cwd, ...args]);
 const lines = (s: string) => s.split("\n").filter(Boolean);
+/** liveState's probe: one ps per pid by default, passProbe's one ps for a pass. */
+type Probe = ReturnType<typeof passProbe>;
 const tipOf = (main: string, ref: string) => git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
 const ageSecs = (p: string, now: number) => {
   try {
@@ -181,19 +193,35 @@ export function collectCiRefs(
  * The quarantine entries on dev whose item is finished or archived. Anything
  * unreadable lists nothing, so tidy never removes an entry on a guess.
  */
-export function collectQuarantineDone(main: string) {
+export function collectQuarantineDone(
+  main: string,
+  items: { id: string; status: string }[] | null | undefined = undefined,
+) {
   const list = loadConfig().config.paths.quarantine;
   if (!list) return [];
   const text = git(main, ["show", `HEAD:${list}`]);
-  const listed = run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "list", "--all", "--json"], {
-    cwd: main,
-    timeout: 15_000,
-  });
-  if (!text.ok || !listed.ok) return [];
+  // The caller's `list --all --json`, when it has one: the backlog read once a list (RISA-4038).
+  const all = (() => {
+    if (items !== undefined) return items;
+    const listed = run(
+      process.execPath,
+      [join(HERE, "../../backlog/backlog.mjs"), "list", "--all", "--json"],
+      {
+        cwd: main,
+        timeout: 15_000,
+      },
+    );
+    try {
+      return listed.ok ? (JSON.parse(listed.out) as { id: string; status: string }[]) : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (!text.ok || !all) return [];
   try {
     // `list --all` includes archived items, each with its worked-out status.
     const finished = new Set(
-      JSON.parse(listed.out)
+      all
         .filter((i: { status: string }) => ["landed", "staging", "live", "dropped"].includes(i.status))
         .map((i: { id: string }) => i.id),
     );
@@ -240,10 +268,7 @@ export function collectPlanningLeaks(
   trunk: string,
   kept: string[] = [],
 ): { ref: string; remote: boolean; files: string[] }[] {
-  const plansOf = (ref: string) =>
-    lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
   const trunkRef = git(main, ["rev-parse", "--verify", "--quiet", trunk]).ok ? trunk : `origin/${trunk}`;
-  const byDesign = new Set(plansOf(trunkRef));
   const skip = (name: string) =>
     name === trunk || kept.includes(name) || name === "HEAD" || name.startsWith("ci/");
   const refs = [
@@ -255,10 +280,51 @@ export function collectPlanningLeaks(
       .filter((r) => !skip(r.slice("origin/".length)))
       .map((ref) => ({ ref, remote: true })),
   ];
+  const plansOf = plansReader(main, [trunkRef, ...refs.map((r) => r.ref)]);
+  const byDesign = new Set(plansOf(trunkRef));
   return refs.flatMap(({ ref, remote }) => {
     const files = plansOf(ref).filter((f) => !byDesign.has(f));
     return files.length ? [{ ref, remote, files }] : [];
   });
+}
+
+/**
+ * The plans/ files of each of REFS, as `git ls-tree -r --name-only <ref> -- plans/` lists
+ * them, from one `cat-file` naming each ref's plans/ tree and one ls-tree per distinct tree
+ * (RISA-4038: a ls-tree a branch, ~160 on a busy checkout). When that cat-file fails, each
+ * ref is listed alone.
+ */
+function plansReader(main: string, refs: string[]) {
+  const alone = (ref: string) => lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
+  const r = spawnSync(
+    "git",
+    ["--no-optional-locks", "-C", main, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+    {
+      input: refs.map((ref) => `${ref}:plans\n`).join(""),
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  const rows = (r.stdout ?? "").split("\n").slice(0, refs.length);
+  if (r.status !== 0 || rows.length !== refs.length) return alone;
+  const treeOf = new Map(
+    refs.map((ref, i) => {
+      const [oid, type] = rows[i].split(" ");
+      return [ref, type === "tree" ? oid : null];
+    }),
+  );
+  const files: Map<string, string[]> = new Map();
+  return (ref: string) => {
+    if (!treeOf.has(ref)) return alone(ref);
+    const tree = treeOf.get(ref);
+    if (!tree) return [];
+    if (!files.has(tree))
+      files.set(
+        tree,
+        lines(git(main, ["ls-tree", "-r", "--name-only", tree]).out).map((f) => `plans/${f}`),
+      );
+    return files.get(tree) as string[];
+  };
 }
 
 /**
@@ -369,17 +435,26 @@ export function worktreeFacts({
 
 /**
  * The newest lstat mtime (ms) anywhere in PATH's tree, PATH included; a symlink counts
- * as itself and is never followed. Null when any of it can't be read.
+ * as itself and is never followed. Null when any of it can't be read. AFTER: stop at the
+ * first mtime past it, which is returned (the tree is newer than AFTER, how much newer
+ * unread). LEFT: the entries the walk may still read, each lstat taking one; undefined
+ * once they run out (RISA-4038).
  */
-export function newestMtime(path: string) {
+export function newestMtime(
+  path: string,
+  { after = Infinity, left }: { after?: number; left?: { entries: number } } = {},
+): number | null | undefined {
+  if (left && left.entries-- <= 0) return undefined;
   try {
     const st = lstatSync(path);
     let newest = st.mtimeMs;
+    if (newest > after) return newest;
     if (st.isDirectory())
       for (const name of readdirSync(path)) {
-        const n = newestMtime(join(path, name));
-        if (n === null) return null;
+        const n = newestMtime(join(path, name), { after, left });
+        if (n == null) return n;
         newest = Math.max(newest, n);
+        if (newest > after) return newest;
       }
     return newest;
   } catch {
@@ -394,16 +469,22 @@ export function newestMtime(path: string) {
  * of its name runs in any repo on the machine (names aren't project-qualified: risa's
  * and caretook's backlog share one). The machine's repos come from its config
  * (landing/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
- * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
+ * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`. A held
+ * name's folder is never walked; the walks read at most BOUND entries in all, the folders
+ * past it counted in `unchecked` (RISA-4038). PROBE: liveState's, for the records read.
  */
 export function collectSessionTmp({
   main,
   env = process.env,
   now = Date.now(),
+  probe = undefined,
+  bound = TMP_WALK_ENTRIES,
 }: {
   main: string;
   env?: Record<string, string | undefined>;
   now?: number;
+  probe?: Probe;
+  bound?: number;
 }) {
   const root = env.RISA_TMP_ROOT || join(env.HOME || homedir(), ".risa", "tmp");
   const dirs: { name: string; path: string; ageSecs: number; live?: boolean }[] = [];
@@ -413,6 +494,9 @@ export function collectSessionTmp({
   } catch {
     return { root, dirs };
   }
+  let where: ReturnType<typeof sessionRecordDirs> | undefined;
+  const left = { entries: bound };
+  let unchecked = 0;
   for (const name of names) {
     const path = join(root, name);
     try {
@@ -420,16 +504,21 @@ export function collectSessionTmp({
     } catch {
       continue;
     }
-    const newest = newestMtime(path);
+    where ??= sessionRecordDirs({ main, env });
+    // A held name's folder is never listed, so never walked.
+    if (!("skipped" in where) && where.dirs.some((rd) => nameHeldIn(rd, name, now, probe))) continue;
+    const newest = newestMtime(path, { after: now - SESSION_TMP_SECS * 1000, left });
+    if (newest === undefined) {
+      unchecked++;
+      continue;
+    }
     if (newest === null) continue;
     const ageSecs = Math.floor((now - newest) / 1000);
     if (ageSecs > SESSION_TMP_SECS) dirs.push({ name, path, ageSecs });
   }
-  if (!dirs.length) return { root, dirs };
-  const where = sessionRecordDirs({ main, env });
-  if ("skipped" in where) return { root, dirs, skipped: where.skipped };
-  for (const d of dirs) d.live = where.dirs.some((rd) => nameHeldIn(rd, d.name, now));
-  return { root, dirs };
+  const more = unchecked ? { unchecked, bound } : {};
+  if (where && "skipped" in where && dirs.length) return { root, dirs, skipped: where.skipped, ...more };
+  return { root, dirs, ...more };
 }
 
 /**
@@ -464,7 +553,7 @@ function sessionRecordDirs({
 }
 
 /** Whether NAME is held in the record folder DIR: a start claim, a rotating or live record, or a record that can't be read. */
-function nameHeldIn(dir: string, name: string, now: number) {
+function nameHeldIn(dir: string, name: string, now: number, probe?: Probe) {
   if (!isSessionName(name)) return false;
   if (readPending(dir, name)) return true;
   let record;
@@ -474,7 +563,7 @@ function nameHeldIn(dir: string, name: string, now: number) {
     // fallback: a corrupt or half-written record may be a live session's, so it holds the name (RISA-2553)
     return true;
   }
-  return !!record && !!(record.rotating || recordLive(record, { now }));
+  return !!record && !!(record.rotating || recordLive(record, { now, ...(probe ? { probe } : {}) }));
 }
 
 /**
@@ -508,8 +597,12 @@ const lexists = (path: string) => {
   }
 };
 
-/** One release folder's facts: worktree or clone, its owning clone, whether it is clean. */
-function releaseFolder(name: string, path: string) {
+/**
+ * One release folder's facts: worktree or clone, its owning clone, whether it is clean.
+ * STAYS: it stays whatever its state (the newest, in use, or the keep set unknown), so no
+ * git reads it (RISA-4038: a status a release, ~30 on a machine).
+ */
+function releaseFolder(name: string, path: string, stays = false) {
   const f: TidyRelease = { name, path, worktree: false, clean: false };
   try {
     f.worktree = !lstatSync(join(path, ".git")).isDirectory();
@@ -517,6 +610,7 @@ function releaseFolder(name: string, path: string) {
     // A removal stopped part-way can leave the folder without its .git.
     return { ...f, unclean: "it has no .git, so its state can't be read" };
   }
+  if (stays) return { ...f, unclean: "not read: it stays" };
   if (f.worktree) {
     const common = git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     if (!common.ok || !common.out) return { ...f, unclean: "its owning clone can't be read" };
@@ -541,6 +635,7 @@ function releaseKeep({
   dir,
   cwds,
   procs,
+  probe,
 }: {
   main: string;
   env: Record<string, string | undefined>;
@@ -548,6 +643,7 @@ function releaseKeep({
   dir: string;
   cwds: { pid: number; cwd: string }[] | null;
   procs: Map<number, { ppid: number; args: string }> | null;
+  probe?: Probe;
 }): { keep: { name: string; why: string }[]; unknown?: string } {
   const keep: { name: string; why: string }[] = [];
   const fail = (unknown: string) => ({ keep, unknown });
@@ -649,7 +745,7 @@ function releaseKeep({
       return fail(`the session records in ${d} can't be read (${messageOf(e)})`);
     }
     for (const { name, record } of records) {
-      if (!recordLive(record, { now })) continue;
+      if (!recordLive(record, { now, ...(probe ? { probe } : {}) })) continue;
       if (!record.release) return fail(`the live session ${name} records no release`);
       add(String(record.release), `the live session ${name} started from it`);
     }
@@ -677,12 +773,14 @@ export function collectReleases({
   now = Date.now(),
   cwds,
   procs,
+  probe = undefined,
 }: {
   main: string;
   env?: Record<string, string | undefined>;
   now?: number;
   cwds: { pid: number; cwd: string }[] | null;
   procs: Map<number, { ppid: number; args: string }> | null;
+  probe?: Probe;
 }): TidyReleases | undefined {
   if (env.VITEST && !env.RISA_RELEASES_DIR) return undefined;
   const dir = releasesDir(env);
@@ -692,17 +790,22 @@ export function collectReleases({
   } catch {
     return undefined;
   }
-  const folders = names.sort().flatMap((name) => {
-    const path = join(dir, name);
+  const found = names.sort().filter((name) => {
     try {
-      if (!RELEASE_NAME.test(name) || !lstatSync(path).isDirectory()) return [];
+      return RELEASE_NAME.test(name) && lstatSync(join(dir, name)).isDirectory();
     } catch {
-      return [];
+      return false;
     }
-    return [releaseFolder(name, path)];
   });
-  if (!folders.length) return { dir, folders, keep: [] };
-  return { dir, folders, ...releaseKeep({ main, env, now, dir, cwds, procs }) };
+  if (!found.length) return { dir, folders: [], keep: [] };
+  // The keep set first: a folder that stays whatever its state isn't read (tidy.ts releaseFindings).
+  const kept = releaseKeep({ main, env, now, dir, cwds, procs, probe });
+  const newest = newestReleases(found);
+  const inUse = new Set(kept.keep.map((k) => k.name));
+  const folders = found.map((name) =>
+    releaseFolder(name, join(dir, name), !!kept.unknown || newest.has(name) || inUse.has(name)),
+  );
+  return { dir, folders, ...kept };
 }
 
 /**
@@ -774,34 +877,45 @@ export function collectTidyFacts({
   const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
-  const sessions = readRecords(sessionsDir).map(
-    ({ name, record }: ReturnType<typeof readRecords>[number]) => {
-      const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
-      const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
-      const w = worktree ? byName.get(worktree) : undefined;
-      const path = join(sessionsDir, `${name}.json`);
-      const state = liveState(record, { now }).state;
-      const mtime = mtimeOf(path);
-      const startedMs = Date.parse(record.started ?? "");
-      const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
-      return {
-        name,
-        // An unknown read is never taken for a dead session (recordLive).
-        live: state !== "dead",
-        state,
-        headless: isHeadless(record),
-        ended: !!record.ended,
-        ...(record.pid ? { pid: record.pid } : {}),
-        ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
-        rotating: !!record.rotating,
-        worktree,
-        worktreeless: record.kind === "backlog" || record.kind === "recovery",
-        worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
-        ...(w ? { branch: w.branch, landed: w.landed } : {}),
-        path,
-      };
-    },
-  );
+  const records = readRecords(sessionsDir);
+  // One ps for every record the list reads, this checkout's and each machine repo's (RISA-4038).
+  const others = (() => {
+    try {
+      return machineRepos(env).flatMap((r) => {
+        const d = join(r, ".loops", ".sessions");
+        return d === sessionsDir ? [] : readRecords(d);
+      });
+    } catch {
+      return [];
+    }
+  })();
+  const probe = passProbe([...records, ...others], now);
+  const sessions = records.map(({ name, record }: ReturnType<typeof readRecords>[number]) => {
+    const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
+    const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
+    const w = worktree ? byName.get(worktree) : undefined;
+    const path = join(sessionsDir, `${name}.json`);
+    const state = liveState(record, { now, probe }).state;
+    const mtime = mtimeOf(path);
+    const startedMs = Date.parse(record.started ?? "");
+    const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
+    return {
+      name,
+      // An unknown read is never taken for a dead session (recordLive).
+      live: state !== "dead",
+      state,
+      headless: isHeadless(record),
+      ended: !!record.ended,
+      ...(record.pid ? { pid: record.pid } : {}),
+      ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
+      rotating: !!record.rotating,
+      worktree,
+      worktreeless: record.kind === "backlog" || record.kind === "recovery",
+      worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
+      ...(w ? { branch: w.branch, landed: w.landed } : {}),
+      path,
+    };
+  });
 
   const listedWorktrees = git(main, ["worktree", "list", "--porcelain"]);
   const checkedOut = new Set(
@@ -921,7 +1035,7 @@ export function collectTidyFacts({
     } catch {
       procs = null;
     }
-  const releases = collectReleases({ main, env, now, cwds, procs });
+  const releases = collectReleases({ main, env, now, cwds, procs, probe });
   if (procs) {
     const name = claude ?? claudeName();
     // One lookup per pid: from the lsof sweep above when it worked, else each pid's own.
@@ -975,7 +1089,7 @@ export function collectTidyFacts({
     branches,
     staleRemotes,
     ciRefs,
-    quarantineDone: collectQuarantineDone(main),
+    quarantineDone: collectQuarantineDone(main, allItems),
     locks,
     testDbOrphans,
     volumes,
@@ -993,7 +1107,7 @@ export function collectTidyFacts({
     planning,
     planningLeaks,
     ...(sentAsks ? { sentAsks } : {}),
-    sessionTmp: collectSessionTmp({ main, env, now }),
+    sessionTmp: collectSessionTmp({ main, env, now, probe }),
     ...(releases ? { releases } : {}),
   };
 }
@@ -1313,7 +1427,10 @@ export function act(
       }
       case "session-tmp":
         // Written to since it was read: a session took the name again; it stays.
-        if ((newestMtime(f.path ?? "") ?? 0) > Date.now() - SESSION_TMP_SECS * 1000)
+        if (
+          (newestMtime(f.path ?? "", { after: Date.now() - SESSION_TMP_SECS * 1000 }) ?? 0) >
+          Date.now() - SESSION_TMP_SECS * 1000
+        )
           console.log(`kept ${label}: written to since it was read`);
         // Asked again: a reopen's claim or record doesn't change the folder's mtime.
         else if (sessionNameHeld(f.target, { main, env }) !== false)
