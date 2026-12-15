@@ -107,7 +107,7 @@ import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
-import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
+import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { agentFor, headlessHere } from "./agent-cli.ts";
 import {
   readRecord,
