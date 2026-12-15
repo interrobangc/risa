@@ -75,6 +75,20 @@
 //       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577;
 //       settingsFile). On failure it stops any session it saw start and exits 1
 //       with one line on stderr.
+//   node headless.ts launch <name> <kind> --display <d> --cli codex -- --model <m> "<prompt>"
+//       a Codex session (codex-adapter-later): makes the launchId, starts agent-cli.ts
+//       longRun (`codex exec --json …`, the adapter's line) detached in its own process
+//       group, in the current folder, under the session env settingsFor gives a Claude
+//       launch, with the kind's context hook (a slice's slice-context.ts) and its own Stop
+//       commands (a slice's hand-off writer) as Codex hooks, writing the main checkout's
+//       .loops and .git; its output goes to <sessions dir>/.headless/<name>.codex.log. It
+//       waits (RISA_HEADLESS_WAIT) for the first event naming the session's id and prints
+//       pid, started (the pid's start), sessionId (Codex's), launchId and cli=codex, with
+//       bgId, configDir and settingsFile empty (a Claude record's, cleared). Exit 1 as above,
+//       the run's process tree killed. Codex's event, read from Codex 0.177.4 (its published
+//       source, codex-rs/exec/src/exec_events.rs): `--json` prints one JSON object a line
+//       on stdout, the first `{ "type": "thread.started", "thread_id": "<id>" }`, the id its
+//       hook input's session_id and its session log's.
 //   node headless.ts launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
 //       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
@@ -86,18 +100,29 @@
 //       `claude stop <bgId>` under the record's configDir, then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
 //       the daemon dropped, RISA-3458), SIGTERM to it and its descendants first
-//       (exit 1 when that fails)
+//       (exit 1 when that fails). A Codex record (cli codex): SIGTERM to its process tree
+//       and group while its pid runs, then `ended`; never `claude stop`
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
+import { longRun, outboxFolder } from "./agent-cli.ts";
 import {
+  CODEX,
   claudeBin,
   claudeEnv,
   claudeEnvPrefix,
@@ -446,11 +471,135 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   return { ...fields, launchId, settingsFile: file };
 }
 
+/** Whether RECORD is a Codex session's (headless.ts's Codex launch). Pure. */
+export const isCodex = (record: { cli?: unknown } | null | undefined): boolean => record?.cli === CODEX;
+
+/**
+ * The model and the prompt of a Codex launch's ARGS: `--model <m>` (or `--model=<m>`) and one
+ * prompt, in any order; anything else throws (a Claude flag a Codex run has no use for).
+ */
+export function codexArgs(args: string[]): { model: string; prompt: string } {
+  let model = "";
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--model") model = args[++i] ?? "";
+    else if (a.startsWith("--model=")) model = a.slice("--model=".length);
+    else rest.push(a);
+  }
+  if (!model) throw new Refusal("a codex launch needs --model <m>");
+  if (rest.length !== 1 || (rest[0] as string).startsWith("-"))
+    throw new Refusal(`a codex launch takes --model and one prompt, not ${rest.join(" ") || "none"}`);
+  return { model, prompt: rest[0] as string };
+}
+
+/** The session id in Codex's `--json` output TEXT: the first `thread.started` event's thread_id, or null. Pure. */
+export function codexSessionId(text: string): string | null {
+  for (const line of (text ?? "").split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e?.type === "thread.started" && typeof e.thread_id === "string" && e.thread_id) return e.thread_id;
+    } catch {
+      // fallback: a line cut short mid-write is read again on the next poll
+    }
+  }
+  return null;
+}
+
+/** A fresh headless Codex session: longRun detached, its first event's id, and the record's fields. */
+function launchCodex(name: string, kind: string, rest: string[]) {
+  const { model, prompt } = codexArgs(rest);
+  const dir = defaultDir();
+  const launchId = randomUUID();
+  const env = {
+    ...process.env,
+    RISA_SESSION_NAME: name,
+    RISA_SESSIONS_DIR: dir,
+    RISA_CONTEXT_HOOK: join(HERE, "context.ts"),
+    RISA_CONTEXT_LINK: contextLink(join(HERE, ".."), process.env.PATH),
+    RISA_SESSION_ID: launchId,
+  };
+  // The env block a Claude launch's settings carry: here the run's own env.
+  const own = settingsFor(kind, null, env).env as Record<string, string>;
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  const cwd = process.cwd();
+  // What a Codex planner job writes (job-agent.ts writableFor): the records, heartbeats and
+  // checks under .loops, and the commits in .git. Codex refuses a missing --add-dir.
+  const main = mainOf(cwd);
+  const writable = main ? [join(main, ".loops"), join(main, ".git")] : [];
+  for (const d of [outboxFolder(env), ...writable]) mkdirSync(d, { recursive: true });
+  const stop = ownStopHook(kind)?.hooks.map((h) => h.command) ?? [];
+  const [cmd, ...args] = longRun({
+    model,
+    prompt,
+    cwd,
+    writable,
+    hook: own.RISA_CONTEXT_HOOK as string,
+    stop,
+    env,
+  });
+  const log = join(dir, ".headless", `${name}.codex.log`);
+  mkdirSync(dirname(log), { recursive: true });
+  const fd = openSync(log, "w");
+  let pid: number | undefined;
+  try {
+    const child = spawn(cmd as string, args, {
+      cwd,
+      env: { ...process.env, ...own },
+      detached: true,
+      stdio: ["ignore", fd, fd],
+    });
+    child.on("error", () => {}); // a missing codex: no pid, said below
+    child.unref();
+    pid = child.pid;
+  } finally {
+    closeSync(fd);
+  }
+  const tail = () =>
+    readFileSync(log, "utf8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1) ?? "";
+  if (!pid) throw new Refusal(`${name} didn't start headless: ${cmd} didn't start`);
+  const stopIt = () => terminateTree(pid as number);
+  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
+  const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
+  let sessionId: string | null = null;
+  for (;;) {
+    sessionId = codexSessionId(readFileSync(log, "utf8"));
+    if (sessionId) break;
+    if (!processOf(pid))
+      throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}`);
+    if (Date.now() >= deadline) {
+      stopIt();
+      throw new Refusal(`${name} didn't start headless: no session id from codex in time; stopped`);
+    }
+    sleep(200);
+  }
+  const startedMs = startOf(pid);
+  if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
+  return {
+    pid,
+    started: new Date(startedMs).toISOString(),
+    sessionId,
+    launchId,
+    cli: CODEX,
+    // A Claude record's, cleared: none of them is a Codex session's.
+    bgId: "",
+    configDir: "",
+    settingsFile: "",
+  };
+}
+
 /** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
 function resume(name: string, rest: string[]) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
+  if (isCodex(record)) throw new Refusal(`${name} is a Codex session: it starts afresh, never resumes`);
   // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
   const now = liveState(record);
   if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
@@ -506,17 +655,18 @@ export function terminateTree(
   return null;
 }
 
-/** The record of a headless session NAME, or a refusal. */
+/** The record of a headless session NAME (a Codex one by its pid, a Claude one by its bgId), or a refusal. */
 function headlessRecord(name: string): Record<string, any> {
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
-  if (!record?.headless || !record.bgId) throw new Refusal(`${name} has no headless record`);
+  if (!record?.headless || !(isCodex(record) ? record.pid : record.bgId))
+    throw new Refusal(`${name} has no headless record`);
   return record;
 }
 
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--cli claude|codex] -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -526,29 +676,53 @@ if (isMain(import.meta.url)) {
       let fields;
       if (opts[0] === "--resume" && opts.length === 1) fields = resume(name, claudeArgs);
       else {
-        const [kind, flag, display] = opts;
-        if (!kind || flag !== "--display" || !display || opts.length !== 3) throw new Refusal(usage);
-        fields = launch(name, kind, display, claudeArgs);
+        const [kind, flag, display, cliFlag, cli] = opts;
+        if (!kind || flag !== "--display" || !display) throw new Refusal(usage);
+        if (opts.length === 5 && cliFlag === "--cli" && cli === CODEX) {
+          if (!(HEADLESS_KINDS as readonly string[]).includes(kind))
+            throw new Refusal(`only ${kindsWords()} sessions run headless, not ${kind}`);
+          fields = launchCodex(name, kind, claudeArgs);
+        } else if (opts.length === 3 || (opts.length === 5 && cliFlag === "--cli" && cli === "claude"))
+          fields = launch(name, kind, display, claudeArgs);
+        else throw new Refusal(usage);
       }
       for (const [k, v] of Object.entries(fields))
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
       const record = headlessRecord(name);
-      const env = claudeEnv(process.env, choiceOf(record.configDir));
-      const r = claude(["stop", record.bgId], env);
-      // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
-      if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0))) {
-        const left = terminateTree(record.pid);
-        if (left)
-          throw new Refusal(
-            `couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}; ${left}`,
-          );
+      if (isCodex(record)) {
+        // No daemon: the run is its own process tree, in its own group (launchCodex).
+        if (isLive(record, processOf(record.pid))) {
+          const left = terminateTree(record.pid);
+          try {
+            process.kill(-record.pid, "SIGTERM");
+          } catch (e) {
+            // A group already gone is stopped; any other failure joins the tree's.
+            if ((e as NodeJS.ErrnoException).code !== "ESRCH" && !left)
+              throw new Refusal(`couldn't stop ${name}: ${(e as Error).message}`);
+          }
+          if (left) throw new Refusal(`couldn't stop ${name}: ${left}`);
+        }
+        writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+        console.log(`stopped ${name} (codex ${record.sessionId ?? record.pid})`);
+      } else {
+        const env = claudeEnv(process.env, choiceOf(record.configDir));
+        const r = claude(["stop", record.bgId], env);
+        // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
+        if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0))) {
+          const left = terminateTree(record.pid);
+          if (left)
+            throw new Refusal(
+              `couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}; ${left}`,
+            );
+        }
+        // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
+        writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+        console.log(`stopped ${name} (${record.bgId})`);
       }
-      // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
-      writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
-      console.log(`stopped ${name} (${record.bgId})`);
     } else if (cmd === "attach-line") {
       const record = headlessRecord(name);
+      if (isCodex(record)) throw new Refusal(`${name} is a Codex session: there is nothing to attach to`);
       console.log(
         `${claudeEnvPrefix(choiceOf(record.configDir))}${shWord(claudeBin())} attach ${shWord(record.bgId)}`,
       );
