@@ -24,7 +24,7 @@ import { tidy as sortFacts } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -262,7 +262,7 @@ describe("a list over many ended sessions", () => {
     const calls = join(root, "count.log");
     mkdirSync(bin, { recursive: true });
     for (const cmd of ["git", "ps"]) {
-      const real = execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim(); // raw-child: a shell builtin's answer, done before it returns
+      const real = runGroup("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8", limit: 30 }).stdout.trim();
       writeFileSync(join(bin, cmd), `#!/bin/sh\necho ${cmd} >> "${calls}"\nexec ${real} "$@"\n`);
     }
     writeFileSync(join(bin, "gh"), `#!/bin/sh\necho gh >> "${calls}"\nexit 1\n`);
@@ -290,7 +290,7 @@ describe("a list over many ended sessions", () => {
     const cli = join(main, "loops/commands/tidy-cli.ts");
     try {
       const opts = { cwd: main, encoding: "utf8", env: { ...env, PATH: `${bin}:${env.PATH}` } };
-      const r = spawnSync(process.execPath, [cli, "--json"], opts); // raw-child: the CLI under test, as tidy() runs it
+      const r = runGroup(process.execPath, [cli, "--json"], { ...opts, limit: 120 });
       expect(r.status, r.stderr).toBe(0);
       const tally = {};
       for (const c of readFileSync(calls, "utf8").split("\n").filter(Boolean)) tally[c] = (tally[c] ?? 0) + 1;
