@@ -26,7 +26,7 @@
 // the four add up to the turn's tokens. Codex may restate the same usage in a second
 // token_count (a rate-limit update): one whose total_token_usage equals the last
 // counted one's is not a new turn.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -127,12 +127,14 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
 }
 
-function list(dir: string): string[] {
+const gone = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";
+
+function list(dir: string): Dirent[] {
   try {
-    return readdirSync(dir);
-  } catch {
-    // fallback: a missing folder (no logs yet) lists nothing
-    return [];
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if (gone(e)) return []; // fallback: a missing folder (no logs yet) lists nothing
+    throw e;
   }
 }
 
@@ -140,11 +142,11 @@ function list(dir: string): string[] {
 function logFiles(home: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, depth: number) => {
-    for (const name of list(dir)) {
-      const path = join(dir, name);
+    for (const entry of list(dir)) {
+      const path = join(dir, entry.name);
       if (depth === 0) {
-        if (ROLLOUT.test(name)) out.push(path);
-      } else walk(path, depth - 1);
+        if (entry.isFile() && ROLLOUT.test(entry.name)) out.push(path);
+      } else if (entry.isDirectory()) walk(path, depth - 1);
     }
   };
   walk(join(home, "sessions"), 3);
@@ -172,25 +174,14 @@ export function codexLogs({
 }: { home?: string; since?: Date | number | string } = {}): string[] {
   const from =
     since === undefined ? null : since instanceof Date ? since.getTime() : new Date(since).getTime();
+  if (from !== null && Number.isNaN(from)) throw new Error(`codexLogs: not a date: ${String(since)}`);
   return logFiles(home).filter((path) => {
-    if (from === null || Number.isNaN(from)) return true;
+    if (from === null) return true;
     try {
       return statSync(path).mtimeMs >= from;
-    } catch {
-      // fallback: a log removed while listing is not listed
-      return false;
+    } catch (e) {
+      if (gone(e)) return false; // fallback: a log removed while listing is not listed
+      throw e;
     }
   });
-}
-
-/** The log file at PATH, read and parsed; null when it can't be read or isn't Codex's. */
-export function readCodexLog(path: string): CodexLog | null {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    // fallback: a log removed or unreadable reads as none
-    return null;
-  }
-  return isCodexLog(text) ? parseCodexLog(text) : null;
 }
