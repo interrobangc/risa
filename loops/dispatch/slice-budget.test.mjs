@@ -1,7 +1,7 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -286,6 +286,30 @@ describe("the slice budget", () => {
     while (!ready()) await new Promise((r) => setTimeout(r, 5));
     writeFileSync(go, "");
     expect((await Promise.all(results)).sort()).toEqual(["full", "ok"]);
+  });
+
+  // RISA-4066: the claim command reads the budget once, under its lock; a claim that read it
+  // outside, or took none, let two starts racing for the one free slot both go.
+  it("of two claim commands racing for the one free slot, exactly one takes it", async () => {
+    const dir = testTempDir("slice-race-cli-");
+    const main = join(dir, "main");
+    mkdirSync(main);
+    const script = new URL("./slice-budget.ts", import.meta.url).pathname;
+    const env = { ...process.env, RISA_MAX_SLICES: "1", RISA_MACHINE_CONFIG: "" };
+    delete env.RISA_LOAD_GATE;
+    delete env.RISA_LEASES;
+    const claim = (name) =>
+      new Promise((done) => {
+        const child = spawnGroup(
+          process.execPath,
+          [script, "--main", main, "--claim", join(main, ".loops", name), "--state", join(dir, "q")],
+          { env, stdio: ["ignore", "pipe", "pipe"] },
+        );
+        let text = "";
+        child.stdout.on("data", (d) => (text += d));
+        child.on("close", () => done(text.trim().split(" ")[0]));
+      });
+    expect((await Promise.all([claim("c-1"), claim("c-2")])).sort()).toEqual(["full", "ok"]);
   });
 
   // RISA-2913: a claim given back as commands/new.sh exited let a second start take the slot before the

@@ -440,20 +440,40 @@ export function readSlices(
         ? { state: "gone" as const }
         : { state: "running" as const, proc: { startedMs } };
     };
-    const records = readRecords(sessionsDir).map(
-      ({ name, record }: { name: string; record: SessionRecord }) => ({
+    // Only what the count reads is probed (RISA-4066: probing each of a repo's thousand-odd
+    // records, each live or gone one asking the daemon, was most of a slot claim's seconds): the
+    // slices' own records, and the sessions with a heartbeat that counts, a slice's own or a
+    // subagent's in a slice; an ended record is never live, so its heartbeats are never read.
+    const all = readRecords(sessionsDir);
+    const byName = new Map(all.map((r: { name: string; record: SessionRecord }) => [r.name, r.record]));
+    const liveOf = new Map<string, boolean>();
+    const isLive = (name: string) => {
+      if (!liveOf.has(name)) liveOf.set(name, recordLive(byName.get(name), { now, probe }));
+      return liveOf.get(name) as boolean;
+    };
+    const own = new Set(slices.map((name) => `slice-${name}`));
+    const records = all
+      .filter((r: { name: string }) => own.has(r.name))
+      .map(({ name, record }: { name: string; record: SessionRecord }) => ({
         name,
         record,
-        live: recordLive(record, { now, probe }),
-      }),
-    );
+        live: isLive(name),
+      }));
     const handedOff = slices.filter((name) => {
       const m = /^(.+)-(\d+)$/.exec(name);
       return m !== null && readHandoff(main, m[1], m[2])?.final === true;
     });
-    const live: Map<number, string> = new Map();
-    for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
-    const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
+    const names = new Set(slices);
+    const open = (s: string) => {
+      const r = byName.get(s);
+      return r !== undefined && !r.ended && !!r.pid;
+    };
+    const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), () => true, { sessions: open }).filter(
+      (h: Beat & { pid?: unknown }) =>
+        (own.has(h.session) || (h.agent && h.worktree && names.has(h.worktree))) &&
+        Number(byName.get(h.session)?.pid) === h.pid &&
+        isLive(h.session),
+    );
     const args = { slices, records, heartbeats, handedOff, merged, now, quietMs: quietOf(env) };
     for (const h of sliceHolders(args)) {
       out.push(join(loops, h.name));
@@ -540,7 +560,9 @@ if (isMain(import.meta.url)) {
       main = null;
     }
   }
-  let s = readSliceBudget(main);
+  // A claim reads the budget once, under its lock (RISA-4066: a reading before it, thrown away,
+  // doubled the claim's time); a claim that fails before its reading reads it then.
+  let s: ReturnType<typeof readSliceBudget> | null = claim && state ? null : readSliceBudget(main);
   // A claim (RISA-2779): the line below with the claim's state ("held" or "ok" took a slot,
   // "full" took none) and count, the claims in force (their starts not up yet) named after the
   // holders as <name>(starting). A lock that stays taken says so on stderr; the line is then
@@ -559,21 +581,22 @@ if (isMain(import.meta.url)) {
           },
           { holdMs: hold },
         );
-        const live = new Set(s.slices.map(slicePath));
+        const r = s as ReturnType<typeof readSliceBudget>;
+        const live = new Set(r.slices.map(slicePath));
         const starting = c.claims
           .filter((x) => !live.has(x.path) && x.path !== slicePath(slice))
           .map((x) => `${basename(x.path)}(starting)`);
-        s = { ...s, state: c.state, count: c.count ?? s.count, held: [...s.held, ...starting] };
+        s = { ...r, state: c.state, count: c.count ?? r.count, held: [...r.held, ...starting] };
       } catch (e) {
         console.error(
           `slice-budget.ts: no claim for ${basename(slice)}, starting without one: ${(e as Error).message}`,
         );
-        s = { ...s, state: "unclaimed" };
+        s = { ...(s ?? readSliceBudget(main)), state: "unclaimed" };
       }
-      return s;
     };
     claimOnce();
   }
+  if (!s) throw new Error("slice-budget.ts: no reading");
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say")
     console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
