@@ -162,8 +162,8 @@ export function hookAt(script: string, root: string) {
       const child = spawnGroup("bash", argv, { ...opts, stdio: ["ignore", "pipe", "pipe"], onFinished });
       let out = "";
       let err = "";
-      child.stdout?.on("data", (d: Buffer) => (out += d));
-      child.stderr?.on("data", (d: Buffer) => (err += d));
+      child.stdout?.on("data", (d: unknown) => (out += String(d)));
+      child.stderr?.on("data", (d: unknown) => (err += String(d)));
       child.on("error", reject);
       child.on("close", (status: number | null) => resolve(result(status, out, err)));
     });
