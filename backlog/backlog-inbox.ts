@@ -3,7 +3,7 @@
 // (`dev-sync`) after a push. Every function takes the run (backlog-context.ts) first.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.mjs";
 import * as edits from "./inbox-edit.ts";
@@ -19,12 +19,39 @@ import type { BacklogRun } from "./backlog-context.ts";
 type InboxEntry = import("./format.mjs").InboxEntry;
 type Opts = Record<string, string | true | undefined>;
 
-/** The main checkout of the repo DIR is in (its first worktree), or null outside one. */
-const mainOf = (run: BacklogRun, dir: string): string | null =>
-  run
-    .tryGit(dir, "worktree", "list", "--porcelain")
-    ?.split("\n")[0]
-    ?.replace(/^worktree /, "") || null;
+/**
+ * The main checkout of the repo DIR is in (its first worktree), or null outside one. A folder
+ * in the run's main checkout with no `.git` between them (no nested repo or worktree) is in
+ * its repo: the run's main checkout, with no second `git worktree list` (RISA-3996).
+ */
+const mainOf = (run: BacklogRun, dir: string): string | null => {
+  if (inMain(run.mainCheckout, dir)) return run.mainCheckout;
+  return (
+    run
+      .tryGit(dir, "worktree", "list", "--porcelain")
+      ?.split("\n")[0]
+      ?.replace(/^worktree /, "") || null
+  );
+};
+
+/** Whether DIR is MAIN or a folder in it with no `.git` file or folder on the way down. */
+const inMain = (main: string, dir: string): boolean => {
+  let rel: string;
+  try {
+    rel = relative(realpathSync(main), realpathSync(dir));
+  } catch {
+    // fallback: a missing folder is left to `git worktree list`, which says where it is, if anywhere.
+    return false;
+  }
+  if (rel.startsWith("..") || rel.startsWith(sep)) return false;
+  const parts = rel ? rel.split(sep) : [];
+  let at = main;
+  for (const part of parts) {
+    at = join(at, part);
+    if (existsSync(join(at, ".git"))) return false;
+  }
+  return true;
+};
 
 /** Whether two paths name one folder (both real paths), false when either is missing. */
 const sameDir = (a: string, b: string): boolean => {
@@ -47,7 +74,7 @@ const sameDir = (a: string, b: string): boolean => {
  * lib.sh finds its repo from that checkout (find_repo, as `risa` does) and reads
  * that config.
  */
-export function pickup(run: BacklogRun, why: string): void {
+export function pickup(run: BacklogRun, why: string, pushed?: string): void {
   const { REMOTE, TRUNK, mainCheckout, configFile } = run;
   if (process.env.BACKLOG_PICKUP === "off") return;
   const lib = fileURLToPath(new URL("../loops/shared/lib.sh", import.meta.url));
@@ -73,6 +100,9 @@ export function pickup(run: BacklogRun, why: string): void {
     RISA_MAIN: mainCheckout,
   };
   delete env.RISA_CONFIG_FOUND; // a pin: lib.sh's find_repo keeps it
+  // Just fetched and pushed: dev-sync takes the pushed commit as origin/dev, no second fetch (RISA-3996).
+  if (pushed) env.DEV_SYNC_THERE = pushed;
+  else delete env.DEV_SYNC_THERE;
   const r = spawnSync("bash", ["-c", script, lib, mainCheckout, why], {
     cwd: mainCheckout,
     encoding: "utf8",
@@ -90,20 +120,25 @@ export function pickup(run: BacklogRun, why: string): void {
 /**
  * The inbox as it stands: origin/dev's copy merged with the working copy (on
  * their merge base), or the working copy alone with no origin/dev.
- * `fetch`: fetch first, best effort.
+ * `fetch`: fetch first, best effort. `at`: origin/dev's tip and its copy, already read.
  */
-function mergedInbox(run: BacklogRun, fetch: boolean): string | null {
+function mergedInbox(
+  run: BacklogRun,
+  fetch: boolean,
+  at?: { tip: string; text: string | null },
+): string | null {
   const { REMOTE, TRUNK, INBOX_REL, mainCheckout, tryGit } = run;
   const working = readText(run.inboxFile);
   const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
   if (fetch && tryGit(mainCheckout, "remote", "get-url", REMOTE) !== null)
     if (tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK) === null)
       console.error(`couldn't fetch ${REMOTE}/${TRUNK}: its last fetched copy is used`);
-  const theirs = showAt(run, tracking, INBOX_REL);
+  const theirs = at ? at.text : showAt(run, tracking, INBOX_REL);
   if (theirs === null) return working;
   if (working === null) return theirs;
-  const base = tryGit(mainCheckout, "merge-base", `refs/heads/${TRUNK}`, tracking);
-  return mergeInbox((base && showAt(run, base, INBOX_REL)) ?? "", working, theirs).text;
+  const base = tryGit(mainCheckout, "merge-base", `refs/heads/${TRUNK}`, at?.tip ?? tracking);
+  const baseText = base && (base === at?.tip ? theirs : showAt(run, base, INBOX_REL));
+  return mergeInbox(baseText ?? "", working, theirs).text;
 }
 
 /** The writer's fixed parts, for one inbox command. */
@@ -129,7 +164,7 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
   fmt.checkType(type);
   const details = typeof opts.details === "string" ? opts.details : "";
   edits.addEntry("", type, text, details); // a bad line fails here, before any network
-  const { commit } = pushInboxEdit({
+  const { commit, text: pushed } = pushInboxEdit({
     ...originWrite(run),
     message: {
       tool: "inbox add",
@@ -137,9 +172,9 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
       text: `inbox: add (${type}) ${fmt.titleFromBullet(text)}`,
       lines: [`By: ${run.who()}`],
     },
-    precheck: () => {
+    precheck: (tip, tipText) => {
       if (opts.anyway) return;
-      const merged = mergedInbox(run, false);
+      const merged = mergedInbox(run, false, { tip, text: tipText });
       const lines = merged === null ? [] : fmt.newInboxEntries(merged);
       const pool = [
         ...similarPool(run, read(run, { lenient: true }).items),
@@ -151,9 +186,9 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
     edit: (t: string) => edits.addEntry(t, type, text, details),
   });
   if (!commit) return console.log("nothing changed");
-  const heading = edits.headingFor(showAt(run, commit, run.INBOX_REL) ?? "", type);
+  const heading = edits.headingFor(pushed ?? "", type);
   console.log(`added under ${heading} ${sayPushed(run, commit)}: ${fmt.titleFromBullet(text)}`);
-  pickup(run, "an inbox push");
+  pickup(run, "an inbox push", commit);
 }
 
 /**
@@ -204,7 +239,7 @@ function inboxMove(run: BacklogRun, args: string[]): void {
   if (!type || !words.trim()) throw new fmt.BacklogError("usage: inbox move <words…> <type>");
   fmt.checkType(type);
   let moved: { text: string; from: string } | null = null;
-  const { commit } = pushInboxEdit({
+  const { commit, text: pushed } = pushInboxEdit({
     ...originWrite(run),
     message: {
       tool: "inbox move",
@@ -224,9 +259,9 @@ function inboxMove(run: BacklogRun, args: string[]): void {
   });
   const done = moved as { text: string; from: string } | null;
   if (!commit || !done) return console.log(`already under ${type}: nothing to move`);
-  const heading = edits.headingFor(showAt(run, commit, run.INBOX_REL) ?? "", type);
+  const heading = edits.headingFor(pushed ?? "", type);
   console.log(`moved to ${heading} ${sayPushed(run, commit)}: ${fmt.titleFromBullet(done.text)}`);
-  pickup(run, "an inbox push");
+  pickup(run, "an inbox push", commit);
 }
 
 /** `inbox edit <words…> --to TEXT [--details TEXT]`: reword an unfiled bullet in place. */
@@ -263,7 +298,7 @@ function inboxEdit(run: BacklogRun, args: string[], opts: Opts): void {
   console.log(
     `edited ${sayPushed(run, commit)}: ${was === now ? fmt.titleFromBullet(now) : `"${fmt.titleFromBullet(was)}" is now "${fmt.titleFromBullet(now)}"`}`,
   );
-  pickup(run, "an inbox push");
+  pickup(run, "an inbox push", commit);
 }
 
 /** `inbox remove <words…>`: an unfiled bullet and its details. */
@@ -290,7 +325,7 @@ function inboxRemove(run: BacklogRun, args: string[]): void {
   const gone = removed as string | null;
   if (!commit || gone === null) return console.log("nothing changed");
   console.log(`removed ${sayPushed(run, commit)}: ${fmt.titleFromBullet(gone)}`);
-  pickup(run, "an inbox push");
+  pickup(run, "an inbox push", commit);
 }
 
 /** `inbox [add|move|edit|remove] …` (but `to-repo`: backlog-moves.ts). */

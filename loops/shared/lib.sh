@@ -2038,20 +2038,24 @@ held_elsewhere() {
 # or mid-merge, rebase or cherry-pick, a conflict in any other file, and any
 # uncommitted change to another file the update touches (git read-tree -m -u),
 # before changing anything, and moves dev under the backlog lock.
+# DEV_SYNC_THERE=SHA: the caller just fetched and pushed SHA to origin/dev (an inbox
+# push): it stands for origin/dev, with no second fetch (RISA-3996).
 dev_sync() {
-  local gd f
+  local gd f there=${DEV_SYNC_THERE:-}
+  unset DEV_SYNC_THERE
   [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || die "dev-sync: the main checkout ($main) isn't on $trunk"
   gd=$(git -C "$main" rev-parse --absolute-git-dir)
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
     [[ ! -e $gd/$f ]] || die "dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick ($f)"
   done
-  fetch_trunk || die "dev-sync: couldn't fetch origin/$trunk"
-  with_backlog_lock _dev_sync "${1:-a GitHub merge}"
+  [[ -n $there ]] || fetch_trunk || die "dev-sync: couldn't fetch origin/$trunk"
+  with_backlog_lock _dev_sync "${1:-a GitHub merge}" "$there"
 }
+# _dev_sync WHY [THERE] → dev_sync's move under the lock; THERE stands for origin/dev.
 _dev_sync() {
-  local here there c tree new replay=1 own=()
+  local here there=${2:-} c tree new replay=1 own=()
   here=$(git -C "$main" rev-parse "refs/heads/$trunk")
-  there=$(git -C "$main" rev-parse "refs/remotes/origin/$trunk")
+  [[ -n $there ]] || there=$(git -C "$main" rev-parse "refs/remotes/origin/$trunk")
   if git -C "$main" merge-base --is-ancestor "$there" "$here"; then
     echo "dev-sync: $trunk already has origin/$trunk"; return 0
   fi

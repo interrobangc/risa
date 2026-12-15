@@ -160,6 +160,15 @@ jobs:
       # RISA_CHECK_SLOTS, which the tests spawning loops/lease.sh inherit). A step's `env:`
       # runs no shell, so this step writes it for the next ones.
       - run: echo "RISA_TEST_WORKERS=$(( $(nproc) - 1 ))" >> "$GITHUB_ENV"
+      # Node's compile cache for this run's tests, one folder under the runner's temp dir that
+      # the shard's Vitest and every node a test spawns share, so a CLI's modules compile once
+      # per shard, not once per call (about 240 ms a backlog call against 175 ms, RISA-3997).
+      # The tests' setup drops an inherited NODE_COMPILE_CACHE (a session's own, RISA-3915) and
+      # takes RISA_TEST_COMPILE_CACHE's instead (test-env.mjs hermeticEnv). Node writes an entry
+      # whole and checks it on read, so the workers' concurrent writes are safe.
+      - run: |
+          echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile-cache" >> "$GITHUB_ENV"
+          echo "RISA_TEST_COMPILE_CACHE=$RUNNER_TEMP/node-compile-cache" >> "$GITHUB_ENV"
       # Shard 1 alone: the file-to-tier map (each test file's vitest project), its own
       # artifact for the verdict's tier check (ci/write-verdict.mjs's VERDICT_PROJECTS),
       # never under reports-*, whose every .json the table's refresh reads as a report.
