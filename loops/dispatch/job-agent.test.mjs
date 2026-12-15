@@ -19,7 +19,7 @@ import {
 import { dirname, join } from "node:path";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { agentPrompt } from "./job-agent-prompt.ts";
@@ -227,7 +227,31 @@ describe("the job modules alone", () => {
   });
 });
 
-describe("risa job agent", () => {
+/**
+ * CMD ARGS in a process group of its own, its group ended once it exits (as runGroup's): its
+ * status and output, without holding the event loop, so concurrent cases' waits go on meanwhile.
+ * @param {string} cmd @param {string[]} args @param {{ cwd: string, env: NodeJS.ProcessEnv }} opts
+ * @returns {Promise<{ status: number | null, stdout: string, stderr: string }>}
+ */
+const runAsync = (cmd, args, opts) =>
+  new Promise((resolve, reject) => {
+    const child = spawnGroup(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"], onFinished: () => {} });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (d) => (stdout += d));
+    child.stderr?.on("data", (d) => (stderr += d));
+    child.on("error", reject);
+    child.on("close", (status) => {
+      child.stopGroup();
+      resolve({ status, stdout, stderr });
+    });
+  });
+
+// Each case has its own jobs, sessions, stub state and machine config (setup), and its time is
+// the processes it waits on: the cases run side by side (RISA-3998).
+describe.concurrent("risa job agent", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let tool;
   /** @type {string} */ let project;
@@ -388,13 +412,9 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       STUB_STATE: state,
       ...extra,
     };
-    const cli = (/** @type {string[]} */ args) => {
-      const r = runGroup("node", [join(at, "loops/dispatch/job.ts"), ...args], {
-        cwd: project,
-        encoding: "utf8",
-        env,
-      });
-      return { status: r.status, out: String(r.stdout), err: String(r.stderr).trim() };
+    const cli = async (/** @type {string[]} */ args) => {
+      const r = await runAsync("node", [join(at, "loops/dispatch/job.ts"), ...args], { cwd: project, env });
+      return { status: r.status, out: r.stdout, err: r.stderr.trim() };
     };
     const calls = () => callsIn(state);
     const tabs = () => linesOf(state, "tabs");
@@ -407,7 +427,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       existsSync(join(jobs, `${id}.log`)) ? readFileSync(join(jobs, `${id}.log`), "utf8") : "";
     /** Starts an agent job and waits for its tab's opener to report the session up. */
     const startAgent = async (/** @type {string[]} */ opts = []) => {
-      const r = cli(["agent", ...opts, "--", "Count the fixtures."]);
+      const r = await cli(["agent", ...opts, "--", "Count the fixtures."]);
       expect(r.status, r.err).toBe(0);
       const id = r.out.trim();
       await until(() => log(id).includes(`Opened side-${id}`) && calls().some((x) => x.job === id));
@@ -443,25 +463,24 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(r.status).toBe(3);
   });
 
-  it("end-session.sh in the fixture tool drops the ended session's mailbox with no warning (RISA-2843)", () => {
+  it("end-session.sh in the fixture tool drops the ended session's mailbox with no warning (RISA-2843)", async () => {
     const c = setup();
     mkdirSync(c.sessions, { recursive: true });
     writeFileSync(
       join(c.sessions, "side-gone.json"),
       JSON.stringify({ kind: "side", pid: 1, ended: "2026-01-02T03:04:05Z" }),
     );
-    const r = runGroup("bash", [join(tool, "loops/sessions/end-session.sh"), "side-gone"], {
+    const r = await runAsync("bash", [join(tool, "loops/sessions/end-session.sh"), "side-gone"], {
       cwd: project,
-      encoding: "utf8",
       env: c.env,
     });
-    expect(r.status, String(r.stderr)).toBe(0);
-    expect(String(r.stderr)).toBe("");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toBe("");
   });
 
-  it("refuses with one line where no terminal tab can open", () => {
+  it("refuses with one line where no terminal tab can open", async () => {
     const c = setup({}, { RISA_TMUX: "" });
-    const r = c.cli(["agent", "--", "anything"]);
+    const r = await c.cli(["agent", "--", "anything"]);
     expect(r.status).toBe(1);
     expect(r.err.split("\n")).toHaveLength(1);
     expect(r.err).toMatch(
@@ -532,13 +551,13 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     // The result file is no record of its own.
     expect(readRecords(c.jobs).map((r) => r.id)).toEqual([id]);
 
-    const w = c.cli(["wait", id]);
+    const w = await c.cli(["wait", id]);
     expect(w.status, w.err).toBe(0);
     expect(w.out).toContain(text);
     expect(c.job(id)).toMatchObject({ state: "done", exit: 0 });
     await until(() => c.session(id).ended);
     expect(alive(rec.pid)).toBe(false);
-    expect(c.cli(["show", id]).out).toContain(`session: side-${id}`);
+    expect((await c.cli(["show", id])).out).toContain(`session: side-${id}`);
   });
 
   it("gives a session whose result is in past the stop's wait to exit on its TERM, so Claude Code can archive it (RISA-2531)", async () => {
@@ -559,7 +578,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const c = setup();
     const id = await c.startAgent();
     process.kill(c.session(id).pid, "SIGKILL");
-    const w = c.cli(["wait", id]);
+    const w = await c.cli(["wait", id]);
     expect(w.status).toBe(1);
     expect(w.out).toMatch(/ended with no result/);
     expect(c.job(id)).toMatchObject({ state: "failed", exit: 1 });
@@ -569,7 +588,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const c = setup();
     const id = await c.startAgent();
     const pid = c.session(id).pid;
-    const r = c.cli(["stop", id]);
+    const r = await c.cli(["stop", id]);
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(`job ${id}: stopped`);
     expect(c.job(id).state).toBe("stopped");
@@ -586,7 +605,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     await new Promise((r) => setTimeout(r, 1000));
     rmSync(fails);
     expect(c.job(id).state).toBe("running");
-    expect(c.cli(["stop", id]).out).toContain(`job ${id}: stopped`);
+    expect((await c.cli(["stop", id])).out).toContain(`job ${id}: stopped`);
   });
 
   it("opens the side session in the caller's CLAUDE_CONFIG_DIR on a machine with accounts", async () => {
@@ -604,7 +623,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const id = await c.startAgent();
     expect(c.job(id).configDir).toBe(folder);
     expect(c.calls().find((x) => x.job === id).dir).toBe(folder);
-    expect(c.cli(["stop", id]).status).toBe(0);
+    expect((await c.cli(["stop", id])).status).toBe(0);
   });
 
   // ---- the start and every end (RISA-2171, RISA-2178), through a fake opener ----
@@ -629,7 +648,7 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
   };
   /** Starts an agent job in case C; waits for its log to show MARK (the fake opener's echo). */
   const startFake = async (/** @type {ReturnType<typeof setup>} */ c, mark = "opener: ") => {
-    const r = c.cli(["agent", "--", "Count the fixtures."]);
+    const r = await c.cli(["agent", "--", "Count the fixtures."]);
     expect(r.status, r.err).toBe(0);
     const id = r.out.trim();
     await until(() => c.log(id).includes(mark));
@@ -746,7 +765,7 @@ echo "opener: done"; exit 0`);
     const id = await startFake(c);
     const wrapper = claimOf(c, id);
     await until(() => stubOf(c, id));
-    const r = c.cli(["stop", id]);
+    const r = await c.cli(["stop", id]);
     expect(r.status, r.err).toBe(0);
     // SIGTERM, not the SIGKILL `stop` writes for a runner it had to kill.
     expect(c.job(id)).toMatchObject({ state: "stopped", signal: "SIGTERM" });
