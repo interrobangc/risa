@@ -475,8 +475,9 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
 export const isCodex = (record: { cli?: unknown } | null | undefined): boolean => record?.cli === CODEX;
 
 /**
- * The model and the prompt of a Codex launch's ARGS: `--model <m>` (or `--model=<m>`) and one
- * prompt, in any order; anything else throws (a Claude flag a Codex run has no use for).
+ * The model and the prompt of a Codex launch's ARGS: `--model <m>` (or `--model=<m>`), if any,
+ * and one prompt, in any order; anything else throws (a Claude flag a Codex run has no use for).
+ * No model is "": the run takes Codex's own default (RISA-4044).
  */
 export function codexArgs(args: string[]): { model: string; prompt: string } {
   let model = "";
@@ -487,7 +488,6 @@ export function codexArgs(args: string[]): { model: string; prompt: string } {
     else if (a.startsWith("--model=")) model = a.slice("--model=".length);
     else rest.push(a);
   }
-  if (!model) throw new Refusal("a codex launch needs --model <m>");
   if (rest.length !== 1 || (rest[0] as string).startsWith("-"))
     throw new Refusal(`a codex launch takes --model and one prompt, not ${rest.join(" ") || "none"}`);
   return { model, prompt: rest[0] as string };

@@ -82,7 +82,7 @@
 # A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates as a
 # headless one, Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
 # `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts codex_model:
-# the machine's `agents` entry, else the record's), no Remote Control name (Codex has none) and
+# the machine's `agents` entry, else the record's; neither, no --model: Codex's default, RISA-4044), no Remote Control name (Codex has none) and
 # the prompt rendered with RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
 # Codex has no tab: a start that fails clears rotating and exits 1, naming it. A Codex planner's
 # brief is deleted only once its start succeeded; a failed start keeps it, its path in the
@@ -344,16 +344,22 @@ if [[ $kind == backlog ]]; then
   exec "$bin/sessions/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
-# A Codex one's: its role's model on Codex, else the record's.
+# A Codex one's: its role's model on Codex, else the record's; none, no --model and Codex's own
+# default (opus is a Claude model Codex can't run, RISA-4044).
 model=$rec_model
 [[ -z $codex ]] || model=${codex_model:-$rec_model}
+# The model flag: Claude's always (none, opus); Codex's only when a model is named.
+model_args() {
+  if [[ -z $codex ]]; then args+=(--model "${model:-opus}"); elif [[ -n $model ]]; then args+=(--model "$model"); fi
+}
 # A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
 kept_brief=""
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
-  [[ -n $model ]] || model=$planner_model
+  # The planner's model is a Claude one: a Codex planner with none takes Codex's default.
+  [[ -n $model || -n $codex ]] || model=$planner_model
   prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" plan "$topic" ${auto:+--auto})
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
@@ -366,14 +372,14 @@ if [[ $kind == plan ]]; then
     fi
   fi
   remote=$rec_remote
-  if [[ -n $codex ]]; then
-    args=(--model "${model:-opus}" "$prompt")
-  else
-    args=(--model "${model:-opus}" --remote-control "${remote:-$name}" "$prompt")
-  fi
+  args=()
+  model_args
+  [[ -n $codex ]] || args+=(--remote-control "${remote:-$name}")
+  args+=("$prompt")
   set -- --kind plan --topic "$topic"
 else
-  args=(--model "${model:-opus}")
+  args=()
+  model_args
   [[ -n $codex ]] || args+=(--remote-control "$name")
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
