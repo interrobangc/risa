@@ -1,7 +1,7 @@
-// Risa's hooks on a Codex run (codex-hooks.ts, RISA-3750): the hooks file, the run's
+// Risa's hooks on a Codex run (codex-hooks.ts, RISA-3750): the `-c hooks=` table, the run's
 // argv through the adapter, and Codex-shaped hook input through the guard and the
 // heartbeat. No live Codex: a fake `codex` (and `claude`) first on PATH.
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -29,33 +29,34 @@ const codexInput = (event, command, extra = {}) => ({
   ...extra,
 });
 
+/** The commands the `-c hooks=` table in ARGS gives EVENT, in order: what Codex loads. */
+function commandsOf(args, event) {
+  const table = args[args.indexOf("-c", args.indexOf("--dangerously-bypass-hook-trust") - 2) + 1];
+  expect(table.startsWith("hooks=")).toBe(true);
+  const at = (e) => table.indexOf(`${e} = [`);
+  const next = CODEX_HOOK_EVENTS.map(at).filter((i) => i > at(event));
+  if (at(event) < 0) return [];
+  const part = table.slice(at(event), next.length ? Math.min(...next) : undefined);
+  return [...part.matchAll(/command = ("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]));
+}
+
 describe("codexHooks", () => {
-  it("writes the five events, each running context-link.sh with the hook, Stop's commands after; its args carry the trust bypass", () => {
-    const file = join(testTempDir("codex-hooks-"), "run.hooks.json");
-    const { args } = codexHooks({ hook: "/r/loops/sessions/context.ts", stop: ["node /r/handoff.ts"], file });
-    const { hooks } = JSON.parse(readFileSync(file, "utf8"));
-    expect(Object.keys(hooks).sort()).toEqual([...CODEX_HOOK_EVENTS].sort());
-    const link = `sh ${CONTEXT_LINK} /r/loops/sessions/context.ts hook`;
-    for (const event of CODEX_HOOK_EVENTS)
-      expect(hooks[event][0].hooks).toEqual([{ type: "command", command: link, timeout: 10 }]);
-    expect(hooks.Stop.map((g) => g.hooks[0].command)).toEqual([link, "node /r/handoff.ts"]);
+  it("gives the five events, each running context-link.sh with the hook, Stop's commands after, with the trust bypass", () => {
+    const { args } = codexHooks({ hook: "/r/loops/sessions/context.ts", stop: ["node /r/handoff.ts"] });
     expect(args).toContain("--dangerously-bypass-hook-trust");
-    // The `-c` override carries the same table, each command in it.
-    const table = args[args.indexOf("-c") + 1];
-    expect(table.startsWith("hooks=")).toBe(true);
-    for (const event of CODEX_HOOK_EVENTS) expect(table).toContain(`${event} = [`);
-    expect(table).toContain(JSON.stringify(link));
+    const link = `sh ${CONTEXT_LINK} /r/loops/sessions/context.ts hook`;
+    for (const event of ["PreToolUse", "PostToolUse", "SubagentStop", "UserPromptSubmit"])
+      expect(commandsOf(args, event)).toEqual([link]);
+    expect(commandsOf(args, "Stop")).toEqual([link, "node /r/handoff.ts"]);
   });
 });
 
-// A fake CLI: records its argv and whether the hooks file beside the last-message file was
-// there while it ran, and answers to the last-message file (codex) or stdout (claude).
+// A fake CLI: records its argv and answers to the last-message file (codex) or stdout (claude).
 const FAKE = `#!${process.execPath}
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--output-last-message");
-const hooks = at < 0 ? null : argv[at + 1] + ".hooks.json";
-fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify({ argv, hooks: hooks && fs.existsSync(hooks) }));
+fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify({ argv }));
 if (at < 0) process.stdout.write("decide: keep");
 else fs.writeFileSync(argv[at + 1], "decide: keep");
 `;
@@ -90,22 +91,33 @@ function skeptic(agents) {
 }
 
 describe("a one-shot run's hooks", () => {
-  it("a Codex skeptic run carries the hooks args, its hooks file beside the last message", () => {
-    const { argv, hooks } = skeptic({ skeptic: { cli: "codex", model: "gpt-test" } });
+  it("a Codex skeptic run carries the hooks args", () => {
+    const { argv } = skeptic({ skeptic: { cli: "codex", model: "gpt-test" } });
     expect(argv[0]).toBe("exec");
-    expect(argv).toContain("--dangerously-bypass-hook-trust");
-    const table = argv[argv.indexOf("-c", argv.indexOf("--output-last-message")) + 1];
-    expect(table).toContain(JSON.stringify(`sh ${CONTEXT_LINK} ${DEFAULT_HOOK} hook`));
-    expect(hooks).toBe(true);
+    expect(commandsOf(argv, "PreToolUse")).toEqual([`sh ${CONTEXT_LINK} ${DEFAULT_HOOK} hook`]);
   });
 
-  it("with no `agents` entry, a skeptic runs Claude's line as before: no hooks args, no hooks file", () => {
+  it("a Codex oneShot (a job's) writes nothing beside its last message: no file the job list would read", () => {
+    const jobs = testTempDir("codex-hooks-jobs-");
+    oneShot({
+      cli: "codex",
+      model: "gpt-test",
+      prompt: "Do it.",
+      cwd: jobs,
+      sandbox: "workspace-write",
+      lastMessage: join(jobs, "a1.last.md"),
+      env: { HOME: jobs },
+    });
+    expect(readdirSync(jobs)).toEqual([]);
+  });
+
+  it("with no `agents` entry, a skeptic runs Claude's line as before: no hooks args", () => {
     const { argv } = skeptic(null);
     expect(argv.slice(0, -1)).toEqual(["-p", "--model", "opus", "--permission-mode", "acceptEdits"]);
     expect(argv.at(-1)).toContain("Judge this question.");
   });
 
-  it("a Claude oneShot (a job's line) is today's, and writes no hooks file", () => {
+  it("a Claude oneShot (a job's line) is today's", () => {
     const dir = testTempDir("codex-hooks-claude-");
     const lastMessage = join(dir, "last");
     const argv = oneShot({
@@ -118,7 +130,6 @@ describe("a one-shot run's hooks", () => {
       machine: { repos: [], sessions: { permissionMode: "auto" } },
     });
     expect(argv).toEqual(["claude", "-p", "--permission-mode", "auto", "Do it."]);
-    expect(existsSync(`${lastMessage}.hooks.json`)).toBe(false);
   });
 });
 
@@ -132,7 +143,7 @@ describe("Codex hook input", () => {
     expect(runHook(JSON.stringify(codexInput("PreToolUse", "ls")), {})).toBe("");
   });
 
-  it("a PostToolUse through the hooks file's command, with a job's session env, writes the job's heartbeat", () => {
+  it("a PostToolUse through the `-c` table's command, with a job's session env, writes the job's heartbeat", () => {
     const root = realpathSync(testTempDir("codex-hooks-beat-"));
     const loops = join(root, "main", ".loops");
     const sessions = join(loops, ".sessions");
@@ -141,9 +152,7 @@ describe("Codex hook input", () => {
       join(sessions, "job-a1.json"),
       JSON.stringify({ pid: PID, started: new Date().toISOString() }),
     );
-    const file = join(root, "last.hooks.json");
-    codexHooks({ hook: DEFAULT_HOOK, file });
-    const command = JSON.parse(readFileSync(file, "utf8")).hooks.PostToolUse[0].hooks[0].command;
+    const [command] = commandsOf(codexHooks({ hook: DEFAULT_HOOK }).args, "PostToolUse");
     const input = codexInput("PostToolUse", "ls", { cwd: join(loops, "topic"), tool_response: "ok" });
     const r = runGroup("sh", ["-c", command], {
       input: JSON.stringify(input),

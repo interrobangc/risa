@@ -1,5 +1,4 @@
-// Risa's hooks on a Codex run (RISA-3750): the run's hooks file and the arguments that
-// load it, so a Codex run gets the kill guard, the heartbeat and the context watch a
+// Risa's hooks on a Codex run (RISA-3750): the arguments that load them for one run, so a Codex run gets the kill guard, the heartbeat and the context watch a
 // Claude session gets from its settings (context-settings.json).
 //
 // Codex's hooks, as read from Codex 0.177.4 (its embedded JSON schemas, `strings` on the
@@ -11,8 +10,9 @@
 //   Stop, SubagentStop, UserPromptSubmit and more. Codex reads one beside each config
 //   layer's config.toml ($CODEX_HOME, a project's `.codex/`), and the same table as
 //   `[hooks]` in any layer, the `-c` overrides' layer among them.
-// - No flag names a hooks file elsewhere, so one run loads this file's table through `-c
-//   hooks=<the table as TOML>`; never a per-run CODEX_HOME, which would lose the Codex login
+// - No flag names a hooks file elsewhere, so one run loads the table through `-c
+//   hooks=<the table as TOML>`, and no file is written (one in a job's jobs folder would
+//   read as a job record); never a per-run CODEX_HOME, which would lose the Codex login
 //   and move the session logs the cost report and the context watch read.
 // - Hooks from a source Codex hasn't recorded as trusted are skipped unless the run passes
 //   `--dangerously-bypass-hook-trust`.
@@ -20,7 +20,6 @@
 // - A hook's command runs through the shell with the run's env (less Codex's auth vars), its input on stdin as
 //   Claude's (session_id, transcript_path, cwd, hook_event_name, tool_name, tool_input,
 //   tool_use_id, …; host.ts claudeInput reads it).
-import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,14 +72,11 @@ function toml(v: unknown): string {
 }
 
 /**
- * Writes a Codex run's hooks file at FILE: each of CODEX_HOOK_EVENTS runs
- * `sh context-link.sh HOOK hook`, and Stop also runs each of STOP's commands. Returns the
- * `args` that load it for one `codex exec` run, its trust bypass with them.
+ * The `args` that give one `codex exec` run Risa's hooks, its trust bypass with them: each of
+ * CODEX_HOOK_EVENTS runs `sh context-link.sh HOOK hook`, and Stop also runs each of STOP's
+ * commands. Pure.
  */
-export function codexHooks({ hook, stop = [], file }: { hook: string; stop?: string[]; file: string }): {
-  args: string[];
-} {
+export function codexHooks({ hook, stop = [] }: { hook: string; stop?: string[] }): { args: string[] } {
   const hooks = codexHooksTable({ hook, stop });
-  writeFileSync(file, `${JSON.stringify({ hooks }, null, 2)}\n`);
   return { args: ["-c", `hooks=${toml(hooks)}`, "--dangerously-bypass-hook-trust"] };
 }
