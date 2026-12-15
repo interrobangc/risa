@@ -786,6 +786,7 @@ export function drainCheck(topic: string, allowFile: string | null, cli: "claude
   try {
     d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli });
   } catch {
+    // fallback: a reading that can't be had never refuses (watching never hurts the work)
     return null;
   }
   return drainHolds(d, topic) ? drainRefusal(d, cli) : null;
