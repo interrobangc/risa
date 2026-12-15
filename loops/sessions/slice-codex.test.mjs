@@ -3,11 +3,9 @@
 // PATH (records its argv and env, prints Codex's first `--json` event, sleeps until killed); the
 // Stop command its hooks hold writes the hand-off for the slice's session id only; and a machine
 // with no `slice` entry starts Claude as before (a stub claude).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -19,15 +17,22 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
-import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { alive, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { handoffPath } from "./slice-session.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL("..", import.meta.url).pathname;
+const SLICE_ROOTS = [
+  "sessions/slice-session.ts",
+  "sessions/headless.ts",
+  "sessions/slice-handoff.ts",
+  "sessions/slice-context.ts",
+  "sessions/agent-cli.ts",
+  "prompts/slice-fields.ts",
+  "store/brief-home.ts",
+].map((f) => `loops/${f}`);
 // Codex's session id for its first run, then for the restarted one (fictional).
 const THREADS = ["0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d", "0199a7c5-3c4f-7a21-8e3d-6f7a8b9c0d1e"];
 
@@ -73,7 +78,7 @@ describe("slice builders on Codex", () => {
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const launcher = (args, extra = {}) => {
-    const r = spawnSync("node", [join(main, "loops/sessions/slice-session.ts"), ...args], {
+    const r = runShort("node", [join(main, "loops/sessions/slice-session.ts"), ...args], {
       cwd: main,
       env: { ...env, ...extra },
       encoding: "utf8",
@@ -161,20 +166,15 @@ describe("slice builders on Codex", () => {
       ["commit.gpgsign", "false"],
     ])
       git(main, "config", k, v);
-    mkdirSync(join(main, "loops"), { recursive: true });
-    for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
-      copyFileSync(join(HERE, f), join(main, "loops", f));
-    copyLoopsFolders(join(main, "loops"));
-    cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
+    copyLoops(main, {
+      roots: [...SESSION_SH.roots, ...SLICE_ROOTS],
+      extra: [...SESSION_SH.extra, "sessions/context-link.sh"],
+    });
     // The stub prompt.sh says whether the slice's headless wait branch was asked for.
     writeFileSync(
       join(main, "loops/prompt.sh"),
       '#!/usr/bin/env bash\necho "PROMPT $* HEADLESS=${RISA_SLICE_HEADLESS:-no}"\n',
     );
-    const backlogRoots = readdirSync(join(HERE, "../backlog"))
-      .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
-      .map((f) => `backlog/${f}`);
-    copyBacklog(main, { roots: backlogRoots });
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
@@ -219,7 +219,7 @@ describe("slice builders on Codex", () => {
       .filter((c) => c.includes("slice-handoff.ts"));
     expect(commands).toHaveLength(1);
     const stop = (sessionId) =>
-      spawnSync("sh", ["-c", commands[0]], {
+      runShort("sh", ["-c", commands[0]], {
         cwd: worktree,
         env: { ...process.env, ...call.env },
         input: JSON.stringify({
