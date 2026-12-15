@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult } from "./lander-plan.ts";
-import { PLAN, PRD_LINE, fixture, git } from "./lander-review-fixture.ts";
+import { PLAN, PRD_LINE, fixture } from "./lander-review-fixture.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { BIN, commands, sliceCriteria } from "./lander-review.ts";
 import { askBack, writeWave } from "./lander-store.ts";
