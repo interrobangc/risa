@@ -71,7 +71,7 @@
 //                                          `plan-<topic>`, `backlog`); prints its line per wait
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
 //                                          record's `checkout`, exactly); commands/rm.sh runs both
-//   risa job tick [--drain <state>] [--dry-run]
+//   risa job tick [--drain <state>] [--codex-drain <state>] [--dry-run]
 //                                          (job-tick.ts) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one (a
 //                                          lost agent job's side session stopped first); one
@@ -142,7 +142,7 @@ const toolingRecordModule = (): typeof import("../tooling-record.mjs") | null =>
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json [--tail <n>]] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json [--tail <n>]] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--codex-drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
 /** The states a job hasn't ended in (its runner lives, or is lost). */

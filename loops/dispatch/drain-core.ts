@@ -758,25 +758,40 @@ export function readDrain(
     now = Date.now(),
     env = process.env,
     allow = null,
-  }: { now?: number; env?: Record<string, string | undefined>; allow?: string | null } = {},
+    cli = "claude",
+  }: {
+    now?: number;
+    env?: Record<string, string | undefined>;
+    allow?: string | null;
+    cli?: "claude" | "codex";
+  } = {},
 ) {
   const staleMs = staleMsOf(env);
   const settings = drainSettings(env);
-  return drainDecision(readUsage(dir, { now, env }), { ...settings, now, staleMs, allow });
+  const reading =
+    cli === "codex" ? readUsage(dir, { now, env, account: codexAccount(env) }) : readUsage(dir, { now, env });
+  return drainDecision(reading, { ...settings, now, staleMs, allow });
 }
 
 if (isMain(import.meta.url)) {
-  const [cmd = "", topic = "", allowFile = ""] = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--cli");
+  const cliArg = at >= 0 ? argv.splice(at, 2)[1] : "claude";
+  const [cmd = "", topic = "", allowFile = ""] = argv;
+  if (cliArg !== "claude" && cliArg !== "codex") {
+    console.error("usage: drain-core.ts check [--cli <claude|codex>] [<topic> [<allow-file>]]");
+    process.exit(2);
+  }
   if (cmd === "check") {
     let d!: Drain;
     try {
-      d = readDrain(usageDirOf(), { allow: readAllowance(allowFile) });
+      d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli: cliArg });
     } catch {
       process.exit(0);
     }
     if (!drainHolds(d, topic)) process.exit(0);
     process.stdout.write(
-      `usage is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)\n`,
+      `${cliArg === "codex" ? "Codex usage" : "usage"} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)\n`,
     );
     process.exit(3);
   }
