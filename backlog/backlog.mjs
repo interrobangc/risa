@@ -57,7 +57,7 @@
 // effort: a busy main checkout only prints why it skipped. BACKLOG_PICKUP=off
 // skips the pickup (tests).
 //
-// With the config's `inbox` group (an inbox store, backlog/inbox-store.mjs), the inbox
+// With the config's `inbox` group (an inbox store, backlog/inbox-store-write.ts), the inbox
 // commands and the list act on the project's store file instead (backlog/inbox-commands.ts):
 // same arguments, refusals and look-alike stop, one store commit each ("on <repo> <file>
 // as <sha>"), no trunk commit and no pickup. `ingest` files the store file's new lines

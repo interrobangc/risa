@@ -18,7 +18,11 @@ export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
 /** The modules a run loads only with a setting or for one command (backlog.mjs loads them). */
 export interface Loaded {
   /** The inbox store's commands and store (only with a config `inbox` group). */
-  store: (typeof import("./inbox-commands.ts") & typeof import("./inbox-store.mjs")) | null;
+  store:
+    | (typeof import("./inbox-commands.ts") &
+        typeof import("./inbox-store-read.ts") &
+        typeof import("./inbox-store-write.ts"))
+    | null;
   /** The backlog's home (backlog-home.ts), only with `inbox.planning`. */
   home: typeof import("./backlog-home.ts") | null;
   /** The plan's home (plan-home.ts), only with `inbox.planning`. */

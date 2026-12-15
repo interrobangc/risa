@@ -1,4 +1,4 @@
-// Moving a project's inbox off its trunk into an inbox store (backlog/inbox-store.mjs):
+// Moving a project's inbox off its trunk into an inbox store (backlog/inbox-store-write.ts):
 // `backlog inbox to-repo <git url>`, the user's one command for it.
 //
 //   1. refuse unless gh says the repo is private (a public or missing one writes
@@ -24,7 +24,7 @@ import * as fmt from "./format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 import { gh } from "../loops/config/host.ts";
 
 /** Pushes tried before the move gives up. */

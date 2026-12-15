@@ -18,7 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 
 type Opts = { env?: Record<string, string | undefined>; log?: (line: string) => void };
 /** What a command prints, and its exit code. */

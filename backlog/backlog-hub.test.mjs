@@ -30,7 +30,8 @@ import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import { HUB_DOWN_LINE } from "./inbox-commands.ts";
-import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { BRANCH } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
@@ -39,7 +40,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
 const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
-const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
+const STORE_CLI = new URL("./inbox-store-write.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
 const STORE_ARCHIVE = "sample/backlog-archive.md";
 const STORE_INBOX = "sample.md";

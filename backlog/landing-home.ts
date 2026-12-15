@@ -4,13 +4,14 @@
 // root folder per project, as `research/` is one, so the store's project list (root
 // `.md` files) and the plan-topic listing (`<folder>/…-plan.md`) never see it. Without
 // the setting there is no store home (land keeps the checkout's `to-test/` file).
-// Read and written through the store module (inbox-store.mjs), which alone runs git
+// Read and written through the store module (inbox-store-write.ts), which alone runs git
 // there. Modelled on the plan's home (plan-home.ts): a store read fetches first, else
 // reads the last fetched copy; a store it can't fetch and has no fetched copy of is an
 // error (a StoreError naming the store), never an empty folder. Each write is one
 // store commit.
 import { planningStore } from "../loops/config/config.ts";
-import { StoreError, storeFor } from "./inbox-store.mjs";
+import { StoreError } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 /** A report's name (no `.md`): `<YYYY-MM-DD>-<HHMM>-<topic slug>`, the slug maybe `-<n>`. */
 export const LANDING_NAME = /^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([\w][\w.-]*)$/;

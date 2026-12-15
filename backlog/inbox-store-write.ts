@@ -1,14 +1,15 @@
-// The inbox store's writing half (backlog/inbox-store.mjs is its door, and has the store's
+// The inbox store's writing half (the door in this folder, until the loops/ importers move, has the store's
 // whole story): the write under the clone's lock (fetch, edit, push, and a refused push's
 // backoff), the store-moved wake-up after a push, a failed write's saved edit, storeFor
 // (inbox-store-read.ts's reads and these writes on one clone), finding the store, and
-// the store CLI the door runs.
+// the store CLI (run by path).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
 import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
+import { isMain } from "../loops/shared/is-main.mjs";
 import { withLock } from "./lock.ts";
 import {
   BACKOFF_MS,
@@ -433,8 +434,8 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 
 // ---- CLI ---------------------------------------------------------------------
 //
-//   node <tool>/backlog/inbox-store.mjs <add|edit|move|remove|list> --project <name> …
-//   node <tool>/backlog/inbox-store.mjs projects [--no-fetch]
+//   node <tool>/backlog/inbox-store-write.ts <add|edit|move|remove|list> --project <name> …
+//   node <tool>/backlog/inbox-store-write.ts projects [--no-fetch]
 //
 // `projects` prints storeProjectList's, one a line: the name `--project` takes, its
 // config's name and its main checkout, tab-separated (the last two empty for a store
@@ -449,9 +450,9 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 //
-// backlog-home.ts loads by import() once the command runs: it imports the door, which
-// runs `main` without waiting on it, so the door has loaded by then (a static import here
-// would close a cycle through the door's top-level await).
+// backlog-home.ts imports this module, so its `main` runs unawaited at the last line: an
+// awaited top-level call would wait on this module's own loading. backlog-home.ts is loaded
+// by import() once the command runs (a static import here would close a cycle).
 
 async function cli(argv: string[]): Promise<void> {
   // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
@@ -483,7 +484,7 @@ async function cli(argv: string[]): Promise<void> {
   const verbs = ["add", "edit", "move", "remove", "list"];
   if (!verbs.includes(verb) || typeof opts.project !== "string")
     throw new StoreError(
-      `usage: inbox-store.mjs <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
+      `usage: inbox-store-write.ts <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
     );
   const file = `${opts.project}.md`;
   if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
@@ -527,7 +528,7 @@ async function cli(argv: string[]): Promise<void> {
   }
 }
 
-/** The store CLI on ARGV (the door's, run directly): a store or machine config fault prints and exits 1. */
+/** The store CLI on ARGV (run directly): a store or machine config fault prints and exits 1. */
 export async function main(argv: string[]): Promise<void> {
   try {
     await cli(argv);
@@ -537,3 +538,5 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(1);
   }
 }
+
+if (isMain(import.meta.url)) main(process.argv.slice(2));
