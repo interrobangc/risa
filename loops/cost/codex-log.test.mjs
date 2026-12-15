@@ -136,6 +136,18 @@ describe("finding logs", () => {
     const h = home();
     expect(codexLogs({ home: h.dir }).sort()).toEqual([h.fresh, h.old].sort());
     expect(codexLogs({ home: h.dir, since: "2026-11-15" })).toEqual([h.fresh]);
+    expect(() => codexLogs({ home: h.dir, since: "last tuesday" })).toThrow();
+  });
+
+  it("skips a stray file among the day folders, and throws on a folder it can't read", () => {
+    const h = home();
+    writeFileSync(join(h.dir, "sessions", ".DS_Store"), "");
+    writeFileSync(join(h.dir, "sessions", "2026", ".DS_Store"), "");
+    expect(codexLogs({ home: h.dir }).sort()).toEqual([h.fresh, h.old].sort());
+    expect(codexLogs({ home: join(h.dir, "missing") })).toEqual([]);
+    const broken = testTempDir("codex-home-");
+    writeFileSync(join(broken, "sessions"), "not a folder");
+    expect(() => codexLogs({ home: broken })).toThrow(/ENOTDIR/);
   });
 
   it("is CODEX_HOME, else .codex in the home folder", () => {
