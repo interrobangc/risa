@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { storeFor } from "../backlog/inbox-store-write.ts";
 import { SECTION } from "../backlog/registry.ts";
 import { isTopic } from "./cost/cost.ts";
 import { plannerModelFor } from "./sessions/planner-model.ts";

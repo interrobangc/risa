@@ -34,7 +34,7 @@ export async function inboxPending(
     if (!store) return 0;
     // format.ts's own load would exit on a broken process config: try it first.
     loadConfig();
-    const { storeFor } = await import("../../backlog/inbox-store.mjs");
+    const { storeFor } = await import("../../backlog/inbox-store-write.ts");
     const text = storeFor(store.repo).read(store.file, { fetch });
     if (text === null) return 0;
     const fmt = await import("../../backlog/format.ts");

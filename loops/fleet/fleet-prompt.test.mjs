@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   LEDGER_FILE,

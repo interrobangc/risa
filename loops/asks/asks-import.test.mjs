@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
+import { storeFor as inboxStoreFor } from "../../backlog/inbox-store-write.ts";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker } from "./asks-store.ts";
 import { createAsk, getAsk, listAsks } from "./asks.ts";

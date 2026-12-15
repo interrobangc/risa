@@ -46,7 +46,7 @@ import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most

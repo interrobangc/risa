@@ -21,7 +21,13 @@ describe("backlogFiles", () => {
   it("holds every backlog/ module this checkout's entry points import, and their imports", () => {
     const files = backlogFiles();
     expect(files).toEqual(
-      expect.arrayContaining(["backlog.mjs", "plan-sync.ts", "inbox-store.mjs", "lock.ts"]),
+      expect.arrayContaining([
+        "backlog.mjs",
+        "plan-sync.ts",
+        "inbox-store-read.ts",
+        "inbox-store-write.ts",
+        "lock.ts",
+      ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's backlog/ imports are listed too.

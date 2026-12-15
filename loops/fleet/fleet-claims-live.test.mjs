@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
 import { cacheNote, claimsListed } from "./fleet.ts";
 import { releaseClaim } from "./claim-release.ts";

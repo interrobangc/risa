@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { storeFor } from "../backlog/inbox-store-write.ts";
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";

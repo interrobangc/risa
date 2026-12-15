@@ -22,7 +22,7 @@ import {
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { BRANCH } from "../../backlog/inbox-store.mjs";
+import { BRANCH } from "../../backlog/inbox-store-read.ts";
 import {
   git,
   plan,

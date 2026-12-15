@@ -939,8 +939,8 @@ export const prefsHomeModule = await optional<typeof import("../../backlog/prefs
   "../../backlog/prefs-home.ts",
 );
 /** The store module (its StoreError), or null without backlog/. */
-export const storeModule = await optional<typeof import("../../backlog/inbox-store.mjs")>(
-  "../../backlog/inbox-store.mjs",
+export const storeModule = await optional<typeof import("../../backlog/inbox-store-read.ts")>(
+  "../../backlog/inbox-store-read.ts",
 );
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */

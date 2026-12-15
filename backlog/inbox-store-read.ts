@@ -1,8 +1,23 @@
-// The inbox store's reading half (the door in this folder, until the loops/ importers move, has the store's
-// whole story): its constants and errors, the clone (made on first use, in a temporary
-// folder renamed into place), git in it, the fetch and its retries, the tip and blob
-// caches, and every read: read, readMany, view, files, notes, names and head.
-// inbox-store-write.ts builds the writes on the same clone and joins both into storeFor.
+// The inbox store's reading half: a private git repo holding the inbox files (`<project>.md`),
+// in the trunk inbox's format, so format.ts's parsers and inbox-edit.ts serve both. This
+// module and inbox-store-write.ts are the only code that knows the repo's clone and the
+// only code that runs git in it; every other file asks them. They never touch a project's
+// checkout. This half holds its constants and errors, the clone, git in it, the fetch and
+// its retries, the tip and blob caches, and every read: read, readMany, view, files, notes,
+// names and head. inbox-store-write.ts builds the writes on the same clone and joins both
+// into storeFor.
+//
+// The clone is bare, one per repo URL (its folder's name carries a short hash of the
+// URL, so two URLs never share one), under ~/.risa/inbox-store/ (RISA_INBOX_STORE
+// names another folder, made absolute), made on first use: in a temporary folder
+// renamed into place, so two processes making it at once both end on one clone. It reads
+// and writes the remote's BRANCH through its remote-tracking ref: a read shows the file at
+// that ref. Readers' fetches don't queue, so a fetch that loses a race for the tracking
+// ref's lock (git's "cannot lock ref") is tried again, FETCH_TRIES times in all,
+// FETCH_BACKOFF_MS apart and doubling, before the read or write gives up (RISA-1351); any
+// other failed fetch isn't. No git call reads a pipe or prompts, and a local one times out
+// at LOCAL_TIMEOUT_MS. A remote with no branch (emptied, or replaced by an empty repo)
+// clears the ref: nothing to read, and the next write starts the branch.
 //
 // A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
 // folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
