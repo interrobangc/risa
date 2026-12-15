@@ -108,7 +108,7 @@ import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
 import { branchKinds, toolCommands } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
-import { agentFor } from "./agent-cli.ts";
+import { agentFor, headlessHere } from "./agent-cli.ts";
 import {
   readRecord,
   readRecords,
@@ -651,8 +651,7 @@ if (isMain(import.meta.url)) {
     let kinds: string[] = [];
     try {
       const machine = loadMachineConfig();
-      kinds = headlessKinds(machine);
-      if (agentFor("slice", machine).cli === "codex") kinds = [...kinds, "slice"];
+      kinds = headlessHere(machine);
     } catch (e) {
       // A machine config that doesn't load lists nothing.
       warn(`can't load the machine config: ${e instanceof Error ? e.message : String(e)}`);
