@@ -151,10 +151,15 @@ const buildRepo = (root) => {
   chmodSync(join(tabBin, "osascript"), 0o755);
   mkdirSync(join(root, "iTerm.app"));
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  // No auto gc or maintenance: the init commit's ~1,200 loose objects can start a detached
+  // `git maintenance run --auto` that packs and prunes them while rotateSelfLane's lanes copy
+  // the repo, and a lane's copy fails ENOENT on .git/objects (RISA-4006).
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
     ["commit.gpgsign", "false"],
+    ["gc.auto", "0"],
+    ["maintenance.auto", "false"],
   ])
     git(main, "config", k, v);
   const scriptAt = (f) => join(main, "loops", f);
