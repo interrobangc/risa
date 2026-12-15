@@ -133,6 +133,7 @@ export const routes: Route[] = [
   front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
   front("types", "config", "loops/config/types-link.ts", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
+  front("coderabbit", "landing", "loops/landing/coderabbit-timing.ts", { help: "lines" }),
   front("job", "dispatch", "loops/dispatch/job.ts", { help: "lines" }),
   front("service", "config", "loops/config/service-cli.ts"),
   front("machine", "config", "loops/config/machine-show.ts", { gone: true }),
