@@ -34,7 +34,9 @@
 //           topic has no prd/ worktree (backlog archive <ids>);
 //         - a session's temp folder under ~/.risa/tmp (RISA_TMP_ROOT) whose name no
 //           live or rotating session on the machine holds and whose tree's newest
-//           mtime is over a day old (loose files and symlinks stay);
+//           mtime is over a day old (loose files and symlinks stay); a folder past the
+//           walk's bounds (TMP_FOLDER_ENTRIES, TMP_WALK_ENTRIES) aged by its top level, and
+//           read whole by --yes before it goes;
 //         - a moved asks folder's sent ask files (asks/asks-import.ts clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
@@ -89,6 +91,13 @@ export const LOOSE_FILE_DAYS = 7;
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
 export const SESSION_TMP_SECS = 86400;
+/**
+ * The most entries one list reads across the sessions' temp folders (RISA-4038): proving a
+ * folder old reads its whole tree, and a machine's ~/.risa/tmp held near a million entries.
+ */
+export const TMP_WALK_ENTRIES = 50_000;
+/** The most entries one list reads of a single temp folder: past it, its top level ages it. */
+export const TMP_FOLDER_ENTRIES = 5_000;
 /**
  * A dead headless record is marked ended only once neither it nor its start changed for this
  * long: a session just started may not have its daemon row yet (RISA-3360).
@@ -258,7 +267,8 @@ export interface TidyFacts {
   /** the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.ts collectSessionTmp); skipped: why liveness wasn't read */
   sessionTmp?: {
     root: string;
-    dirs: { name: string; path: string; ageSecs: number; live?: boolean }[];
+    /** shallow: past the walk's bounds, aged by its top level alone */
+    dirs: { name: string; path: string; ageSecs: number; live?: boolean; shallow?: boolean }[];
     skipped?: string;
   };
   /** the release folders and what uses them (tidy-cli.ts collectReleases) */
@@ -602,7 +612,7 @@ export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept:
         safe.push({
           kind: "session-tmp",
           target: d.name,
-          why: `no live session of that name; unchanged for ${Math.floor(d.ageSecs / 86400)} days`,
+          why: `no live session of that name; unchanged for ${Math.floor(d.ageSecs / 86400)} days${d.shallow ? " at its top level (too big to read whole: --yes reads it all first)" : ""}`,
           how: "delete the folder",
           path: d.path,
         });
@@ -644,13 +654,8 @@ function releaseFindings(r: TidyReleases | undefined, safe: Finding[], kept: Fin
     });
     return;
   }
-  const num = (n: string) => n.slice(1).split(".").map(Number);
-  const byVersion = [...folders].sort((a, b) => {
-    const [x, y] = [num(a.name), num(b.name)];
-    return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
-  });
-  const newest = new Set(byVersion.slice(0, RELEASE_KEEP).map((f) => f.name));
-  for (const f of byVersion) {
+  const newest = newestReleases(folders.map((f) => f.name));
+  for (const f of byVersionOf(folders)) {
     if (newest.has(f.name)) continue;
     const uses = r.keep.filter((k) => k.name === f.name).map((k) => k.why);
     if (uses.length) kept.push({ kind: "release", target: f.name, why: `in use: ${uses.join("; ")}` });
@@ -667,6 +672,23 @@ function releaseFindings(r: TidyReleases | undefined, safe: Finding[], kept: Fin
       });
   }
 }
+
+/** Release folders, newest version first. */
+const byVersionOf = <T extends { name: string }>(folders: T[]) => {
+  const num = (n: string) => n.slice(1).split(".").map(Number);
+  return [...folders].sort((a, b) => {
+    const [x, y] = [num(a.name), num(b.name)];
+    return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
+  });
+};
+
+/** The newest RELEASE_KEEP of NAMES (release folders' names) by version: always kept. */
+export const newestReleases = (names: string[]) =>
+  new Set(
+    byVersionOf(names.map((name) => ({ name })))
+      .slice(0, RELEASE_KEEP)
+      .map((f) => f.name),
+  );
 
 /** The lists as text, for the terminal. */
 export function formatTidy({ safe, ask, kept }: ReturnType<typeof tidy>) {
