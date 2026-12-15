@@ -48,6 +48,8 @@ export type ResumeSession = {
   started?: string | null;
   rotating?: boolean;
   rotatingAt?: number | string | null;
+  /** The CLI its record runs on (sessions.ts `cli`): `codex` is resumed by Codex's drain. */
+  cli?: string | null;
 };
 /**
  * at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
@@ -101,7 +103,6 @@ export function resumeDecision({
   commands = new Set(),
   drain,
   codexDrain,
-  codexKinds = [],
   paused = false,
   now,
   endWaitMs = END_WAIT_MS,
@@ -115,9 +116,8 @@ export function resumeDecision({
   journals?: ResumeJournal[];
   commands?: Set<string> | null;
   drain: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
-  /** Codex's drain and the kinds (`prd`, `plan`) running on Codex: those sessions are resumed by it. */
+  /** Codex's drain: a session whose record runs on Codex is resumed by it (none: unknown, never holds). */
   codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
-  codexKinds?: string[];
   paused?: boolean;
   now: number;
   endWaitMs?: number;
@@ -138,9 +138,11 @@ export function resumeDecision({
     const s = sessionOfBranch(w.branch);
     if (s) trees.set(s, w.name);
   }
-  // The drain a session is resumed by: Codex's for one whose kind runs on Codex, else Claude's.
+  // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
+  // CLI (not the machine config's, which may have changed since it started).
+  const unread = { state: "normal" as const, why: "no Codex reading" };
   const drainOf = (session: string) =>
-    codexDrain && codexKinds.includes(session.replace(/-.*$/, "")) ? codexDrain : drain;
+    records.get(session)?.cli === "codex" ? (codexDrain ?? unread) : drain;
   const rowOf = (session: string) => rows.find((r) => r.topic === session.replace(/^(prd|plan)-/, ""));
   const claims: Record<string, Claim> = { ...claimed };
 
@@ -185,7 +187,10 @@ export function resumeDecision({
       out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
     else if (paused) out.waits.push({ session, why: "the dispatcher is paused" });
     else if (drainHolds(drainOf(session), session.replace(/^(prd|plan)-/, "")))
-      out.waits.push({ session, why: `usage is ${drainOf(session).state}` });
+      out.waits.push({
+        session,
+        why: `${records.get(session)?.cli === "codex" ? "Codex " : ""}usage is ${drainOf(session).state}`,
+      });
     else if (row?.flags?.includes("hold")) out.waits.push({ session, why: "its topic is on hold" });
     else if (landing.has(session) || journals.some((j) => j.session === session)) {
       out.waits.push({ session, why: "it has a landing marker: a landing first" });
