@@ -248,19 +248,29 @@ beforeAll(() => {
   built = { root, tip };
 });
 afterAll(() => removeTemp(built.root));
-// A copy for each test of the describes that call this; releasePasses' cases read no repository.
+/** A test's repository at DIR (a copy of the fixture), its state reset over the fixture's tip. */
+const useRepo = (/** @type {string} */ dir) => {
+  root = dir;
+  repo = join(root, "repo");
+  tip = built.tip;
+  reset();
+  // The guard on every test: the only remote is the bare repository in the temp directory.
+  expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+};
+// A copy for each test of the describes that call this, those that push or merge;
+// releasePasses' cases read no repository.
 const eachOwnRepo = () => {
-  beforeEach(() => {
-    root = copyFixture(built.root, "risa-promote-test-", ["repo"]);
-    repo = join(root, "repo");
-    tip = built.tip;
-    reset();
-    // The guard on every test: the only remote is the bare repository in the temp directory.
-    expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
-  });
+  beforeEach(() => useRepo(copyFixture(built.root, "risa-promote-test-", ["repo"])));
   afterEach(() => {
     removeTemp(root);
   });
+};
+/** @type {string | undefined} */ let shared;
+afterAll(() => shared && removeTemp(shared));
+// One copy the describes that call this share: their tests refuse or read and push
+// nothing, so origin never moves and promote's fetch finds what the last one did.
+const sharedRepo = () => {
+  beforeEach(() => useRepo((shared ??= copyFixture(built.root, "risa-promote-test-", ["repo"]))));
 };
 
 describe("the fixture", () => {
@@ -339,158 +349,164 @@ describe("promote merges", () => {
 });
 
 describe("promote refuses", () => {
-  eachOwnRepo();
-  /** @type {string} */ let before;
-  beforeEach(() => {
-    before = onOrigin("staging");
-  });
   const refused = async (/** @type {string} */ text) => {
+    const before = onOrigin("staging");
     expect(await promote()).toBe(REFUSED);
     expect(lines.at(-1)).toContain(text);
     expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
     expectNothingMerged(before);
   };
 
-  it.each(["brake", "file", "infra", "something-new"])("a %s verdict", async (kind) => {
-    addRun(1, baseVerdict({ kind }));
-    await refused(`the verdict is ${kind}`);
+  describe("on the shared repository", () => {
+    sharedRepo();
+    it.each(["brake", "file", "infra", "something-new"])("a %s verdict", async (kind) => {
+      addRun(1, baseVerdict({ kind }));
+      await refused(`the verdict is ${kind}`);
+    });
+
+    it("a flake on the brake list", async () => {
+      addRun(1, baseVerdict(flakeOf(true)));
+      await refused("flaky on the brake list");
+    });
+
+    it("a stale verdict, for another commit", async () => {
+      addRun(1, baseVerdict({ commit: "e".repeat(40) }));
+      await refused("another commit");
+    });
+
+    it("a tip with no run", async () => {
+      await refused("no readable candidate verdict");
+    });
+
+    it("a narrowed verdict", async () => {
+      addRun(1, baseVerdict({ narrowed: true }));
+      await refused("narrowed");
+    });
+
+    it("a proof run's verdict", async () => {
+      addRun(1, baseVerdict({ forcedFlake: "roundtrip" }));
+      await refused("proof run");
+    });
+
+    it("a verdict below the candidate tier", async () => {
+      addRun(1, baseVerdict({ tier: "full", ranTier: "full" }));
+      await refused("below candidate");
+    });
+
+    it("an expired artifact", async () => {
+      addRun(1, null);
+      await refused("7-day artifact expired");
+    });
+
+    it("an expired newest verdict, even with an older green", async () => {
+      addRun(1, baseVerdict());
+      addRun(2, null);
+      await refused("no readable candidate verdict");
+    });
+
+    it("a newer failing verdict over an older green", async () => {
+      addRun(1, baseVerdict());
+      addRun(2, baseVerdict({ kind: "file" }));
+      await refused("the verdict is file");
+    });
+
+    it("a run still going, even with an older green", async () => {
+      addRun(1, baseVerdict());
+      addRun(2, null, { status: "in_progress", conclusion: "" });
+      await refused("still going");
+    });
+
+    it("an unreachable GitHub for the runs", async () => {
+      addRun(1, baseVerdict());
+      world.runsFail = true;
+      await refused("can't be reached");
+    });
+
+    it("an unreachable GitHub for the PRs", async () => {
+      addRun(1, baseVerdict());
+      world.prListFails = true;
+      expect(await promote()).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("could not read the open PRs");
+      expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
+    });
+
+    it("a PR head that disagrees with the branch", async () => {
+      addRun(1, baseVerdict());
+      prs[0].headRefOid = "f".repeat(40);
+      expect(await promote()).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("on the PR");
+      expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
+    });
+
+    it("extra arguments, as usage", async () => {
+      expect(await promote("now")).toBe(EXIT.usage);
+      expect(ghCalls).toEqual([]);
+    });
   });
 
-  it("a flake on the brake list", async () => {
-    addRun(1, baseVerdict(flakeOf(true)));
-    await refused("flaky on the brake list");
-  });
+  describe("after a push", () => {
+    eachOwnRepo();
+    it("a run of the old tip only, after a commit reached the candidate", async () => {
+      addRun(1, baseVerdict());
+      git(["checkout", "-q", "--detach", tip]);
+      const newer = commit("fix: after the verdict", "c.txt");
+      git(["push", "-q", "origin", `${newer}:refs/heads/${BRANCH}`]);
+      prs[0].headRefOid = newer;
+      expect(await promote()).toBe(REFUSED);
+      // The fake lists the old run under any commit; the filter on headSha drops it.
+      expect(lines.at(-1)).toContain("no readable candidate verdict");
+      expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
+    });
 
-  it("a stale verdict, for another commit", async () => {
-    addRun(1, baseVerdict({ commit: "e".repeat(40) }));
-    await refused("another commit");
-  });
+    it("a staging that moved since the cut", async () => {
+      addRun(1, baseVerdict());
+      git(["checkout", "-q", "staging"]);
+      commit("fix: straight onto staging", "s.txt");
+      git(["push", "-q", "origin", "staging"]);
+      await refused("staging moved");
+    });
 
-  it("a tip with no run", async () => {
-    await refused("no readable candidate verdict");
-  });
-
-  it("a run of the old tip only, after a commit reached the candidate", async () => {
-    addRun(1, baseVerdict());
-    git(["checkout", "-q", "--detach", tip]);
-    const newer = commit("fix: after the verdict", "c.txt");
-    git(["push", "-q", "origin", `${newer}:refs/heads/${BRANCH}`]);
-    prs[0].headRefOid = newer;
-    expect(await promote()).toBe(REFUSED);
-    // The fake lists the old run under any commit; the filter on headSha drops it.
-    expect(lines.at(-1)).toContain("no readable candidate verdict");
-    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
-  });
-
-  it("a narrowed verdict", async () => {
-    addRun(1, baseVerdict({ narrowed: true }));
-    await refused("narrowed");
-  });
-
-  it("a proof run's verdict", async () => {
-    addRun(1, baseVerdict({ forcedFlake: "roundtrip" }));
-    await refused("proof run");
-  });
-
-  it("a verdict below the candidate tier", async () => {
-    addRun(1, baseVerdict({ tier: "full", ranTier: "full" }));
-    await refused("below candidate");
-  });
-
-  it("an expired artifact", async () => {
-    addRun(1, null);
-    await refused("7-day artifact expired");
-  });
-
-  it("an expired newest verdict, even with an older green", async () => {
-    addRun(1, baseVerdict());
-    addRun(2, null);
-    await refused("no readable candidate verdict");
-  });
-
-  it("a newer failing verdict over an older green", async () => {
-    addRun(1, baseVerdict());
-    addRun(2, baseVerdict({ kind: "file" }));
-    await refused("the verdict is file");
-  });
-
-  it("a run still going, even with an older green", async () => {
-    addRun(1, baseVerdict());
-    addRun(2, null, { status: "in_progress", conclusion: "" });
-    await refused("still going");
-  });
-
-  it("an unreachable GitHub for the runs", async () => {
-    addRun(1, baseVerdict());
-    world.runsFail = true;
-    await refused("can't be reached");
-  });
-
-  it("an unreachable GitHub for the PRs", async () => {
-    addRun(1, baseVerdict());
-    world.prListFails = true;
-    expect(await promote()).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("could not read the open PRs");
-    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
-  });
-
-  it("a staging that moved since the cut", async () => {
-    addRun(1, baseVerdict());
-    git(["checkout", "-q", "staging"]);
-    const moved = commit("fix: straight onto staging", "s.txt");
-    git(["push", "-q", "origin", "staging"]);
-    before = moved;
-    await refused("staging moved");
-  });
-
-  it("a PR head that disagrees with the branch", async () => {
-    addRun(1, baseVerdict());
-    prs[0].headRefOid = "f".repeat(40);
-    expect(await promote()).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("on the PR");
-    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
-  });
-
-  it("more than one candidate", async () => {
-    addRun(1, baseVerdict());
-    git(["push", "-q", "origin", `${tip}:refs/heads/rc/20261123-1100`]);
-    prs.push({ ...prs[0], number: 201, headRefName: "rc/20261123-1100" });
-    expect(await promote()).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("more than one");
-  });
-
-  it("extra arguments, as usage", async () => {
-    expect(await promote("now")).toBe(EXIT.usage);
-    expect(ghCalls).toEqual([]);
+    it("more than one candidate", async () => {
+      addRun(1, baseVerdict());
+      git(["push", "-q", "origin", `${tip}:refs/heads/rc/20261123-1100`]);
+      prs.push({ ...prs[0], number: 201, headRefName: "rc/20261123-1100" });
+      expect(await promote()).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("more than one");
+    });
   });
 });
 
 describe("a time verdict and --accept-time (RISA-2888)", () => {
-  eachOwnRepo();
   const WORDS = "promote it, the browser job ran long but every test passed";
   const timeVerdict = (over = {}) => baseVerdict({ kind: "time", time: { jobs: ["browser"] }, ...over });
 
-  it("merges a stored time verdict as green, with or without the old flags", async () => {
-    addRun(1, timeVerdict());
-    expect(await promote()).toBe(0);
-    const merge = ghCalls.find((c) => c[1] === "merge") ?? [];
-    expect(merge[merge.indexOf("--match-head-commit") + 1]).toBe(tip);
-    expect(onOrigin(BRANCH)).toBe("");
+  describe("merged", () => {
+    eachOwnRepo();
+    it("merges a stored time verdict as green, with or without the old flags", async () => {
+      addRun(1, timeVerdict());
+      expect(await promote()).toBe(0);
+      const merge = ghCalls.find((c) => c[1] === "merge") ?? [];
+      expect(merge[merge.indexOf("--match-head-commit") + 1]).toBe(tip);
+      expect(onOrigin(BRANCH)).toBe("");
+    });
   });
 
-  it("reads --accept-time and --by-user, alone or together, and refuses anything else", () => {
-    expect(parseArgs(["--accept-time", "--by-user", WORDS])).toEqual({ acceptTime: true, byUser: WORDS });
-    expect(parseArgs(["--accept-time"])).toEqual({ acceptTime: true, byUser: null });
-    expect(parseArgs([])).toEqual({ acceptTime: false, byUser: null });
-    expect(() => parseArgs(["--by-user"])).toThrow();
-    expect(() => parseArgs(["now"])).toThrow();
-  });
+  describe("refused", () => {
+    sharedRepo();
+    it("reads --accept-time and --by-user, alone or together, and refuses anything else", () => {
+      expect(parseArgs(["--accept-time", "--by-user", WORDS])).toEqual({ acceptTime: true, byUser: WORDS });
+      expect(parseArgs(["--accept-time"])).toEqual({ acceptTime: true, byUser: null });
+      expect(parseArgs([])).toEqual({ acceptTime: false, byUser: null });
+      expect(() => parseArgs(["--by-user"])).toThrow();
+      expect(() => parseArgs(["now"])).toThrow();
+    });
 
-  it("still refuses a file verdict and a time verdict with a brake-listed flake", async () => {
-    addRun(1, timeVerdict({ flaky: flakeOf(true).flaky }));
-    expect(await promote("--accept-time", "--by-user", WORDS)).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("flaky on the brake list");
-    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
+    it("still refuses a file verdict and a time verdict with a brake-listed flake", async () => {
+      addRun(1, timeVerdict({ flaky: flakeOf(true).flaky }));
+      expect(await promote("--accept-time", "--by-user", WORDS)).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("flaky on the brake list");
+      expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
+    });
   });
 });
 
@@ -543,30 +559,35 @@ describe("at the merge", () => {
 });
 
 describe("the held dev PR into staging", () => {
-  eachOwnRepo();
-  it("is never counted, merged, closed or edited", async () => {
-    const held = { ...HELD };
-    prs.unshift(held);
-    addRun(1, baseVerdict());
-    expect(await promote()).toBe(0);
-    expect(held).toEqual(HELD);
-    expect(
-      ghCalls.filter((c) => c[0] === "pr").every((c) => ["list", "merge", "view"].includes(`${c[1]}`)),
-    ).toBe(true);
-    expect(ghCalls.flat()).not.toContain("115");
+  describe("beside a candidate", () => {
+    eachOwnRepo();
+    it("is never counted, merged, closed or edited", async () => {
+      const held = { ...HELD };
+      prs.unshift(held);
+      addRun(1, baseVerdict());
+      expect(await promote()).toBe(0);
+      expect(held).toEqual(HELD);
+      expect(
+        ghCalls.filter((c) => c[0] === "pr").every((c) => ["list", "merge", "view"].includes(`${c[1]}`)),
+      ).toBe(true);
+      expect(ghCalls.flat()).not.toContain("115");
+    });
   });
 
-  it("alone is no candidate", async () => {
-    prs = [{ ...HELD }];
-    expect(await promote()).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("no open candidate");
-    expect(ghCalls.every((c) => c[1] === "list")).toBe(true);
-  });
+  describe("with no candidate", () => {
+    sharedRepo();
+    it("alone is no candidate", async () => {
+      prs = [{ ...HELD }];
+      expect(await promote()).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("no open candidate");
+      expect(ghCalls.every((c) => c[1] === "list")).toBe(true);
+    });
 
-  it("a fork's rc/ head is no candidate", async () => {
-    prs = [{ ...prs[0], isCrossRepository: true }];
-    expect(await promote()).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("no open candidate");
+    it("a fork's rc/ head is no candidate", async () => {
+      prs = [{ ...prs[0], isCrossRepository: true }];
+      expect(await promote()).toBe(REFUSED);
+      expect(lines.at(-1)).toContain("no open candidate");
+    });
   });
 });
 
