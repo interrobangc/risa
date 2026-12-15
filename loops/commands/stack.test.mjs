@@ -4,7 +4,7 @@
 // relative path) and fake pnpm, lsof and nvm on PATH: nothing here touches real
 // containers, slots or worktrees. What the project's hooks do is their own
 // tests' (scripts/project/).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_NAME, loadConfig } from "../config/config.ts";
 import {
   FIXTURE_CONFIG,
@@ -30,7 +30,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { stackDownAtHandoff } from "../sessions/handoff-stack.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 // The environment without the project's own variables (its NAME_ prefix): a run
@@ -187,11 +187,19 @@ const lane = () => {
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => rmSync(log, { force: true }));
+  // Each command in a process group of its own (spawnGroup), ended with its test: the lanes run
+  // concurrently, so the lane's own afterEach stands for the running test's onTestFinished.
+  const stops = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+  const started = (cmd, args, opts) =>
+    spawnGroup(cmd, args, { ...opts, onFinished: (stop) => stops.push(stop) });
 
   // A script run as spawnSync's, without holding the event loop: the other lanes' runs go on.
   const sh = (script, args = [], opts = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn(
+      const child = started(
         script.endsWith(".sh") ? "bash" : process.execPath,
         [join(main, "loops", script), ...args],
         { cwd: opts.cwd ?? main, env: { ...env, ...opts.env } },
@@ -203,7 +211,11 @@ const lane = () => {
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.on("error", reject);
-      child.on("close", (status) => resolve({ status, stdout, stderr }));
+      // Its group ended as it returns, as runGroup's: nothing it left runs into the next call.
+      child.on("close", (status) => {
+        child.stopGroup();
+        resolve({ status, stdout, stderr });
+      });
       child.stdin.end(opts.input ?? "");
     });
   const ok = async (script, args, opts) => {
@@ -240,7 +252,23 @@ const lane = () => {
     if (!existsSync(dir)) git(main, "worktree", "add", "-q", dir, "prd/t");
     return dir;
   };
-  return { root, main, loops, log, env, state, sh, ok, calls, leases, setRunning, bare, drop, prdTree };
+  return {
+    root,
+    main,
+    loops,
+    log,
+    env,
+    state,
+    sh,
+    ok,
+    calls,
+    leases,
+    setRunning,
+    bare,
+    drop,
+    prdTree,
+    started,
+  };
 };
 /** A lane's describe: its tests in order, beside the other lanes, each with twice the usual limit (five lanes share the machine). */
 const inOrder = { concurrent: false, timeout: scaledWait(BASE.testTimeout * 2) };
@@ -308,7 +336,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       git(main, "worktree", "remove", tmp);
       // With a stack every hook runs: the stackless env, the test database, then the stack.
       const before = leases().length;
-      const r = spawnSync("bash", ["loops/commands/new.sh", "--stack", "hotfix", "old"], {
+      const r = runGroup("bash", ["loops/commands/new.sh", "--stack", "hotfix", "old"], {
         cwd: main,
         encoding: "utf8",
         env,
@@ -621,7 +649,7 @@ describe("lane: the run log and a slice's place", { concurrent: true }, () => {
 });
 
 describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: true }, () => {
-  const { root, main, loops, log, env, sh, ok, calls, leases, setRunning, bare, drop } = lane();
+  const { root, main, loops, log, env, sh, ok, calls, leases, setRunning, bare, drop, started } = lane();
 
   describe("stack reset, the calling worktree's own stack only (RISA-1385)", inOrder, () => {
     const resets = () => calls().match(/^stack reset .*$/gm) ?? [];
@@ -781,7 +809,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       new Promise((resolve) => {
         rmSync(stubState(), { recursive: true, force: true });
         mkdirSync(stubState(), { recursive: true });
-        const child = spawn(join(root, "bin", "claude"), args.split(" "), {
+        const child = started(join(root, "bin", "claude"), args.split(" "), {
           cwd: main,
           stdio: "ignore",
           env: {
