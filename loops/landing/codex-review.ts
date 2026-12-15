@@ -979,7 +979,8 @@ export const TEST_FILE = /\.test\.mjs$/;
  * every file changed between them (both sides of a rename) is a test file
  * (TEST_FILE) the PR's reviewed diff against TRUNK already touched, or matches
  * docs (a RegExp source, when given). A non-test file, or a test file new to the
- * diff, refuses: a reviewer hasn't seen it. tests lists the test files it carried over.
+ * diff, refuses: a reviewer hasn't seen it. tests lists the test files it carried over;
+ * tried is whether any test file changed since (a refusal without one adds nothing to the reason).
  */
 export function testsRefusal(
   repo: string,
@@ -987,7 +988,7 @@ export function testsRefusal(
   reviewedSha: string,
   headSha: string,
   docs?: string | null,
-): { why: string | null; tests: string[] } {
+): { why: string | null; tests: string[]; tried: boolean } {
   const git = (...args: string[]): string =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -1002,22 +1003,24 @@ export function testsRefusal(
       git("merge-base", "--is-ancestor", reviewedSha, headSha);
     } catch {
       // fallback: the refusal returned here reports it
-      return { why: `the head doesn't build on ${short(reviewedSha)}`, tests: [] };
+      return { why: `the head doesn't build on ${short(reviewedSha)}`, tests: [], tried: false };
     }
     const reviewed = new Set(names(git("merge-base", trunk, reviewedSha).trim(), reviewedSha));
     const changed = names(reviewedSha, headSha).filter((file) => !rule?.test(file));
     const tests = changed.filter((file) => TEST_FILE.test(file) && reviewed.has(file));
     const other = changed.filter((file) => !tests.includes(file));
+    const tried = changed.some((file) => TEST_FILE.test(file));
     if (other.length)
       return {
         why: `${other[0]}${other.length > 1 ? ` and ${other.length - 1} more` : ""} changed since, not only the reviewed diff's tests`,
         tests: [],
+        tried,
       };
-    if (!tests.length) return { why: "no test file of the reviewed diff changed since", tests: [] };
-    return { why: null, tests };
+    if (!tests.length) return { why: "no test file of the reviewed diff changed since", tests: [], tried };
+    return { why: null, tests, tried };
   } catch {
     // fallback: the refusal returned here reports it
-    return { why: "git couldn't compare the commits", tests: [] };
+    return { why: "git couldn't compare the commits", tests: [], tried: false };
   }
 }
 
@@ -1064,7 +1067,7 @@ export function carried(
     // A fix to the reviewed diff's own tests only (a baseline, say) keeps the go (RISA-4051).
     if (why) {
       const t = testsRefusal(repo, trunk, from, head, docs);
-      if (t.why) why = `${why}; ${t.why}`;
+      if (t.why) why = t.tried ? `${why}; ${t.why}` : why;
       else [why, over, tests] = [null, "tests", t.tests];
     }
     return { from, seen, why, over, tests };
