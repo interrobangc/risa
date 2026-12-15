@@ -101,7 +101,6 @@ fs.writeFileSync(path.join(process.env.STUB_STATE, "codex.json"), JSON.stringify
 if (process.env.FAKE_CODEX !== "silent") console.log(JSON.stringify({ type: "thread.started", thread_id: "${THREAD}" }));
 setTimeout(() => process.exit(0), 120000);
 `;
-
   beforeAll(() => {
     // The real wrapper and launch over the fixture's stand-ins; a prompt that says its CLI.
     for (const f of ["sessions/session.sh", "sessions/headless.ts", "shared/lib.sh"])
@@ -158,7 +157,9 @@ setTimeout(() => process.exit(0), 120000);
   // longer launched but asked about, and its orderer hears once, with the failure line.
   describe("a Codex start that keeps failing", () => {
     useTickProcess();
-    const FAILS = { FAKE_CODEX: "silent", RISA_HEADLESS_WAIT: "0" };
+    // A wait the silent fake outlives, so its call is written before the launch stops it: a
+    // zero deadline could stop it first (the wave 82 flake).
+    const FAILS = { FAKE_CODEX: "silent", RISA_HEADLESS_WAIT: "3" };
     /** One tick in this process on the Codex machine, EXTRA in its environment; TOLD its mailbox. */
     const tickOnce = async (
       /** @type {Record<string, string>} */ extra,
@@ -226,7 +227,7 @@ setTimeout(() => process.exit(0), 120000);
     it("one success after a failure clears its count", async () => {
       setRows([{ topic: "d", state: "planned" }]);
       await tickOnce(FAILS);
-      launched("d");
+      expect(launched("d")).toBe(true);
       expect(dstate().reopens["prd-d"]).toBe(1);
       const r = await tickOnce({ FAKE_CODEX: "", RISA_HEADLESS_WAIT: "10" });
       expect(r.lines.join("\n")).toContain("prd-d: started headless");

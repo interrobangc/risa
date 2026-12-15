@@ -1,8 +1,10 @@
 // The orchestrator's start digest (RISA-2214): one read in place of the plan, the
 // preferences, the job list and the anchors run an orchestrator makes at start. It
-// prints this wave's part of each and writes nothing.
+// prints this wave's part of each and writes nothing. Of the plan's slice sections it prints
+// only those not yet merged (`mergedSlices` on the plan's and history's tables), whole, and
+// counts the merged ones it leaves out (RISA-4041).
 //
-//   digestLines({ topic, checkout, planText, jobs, anchors, prefsText })   the lines (pure)
+//   digestLines({ topic, checkout, planText, historyText, merged, planPath, jobs, anchors, prefsText })   the lines (pure)
 //   startDigest({ topic, cwd, env, plans, trunk })               gathers the four, then digestLines
 //   node start-digest.ts <topic> --plans <dir> --base <ref>
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -12,7 +14,7 @@ import { prefsText as readPrefs } from "../../backlog/prefs-home.ts";
 import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isFieldsLine, sliceSections } from "../prompts/slice-fields.ts";
+import { isFieldsLine, mergedSlices, sliceSections } from "../prompts/slice-fields.ts";
 import { ageOf, inCheckout, jobState, jobsDir, mainCheckout, readRecords, runnerAlive } from "./job.ts";
 import type { JobRecord } from "./job.ts";
 
@@ -40,6 +42,24 @@ const trimEnd = (lines: string[]) => {
   while (out.length && !out[out.length - 1]!.trim()) out.pop();
   return out;
 };
+
+/**
+ * LINES without the slice sections whose heading is in HEADS: each from its heading to the
+ * next heading of its level or above (as sliceSections reads it); a fenced line is no heading.
+ */
+function withoutSlices(lines: string[], heads: Set<string>) {
+  const out: string[] = [];
+  let fence = false;
+  let skip = 0; // the level of the slice section being skipped, 0 for none
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const level = fence ? 0 : (/^(#{1,6})\s/.exec(line)?.[1]!.length ?? 0);
+    if (level && skip && level <= skip) skip = 0;
+    if (!skip && level && heads.has(line)) skip = level;
+    if (!skip) out.push(line);
+  }
+  return out;
+}
 
 const cellsOf = (line: string) =>
   line
@@ -94,6 +114,9 @@ export function digestLines({
   topic,
   checkout = null,
   planText,
+  historyText = "",
+  merged = mergedSlices([planText, historyText]),
+  planPath = `plans/${topic}-plan.md`,
   jobs,
   anchors,
   prefsText,
@@ -103,6 +126,10 @@ export function digestLines({
   topic: string;
   checkout?: string | null;
   planText: string;
+  historyText?: string;
+  /** The merged slice numbers; default the plan's and history's tables (the anchors run adds the trunk's subjects). */
+  merged?: Set<number>;
+  planPath?: string;
   jobs: JobRecord[];
   anchors: DigestAnchors;
   prefsText: string | null;
@@ -117,10 +144,22 @@ export function digestLines({
   const st = status ? readStatus(status) : { lines: [], open: [] };
   part("Status", status ? st.lines.slice(1) : ["no Status section"]);
 
-  const how = section(plan, "How to run this plan");
-  part("How to run this plan", how ? how.slice(1) : ["no How to run this plan section"]);
-
   const sections = sliceSections(planText);
+  const heads = new Set(sections.map((s) => s.heading));
+  const how = section(plan, "How to run this plan");
+  // The slice sections a plan nests under How to run this plan print below, the merged ones not at all;
+  // its other subsections stay in place.
+  const howBody = how ? trimEnd(withoutSlices(how, heads)).slice(1) : null;
+  part("How to run this plan", howBody ?? ["no How to run this plan section"]);
+
+  const toRun = sections.filter((s) => !merged.has(s.n));
+  const left = sections.length - toRun.length;
+  part("Slices to run", [
+    ...(toRun.length ? toRun.flatMap((s) => [s.heading, ...trimEnd(s.body.split("\n")), ""]) : ["none", ""]),
+    left
+      ? `${left} merged slice section(s) left out: \`${planPath}\`, heading \`### Slice <n>\``
+      : "no merged slice sections left out",
+  ]);
   const wave = st.open.length ? Math.min(...st.open.map((o) => o.wave)) : null;
   const wanted = wave === null ? [] : st.open.filter((o) => o.wave === wave).map((o) => o.n);
   const waveLines = wanted.flatMap((n) => {
@@ -191,11 +230,15 @@ export function startDigest({
   const jobs = readRecords(jobsDir(env, cwd)) as JobRecord[];
   const main = mainCheckout(cwd);
   const worktree = main ? join(main, ".loops", topic) : null;
+  const historyFile = join(repo, plans, `${topic}-history.md`);
   const { config, root } = loadConfig({ env });
   return digestLines({
     topic,
     checkout: worktree && existsSync(worktree) ? realpathSync(worktree) : worktree,
     planText: readFileSync(planFile, "utf8"),
+    historyText: existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "",
+    merged: run.merged,
+    planPath: join(plans, `${topic}-plan.md`),
     jobs,
     anchors,
     prefsText: readPrefs(config, root, { env }),
