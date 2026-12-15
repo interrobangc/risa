@@ -1,6 +1,6 @@
 // The pulled copy of the preferences: the store's doc (prefs-home.ts) as a file in a
 // worktree, so a session edits it as it edits the repo's, and saves it back in one store
-// commit. Modelled on the plan's pulled copy (plan-copy.mjs), with its own small helpers.
+// commit. Modelled on the plan's pulled copy (plan-copy.ts), with its own small helpers.
 //
 // `pull` writes the store's copy to `<dir>/<paths.preferences>`, adds
 // `/<paths.preferences>` to the repo's `info/exclude` (once), and records the base, the

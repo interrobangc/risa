@@ -605,7 +605,7 @@ cd "$dir"
 # topic in neither the store nor the repo starts as an empty store copy that `plans
 # save` writes to the store. A standing fixes topic (`fixes-*`, no planning phase)
 # pulls `--new` in its prd worktree too (RISA-1233): a new one gets the fixes plan
-# skeleton (plan-copy.mjs), saved to the store here in one store commit, so `plans
+# skeleton (plan-copy.ts), saved to the store here in one store commit, so `plans
 # status` reads saved and the prompt's store line shows. A repo topic pulls nothing. A
 # failed pull or save warns, as a slice's pull does. Without the setting, no pull.
 pull_opts=()

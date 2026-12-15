@@ -372,7 +372,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
   }
 }
 
-/** A plan's kinds, as `plans show` takes them (plan-copy.mjs's PLAN_KINDS). */
+/** A plan's kinds, as `plans show` takes them (plan-copy.ts's PLAN_KINDS). */
 const SHOW_KINDS = ["prd", "plan", "history"];
 
 /**
@@ -390,10 +390,10 @@ function showKindCheck(topic: string, kind: string | undefined): void {
   throw new UsageError(`plans ${shape}: "${kind ?? ""}" isn't one of ${SHOW_KINDS.join(", ")}`);
 }
 
-/** `plans pull|save|status|show`: the pulled copy (plan-copy.mjs). */
+/** `plans pull|save|status|show`: the pulled copy (plan-copy.ts). */
 export function plans(
   run: BacklogRun,
-  c: typeof import("./plan-copy.mjs"),
+  c: typeof import("./plan-copy.ts"),
   pos: string[],
   opts: Opts,
   usageLines: (cmd: string) => string[],

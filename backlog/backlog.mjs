@@ -152,7 +152,7 @@
 //   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
-// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.mjs): the
+// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.ts): the
 // pulled copy is the files under <dir>/<paths.plans>, excluded from git, their store
 // blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
