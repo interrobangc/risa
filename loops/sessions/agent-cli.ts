@@ -58,8 +58,7 @@ export const outboxFolder = (env: Record<string, string | undefined> = process.e
 /**
  * The argv of a one-shot run of PROMPT that leaves its final message in LASTMESSAGE.
  * Codex writes that file itself; for Claude the caller sends stdout to it. A Codex run
- * also gets Risa's hooks (codex-hooks.ts): their file is written beside LASTMESSAGE
- * (`<lastMessage>.hooks.json`), so it goes with that file's folder.
+ * also gets Risa's hooks (codex-hooks.ts), through its arguments: no file is written.
  */
 export function oneShot({
   cli,
@@ -101,7 +100,7 @@ export function oneShot({
           ...[outboxFolder(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
         ]
       : [];
-  const hooks = codexHooks({ hook, file: `${lastMessage}.hooks.json` });
+  const hooks = codexHooks({ hook });
   return [
     CODEX,
     "exec",
