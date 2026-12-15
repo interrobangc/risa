@@ -3,7 +3,6 @@
 // PATH (records its argv and env, prints Codex's first `--json` event, sleeps until killed); the
 // Stop command its hooks hold writes the hand-off for the slice's session id only; and a machine
 // with no `slice` entry starts Claude as before (a stub claude).
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -75,8 +74,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 describe("slice builders on Codex", () => {
   let root, main, loops, state, sleeper, env, worktree;
   const machines = {};
-  const git = (cwd, ...a) =>
-    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (cwd, ...a) => runShort("git", ["-C", cwd, ...a], { encoding: "utf8" }).stdout.trim();
   const launcher = (args, extra = {}) => {
     const r = runShort("node", [join(main, "loops/sessions/slice-session.ts"), ...args], {
       cwd: main,
@@ -159,7 +157,7 @@ describe("slice builders on Codex", () => {
       "RISA_SLICE_HEADLESS",
     ])
       delete env[k];
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    git(root, "init", "-q", "-b", "dev", main);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
       ["user.name", "Test"],
