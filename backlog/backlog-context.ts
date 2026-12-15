@@ -23,11 +23,11 @@ export interface Loaded {
   home: typeof import("./backlog-home.mjs") | null;
   /** The plan's home (plan-home.mjs), only with `inbox.planning`. */
   planHome: typeof import("./plan-home.mjs") | null;
-  /** The filing queue (backlog-queue.mjs), only with `inbox.planning`. */
-  queueing: typeof import("./backlog-queue.mjs") | null;
+  /** The filing queue (backlog-queue.ts), only with `inbox.planning`. */
+  queueing: typeof import("./backlog-queue.ts") | null;
   /** The frozen files' check and the sender, for the commands that fetch the store (prd, ingest, doctor). */
   frozen:
-    | (typeof import("./backlog-frozen.mjs") & {
+    | (typeof import("./backlog-frozen.ts") & {
         send: (m: { main: string; project: string; text: string; session: string }) => string;
       })
     | null;
@@ -122,7 +122,7 @@ export interface BacklogRun extends Loaded {
   /** Once seen, a moved project stays moved for the command (it never moves back). */
   movedSeen: boolean;
   /** frozenDrift's answer, once a command: undefined until asked. */
-  drift: import("./backlog-frozen.mjs").Drift | null | undefined;
+  drift: import("./backlog-frozen.ts").Drift | null | undefined;
   /** The repo's context map (context-map.ts), read once when first asked; null with none (RISA-1908). */
   contextMap: unknown;
   /** The commit a `done` resolved (its first run, which only checks its arguments). */

@@ -158,8 +158,8 @@ export const projectStore = (run: BacklogRun) =>
 
 // ---- the frozen files -------------------------------------------------------
 
-/** The frozen files' drift on a moved project (backlog-frozen.mjs), from the clone as fetched: once a command. */
-export const driftNow = (run: BacklogRun): import("./backlog-frozen.mjs").Drift | null =>
+/** The frozen files' drift on a moved project (backlog-frozen.ts), from the clone as fetched: once a command. */
+export const driftNow = (run: BacklogRun): import("./backlog-frozen.ts").Drift | null =>
   run.drift === undefined
     ? (run.drift = run.frozen && onHubNow(run) ? run.frozen.frozenDrift(run.config) : null)
     : run.drift;

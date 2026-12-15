@@ -84,7 +84,7 @@
 // the store inbox. `path` names the hub, `commit` has nothing to commit. A hub down, too
 // old, or not configured here ends the command in one line, exit 69, nothing read or written.
 // The six queueing commands (add, note, set, done, claim, release) there always go through
-// the filing queue (backlog/backlog-queue.mjs, `<main>/.loops/.backlog-queue`): the entry
+// the filing queue (backlog/backlog-queue.ts, `<main>/.loops/.backlog-queue`): the entry
 // is written first, then the queue filed in number order, this entry last (drainQueue).
 // Filed: the usual output. Not filed: `queued f<n>: <the command> (…)`, exit 0. Every other
 // command there files the queue first when it holds an entry, waiting for no one.
@@ -97,7 +97,7 @@
 //                                            commit. With inbox.planning already set, the plans only.
 //   backlog to-hub [--refreeze]        move the store's backlog and archive to the hub, once per project:
 //                                            copied, read back and compared byte for byte, then the switch
-//                                            file beside them (backlog/backlog-to-hub.mjs); the git files
+//                                            file beside them (backlog/backlog-to-hub.ts); the git files
 //                                            stay, frozen. Refused (exit 1) without a hub, the hub down or
 //                                            old, from a checkout, or while the project's dispatcher runs an
 //                                            older release; --refreeze records the frozen files' new hashes

@@ -79,11 +79,11 @@ function refuseUnknownFlags(cmd: string, argv: string[]): void {
 // ---- the commands the entry runs itself -----------------------------------
 
 /**
- * `to-hub [--refreeze]` (backlog-to-hub.mjs): the move, or the frozen files' hashes again.
+ * `to-hub [--refreeze]` (backlog-to-hub.ts): the move, or the frozen files' hashes again.
  * Refused: one line, exit 1.
  */
 async function toHub(run: BacklogRun, opts: Opts): Promise<void> {
-  const m = await import("./backlog-to-hub.mjs");
+  const m = await import("./backlog-to-hub.ts");
   const { config, nowMs } = run;
   if (opts.refreeze) {
     const r = m.refreeze(config, { now: nowMs() });
@@ -299,13 +299,13 @@ export async function runBacklog(): Promise<void> {
   // --fetch, ingest, doctor): on a moved project they check the frozen files.
   const frozen =
     planning && ["prd", "ingest", "doctor"].includes(cmd ?? "")
-      ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.ts")).send }
+      ? { ...(await import("./backlog-frozen.ts")), send: (await import("../loops/asks/message.ts")).send }
       : null;
   const loaded: Loaded = {
     store,
     home: planning ? await import("./backlog-home.mjs") : null,
     planHome: planning ? await import("./plan-home.mjs") : null,
-    queueing: planning ? await import("./backlog-queue.mjs") : null,
+    queueing: planning ? await import("./backlog-queue.ts") : null,
     frozen,
   };
   // A new context per run: the in-process tests evaluate the door afresh while this module stays loaded.

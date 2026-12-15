@@ -19,7 +19,7 @@ import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.t
 import { hubCall } from "../loops/store/hub.ts";
 import { hubEnv } from "../loops/store/live-backend.ts";
 import { HUB_VAR } from "../loops/config/machine.ts";
-import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.mjs";
+import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.ts";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
 
 export { rowsOf, snapshotOf };
@@ -266,7 +266,7 @@ export class SwitchFound extends Error {
  * @typedef {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
  *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number, already?: boolean },
  *   sleep?: (ms: number) => void, stopOnSwitch?: boolean, input?: string }} WriteOpts `queue` (a filing
- *   queue's entry, backlog-queue.mjs): the hub stores its number once; a replay it had stored
+ *   queue's entry, backlog-queue.ts): the hub stores its number once; a replay it had stored
  *   before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip throws
  *   SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
  *   failed store write has no edit to keep (inbox-store.mjs)

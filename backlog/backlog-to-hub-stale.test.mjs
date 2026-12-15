@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { hashOf } from "./backlog-frozen.mjs";
+import { hashOf } from "./backlog-frozen.ts";
 import { snapshotOf, writeBacklog } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";

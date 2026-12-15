@@ -545,9 +545,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
 // The filing queue's readers load only on a rerun with a recorded filing: no other start, nor
 // a copy of the front door without backlog/, reads them.
 const require = createRequire(import.meta.url);
-/** @returns the filing queue's module (backlog/backlog-queue.mjs) */
-const queueModule = (): typeof import("../../backlog/backlog-queue.mjs") =>
-  require("../../backlog/backlog-queue.mjs");
+/** @returns the filing queue's module (backlog/backlog-queue.ts) */
+const queueModule = (): typeof import("../../backlog/backlog-queue.ts") =>
+  require("../../backlog/backlog-queue.ts");
 
 /** Whether the hub's queue in MAIN still holds FILING (`f<n>`): waiting, or refused and kept. */
 function stillQueued(filing: string, main: string): boolean {
