@@ -2,8 +2,8 @@
 // `to-store` (backlog-move.ts, then plans-move.ts). Loaded only for them. Every function
 // takes the run (backlog-context.ts) first.
 import { isAbsolute, relative } from "node:path";
-import * as fmt from "./format.mjs";
-import * as reg from "./registry.mjs";
+import * as fmt from "./format.ts";
+import * as reg from "./registry.ts";
 import * as inboxMover from "./inbox-move.ts";
 import * as backlogMove from "./backlog-move.ts";
 import * as plansMove from "./plans-move.ts";

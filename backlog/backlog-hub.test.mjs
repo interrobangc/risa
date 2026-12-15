@@ -27,9 +27,11 @@ import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import { HUB_DOWN_LINE } from "./inbox-commands.ts";
-import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { BRANCH } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
@@ -38,7 +40,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
 const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
-const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
+const STORE_CLI = new URL("./inbox-store-write.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
 const STORE_ARCHIVE = "sample/backlog-archive.md";
 const STORE_INBOX = "sample.md";
@@ -480,7 +482,7 @@ describe("the hub write", () => {
           thrown = e;
         }
         expect(edited).not.toBe(texts.backlog);
-        // By its class's name: the home loads format.mjs with require, and Vitest's runner has its own copy.
+        // By its class's name: the home loads format.ts with require, and Vitest's runner has its own copy.
         expect(thrown?.constructor.name).toBe("BacklogError");
         expect(thrown?.message).toMatch(new RegExp(`\\b${c.first}\\b`));
       }
@@ -518,7 +520,7 @@ describe("ingest on a moved project", () => {
       expect(r.status, r.err).toBe(0);
       expect(r.out).toMatch(/filed 2$/);
       expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
-      expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
       frozen();
     },
     scaledWait(120_000),
@@ -546,7 +548,7 @@ describe("ingest on a moved project", () => {
         hubConfig(),
         (t) => {
           const b = fmt.parse(/** @type {string} */ (t.backlog));
-          for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox))) {
+          for (const e of inboxFmt.newInboxEntries(/** @type {string} */ (t.inbox))) {
             const it = fmt.add(b, {
               type: e.type,
               title: e.text,
@@ -555,7 +557,7 @@ describe("ingest on a moved project", () => {
               date: "2026-12-03",
             });
             fmt.addNote(it, {
-              text: `From the inbox ${fmt.keyNote(fmt.lineKey(e))}`,
+              text: `From the inbox ${inboxFmt.keyNote(inboxFmt.lineKey(e))}`,
               by: "k",
               date: "2026-12-03",
             });
@@ -565,7 +567,7 @@ describe("ingest on a moved project", () => {
         "ingest",
         { env, hub, inbox: true },
       );
-      const left = fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "");
+      const left = inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "");
       expect(left.map((e) => [e.text, e.details])).toEqual([["Bird bath leaks", "since the rain"]]);
       expect(elsewhere(hubSide).read(STORE_INBOX)).not.toMatch(/## Bugs\n\n\s+since the rain/);
     },
@@ -591,16 +593,16 @@ describe("ingest on a moved project", () => {
         hubConfig(),
         (t) => {
           const b = fmt.parse(/** @type {string} */ (t.backlog));
-          for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox)))
+          for (const e of inboxFmt.newInboxEntries(/** @type {string} */ (t.inbox)))
             fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
           return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
         },
         "ingest",
         { env, hub, inbox: true },
       );
-      expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual([
-        "New unfiled report",
-      ]);
+      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual(
+        ["New unfiled report"],
+      );
     },
     scaledWait(120_000),
   );
@@ -614,12 +616,12 @@ describe("ingest on a moved project", () => {
       const failed = await backlog(hubSide, ["ingest"]);
       expect(failed.status).toBe(1);
       expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
-      expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toHaveLength(2);
+      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toHaveLength(2);
       rmSync(hook);
       const again = await backlog(hubSide, ["ingest"]);
       expect(again).toMatchObject({ status: 0, out: "nothing new in the inbox" });
       expect(hubIds().filter((id) => /^B-\d+$/.test(id))).not.toContain("B-7");
-      expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
     },
     scaledWait(120_000),
   );
@@ -802,7 +804,7 @@ describe("a moved project without its hub", () => {
       expect(c.status, String(c.stderr)).toBe(0);
       expect(String(c.stdout).trim().split("\n").at(-1)).toBe(HUB_DOWN_LINE);
       expect(String(c.stderr)).not.toMatch(/\n\s+at /);
-      const lines = fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text);
+      const lines = inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text);
       expect(lines).toEqual(expect.arrayContaining(["Gate creaks in the wind", "Hose reel jams"]));
     },
     scaledWait(120_000),

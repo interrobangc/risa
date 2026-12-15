@@ -10,7 +10,8 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
+import { StoreError } from "../../backlog/inbox-store-read.ts";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { createAsk, getAsk, listAsks, settleAsk } from "../asks/asks.ts";
 import {
   FleetError,

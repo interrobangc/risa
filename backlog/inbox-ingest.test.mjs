@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { newInboxEntries } from "./format.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import { newInboxEntries } from "./inbox-format.ts";
+import { storeFor } from "./inbox-store-write.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";

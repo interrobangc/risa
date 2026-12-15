@@ -1,15 +1,16 @@
 // What several of `risa backlog`'s command groups call (RISA-3903): the statuses from git,
 // the look-alike pool and the inbox's filing, the archive's PRD rows, and the findings the
 // doctor and the store code share. Every function takes the run (backlog-context.ts) first.
-import * as fmt from "./format.mjs";
-import * as reg from "./registry.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
+import * as checks from "./registry-checks.ts";
 import { isAbsolute, relative } from "node:path";
 import { isBacklogOnly } from "./origin.ts";
 import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.mjs").Item;
-type Backlog = import("./format.mjs").Backlog;
+type Item = import("./format.ts").Item;
+type Backlog = import("./format.ts").Backlog;
 type Branch = "dev" | "staging" | "main";
 /** A doctor's finding. */
 export interface Finding {
@@ -165,7 +166,7 @@ export function similarPool(run: BacklogRun, items: Item[]): Pooled[] {
 }
 
 /** The note naming a filed line's look-alikes. */
-export const looksLikeNote = (similar: ReturnType<typeof fmt.similarItems>): string =>
+export const looksLikeNote = (similar: ReturnType<typeof inboxFmt.similarItems>): string =>
   `Looks like: ${similar.map((m) => `${m.id} (${m.status}${m.archived ? ", archived" : ""}) ${m.title}`).join("; ")}`;
 
 /**
@@ -180,31 +181,31 @@ export function ingest(
   b: Backlog,
   inbox: { text: string | null },
   storeText?: string | null,
-): { item: Item; similar: ReturnType<typeof fmt.similarItems> }[] {
-  const filed: { item: Item; similar: ReturnType<typeof fmt.similarItems> }[] = [];
+): { item: Item; similar: ReturnType<typeof inboxFmt.similarItems> }[] {
+  const filed: { item: Item; similar: ReturnType<typeof inboxFmt.similarItems> }[] = [];
   const fromStore = storeText !== undefined;
   const text = fromStore ? storeText : inbox.text;
   if (text === null) return filed;
   const ctx = { by: run.who(), date: run.today() };
   const pool = similarPool(run, b.items);
   const known = fromStore
-    ? fmt.inboxKeys([...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])])
+    ? inboxFmt.inboxKeys([...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])])
     : null;
   // In file order. Tagging only appends to a line, so line numbers never shift.
-  for (const e of fmt.newInboxEntries(text)) {
-    const key = known ? fmt.lineKey(e) : null;
+  for (const e of inboxFmt.newInboxEntries(text)) {
+    const key = known ? inboxFmt.lineKey(e) : null;
     if (key && known?.has(key)) continue;
-    const title = fmt.titleFromBullet(e.text);
+    const title = inboxFmt.titleFromBullet(e.text);
     const asked = [title !== e.text.replace(/\s+/g, " ").trim() ? e.text : "", e.details]
       .filter(Boolean)
       .join("\n");
-    const similar = fmt.similarItems(e.text, pool);
+    const similar = inboxFmt.similarItems(e.text, pool);
     const it = fmt.add(b, { type: e.type, title, status: "inbox", ...ctx });
     const from = asked ? `From the inbox: ${asked.replace(/\n/g, " / ")}` : key ? "From the inbox" : "";
-    if (from) fmt.addNote(it, { text: key ? `${from} ${fmt.keyNote(key)}` : from, ...ctx });
+    if (from) fmt.addNote(it, { text: key ? `${from} ${inboxFmt.keyNote(key)}` : from, ...ctx });
     if (similar.length) fmt.addNote(it, { text: looksLikeNote(similar), ...ctx });
     if (key) known?.set(key, it.id);
-    else inbox.text = fmt.tagInboxLine(inbox.text as string, e.line, it.id);
+    else inbox.text = inboxFmt.tagInboxLine(inbox.text as string, e.line, it.id);
     pool.push({ ...it });
     filed.push({ item: it, similar });
   }
@@ -216,7 +217,7 @@ export function ingest(
 /** The archive's PRD rows (none without an archive or its table). */
 export const archivedRows = (run: BacklogRun) => {
   const a = readArchive(run, { lenient: true });
-  return a ? reg.archivedRowsOf(a.preamble) : [];
+  return a ? checks.archivedRowsOf(a.preamble) : [];
 };
 
 /** Store lines filed (their key in an item's note here) but still in the store: the doctor's. */
@@ -225,14 +226,14 @@ export function storeFindings(run: BacklogRun): Finding[] {
   const text = projectStore(run).read(st.file);
   if (text === null) return [];
   const archived = readArchive(run, { lenient: true })?.items ?? [];
-  const keys = fmt.inboxKeys([...read(run, { lenient: true }).items, ...archived]);
-  return fmt.newInboxEntries(text).flatMap((e) => {
-    const id = keys.get(fmt.lineKey(e));
+  const keys = inboxFmt.inboxKeys([...read(run, { lenient: true }).items, ...archived]);
+  return inboxFmt.newInboxEntries(text).flatMap((e) => {
+    const id = keys.get(inboxFmt.lineKey(e));
     return id
       ? [
           {
             id,
-            problem: `is filed, but its line ("${fmt.titleFromBullet(e.text).slice(0, 60)}") is still in the inbox store (${st.repo} ${st.file}); ingest removes it${run.PLANNING ? "" : ` once ${id} is on ${run.REMOTE}/${run.TRUNK}`}`,
+            problem: `is filed, but its line ("${inboxFmt.titleFromBullet(e.text).slice(0, 60)}") is still in the inbox store (${st.repo} ${st.file}); ingest removes it${run.PLANNING ? "" : ` once ${id} is on ${run.REMOTE}/${run.TRUNK}`}`,
             fixable: true,
             store: true,
           },

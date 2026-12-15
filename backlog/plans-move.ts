@@ -36,11 +36,11 @@ import { join } from "node:path";
 import type { Claims } from "../loops/fleet/fleet-claims.ts";
 import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.ts";
-import * as fmt from "./format.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import * as fmt from "./format.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
 import { PREFS_FILE } from "./prefs-home.ts";
-import type { Row } from "./registry.mjs";
+import type { Row } from "./registry.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);

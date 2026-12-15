@@ -163,7 +163,7 @@ function gitConfigIn(home, identity) {
  * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
- * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
+ * ~/.risa/inbox-store (inbox-store-write.ts storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. No git repository variable
  * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
  * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.ts

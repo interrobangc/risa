@@ -14,7 +14,7 @@
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
 // listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
 // each new listen, on a notification naming its store (`store.moved`, sent by any machine's
-// store write: backlog/inbox-store.mjs storeIdOf), and every HEAD_SEC unless the marker lists
+// store write: backlog/inbox-store-read.ts storeIdOf), and every HEAD_SEC unless the marker lists
 // all of QUIET_KINDS (fleet-state-2-2, RISA-1344): then nothing it reads from the store needs
 // a timed fetch. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC.
 //
@@ -103,7 +103,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
+import { storeIdOf } from "../../backlog/inbox-store-read.ts";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { verifyEnvelope } from "./envelope.ts";
 import { homeOf, machineName } from "../fleet/home.ts";

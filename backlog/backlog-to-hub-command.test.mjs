@@ -11,7 +11,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
 import { writeBacklog } from "./backlog-home.ts";
 import { refreeze } from "./backlog-to-hub.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 import {
   ROOT,
   BACKLOG_FILE,

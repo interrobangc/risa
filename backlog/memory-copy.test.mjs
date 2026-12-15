@@ -16,7 +16,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { BRANCH } from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import {
   INDEX,
   basePath,

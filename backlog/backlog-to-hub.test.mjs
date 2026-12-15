@@ -10,8 +10,8 @@ import { frozenDrift, hashOf } from "./backlog-frozen.ts";
 import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "./format.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import * as fmt from "./format.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import {
   ITEM,
   BACKLOG_FILE,

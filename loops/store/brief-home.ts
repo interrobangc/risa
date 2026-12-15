@@ -5,7 +5,7 @@
 // put; with none there is no store home and every call is a no-op (a put throws).
 // Modelled on the preferences home (backlog/prefs-home.ts): reads fetch first, else
 // read the last fetched copy; a store it can't fetch and has no fetched copy of throws
-// the store module's StoreError. The store module (backlog/inbox-store.mjs) alone runs
+// the store module's StoreError. The store module (backlog/inbox-store-read.ts and inbox-store-write.ts) alone runs
 // git there, used as it is: a drop writes the file empty, never removes it.
 //
 // CLI, run from the project's checkout (its config, loops/config/config.ts):
@@ -22,7 +22,8 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
+import { StoreError } from "../../backlog/inbox-store-read.ts";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { ConfigError, inboxStore, loadConfig } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
 import { isMain } from "../shared/is-main.mjs";

@@ -1,6 +1,6 @@
 // The claims (fleet-placement, RISA-1194): which machine runs each topic, so two machines
 // never run one and a dead machine's claim shows up instead of vanishing. One inbox-store
-// file, written from any machine through the store module (backlog/inbox-store.mjs):
+// file, written from any machine through the store module (backlog/inbox-store-read.ts and inbox-store-write.ts):
 //
 //   fleet-claims.json: { v: 1, claims: [{ project, topic, machine, account, at, renewedAt,
 //                        state: "running" | "landed" }] }

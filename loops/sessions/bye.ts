@@ -493,7 +493,8 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
   }
   let row: "done" | "open" | "none" = "none";
   try {
-    const { parseRegistry, archivedRowsOf } = await import("../../backlog/registry.mjs");
+    const { parseRegistry } = await import("../../backlog/registry.ts");
+    const { archivedRowsOf } = await import("../../backlog/registry-checks.ts");
     const { backlogText, archiveText } = await import("../../backlog/backlog-home.ts");
     const config = loadConfig().config;
     const text = backlogText(config, main, { fetch: false });

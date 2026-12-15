@@ -992,15 +992,16 @@ export async function tidyFacts(
     return seen.get(sha) === true;
   };
   try {
-    const reg = await import("../../backlog/registry.mjs");
-    const { parse: parseBacklog } = await import("../../backlog/format.mjs");
+    const reg = await import("../../backlog/registry.ts");
+    const { parse: parseBacklog } = await import("../../backlog/format.ts");
+    const checks = await import("../../backlog/registry-checks.ts");
     const { backlogText, archiveText } = await import("../../backlog/backlog-home.ts");
     const text = backlogText(config, main, { fetch: false });
     const parsed = text === null ? null : reg.parseRegistry(text);
     const rows = parsed?.format === "new" ? parsed.rows : [];
     const doneTopics = doneTopicsOf(
       rows,
-      reg.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
+      checks.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
     );
     const prd = config.branches.prefixes.prd;
     let worktrees = new Set<string>();

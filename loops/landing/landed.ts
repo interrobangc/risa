@@ -167,7 +167,7 @@ export function doneFlags(rows: RegistryRow[], topic: string): { flags: string[]
   return { flags: [...row.flags.filter((f) => f !== "hold" && f !== "replan"), "done"] };
 }
 
-/** The backlog statuses that need no more work (backlog/format.mjs FINISHED). */
+/** The backlog statuses that need no more work (backlog/format.ts FINISHED). */
 const ITEM_FINISHED = ["landed", "staging", "live", "dropped"];
 
 const git = (repo: string, args: string[]): string =>

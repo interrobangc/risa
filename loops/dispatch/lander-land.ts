@@ -28,7 +28,7 @@ import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../asks/report.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { frontDoor } from "../commands/launch.ts";
-import { planAnswer } from "../../backlog/plan-copy.mjs";
+import { planAnswer } from "../../backlog/plan-copy.ts";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));

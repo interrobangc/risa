@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatted } from "../../backlog/plan-copy.mjs";
+import { formatted } from "../../backlog/plan-copy.ts";
 import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.ts";
 import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.ts";
 import { cardFormatPath } from "../landing/plan-finish.ts";

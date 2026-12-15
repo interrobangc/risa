@@ -52,7 +52,7 @@ import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 
-/** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). */
+/** The hash a design go is bound to (registry.ts's planHash, without loading the config it reads). */
 export const planHash = (text: string): string =>
   createHash("sha256").update(text).digest("hex").slice(0, 12);
 
@@ -939,8 +939,8 @@ export const prefsHomeModule = await optional<typeof import("../../backlog/prefs
   "../../backlog/prefs-home.ts",
 );
 /** The store module (its StoreError), or null without backlog/. */
-export const storeModule = await optional<typeof import("../../backlog/inbox-store.mjs")>(
-  "../../backlog/inbox-store.mjs",
+export const storeModule = await optional<typeof import("../../backlog/inbox-store-read.ts")>(
+  "../../backlog/inbox-store-read.ts",
 );
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 import { CLI, env, git, run } from "./test-registry-fixture.mjs";
 
 // RISA-1250: with `inbox.planning` the list reads the store's last fetched copy; only a

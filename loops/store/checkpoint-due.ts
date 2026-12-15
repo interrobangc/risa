@@ -3,7 +3,7 @@
 // finished, so the backlog session sends each its checkpoint (`risa doc backlog
 // "Follow-on topics"`).
 //
-//   - CHECKPOINT_MARKER: the words a follow-on row's hold reason carries (registry.mjs's).
+//   - CHECKPOINT_MARKER: the words a follow-on row's hold reason carries (registry.ts's).
 //   - dueCheckpoints(rows, archived, { followed }): the held rows (the `backlog prd
 //     list --json` shape) whose reason carries the marker and whose every `after`
 //     topic is done or archived (`archived`, the archived topics' names); with
@@ -21,7 +21,7 @@
 // messages its lines to the backlog session; catch-up runs it bare for any missed.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
+import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 export { CHECKPOINT_MARKER };

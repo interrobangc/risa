@@ -14,8 +14,8 @@ import {
   WRITE_LOCK,
   backoffMs,
   cloneName,
-  storeFor,
-} from "./inbox-store.mjs";
+} from "./inbox-store-read.ts";
+import { storeFor } from "./inbox-store-write.ts";
 import {
   FILE,
   HEAD,
@@ -200,7 +200,7 @@ describe("read and write", () => {
   it("queues two writers on one machine under its write lock: both land, neither refused", async () => {
     const clones = join(root, "clones-one");
     store("seed").write(FILE, add("base"), "base");
-    const url = new URL("./inbox-store.mjs", import.meta.url).href;
+    const url = new URL("./inbox-store-write.ts", import.meta.url).href;
     // Each edit holds its fetched tip a while: without the lock, one push would be refused.
     const script = `const m = await import(${JSON.stringify(url)});
       m.storeFor(process.argv[1]).write(${JSON.stringify(FILE)}, (t) => {

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.ts";
 import { HubDown, connect } from "./hub-db.ts";

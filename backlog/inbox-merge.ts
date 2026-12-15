@@ -20,7 +20,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { IDS, parseInbox } from "./format.mjs";
+import { IDS } from "./format.ts";
+import { parseInbox } from "./inbox-format.ts";
 
 const TAG = new RegExp(`\\s\\(${IDS.lookupPattern}\\)\\s*$`);
 /** A reworded bullet shares at least this share of its words, and two of them. */

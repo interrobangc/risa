@@ -1,4 +1,4 @@
-// Moving a project's inbox off its trunk into an inbox store (backlog/inbox-store.mjs):
+// Moving a project's inbox off its trunk into an inbox store (backlog/inbox-store-write.ts):
 // `backlog inbox to-repo <git url>`, the user's one command for it.
 //
 //   1. refuse unless gh says the repo is private (a public or missing one writes
@@ -20,10 +20,11 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.mjs";
+import * as fmt from "./format.ts";
+import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
-import { storeFor } from "./inbox-store.mjs";
+import { storeFor } from "./inbox-store-write.ts";
 import { gh } from "../loops/config/host.ts";
 
 /** Pushes tried before the move gives up. */
@@ -133,10 +134,10 @@ export function moveToRepo(url: string, o: Move): string[] {
    * still moves. The key ignores the tag: parseInbox strips it from the text.
    */
   const localTagged = new Set(
-    fmt
+    inboxFmt
       .parseInbox(show(`refs/heads/${o.trunk}`, o.inboxRel) ?? "")
       .filter((e) => e.id)
-      .map(fmt.lineKey),
+      .map(inboxFmt.lineKey),
   );
   /** Keys of the lines this move has put in the store, across its tries. */
   const copied = new Set();
@@ -161,17 +162,19 @@ export function moveToRepo(url: string, o: Move): string[] {
           `${o.remote}/${o.trunk}'s ${o.configRel} already has an inbox group: its inbox is in a store`,
         );
       const inboxText = show(tip, o.inboxRel);
-      const lines = fmt.newInboxEntries(inboxText ?? "").filter((e) => !localTagged.has(fmt.lineKey(e)));
+      const lines = inboxFmt
+        .newInboxEntries(inboxText ?? "")
+        .filter((e) => !localTagged.has(inboxFmt.lineKey(e)));
 
       // The lines earlier tries copied that this tip's trunk inbox has since filed
       // (tagged: an ingest landed between that try's store write and its refused
       // push), matched by line key. They leave the store, as a settled store line
       // does, so no store ingest files them again.
       const filedHere = new Set(
-        fmt
+        inboxFmt
           .parseInbox(inboxText ?? "")
           .filter((e) => e.id)
-          .map(fmt.lineKey),
+          .map(inboxFmt.lineKey),
       );
       let addedKeys: string[] = [];
       let droppedKeys: string[] = [];
@@ -183,20 +186,20 @@ export function moveToRepo(url: string, o: Move): string[] {
             addedKeys = [];
             droppedKeys = [];
             if (t === null && !lines.length) return t;
-            const drop = fmt
+            const drop = inboxFmt
               .newInboxEntries(t ?? "")
-              .filter((e) => copied.has(fmt.lineKey(e)) && filedHere.has(fmt.lineKey(e)));
-            droppedKeys = drop.map(fmt.lineKey);
+              .filter((e) => copied.has(inboxFmt.lineKey(e)) && filedHere.has(inboxFmt.lineKey(e)));
+            droppedKeys = drop.map(inboxFmt.lineKey);
             // Bottom up: a removal never moves the lines above it.
             let out = drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), t ?? "");
             if (!lines.length) return out;
-            const have = new Set(fmt.newInboxEntries(out).map(fmt.lineKey));
+            const have = new Set(inboxFmt.newInboxEntries(out).map(inboxFmt.lineKey));
             if (t === null) out = "# Inbox\n";
             for (const e of lines) {
-              if (have.has(fmt.lineKey(e))) continue;
+              if (have.has(inboxFmt.lineKey(e))) continue;
               out = edits.addEntry(out, e.type, e.text, e.details);
-              have.add(fmt.lineKey(e));
-              addedKeys.push(fmt.lineKey(e));
+              have.add(inboxFmt.lineKey(e));
+              addedKeys.push(inboxFmt.lineKey(e));
             }
             return out;
           },
