@@ -40,7 +40,7 @@ import { runningRelease } from "../loops/landing/pin.ts";
 import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "./backlog-confirm.ts";
 import { hashOf } from "./backlog-frozen.ts";
 import { hubOf, snapshotOf, switchPath } from "./backlog-home.mjs";
-import { normal, type Texts } from "./backlog-rows.mjs";
+import { normal, type Texts } from "./backlog-rows.ts";
 import { storeFor } from "./inbox-store-write.ts";
 
 /** The tool's folder: an installed release's, or a checkout. */

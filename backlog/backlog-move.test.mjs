@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { withPlanning } from "./backlog-move.mjs";
+import { withPlanning } from "./backlog-move.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";

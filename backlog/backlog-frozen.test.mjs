@@ -17,7 +17,7 @@ import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
 import { ON_HUB } from "./backlog-home.mjs";
-import { toRows } from "./backlog-rows.mjs";
+import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.mjs";
 import { BRANCH, TRACKING, storeFor } from "./inbox-store.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";

@@ -1,4 +1,4 @@
-// plan-sync.mjs's retry (RISA-1242): a plan edit a sync couldn't save to the store is saved
+// plan-sync.ts's retry (RISA-1242): a plan edit a sync couldn't save to the store is saved
 // by the next sync. A temp bare repo stands in for the private store, the project is a temp
 // repo with `inbox.planning`, and the clones folder is the test's (RISA_INBOX_STORE), so
 // nothing reads ~/.risa or this checkout. The store goes down by renaming its bare repo,
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config/config.ts";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { aside, restore, retry } from "./plan-sync.mjs";
+import { aside, restore, retry } from "./plan-sync.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

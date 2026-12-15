@@ -91,9 +91,9 @@
 //   backlog to-store                   move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
-//                                            inbox.planning and removes both (backlog/backlog-move.mjs);
+//                                            inbox.planning and removes both (backlog/backlog-move.ts);
 //                                            then the plans of every topic not running or being
-//                                            planned (backlog/plans-move.mjs), one store and one trunk
+//                                            planned (backlog/plans-move.ts), one store and one trunk
 //                                            commit. With inbox.planning already set, the plans only.
 //   backlog to-hub [--refreeze]        move the store's backlog and archive to the hub, once per project:
 //                                            copied, read back and compared byte for byte, then the switch
