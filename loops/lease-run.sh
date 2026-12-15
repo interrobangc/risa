@@ -18,9 +18,13 @@
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
 #
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
-# take it marks itself a quiet run (lease.sh's Quiet runs): every other check take
-# but a landing's queues behind it from then on, so as the checks already held
-# end, the load falls; no running work is stopped. Once it holds its lease it
+# take it marks itself a quiet run (lease.sh's Quiet runs): while the 1-minute
+# load is within RISA_LEASE_QUIET_NEAR (default twice the bound below), and from
+# its command's start to its end, every other check take but a landing's queues
+# behind it, so as the checks already held end, the load falls; no running work
+# is stopped. Above that, it waits as a load run and holds no check off (RISA-4073:
+# a timing pass held every check off for its 20-minute ceiling at a load that
+# never neared its bound). Once it holds its lease it
 # waits, polling as a waiter, for the 1-minute load to fall to at most
 # RISA_LEASE_QUIET_LOAD (default a quarter of the cores, at least 1), up to
 # RISA_LEASE_QUIET_MAX seconds from its start (default 1200), then runs either
@@ -34,14 +38,24 @@ source "$(dirname "${BASH_SOURCE[0]}")/lease.sh"
 
 lease_run_usage() { sed -n '2,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
+# lease_run_quiet_bounds → set lease_run_bound and lease_run_near, the quiet
+# bound and the load its hold starts at, in hundredths.
+lease_run_bound="" lease_run_near=""
+lease_run_quiet_bounds() {
+  local cores
+  lease_cores_to cores
+  lease_x100_to lease_run_bound "${RISA_LEASE_QUIET_LOAD:-}"
+  [[ -n $lease_run_bound ]] && ((lease_run_bound > 0)) || lease_run_bound=$((cores * 25 > 100 ? cores * 25 : 100))
+  lease_x100_to lease_run_near "${RISA_LEASE_QUIET_NEAR:-}"
+  [[ -n $lease_run_near ]] && ((lease_run_near >= lease_run_bound)) || lease_run_near=$((lease_run_bound * 2))
+}
+
 # lease_run_quiet_wait T0_MS → wait for the 1-minute load to fall to the quiet
 # bound, up to RISA_LEASE_QUIET_MAX seconds after T0_MS; then export
 # RISA_QUIET_LOAD and RISA_QUIET and say what load the run starts at.
 lease_run_quiet_wait() {
-  local start=$1 cores bound max poll l1 waited=0 told=""
+  local start=$1 cores bound=$lease_run_bound max poll l1 waited=0 told=""
   lease_cores_to cores
-  lease_x100_to bound "${RISA_LEASE_QUIET_LOAD:-}"
-  [[ -n $bound ]] && ((bound > 0)) || bound=$((cores * 25 > 100 ? cores * 25 : 100))
   max=${RISA_LEASE_QUIET_MAX:-1200}
   [[ $max =~ ^[0-9]+$ ]] || max=1200
   lease_poll_to poll check
@@ -54,7 +68,7 @@ lease_run_quiet_wait() {
       break
     fi
     if [[ -z $told ]]; then
-      echo "Quiet run: holding new check takes off; waiting for the 1-minute load $lease_l1 to fall to $(lease_run_load "$bound") on $cores cores (up to $(fmt_secs "$max") from the start)." >&2
+      echo "Quiet run: waiting for the 1-minute load $lease_l1 to fall to $(lease_run_load "$bound") on $cores cores (up to $(fmt_secs "$max") from the start), holding new check takes off while it is within $(lease_run_load "$lease_run_near")." >&2
       told=1
     fi
     lease_poll_sleep "$poll" $((max * 1000)) "$start" || break
@@ -141,12 +155,14 @@ lease_run_main() {
   lease_load_run=1
   lease_clock
   t0=$lease_now_ms
-  [[ -z $quiet ]] || lease_quiet_mark check "${label:-quiet: $*}" || die "lease run: can't mark the quiet run"
+  [[ -z $quiet ]] || lease_run_quiet_bounds
+  [[ -z $quiet ]] || lease_quiet_mark check "${label:-quiet: $*}" "$lease_run_near" || die "lease run: can't mark the quiet run"
   lease_take check "${label:-load: $*}" "$wait" || exit
   unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT # the command's own leases take no priority, nor its time
   if [[ -n $quiet ]]; then
     lease_run_quiet_wait "$t0"
     export RISA_LEASE_QUIET_RUN=$$ # the command's own takes pass the hold
+    lease_quiet_running              # which stands from here to its end
   fi
   RISA_FREE_CORES=$(lease_free_cores)
   export RISA_FREE_CORES
