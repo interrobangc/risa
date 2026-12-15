@@ -763,10 +763,8 @@ export function anchorsRun({
   const subjects = gitSubjects(repo, ref);
   const base = gitBase(repo, ref, { exclude: inRepo(plans) });
   const r = checkAnchors({ planText, historyText, subjects, topic, base });
-  const budget = planBudget(planText, {
-    merged: mergedSlices([planText, historyText], { subjects, topic }),
-    tracked: new Set(base.files),
-  });
+  const merged = mergedSlices([planText, historyText], { subjects, topic });
+  const budget = planBudget(planText, { merged, tracked: new Set(base.files) });
   const misses = missLines(r.misses, ref);
   const summary = summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget });
   return {
@@ -774,6 +772,7 @@ export function anchorsRun({
     ref,
     misses,
     summary,
+    merged,
     stderr: warningLines([...r.warnings, ...budget.warnings]),
     stdout: [...ignoredLines(r.ignored), ...foreignLines(r.otherRepo), ...misses, summary],
     errors: budget.errors.map(fieldsErrorLine),
