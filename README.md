@@ -89,7 +89,7 @@ for the roles `skeptic`, `review`, `planner` and `slice`, each `cli` `claude` or
 entry names its model); a role left out runs on Claude as before. Install Codex and log in
 to it by hand. A Codex skeptic runs read-only; a
 review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
-and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless, with the machine's model:
+and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless (whatever `headless` lists), with the machine's model:
 the plan's `Model:` field is not used. An older release refuses the key, so set it only once
 every project on the machine pins a release that reads it.
 
