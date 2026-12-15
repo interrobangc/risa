@@ -28,7 +28,7 @@ import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
@@ -185,16 +185,17 @@ const buildRepo = (root) => {
 };
 const addWorktree = ({ main, wt }) => git(main, "worktree", "add", "-q", "-b", "prd/w", wt, "dev");
 
-/** The helpers on a repo, read through AT (its paths, from pathsAt), so the file's and a lane's share them. */
-const helpersOn = (at) => {
+/**
+ * The helpers on a repo, read through AT (its paths, from pathsAt), so the file's and a lane's
+ * share them. With ON_FINISHED (a lane's), start runs each command in a process group of its own
+ * (test-temp.mjs's spawnGroup), which ON_FINISHED ends with the running test.
+ */
+const helpersOn = (at, onFinished = undefined) => {
   const scriptsOf = (f) => join(at().main, "loops", f);
   const stateOf = (f) => readFileSync(join(at().state, f), "utf8");
   const startIn = (cmd, args, extra = {}, cwd = at().main) => {
-    const child = spawn(cmd, args, {
-      cwd,
-      env: { ...at().env, ...extra },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const opts = { cwd, env: { ...at().env, ...extra }, stdio: ["ignore", "pipe", "pipe"] };
+    const child = onFinished ? spawnGroup(cmd, args, { ...opts, onFinished }) : spawn(cmd, args, opts);
     let stdout = "",
       stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -406,7 +407,16 @@ export function rotateSelfLane() {
     rmSync(p.sessions, { recursive: true, force: true });
   });
   rotateSelfEach(() => p);
-  const h = helpersOn(() => p);
+  // Each started command's group, ended with its test: the lanes run concurrently, so the
+  // lane's own afterEach stands for the running test's onTestFinished.
+  const stops = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+  const h = helpersOn(
+    () => p,
+    (stop) => stops.push(stop),
+  );
   return { ...p, ...h, run: h.runAsync, runInto: h.runIntoAsync };
 }
 /** A lane file's limits: call once at its top. */
