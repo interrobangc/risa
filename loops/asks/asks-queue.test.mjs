@@ -14,6 +14,7 @@ import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -21,7 +22,8 @@ const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const MIN = 60_000;
 const DAY = 86_400_000;
 // Each hub call is a child (a PGlite one opens the folder: about a second, more under load).
-const CASE_MS = 180_000;
+// Its slowest case took 9.4 s beside nine such files at a load near 8 (RISA-3982).
+const CASE_MS = scaledWait(40_000);
 
 const root = realpathSync(tempDir("asks-queue-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
