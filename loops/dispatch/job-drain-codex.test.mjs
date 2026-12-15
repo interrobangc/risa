@@ -1,14 +1,13 @@
 // Slice worktrees and agent jobs judged by their CLI (codex-adapter-later-2 slice 8): the
 // drain check's `--cli`, and the job tick holding an agent job by its role's CLI's drain.
 // Every account, reading and role is made up.
-import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { codexAccount } from "../cost/usage.ts";
 import { agentOnCodex } from "./job-agent.ts";
 import { tickActions } from "./job-tick.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CORE = new URL("./drain-core.ts", import.meta.url).pathname;
 const MIN = 60_000;
@@ -33,7 +32,7 @@ const check = (cliArgs, claude, codex) => {
   if (claude !== null) writeFileSync(join(dir, "c.json"), JSON.stringify(reading("c", null, claude)));
   if (codex !== null)
     writeFileSync(join(dir, "x.json"), JSON.stringify(reading("x", codexAccount(ENV), codex)));
-  const r = spawnSync("node", [CORE, "check", ...cliArgs], {
+  const r = runGroup("node", [CORE, "check", ...cliArgs], {
     encoding: "utf8",
     env: {
       ...process.env,

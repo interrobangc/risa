@@ -587,6 +587,7 @@ export function agentOnCodex(
     const machine = machineMod().loadMachineConfig({ env });
     return agentCliMod().agentFor(record.role, machine).cli === "codex";
   } catch {
+    // fallback: a config that cannot load holds nothing here (startAgent refuses it itself)
     return false;
   }
 }

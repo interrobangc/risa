@@ -190,8 +190,7 @@ export function tickActions(
   },
 ): TickAction[] {
   const actions: TickAction[] = [];
-  const held = (r: any) =>
-    r.kind === "agent" && HELD.includes((onCodex(r) ? (codexDrain ?? "") : (drain ?? "")) ?? "");
+  const held = (r: any) => r.kind === "agent" && HELD.includes((onCodex(r) ? codexDrain : drain) ?? "");
   for (const r of records) {
     if (r.state === "failed") {
       const why = failedWhy(r);

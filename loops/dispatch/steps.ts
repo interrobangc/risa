@@ -1090,7 +1090,7 @@ export function jobStep(
   try {
     codexDrain = readDrain(p.usage, { env, cli: "codex" }).state;
   } catch {
-    // a reading that can't be had never holds (watching never hurts the work)
+    // fallback: a reading that can't be had never holds (watching never hurts the work)
   }
   const args = [
     join(HERE, "dispatch", "job.ts"),
