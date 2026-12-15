@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
-import { MACHINE_DIR } from "../config/machine.ts";
+import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
@@ -95,6 +95,9 @@ export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 /**
  * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
  * MODEL: the planner's (sessions/planner-model.ts) or the orchestrator's (dispatch/lander-model.ts), else opus.
+ * AGENT: the role's CLI and model (sessions/agent-cli.ts agentFor). On Codex the line is always
+ * headless, `--cli codex` with the role's model, no Claude-only `--remote-control`, and the prompt
+ * rendered with RISA_AGENT_CLI=codex (its Codex section).
  */
 export function sessionLine(s: {
   kind: "prd" | "plan";
@@ -103,14 +106,18 @@ export function sessionLine(s: {
   wrapper: string;
   model?: string;
   headless?: boolean;
+  agent?: { cli: AgentCli; model?: string };
 }) {
   const name = `${s.kind}-${s.topic}`;
-  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
+  const codex = s.agent?.cli === "codex";
+  const flags = codex ? " --headless --cli codex" : s.headless ? " --headless" : "";
+  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${flags} -- `;
   // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
-  const prompt = sh(join(scriptLoops(s.wrapper), "prompt.sh"));
-  return s.kind === "plan"
-    ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+  const prompt = `${codex ? "RISA_AGENT_CLI=codex " : ""}${sh(join(scriptLoops(s.wrapper), "prompt.sh"))}`;
+  const role = s.kind === "plan" ? `plan ${sh(s.topic)}` : `orchestrator ${sh(s.topic)}`;
+  const model = (codex ? s.agent?.model : undefined) ?? s.model ?? "opus";
+  const remote = codex ? "" : `--remote-control ${name} `;
+  return `${head}--model ${sh(model)} ${remote}"$(${prompt} ${role} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */

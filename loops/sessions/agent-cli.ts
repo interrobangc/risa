@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
 import { codexHooks } from "./codex-hooks.ts";
-import { CLAUDE, CODEX, claudeBin } from "../config/host.ts";
+import { CLAUDE, CODEX, claudeBin, roleOfKind } from "../config/host.ts";
 import {
   AGENT_ROLES,
   MACHINE_DIR,
@@ -38,10 +38,23 @@ export function agentFor(
   return { cli: entry.cli, ...(entry.model ? { model: entry.model } : {}) };
 }
 
-/** The session kinds that run headless on MACHINE: its `headless` list, plus `slice` when slices run on Codex. */
+/**
+ * The agent role a session of KIND runs as: host.ts's roleOfKind, but for a topic planner
+ * (`plan`), whose role here is `topic-planner`: `planner` names the one-shot planner job.
+ */
+export const agentRoleOfKind = (kind: string): string => {
+  const role = roleOfKind(kind);
+  return role === "planner" ? "topic-planner" : role;
+};
+
+/** The kinds a Codex role runs headless (a Codex session has no tab). */
+const CODEX_HEADLESS = ["slice", "prd", "plan"];
+
+/** The session kinds that run headless on MACHINE: its `headless` list, plus each of `slice`, `prd` and `plan` whose role runs on Codex. */
 export function headlessHere(machine: Machine | null | undefined): string[] {
   const kinds: string[] = [...headlessKinds(machine as Machine)];
-  if (agentFor("slice", machine).cli === CODEX) kinds.push("slice");
+  for (const kind of CODEX_HEADLESS)
+    if (agentFor(agentRoleOfKind(kind), machine).cli === CODEX) kinds.push(kind);
   return [...new Set(kinds)];
 }
 

@@ -85,12 +85,16 @@ only once every project on the machine pins a release that reads it: an older on
 the key.
 
 `agents` runs a role on another agent CLI: `{ "skeptic": { "cli": "codex", "model": "<model>" } }`,
-for the roles `skeptic`, `review`, `planner` and `slice`, each `cli` `claude` or `codex` (a `codex`
+for the roles `skeptic`, `review`, `planner`, `slice`, `orchestrator` and `topic-planner`, each `cli` `claude` or `codex` (a `codex`
 entry names its model); a role left out runs on Claude as before. Install Codex and log in
 to it by hand. A Codex skeptic runs read-only; a
 review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
-and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless, with the machine's model:
-the plan's `Model:` field is not used. An older release refuses the key, so set it only once
+and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless (whatever `headless` lists), with the machine's model:
+the plan's `Model:` field is not used. The `orchestrator` and `topic-planner` roles start a
+topic's orchestrator and its topic planner on Codex, headless (whatever `headless` lists, never
+in a tab), with the role's model. `topic-planner` names the same session as
+`claudeConfigDir.planner` (the topic planner); `planner` is the one-shot planner job. An older
+release refuses the key, and one before these two roles refuses them, so set it only once
 every project on the machine pins a release that reads it.
 
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on

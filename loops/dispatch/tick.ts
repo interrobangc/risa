@@ -28,7 +28,7 @@ import {
   standingRun,
 } from "./dispatch-pick.ts";
 import { drainSettings, stalledSessions } from "./drain-core.ts";
-import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.ts";
+import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
 import { goText, spendGo, writeGo } from "./wave-min.ts";
@@ -46,6 +46,7 @@ import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
+import { agentFor, agentRoleOfKind, headlessHere as headlessOf } from "../sessions/agent-cli.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
@@ -157,10 +158,10 @@ function pauseProject(env: NodeJS.ProcessEnv) {
   return config ? (storeNameOf(config) ?? null) : null;
 }
 
-/** The session kinds the machine runs headless (RISA-438); none when its config doesn't load. */
+/** The session kinds the machine runs headless (RISA-438; the agent adapter's, Codex roles' too); none when its config doesn't load. */
 function headlessHere(env: NodeJS.ProcessEnv): string[] {
   try {
-    return headlessKinds(loadMachineConfig({ env }));
+    return headlessOf(loadMachineConfig({ env }));
   } catch (e) {
     console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return [];
@@ -1307,7 +1308,9 @@ function tickOnce(
         if (choice.action === "plan" && facts.rows.find((r) => r.topic === topic)?.state === "draft")
           updateState(p.state, (s) => countRestart(s, topic));
       };
-      const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model };
+      // The role's CLI and model (the agent adapter): a Codex role runs headless, never in a tab.
+      const agent = agentFor(agentRoleOfKind(kind), machineOrNull(env));
+      const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model, agent };
       let failed = "";
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
@@ -1317,6 +1320,16 @@ function tickOnce(
           break;
         }
         failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
+      }
+      if (agent.cli === "codex") {
+        // No tab to fall back to (Codex has no interactive session): nothing started, as a
+        // tab that never opened, so no death counts and a later tick starts again.
+        out(
+          `  ${session}: ${failed}a Codex session never opens in a tab, so nothing started; a later tick retries${fresh ? undo(false) : ""}${unplace()}`,
+        );
+        if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
+        if (go) writeGo(p.waveGo, topic, go);
+        break;
       }
       const opened = openTab(sessionLine(line), session, session);
       if (opened.ok) {
