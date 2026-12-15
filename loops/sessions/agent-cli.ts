@@ -171,6 +171,7 @@ export function longRun({
   stop = [],
   env = process.env,
 }: {
+  /** The model; "" leaves Codex its own default (RISA-4044). */
   model: string;
   prompt: string;
   cwd: string;
@@ -182,12 +183,10 @@ export function longRun({
   stop?: string[];
   env?: Record<string, string | undefined>;
 }): string[] {
-  if (!model) throw new Error("longRun: a codex run needs a model");
   return [
     CODEX,
     "exec",
-    "-m",
-    model,
+    ...(model ? ["-m", model] : []),
     "--sandbox",
     "workspace-write",
     "-C",
