@@ -773,6 +773,24 @@ export function readDrain(
   return drainDecision(reading, { ...settings, now, staleMs, allow });
 }
 
+/** Why a held drain refuses a new slice worktree (`check`'s line, drainCheck's). */
+const drainRefusal = (d: Drain, cli: "claude" | "codex") =>
+  `${cli === "codex" ? "Codex usage" : "usage"} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)`;
+
+/**
+ * `check`'s refusal of a new slice worktree of TOPIC, judged by CLI's usage with the allowance in
+ * ALLOW_FILE, or null: no drain holds it, or no reading can be had (watching never hurts the work).
+ */
+export function drainCheck(topic: string, allowFile: string | null, cli: "claude" | "codex") {
+  let d: Drain;
+  try {
+    d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli });
+  } catch {
+    return null;
+  }
+  return drainHolds(d, topic) ? drainRefusal(d, cli) : null;
+}
+
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf("--cli");
@@ -783,16 +801,9 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   if (cmd === "check") {
-    let d!: Drain;
-    try {
-      d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli: cliArg });
-    } catch {
-      process.exit(0);
-    }
-    if (!drainHolds(d, topic)) process.exit(0);
-    process.stdout.write(
-      `${cliArg === "codex" ? "Codex usage" : "usage"} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)\n`,
-    );
+    const why = drainCheck(topic, allowFile, cliArg);
+    if (why === null) process.exit(0);
+    process.stdout.write(`${why}\n`);
     process.exit(3);
   }
   const plan = planOf(claudeAccount());

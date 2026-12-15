@@ -104,9 +104,20 @@ slice_waits=()
 # (a slot wait, the worktree, the install, a stack, the headless start), so a
 # caller whose stdout is held (a pipe, a Bash timeout) still reads where it is.
 # Stdout keeps its lines as they were; other kinds print none.
-# Each step is progress for the start's slot claim too (RISA-2913): its bound runs from now.
+# Each step is progress for the start's slot claim too (RISA-2913): its bound runs from now,
+# refreshed only once a third of it (RISA_SLICE_CLAIM_REFRESH, 300 s) has passed since the claim
+# or its last refresh (RISA-4060): a start of a few seconds runs no refresh at all.
 progress() {
-  [[ $kind != slice ]] || { echo "slice $topic-$n: $*…" >&2; slice_claim refresh; }
+  [[ $kind != slice ]] || { echo "slice $topic-$n: $*…" >&2; slice_claim_tick; }
+}
+# The claim's refresh when its bound nears (progress, and each poll of the load wait).
+sb_claimed=$SECONDS
+slice_claim_tick() {
+  local every=${RISA_SLICE_CLAIM_REFRESH:-300}
+  [[ $every =~ ^[0-9]+$ ]] || every=300
+  ((SECONDS - sb_claimed >= every)) || return 0
+  slice_claim refresh
+  sb_claimed=$SECONDS
 }
 # The start's slot claim (slice_slot_wait, below): ACT (refresh, keep or release) on it, when
 # the slot wait ran; a claim not in force is left as it is.
@@ -193,7 +204,7 @@ slice_slot_wait() {
     echo ", number $place in the queue"
   }
   sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
-  while sb_reading=$(slice_budget); read -r sb_state sb_count sb_budget sb_stale sb_live <<< "${sb_reading%%$'\n'*}"
+  while sb_reading=$(slice_budget); sb_claimed=$SECONDS; read -r sb_state sb_count sb_budget sb_stale sb_live <<< "${sb_reading%%$'\n'*}"
     sb_say_unread "$sb_reading"; [[ $sb_state == full ]]; do
     sb_waited=$(($(date +%s) - sb_t0))
     sb_holders=""
@@ -287,6 +298,7 @@ case $kind in
       echo "--redo continues the slice itself: not with --restart or --continue" >&2; exit 1
     fi
     # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
+    # A new start reads it in its probe (slice_probe); a rerun reads it again once readied.
     rerun_model() {
       node "$(dirname "$0")/../sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
         die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model)"
@@ -363,7 +375,42 @@ case $kind in
       fi
     fi
     planned=no model=opus
-    if [[ -n $plan_text ]]; then
+    # The start's read-only probes in one node start (sessions/slice-start-probe.ts, RISA-4060):
+    # the plan's fields (with --fields, the plan on stdin), the rerun model, the slice's CLI, the
+    # drain and whether slices start headless here. Each is acted on at its own step below, with
+    # its refusal and message as when each was its own node call. A probe that crashes refuses.
+    slice_probe() {
+      local out rc=0 line
+      out=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../sessions/slice-start-probe.ts" \
+        "$main" "$topic" "$n" --allow "$loops/.drain-allow" "$@" <<<"$plan_text") || rc=$?
+      if ((rc != 0)); then
+        echo "refused: slice $topic-$n: couldn't read its start (sessions/slice-start-probe.ts exited $rc)" >&2
+        exit 1
+      fi
+      fields="" fields_errs="" rerun="" rerun_failed="" slice_cli="" cli_failed="" drain_why=""
+      headless=no headless_warn=""
+      while IFS= read -r line; do
+        case $line in
+          "fields-error "*) fields_errs+=${line#fields-error }$'\n' ;;
+          "field "*) fields+=${line#field }$'\n' ;;
+          "rerun-failed "*) rerun_failed=${line#rerun-failed } ;;
+          rerun | "rerun "*) rerun=${line#rerun} rerun=${rerun# } ;;
+          "cli-failed "*) cli_failed=${line#cli-failed } ;;
+          "cli "*) slice_cli=${line#cli } ;;
+          "drain "*) drain_why=${line#drain } ;;
+          "enabled-warn "*) headless_warn=${line#enabled-warn } ;;
+          "enabled "*) headless=${line#enabled } ;;
+        esac
+      done <<<"$out"
+    }
+    # Whether this machine starts slices headless (the probe's slice-session.ts enabled).
+    headless_here() {
+      [[ -z $headless_warn ]] || echo "$headless_warn" >&2
+      [[ $headless == yes ]]
+    }
+    if [[ -z $plan_text ]]; then
+      slice_probe
+    else
       # A new slice branch needs its section in the committed plan: cut without
       # it, the branch has no Check field and its slice check runs everything
       # (RISA-1015). Resuming an existing branch is never refused.
@@ -376,15 +423,13 @@ case $kind in
         fi
         exit 1
       fi
-      # One node start reads all the fields (RISA-3586): the default output's Stack,
+      # The probe reads all the fields (RISA-3586): slice-fields.ts's default output's Stack,
       # Model and Repo lines. A wrong field (an unknown Model) refuses with its error.
-      fields_err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-fields.XXXXXX")
-      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.ts" "$n" <<<"$plan_text" 2>"$fields_err"); then
-        grep '^error' "$fields_err" >&2 || true
-        rm -f "$fields_err"
+      slice_probe --fields
+      if [[ -n $fields_errs ]]; then
+        printf '%s' "$fields_errs" >&2
         exit 1
       fi
-      rm -f "$fields_err"
       repo=""
       while IFS= read -r line; do
         case $line in
@@ -431,7 +476,8 @@ case $kind in
       fi
     fi
     # A slice rerun on Opus (sessions/slice-redo.ts) runs on its rerun model, not the plan's.
-    rerun=$(rerun_model)
+    [[ -z $rerun_failed ]] ||
+      die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model): $rerun_failed"
     model=${rerun:-$model}
     echo "plan: slice $n says Stack: $planned${stack:+ (overridden by --stack/--no-stack)}"
     [[ $planned == yes ]] && planned=1 || planned=0
@@ -459,14 +505,14 @@ git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branc
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then
   # Judged by the drain of the CLI the slice runs on (sessions/agent-cli.ts); one that can't be
-  # known (a machine config that can't be read: agent-cli.ts's line above) refuses the slice.
-  slice_cli=$(node "$(dirname "$0")/../sessions/agent-cli.ts" cli slice) || {
+  # known (a machine config that can't be read: its line first) refuses the slice. Both read
+  # in the start's probe (slice_probe).
+  if [[ -n $cli_failed ]]; then
+    echo "$cli_failed" >&2
     echo "refused: slice $topic-$n: its CLI is unknown" >&2
     exit 1
-  }
-  drain_rc=0
-  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check --cli "$slice_cli" "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
-  if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
+  fi
+  if [[ -n $drain_why ]]; then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 
 # A Sonnet slice's rerun on Opus (RISA-2117), once the checks above passed:
@@ -488,7 +534,7 @@ if [[ $kind == slice && -n $redo ]]; then
   rerun=$(rerun_model)
   model=${rerun:-$model}
   if [[ -e $dir ]]; then
-    if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+    if [[ -z ${RISA_CROSS_HOME:-} ]] && headless_here; then
       slice_slot_wait
       waited=""
       for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
@@ -530,7 +576,7 @@ if [[ $kind == slice ]]; then
   ((load_max <= trend_max)) || load_max=$trend_max
   [[ ! ${RISA_LOAD_WAIT:-} =~ ^[0-9]+$ ]] || ((RISA_LOAD_WAIT >= load_max)) || load_max=$RISA_LOAD_WAIT
   if ((load_max > 0)); then
-    load_wait_tick="slice_claim refresh" RISA_LOAD_LANE=light RISA_LOAD_WAIT=$load_max load_gate_wait "slice $topic-$n"
+    load_wait_tick=slice_claim_tick RISA_LOAD_LANE=light RISA_LOAD_WAIT=$load_max load_gate_wait "slice $topic-$n"
     ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
   elif [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
     read -r gstate gload gthr _ <<< "$(RISA_LOAD_LANE=light load_gate)"
@@ -732,7 +778,7 @@ fi
 [[ $kind != slice || -z ${RISA_CROSS_HOME:-} ]] ||
   echo "  risa         $RISA_CROSS_HOME/bin/risa (the topic's Risa; plain risa runs the pinned release)"
 # A headless slice (RISA-912): its own session, when the machine lists `slice`.
-if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && headless_here; then
   start_opts=()
   ((continuing)) && start_opts+=(--continue)
   waited=""
