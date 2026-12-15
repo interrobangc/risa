@@ -523,7 +523,8 @@ export function collectSessionTmp({
     }
     if (newest === null) continue;
     const ageSecs = Math.floor((now - newest) / 1000);
-    if (ageSecs > SESSION_TMP_SECS) dirs.push({ name, path, ageSecs });
+    if (ageSecs > SESSION_TMP_SECS)
+      dirs.push({ name, path, ageSecs, ...("skipped" in where ? {} : { live: false }) });
   }
   const more = unchecked ? { unchecked, bound } : {};
   if (where && "skipped" in where && dirs.length) return { root, dirs, skipped: where.skipped, ...more };
