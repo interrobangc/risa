@@ -212,10 +212,18 @@ describe("startDigest", () => {
     return { dir, env };
   }
 
-  it("prints all six parts from a plan file and a job store", () => {
+  it("prints all seven parts from a plan file and a job store", () => {
     const { dir, env } = worktree();
     const lines = startDigest({ topic: "gizmo", cwd: dir, env, plans: "plans", trunk: "main" });
-    for (const head of ["Status", "How to run this plan", "The open wave", "Jobs", "Anchors", "Preferences"])
+    for (const head of [
+      "Status",
+      "How to run this plan",
+      "Slices to run",
+      "The open wave",
+      "Jobs",
+      "Anchors",
+      "Preferences",
+    ])
       expect(lines.some((l) => l.startsWith(`### ${head}`))).toBe(true);
     expect(text(lines)).toContain("- Keep it fictional");
   });

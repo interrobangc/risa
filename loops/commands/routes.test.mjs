@@ -553,7 +553,7 @@ describe("orchestrator start (RISA-2214)", () => {
     });
   });
 
-  it("prints the digest's six parts for a topic, and the usage with exit 2 for any other subcommand", () => {
+  it("prints the digest's seven parts for a topic, and the usage with exit 2 for any other subcommand", () => {
     const f = fixture();
     const r = f.risa("orchestrator", "start", "gizmo");
     expect(r.stderr).toBe("");
@@ -565,6 +565,7 @@ describe("orchestrator start (RISA-2214)", () => {
     expect(heads).toEqual([
       "### Status",
       "### How to run this plan",
+      "### Slices to run",
       "### The open wave",
       "### Jobs",
       "### Anchors",
