@@ -430,12 +430,12 @@ if (a[0] === "--bg") {
 // RISA-4043: a Codex planner's brief was deleted as it was read, so a Codex start that failed
 // (exit 1, no tab to fall back to) lost it.
 describe("a Codex planner's brief", () => {
-  // A fake codex: its pids to <state>, then Codex's first `--json` event and a sleep; with
+  // A fake codex: its pids to <state> (each file its argv), then Codex's first `--json` event and a sleep; with
   // FAKE_CODEX_FAIL set, it ends at once with an error, as a failed start does.
   const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 if (process.env.FAKE_CODEX_FAIL) { console.error("codex: the start failed"); process.exit(1); }
-fs.writeFileSync(path.join(process.env.FAKE_STATE, String(process.pid)), "");
+fs.writeFileSync(path.join(process.env.FAKE_STATE, String(process.pid)), JSON.stringify(process.argv.slice(2)));
 console.log(JSON.stringify({ type: "thread.started", thread_id: "0199a7c4-0000-7f10-9d2c-" + String(process.pid).padStart(12, "0") }));
 setTimeout(() => process.exit(0), 120000);
 `;
@@ -495,8 +495,8 @@ setTimeout(() => process.exit(0), 120000);
     git(main, "branch", "-D", "plan/w");
   });
 
-  /** A live Codex planner plan-w and a brief for its successor. */
-  const rotation = () => {
+  /** A live Codex planner plan-w on MODEL (null: none named) and a brief for its successor. */
+  const rotation = (/** @type {string | null} */ model = "gpt-old") => {
     const r = run(
       "sessions/session.sh",
       [
@@ -509,8 +509,7 @@ setTimeout(() => process.exit(0), 120000);
         "--cli",
         "codex",
         "--",
-        "--model",
-        "gpt-old",
+        ...(model ? ["--model", model] : []),
         "p",
       ],
       cxEnv,
@@ -542,5 +541,45 @@ setTimeout(() => process.exit(0), 120000);
     const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(existsSync(brief)).toBe(false);
+  });
+
+  // RISA-4044: a Codex rotation with no model handed Codex `--model opus`, a Claude model it
+  // can't run. A Claude rotation with none still passes opus: rotate-into.sh's first case.
+  describe("its model (RISA-4044)", () => {
+    /** A machine whose planner role is Claude's: the Codex model is only the record's. */
+    let plain = "";
+    beforeAll(() => {
+      plain = join(root, "machine-codex-plain.json");
+      writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
+    });
+    /** The argv of the Codex run the rotation of OLD started. */
+    const rotatedArgv = (/** @type {number} */ old) => {
+      const before = new Set(readdirSync(fakeState));
+      const r = run(
+        "sessions/rotate-into.sh",
+        ["plan-w", String(old)],
+        { ...cxEnv, RISA_MACHINE_CONFIG: plain },
+        planDir,
+      );
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      const fresh = readdirSync(fakeState).filter((f) => !before.has(f));
+      expect(fresh).toHaveLength(1);
+      return /** @type {string[]} */ (JSON.parse(readFileSync(join(fakeState, fresh[0] ?? ""), "utf8")));
+    };
+
+    it("starts with no model when neither the role nor the record names one", () => {
+      const { old } = rotation(null);
+      expect(record("plan-w").model ?? "").toBe("");
+      const argv = rotatedArgv(old);
+      expect(argv[0]).toBe("exec");
+      expect(argv).not.toContain("-m");
+      expect(argv).not.toContain("opus");
+    });
+
+    it("passes the record's model when it names one", () => {
+      const { old } = rotation("gpt-old");
+      const argv = rotatedArgv(old);
+      expect(argv.slice(argv.indexOf("-m"), argv.indexOf("-m") + 2)).toEqual(["-m", "gpt-old"]);
+    });
   });
 });
