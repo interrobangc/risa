@@ -63,30 +63,26 @@ describe("landing/land.sh --resume", () => {
     });
 
     for (const step of ["mark", "to-test", "notice", "dev-sync", "flakes"])
-      it(
-        `a landing killed before ${step} resumes to one merge and a synced dev`,
-        () => {
-          killedAt(PRD, step);
-          expect(existsSync(journal())).toBe(true);
-          expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
-          const r = resume("prd/throwaway-x");
-          expect(r.status, r.stderr + r.stdout).toBe(0);
-          expect(r.stdout).toContain("finish:");
-          expect(merges()).toEqual(["merged"]);
-          git("fetch", "-q", "origin");
-          expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
-          expect(has("dev", tip)).toBe(true);
-          expect(toTest()).toHaveLength(1);
-          expect(readFileSync(join(repo, "to-test", toTest()[0]), "utf8")).toContain(
-            `as \`${git("rev-parse", "--short", "dev")}\``,
-          );
-          expect(notices()).toHaveLength(1);
-          expect(existsSync(journal())).toBe(false);
-          expect(readdirSync(join(root, "landing"))).toEqual([]);
-          expect(resume("prd/throwaway-x").stdout).toContain("no cut-off landing");
-        },
-        LANDING,
-      );
+      it(`a landing killed before ${step} resumes to one merge and a synced dev`, LANDING, () => {
+        killedAt(PRD, step);
+        expect(existsSync(journal())).toBe(true);
+        expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
+        const r = resume("prd/throwaway-x");
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(r.stdout).toContain("finish:");
+        expect(merges()).toEqual(["merged"]);
+        git("fetch", "-q", "origin");
+        expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
+        expect(has("dev", tip)).toBe(true);
+        expect(toTest()).toHaveLength(1);
+        expect(readFileSync(join(repo, "to-test", toTest()[0]), "utf8")).toContain(
+          `as \`${git("rev-parse", "--short", "dev")}\``,
+        );
+        expect(notices()).toHaveLength(1);
+        expect(existsSync(journal())).toBe(false);
+        expect(readdirSync(join(root, "landing"))).toEqual([]);
+        expect(resume("prd/throwaway-x").stdout).toContain("no cut-off landing");
+      });
 
     it("killed before the GitHub merge, it's undone, and goes through land again", () => {
       killedAt(PRD, "merge");
