@@ -23,7 +23,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The load gate
 
-Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_LOAD_WAIT` (600 s), less if a `RISA_LOAD_TREND` window (150 s) shows no fall or 4 polls rising; its end logs both loads and rising polls (`check-times.ts`). A slice start only warns (`RISA_SLICE_LOAD_WAIT`: a wait, ≤ one window); dispatch waits; a loaded check still runs its Check files and changed tests. Unread: idle. `RISA_LOAD_GATE=off`.
+Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_LOAD_WAIT` (600 s), less if a `RISA_LOAD_TREND` window (150 s) shows no fall or 4 polls rising; its end logs both loads, rising polls (`check-times.ts`). Slice starts warn (`RISA_SLICE_LOAD_WAIT` waits ≤ a window), dispatch waits; a loaded check runs its Check files and changed tests. Unread: idle. `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
