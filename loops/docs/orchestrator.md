@@ -44,7 +44,7 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 - **Cross-repo topics** (`Repo:` slices): merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there, no full `check` (unstarted: only the last landing waits); then ask for a release (`--waits`); a side installs it, bumps `risaVersion`, lands by PR.
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
 - **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`.
-- **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
+- **Capacity:** every check is `{{prd}} check` (one of two leases); checks wait out the load gate.
 - **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
 
 ## A lander topic
