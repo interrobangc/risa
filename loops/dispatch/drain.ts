@@ -25,7 +25,7 @@ import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.ts";
-import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
+import { codexAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
@@ -180,14 +180,23 @@ export function autoSwapOf(
   return { decision, target, backup, moving, auto: a };
 }
 
-/** The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains). */
+/**
+ * The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains).
+ * CLI `codex` judges Codex's account (usage.ts codexAccount) at the same lines, with no backup
+ * and no swap: ACCOUNT and BACKUP are ignored.
+ */
 export function drainOf(
   p: ReturnType<typeof pathsOf>,
   g: ReturnType<typeof gather>,
   env: NodeJS.ProcessEnv,
   account: string | null = claudeAccount(env),
   backup = false,
+  cli: "claude" | "codex" = "claude",
 ) {
+  if (cli === "codex") {
+    account = codexAccount(env);
+    backup = false;
+  }
   const now = g.facts.now;
   return drainDecision(readUsage(p.usage, { now, env, account }), {
     ...drainSettings(env, planOf(account, env)),

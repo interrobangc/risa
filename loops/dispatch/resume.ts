@@ -347,6 +347,8 @@ export function resumePrep(
     journals: held,
     commands,
     drain,
+    codexDrain: g.facts.codexDrain,
+    codexKinds: g.facts.codexKinds,
     paused: g.facts.paused,
     now,
   });
