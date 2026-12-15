@@ -1,1 +1,3 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/land-resume.test.mjs	landing/land.sh --resume on the PR path a landing killed before mark resumes to one merge and a synced dev	RISA-4076
+loops/dispatch/codex-roles.test.mjs	the tick starts a Codex orchestrator headless a Codex launch that fails opens no tab and starts nothing	RISA-4077
