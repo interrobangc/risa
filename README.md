@@ -92,9 +92,8 @@ review job also writes the main checkout's `.loops/.lander`, and a `planner` job
 and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless (whatever `headless` lists), with the machine's model:
 the plan's `Model:` field is not used. The `orchestrator` and `topic-planner` roles start a
 topic's orchestrator and its topic planner on Codex, headless (whatever `headless` lists, never
-in a tab), with the role's model. `topic-planner` names the same session as
-`claudeConfigDir.planner` (the topic planner); `planner` is the one-shot planner job. An older
-release refuses the key, and one before these two roles refuses them, so set it only once
+in a tab), with the role's model; a dead one reopens or rotates afresh (Codex never resumes; a live one refuses a reopen). A role on Codex starts, resumes and re-arms by Codex's own usage, any other (a hotfix too) by Claude's; with no Codex reading nothing holds. `topic-planner` names the same session as
+`claudeConfigDir.planner` (the topic planner); `planner` is the one-shot planner job. An older release refuses the key or these two roles: set it only once
 every project on the machine pins a release that reads it.
 
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
