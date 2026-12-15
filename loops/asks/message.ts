@@ -41,7 +41,7 @@
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
 //   messages --stop [--orphans]                   SIGTERM the caller session's own waits
-//                                                 (--orphans: those no session holds), by
+//                                                 (--orphans: those whose session is gone), by
 //                                                 their command line, never a pgrep match
 //                                                 (wait-stop.ts, in a process of its own)
 //

@@ -82,8 +82,20 @@ describe("toStop", () => {
     expect(projectOf({ RISA_SESSIONS_DIR: "", RISA_MAIN: "" })).toBeNull();
   });
 
-  it("with orphans takes the waits under pid 1, under a shell under pid 1 or of a dead session", () => {
-    expect(toStop(waits, { ...facts, orphans: true }).map((w) => w.pid)).toEqual([20, 21, 22]);
+  it("with orphans takes a wait under pid 1 or of a dead session, never one whose session is live or unknown", () => {
+    expect(toStop(waits, { ...facts, orphans: true }).map((w) => w.pid)).toEqual([20, 22]);
+    // A headless session's claude right under pid 1 (RISA-4069): its live CLAUDE_PID keeps its wait.
+    const headless = row(24, 700, WAIT, { RISA_SESSION_NAME: "plan-sample", CLAUDE_PID: "600" });
+    expect(toStop([headless], { ...facts, orphans: true })).toEqual([]);
+  });
+
+  it("never takes a wait of another Claude process as the caller's own, even under its session name", () => {
+    const named = { ...mine, RISA_SESSION_NAME: "slice-sample-1" };
+    const own = [
+      row(40, 800, WAIT, { ...named, CLAUDE_PID: "500" }),
+      row(41, 800, WAIT, { ...named, CLAUDE_PID: "600" }),
+    ];
+    expect(toStop(own, { ...facts, claudePid: 500 }).map((w) => w.pid)).toEqual([40]);
   });
 });
 
@@ -127,6 +139,12 @@ describe("runStop", () => {
       { 40: {}, 41: {}, 42: { RISA_SESSION_PID: "300" } },
     );
     expect(r.code).toBe(0);
+    expect(r.killed).toEqual([]);
+  });
+
+  it("refuses the own-waits stop from a shell with neither a session name nor a Claude pid", () => {
+    const r = run({}, {});
+    expect(r.code).toBe(1);
     expect(r.killed).toEqual([]);
   });
 

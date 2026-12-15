@@ -443,7 +443,7 @@ export function usage(n: Names): string {
                               refused with the reasons; --dry-run only counts the open messages
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
-    messages --stop [--orphans]   SIGTERM your session's own waits (--orphans: those no session holds), matched
+    messages --stop [--orphans]   SIGTERM your session's own waits (--orphans: those whose session is gone), matched
                               by their command line: never stop one by a pid from pgrep or ps
 
   Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
@@ -554,6 +554,8 @@ export function usage(n: Names): string {
     landings write --name <stem> --from <file> [--project <name>]   land's write: prints the name written
                               (a free one; the same text already there: its name); no store home: exit 3
     landings append <name> --text <line> [--project <name>]   land's append of one line
+    coderabbit timing [--pr <n>] [--last <n>]   per PR (or the last n merged, 10 by default): merged at,
+                              CodeRabbit's last review or comment (none), before or after the merge, minutes
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
                               stale) and its findings; --again asks Codex again, --reply answers a thread
@@ -598,6 +600,7 @@ export function summaries(n: Names): Record<string, string> {
     research: "notes in the inbox store's research folder: list, show, edit, append",
     types: "link .risa-types to the pinned release's console types (--check)",
     landings: "landing reports in the inbox store: list, show, write, append",
+    coderabbit: "when CodeRabbit last spoke on merged PRs, before or after the merge",
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
     machine: "the machine config, every URL's password masked",

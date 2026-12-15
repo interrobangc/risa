@@ -4,6 +4,35 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.24.0
+
+### Changes a project may need to act on
+
+- **New `risa coderabbit timing` command:** CodeRabbit reviews now finish after the merge, and `risa coderabbit timing` says when. A project can run `risa coderabbit timing` to see it. (RISA-4058)
+- **`messages --stop` and `--orphans` scope:** `messages --stop` finds its own waits by CLAUDE_PID, and `--orphans` stops only a gone session's wait. A project that calls `messages --stop` or `--orphans` should expect only those waits to be stopped. (RISA-4069)
+- **`risa lease run --quiet`:** The new flag holds new check takes off and waits for a quiet machine, with a ceiling. A project can pass `--quiet` to `risa lease run`. (RISA-4065)
+- **Slice start no longer waits on a busy load:** A slice start names a busy load and waits for none. A project that wants a bounded wait sets `RISA_SLICE_LOAD_WAIT`. (RISA-4052)
+- **`risa orchestrator start` output:** It now prints only the slices still to run. A project that reads this output should expect the shorter list. (RISA-4041)
+- **`risa tidy` list:** The list returns in seconds. The walk stops at the first young entry, skips folders a live session holds, and reads at most `TMP_WALK_ENTRIES` entries a list, so folders past the bound stay unchecked. A folder past its own bound (`TMP_FOLDER_ENTRIES`) is aged by its top-level entries, and `--yes` reads it whole before removing it. Temp-folder liveness shares the list's daemon read. A project that runs `risa tidy` should expect these results. (RISA-4038)
+- **Check-lease queue order and waiter line:** The queue goes shortest expected first up to a 600 s age bound, and the waiter's line names its place. An equal rank goes by the full queue keys, keeping arrival order within a second. A project that reads the waiter's line should expect the place. (RISA-4040)
+- **`risa job` help names `--codex-drain`:** The help now names tick's `--codex-drain`. A project does nothing. (RISA-3989)
+- **`new.sh` refuses an unknown CLI:** `new.sh` refuses a slice whose CLI can't be known instead of judging it by Claude's drain. `job tick` now takes the tick's Codex drain, and unknown CLIs are said or refused. A project whose slice has no knowable CLI must set one. (RISA-3989)
+- **Inbox store modules:** The loops/ importers load the inbox store's read and write modules, the `inbox-store.mjs` door is deleted, and the store CLI runs from `inbox-store-write.ts`. A project that imports `inbox-store.mjs` or runs the store CLI from it should switch to the read and write modules or `inbox-store-write.ts`. (RISA-3918)
+
+### Other changes
+
+- **Codex orchestrators and planners:** Orchestrator and topic-planner roles are added, and the dispatcher starts them headless on Codex. They reopen and rotate afresh, and the prompts gain a Codex section. (RISA-3989)
+- **Codex limits and usage readings:** Codex's 5-hour and weekly limits are read and written as a usage reading. Codex readings are judged apart from Claude's and written by the context hook. An account swap never counts a Codex run as on the old Claude account. (RISA-3991, RISA-3989)
+- **Drain judged by each session's CLI:** Slice worktrees, agent jobs, starts and limit resumes are judged by their CLI's drain. A resume judges a stalled session by its record's cli. A lone urgent hotfix is judged by Claude's drain. (RISA-3989, RISA-3991)
+- **Lander accepts Codex-slice machines:** The lander accepts a Codex-slice machine. (RISA-4015)
+- **Failed Codex start handling:** A failed Codex start counts as a death, asks at the limit and tells its orderer once. (RISA-4035)
+- **Codex planner brief and rotation model:** A Codex planner's brief survives a failed rotation start. A Codex rotation names a model only when the role or record does. (RISA-4043, RISA-4044)
+- **Loud headless reopen failure:** A failed headless reopen with no tab fallback fails loudly, its record kept. (RISA-4042)
+- **Long ask explanations:** A long ask explanation ends the reply and asks in words. (RISA-4049)
+- **Review carry-over past test fixes:** A clean Codex review and a code skeptic's go carry past a fix to the reviewed diff's own test files, named in the line. The carry holds only over the branch's own commits, never past a merge that could drop the trunk's change, and its refusal joins the reason only when a test file changed. (RISA-4051, RISA-4056)
+- **Digest fixes:** The digest keeps How to run's other subsections between slices, and a numbered Slice cell's landed row counts as merged. (RISA-4041)
+- **Faster slice start:** A slice start reads its fields, rerun model, CLI, drain and headless switch in one node start, refreshing its slot claim only near its bound. (RISA-4060)
+
 ## v0.23.0
 
 ### Changes a project may need to act on
