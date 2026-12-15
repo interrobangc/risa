@@ -445,6 +445,24 @@ describe("a run's speed", () => {
     expect(breach.grew).toEqual([{ file: first, seconds: 40, by: 20 }]);
   });
 
+  it("reads a run 0.7x the table in every file as no growth, even with the table's own total over the ceiling (RISA-3999)", () => {
+    const w = world(N, 20 * N - 1);
+    expect(tierBreaches(w.table, w.map, w.ran(0.7))).toEqual([]);
+  });
+
+  it("names only the file that tripled in a run 1.5x slower (RISA-3999)", () => {
+    const w = world(N, 20 * N);
+    expect(tierBreaches(w.table, w.map, { ...w.ran(1.5), [first]: 90 })).toEqual([
+      {
+        tier: "core:unit",
+        total: 20 * N + 40,
+        ceiling: 20 * N,
+        speed: expect.closeTo(1.5),
+        grew: [{ file: first, seconds: 60, by: 40 }],
+      },
+    ]);
+  });
+
   it("compares a run as it is when it shares too few files with the table", () => {
     const w = world(N - 1, 20 * (N - 1));
     const [breach] = tierBreaches(w.table, w.map, { ...w.ran(1.1), [first]: 44 });

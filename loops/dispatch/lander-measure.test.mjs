@@ -13,6 +13,7 @@ import { doJob } from "./lander.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { hubAt } from "./lander-hub-fixture.ts";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const DAY = 86_400_000;
@@ -194,24 +195,6 @@ describe("fileMeasure", () => {
   });
 });
 
-/** The hub's records.put and records.list, in memory. */
-function memoryHub() {
-  /** @type {Map<string, { kind: string, key: string, record: string }>} */
-  const rows = new Map();
-  return (/** @type {string} */ op, /** @type {any} */ a) => {
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { kind: a.kind, key: a.key, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .sort((x, y) => (x.key < y.key ? -1 : 1))
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-}
-
 describe("the after-landing job's measure part", () => {
   /**
    * A crust wave landed, its after-land job (j9) started, on a run log of nine lander
@@ -230,7 +213,7 @@ describe("the after-landing job's measure part", () => {
       RISA_WATCH_DIR: join(root, "watch"),
       RISA_RUN_LOG: log,
     };
-    const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+    const hub = hubAt(env, root);
     const wave = newWave({
       project: "bakery",
       topic: "crust",

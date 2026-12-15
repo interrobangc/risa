@@ -29,7 +29,7 @@
 //   VERDICT_PROJECTS the file-to-tier map (`vitest list --filesOnly --json`'s output,
 //                    shard 1's tier-map artifact): with the checkout's durations table
 //                    (ci/test-times.json) setting tiers, a passing run whose tier total
-//                    (the reports' per-file seconds, at the table's speed) is over its
+//                    (the reports' per-file seconds, at the table's speed when slower) is over its
 //                    ceiling stays green,
 //                    each such tier a warning in time.breaches (test-times.mjs's
 //                    tierBreaches; RISA-2888); no map or no table: the check doesn't

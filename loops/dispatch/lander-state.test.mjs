@@ -11,6 +11,7 @@ import { readWave, writeWave } from "./lander-store.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { hubAt, memoryHub } from "./lander-hub-fixture.ts";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
@@ -183,22 +184,6 @@ describe("fromUserLines", () => {
 
 // ---- the command ---------------------------------------------------------------------
 
-/** The hub's records.put and records.list, in memory. */
-function memoryHub() {
-  const rows = new Map();
-  return (/** @type {string} */ op, /** @type {any} */ a) => {
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { key: a.key, kind: a.kind, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-}
-
 /**
  * A bakery main checkout with the topic's plan, a loops folder holding the dispatcher's lock
  * and state (DISPATCH: its .dispatch.json; LOCKPID: the lock's pid), and fake effects that
@@ -227,7 +212,7 @@ function fixture(/** @type {{ machine?: string, dispatch?: any, lockPid?: number
     RISA_CONFIG: "",
     RISA_CONFIG_FOUND: "",
   };
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+  const hub = hubAt(env, root);
   /** @type {string[]} */
   const calls = [];
   /** @type {string[]} */
@@ -475,7 +460,7 @@ function resolveFixture(/** @type {any} */ wave) {
   const memory = memoryHub();
   const root = testTempDir("lander-close-");
   const env = { ...process.env, RISA_HUB_URL: "", RISA_LANDER_DIR: join(root, "lander") };
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memory };
+  const hub = hubAt(env, root, memory);
   writeWave(wave, hub);
   /** @type {string[][]} */
   const runs = [];

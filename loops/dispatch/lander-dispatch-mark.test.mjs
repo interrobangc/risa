@@ -11,31 +11,12 @@ import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts"
 import { tickAll } from "./lander.ts";
 import { readRecord, writeRecord } from "../sessions/sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { hubAt, memoryHub } from "./lander-hub-fixture.ts";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
 // ---- the lander tick's session mark --------------------------------------------------------
-
-/** The hub's records.put and records.list in memory, each call counted. */
-function memoryHub() {
-  /** @type {Map<string, any>} */
-  const rows = new Map();
-  const fn = (/** @type {string} */ op, /** @type {any} */ a) => {
-    fn.calls++;
-    if (op === "records.put") {
-      rows.set(`${a.kind}\0${a.key}`, { key: a.key, kind: a.kind, record: JSON.stringify(a.record) });
-      return { written: true };
-    }
-    if (op === "records.list")
-      return [...rows.values()]
-        .filter((r) => r.kind === a.kind)
-        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
-    throw new Error(`no hub op ${op}`);
-  };
-  fn.calls = 0;
-  return fn;
-}
 
 /**
  * A bakery main folder, prd-crust's record, wave 1 on an in-memory hub in STATE (none: no wave)
@@ -60,7 +41,7 @@ function markFixture(o = {}) {
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
   };
   const call = memoryHub();
-  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: call };
+  const hub = hubAt(env, root, call);
   if (o.state !== null) {
     const w = newWave({
       project: "bakery",
