@@ -63,14 +63,39 @@ describe("digestLines: plan parts", () => {
         expect(out).toContain(kept);
       expect(out).not.toContain("abc1234");
       expect(out).toContain("Wave 2: slices 2 and 3 at once.");
-      expect(out).toContain("## Slice 2: Name 2");
-      expect(out).toContain("## Slice 3: Name 3");
-      expect(out).toContain("Reads: none3");
-      expect(out).not.toContain("## Slice 1:");
-      expect(out).not.toContain("## Slice 4:");
-      expect(out).not.toContain("Body text");
+      const wave = out.slice(out.indexOf("### The open wave"), out.indexOf("### Jobs"));
+      expect(wave).toContain("## Slice 2: Name 2");
+      expect(wave).toContain("## Slice 3: Name 3");
+      expect(wave).toContain("Reads: none3");
+      expect(wave).not.toContain("## Slice 4:");
+      expect(wave).not.toContain("Body text");
     });
   }
+
+  it("prints every unmerged slice section whole and no merged one, nested under How to run, and counts those left out (RISA-4041)", () => {
+    const nested = plan(bare).replace(/^## Slice/gm, "### Slice");
+    const history =
+      "| Slice | Wave | State | Merge SHAs |\n| - | - | - | - |\n| 3 | 2 | merged | def5678 |\n";
+    const out = digestLines({ ...base, planText: nested, historyText: history });
+    const how = out.slice(out.indexOf("### How to run this plan") + 1, out.indexOf("### Slices to run"));
+    expect(how).toEqual(["", "Wave 2: slices 2 and 3 at once.", ""]);
+    const all = text(out);
+    for (const n of [2, 4]) {
+      expect(all).toContain(`### Slice ${n}: Name ${n}`);
+      expect(all).toContain(`Body text ${n} that stays`);
+    }
+    for (const n of [1, 3]) expect(all).not.toContain(`Body text ${n}`);
+    expect(all).not.toContain("### Slice 1:");
+    expect(all).toMatch(/\b2 merged slice/);
+    expect(all).toContain("`plans/gizmo-plan.md`");
+  });
+
+  it("leaves out and counts a landed slice whose Status cell is numbered (RISA-4041)", () => {
+    const out = text(digestLines({ ...base, planText: plan(numbered) }));
+    expect(out).not.toContain("Body text 1");
+    expect(out).toContain("Body text 2");
+    expect(out).toMatch(/\b1 merged slice/);
+  });
 
   it("prints the other parts and no open wave for a plan with no Status table", () => {
     const out = text(
@@ -194,12 +219,41 @@ describe("startDigest", () => {
     return { dir, env };
   }
 
-  it("prints all six parts from a plan file and a job store", () => {
+  it("prints all seven parts from a plan file and a job store", () => {
     const { dir, env } = worktree();
     const lines = startDigest({ topic: "gizmo", cwd: dir, env, plans: "plans", trunk: "main" });
-    for (const head of ["Status", "How to run this plan", "The open wave", "Jobs", "Anchors", "Preferences"])
+    for (const head of [
+      "Status",
+      "How to run this plan",
+      "Slices to run",
+      "The open wave",
+      "Jobs",
+      "Anchors",
+      "Preferences",
+    ])
       expect(lines.some((l) => l.startsWith(`### ${head}`))).toBe(true);
     expect(text(lines)).toContain("- Keep it fictional");
+  });
+
+  it("leaves out a slice the trunk's commit subjects name merged (RISA-4041)", () => {
+    const { dir, env } = worktree();
+    runShort("git", [
+      "-C",
+      dir,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "feat(gizmo): beta (slice 2)",
+    ]);
+    const out = text(startDigest({ topic: "gizmo", cwd: dir, env, plans: "plans", trunk: "main" }));
+    expect(out).not.toContain("Body text 2");
+    expect(out).toContain("Body text 3");
+    expect(out).toContain("`plans/gizmo-plan.md`");
   });
 
   it("lists the anchors run's miss and summary for a plan path missing on the trunk (RISA-4023)", () => {
