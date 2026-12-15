@@ -102,6 +102,16 @@ describe("hermeticEnv", () => {
     expect(env).not.toHaveProperty("NODE_COMPILE_CACHE");
   });
 
+  it("takes RISA_TEST_COMPILE_CACHE as the tests' one compile cache over a session's (RISA-3997)", () => {
+    const shared = "/runner/temp/node-compile-cache";
+    const env = hermeticEnv({
+      ...SESSION,
+      NODE_COMPILE_CACHE: "/home/sam/.risa/tmp/a/node-compile-cache",
+      RISA_TEST_COMPILE_CACHE: shared,
+    });
+    expect(env.NODE_COMPILE_CACHE).toBe(shared);
+  });
+
   it("reads no Claude state file, never the machine's ~/.claude.json, whatever the shell held", () => {
     for (const input of [SESSION, { ...SESSION, RISA_CLAUDE_CONFIG: "/home/sam/.claude.json" }])
       expect(hermeticEnv(input).RISA_CLAUDE_CONFIG).toBe(NO_CLAUDE_STATE);
@@ -323,6 +333,13 @@ describe("childEnv", () => {
       "postgres://galley.example.test/fleet",
     );
     expect(() => childEnv({ PATH: "" }, { PATH: "/usr/bin" })).toThrow(/GIT_CONFIG_GLOBAL/);
+  });
+
+  it("carries the tests' shared compile cache, if any, into an env built from scratch (RISA-3997)", () => {
+    const from = { ...process.env, RISA_TEST_COMPILE_CACHE: "/runner/temp/node-compile-cache" };
+    expect(childEnv({ PATH: "" }, from).NODE_COMPILE_CACHE).toBe("/runner/temp/node-compile-cache");
+    const { RISA_TEST_COMPILE_CACHE: _, ...none } = from;
+    expect(childEnv({ PATH: "" }, none)).not.toHaveProperty("NODE_COMPILE_CACHE");
   });
 
   it("carries the tests' inbox store unless the child has a HOME of its own (RISA-2184)", () => {
