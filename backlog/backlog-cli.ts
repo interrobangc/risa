@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.mjs";
-import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
+import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
@@ -291,7 +291,7 @@ export async function runBacklog(): Promise<void> {
   >;
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
-    ? { ...(await import("./inbox-commands.mjs")), ...(await import("./inbox-store.mjs")) }
+    ? { ...(await import("./inbox-commands.ts")), ...(await import("./inbox-store.mjs")) }
     : null;
   /** With `inbox.planning` (the store files the backlog and archive are). */
   const planning = planningStore(config) !== null;

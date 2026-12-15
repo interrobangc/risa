@@ -7,7 +7,7 @@
   "backlog/backlog-shared.ts": 2,
   "backlog/backlog-store-io.ts": 2,
   "backlog/backlog-to-hub.mjs": 2,
-  "backlog/inbox-move.mjs": 4,
+  "backlog/inbox-move.ts": 4,
   "backlog/inbox-store-read.ts": 2,
   "backlog/inbox-store-write.ts": 3,
   "backlog/lock.ts": 4,

@@ -28,7 +28,7 @@ import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.m
 import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
-import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
+import { HUB_DOWN_LINE } from "./inbox-commands.ts";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
 import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";

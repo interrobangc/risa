@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseInbox } from "./format.mjs";
-import { mergeInbox } from "./inbox-merge.mjs";
+import { mergeInbox } from "./inbox-merge.ts";
 
 const doc = (bugs = [], features = []) =>
   [

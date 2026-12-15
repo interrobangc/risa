@@ -441,7 +441,7 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
 // file with no repo on this machine): the inbox session's prompt lists them, and
 // `prd inbox` opens the session from home.ts's inbox keeper's checkout. `--no-fetch` reads the
 // clone's last copy.
-// The inbox commands (backlog/inbox-commands.mjs) on the store file `<name>.md`, from
+// The inbox commands (backlog/inbox-commands.ts) on the store file `<name>.md`, from
 // any folder, inside a repo or not: it needs no project config. The store is
 // findStoreRepo's. When a machine config repo's inbox file is that one, its config is
 // the one read (the ids' form) and its backlog (backlog-home.mjs: the store's copy
@@ -492,8 +492,8 @@ async function cli(argv: string[]): Promise<void> {
   // format.mjs reads a project config as it loads: the project's own when it is here.
   if (project) process.env.RISA_CONFIG = project.configPath;
   const fmt = await import("./format.mjs");
-  const { storeInbox } = await import("./inbox-commands.mjs");
-  const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.mjs");
+  const { storeInbox } = await import("./inbox-commands.ts");
+  const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
   /** The project's backlog and archive items, from where its backlog lives (backlog-home.mjs). */
   const pool = () => {
     if (!project) return [];

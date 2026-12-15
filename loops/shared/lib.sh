@@ -2043,7 +2043,7 @@ _dev_sync() {
 }
 # _inbox_merge BASE OURS THEIRS OUT → the inbox merge of three files, into OUT.
 _inbox_merge() {
-  node "$loops_lib_dir/../backlog/inbox-merge.mjs" "$1" "$2" "$3" > "$4"
+  node "$loops_lib_dir/../backlog/inbox-merge.ts" "$1" "$2" "$3" > "$4"
 }
 # _merge_trees BASE OURS THEIRS → the merged tree (BASE empty: git's own). A
 # conflict only in the inbox is resolved by the inbox merge; any other fails.

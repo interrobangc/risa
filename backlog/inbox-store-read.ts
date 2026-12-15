@@ -6,7 +6,7 @@
 //
 // A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
 // folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
-// and a project's planning (config.mjs's planningStore, with `inbox.planning`) is
+// and a project's planning (config.ts's planningStore, with `inbox.planning`) is
 // `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
 // backlog-home.mjs. `files` lists the root only, so neither is read as a project's inbox.
 //
