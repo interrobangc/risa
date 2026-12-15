@@ -5,9 +5,11 @@
 // CLI: node agent-cli.ts cli <role>   prints the role's CLI (`claude` or `codex`), for
 //                                     the prompt scripts; exit 2 on a bad role or file
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
+import { codexHooks } from "./codex-hooks.ts";
 import { CLAUDE, CODEX, claudeBin } from "../config/host.ts";
 import {
   AGENT_ROLES,
@@ -21,6 +23,9 @@ import {
 } from "../config/machine.ts";
 
 export { AGENT_ROLES };
+
+/** The hook a one-shot Codex run's hooks run by default: the context watch, its kill guard and heartbeat. */
+export const DEFAULT_HOOK = join(dirname(fileURLToPath(import.meta.url)), "context.ts");
 
 /** The CLI and model ROLE runs on: Claude, with no model, when MACHINE names none. */
 export function agentFor(
@@ -52,7 +57,9 @@ export const outboxFolder = (env: Record<string, string | undefined> = process.e
 
 /**
  * The argv of a one-shot run of PROMPT that leaves its final message in LASTMESSAGE.
- * Codex writes that file itself; for Claude the caller sends stdout to it.
+ * Codex writes that file itself; for Claude the caller sends stdout to it. A Codex run
+ * also gets Risa's hooks (codex-hooks.ts): their file is written beside LASTMESSAGE
+ * (`<lastMessage>.hooks.json`), so it goes with that file's folder.
  */
 export function oneShot({
   cli,
@@ -64,6 +71,7 @@ export function oneShot({
   writable = [],
   env = process.env,
   machine,
+  hook = DEFAULT_HOOK,
 }: {
   cli: AgentCli;
   model?: string;
@@ -76,6 +84,8 @@ export function oneShot({
   env?: Record<string, string | undefined>;
   /** The machine config (default: loadMachineConfig's), for Claude's permission mode. */
   machine?: Machine | null;
+  /** The hook script a Codex run's hooks run (default: context.ts); unused for Claude. */
+  hook?: string;
 }): string[] {
   if (cli === CLAUDE) {
     const mode = permissionModeOf(machine === undefined ? loadMachineConfig({ env }) : machine);
@@ -91,6 +101,7 @@ export function oneShot({
           ...[outboxFolder(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
         ]
       : [];
+  const hooks = codexHooks({ hook, file: `${lastMessage}.hooks.json` });
   return [
     CODEX,
     "exec",
@@ -104,6 +115,7 @@ export function oneShot({
     "--output-last-message",
     lastMessage,
     ...writes,
+    ...hooks.args,
     `${codexPreface()}\n\n${prompt}`,
   ];
 }

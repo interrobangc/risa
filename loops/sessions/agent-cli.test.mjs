@@ -45,17 +45,21 @@ describe("the machine check's `agents`", () => {
 
 describe("oneShot", () => {
   const env = { HOME: "/home/test" };
-  const run = (extra) =>
-    oneShot({ ...CODEX, prompt: "Do it.", cwd: "/work", lastMessage: "/out/last", env, ...extra });
+  // A Codex run writes its hooks file beside the last message (codex-hooks.ts).
+  let last;
+  const run = (extra) => {
+    last = join(testTempDir("agent-cli-out-"), "last");
+    return oneShot({ ...CODEX, prompt: "Do it.", cwd: "/work", lastMessage: last, env, ...extra });
+  };
 
   it("builds a Codex line, adding network and the outbox under Risa's home only for workspace-write", () => {
     const readOnly = run({ sandbox: "read-only", writable: ["/main/.loops"] });
     expect(readOnly.slice(0, 2)).toEqual(["codex", "exec"]);
     expect(readOnly[readOnly.indexOf("-m") + 1]).toBe("gpt-test");
     expect(readOnly[readOnly.indexOf("--sandbox") + 1]).toBe("read-only");
-    expect(readOnly[readOnly.indexOf("--output-last-message") + 1]).toBe("/out/last");
+    expect(readOnly[readOnly.indexOf("--output-last-message") + 1]).toBe(last);
     expect(readOnly).not.toContain("--add-dir");
-    expect(readOnly).not.toContain("-c");
+    expect(readOnly).not.toContain("sandbox_workspace_write.network_access=true");
     expect(readOnly.at(-1).startsWith(codexPreface())).toBe(true);
     expect(readOnly.at(-1).endsWith("Do it.")).toBe(true);
 
