@@ -5,9 +5,9 @@
 // records; this module reads and writes them through its reader and writer.
 //
 //   risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"
-//       writes a record of kind `agent` (session side-<id>, model, default opus, or the
-//       planner kind's (PLANNER_MODELS: card opus, prd fable; --model wins), the
-//       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
+//       writes a record of kind `agent` (session side-<id>, model: --model, else the
+//       role's (ROLE_MODELS: planner, skeptic and review opus; --planner implies
+//       planner), else DEFAULT_MODEL, sonnet; the prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
 //       starts its runner as `start` does; prints the id. Refused, one line, where no
 //       terminal tab can open (host.ts canOpenTabs: iTerm2, else tmux). The machine
 //       config's `headless` has no say: a `side` there is ignored. `--role` (one of
@@ -148,10 +148,16 @@ const STDERR_CHARS = 4000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
   'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"';
-/** The model an agent job runs on unless told otherwise. */
-export const DEFAULT_MODEL = "opus";
-/** The model `--planner <kind>` gives (RISA-1825): both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
+/** The model an agent job runs on with no --model and no role in ROLE_MODELS (RISA-2116). */
+export const DEFAULT_MODEL = "sonnet";
+/** The `--planner` kinds (RISA-1825) and their model: both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
 export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "opus" });
+/** The model a role gives with no --model (RISA-2116): judgment work keeps Opus. */
+export const ROLE_MODELS: Readonly<Record<string, string>> = Object.freeze({
+  planner: "opus",
+  skeptic: "opus",
+  review: "opus",
+});
 /** The refusal where no terminal tab can open. @param where host.ts tabsHost's */
 export const noTabLine = (where: string) =>
   `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;
@@ -520,9 +526,9 @@ export function stopLostAgent(
 // ---- the commands ----------------------------------------------------------------
 
 /**
- * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The model: an
- * explicit `--model`, else `--planner`'s (PLANNER_MODELS), else DEFAULT_MODEL. The role:
- * an explicit `--role`, else `planner` with `--planner`, else undefined.
+ * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The role: an
+ * explicit `--role`, else `planner` with `--planner`, else undefined. The model: an
+ * explicit `--model`, else the role's (ROLE_MODELS), else DEFAULT_MODEL.
  */
 export function parseAgentArgs(args: string[]): {
   label: string;
@@ -557,11 +563,12 @@ export function parseAgentArgs(args: string[]): {
     .join(" ")
     .trim();
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
-  const kind = planner as keyof typeof PLANNER_MODELS;
+  const theRole = role || (planner ? "planner" : undefined);
+  const roleModel = theRole && Object.hasOwn(ROLE_MODELS, theRole) ? ROLE_MODELS[theRole] : "";
   return {
     label,
-    model: model || (planner ? PLANNER_MODELS[kind] : DEFAULT_MODEL),
-    role: role || (planner ? "planner" : undefined),
+    model: model || roleModel || DEFAULT_MODEL,
+    role: theRole,
     then,
     prompt,
   };

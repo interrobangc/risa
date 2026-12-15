@@ -152,7 +152,7 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 and whether it has a charter; the repos with no inbox store in one line
   fleet <project>               that project's block, with its charter's text and its item list
   fleet brief [--force] [--no-fetch]
-                                the fleet brief (written by Opus from the digests, the ranks and the
+                                the fleet brief (written by Sonnet from the digests, the ranks and the
                                 ledger): written first when none is stored or something changed since
                                 (--force: write one anyway), else the stored one; refused while this
                                 account's usage is limited

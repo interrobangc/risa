@@ -53,7 +53,8 @@
 //                                          again while a re-arm slipped in under the stop
 //   risa job agent [--label L] [--model M] [--role R] [--then "<cmd>"] -- "<prompt>"
 //                                          (job-agent.ts) side work as a side session
-//                                          (side-<id>, model default opus) in a terminal tab
+//                                          (side-<id>, model default sonnet; planner, skeptic
+//                                          and review roles opus; --model wins) in a terminal tab
 //                                          with Remote Control, under a runner; prints the id:
 //                                          wait for its result with `risa job wait <id>` (its
 //                                          final message, in the log). Refused where no tab opens
