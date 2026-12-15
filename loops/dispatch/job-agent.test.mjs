@@ -181,12 +181,16 @@ describe("runsLauncher", () => {
 describe("parseAgentArgs", () => {
   const model = (/** @type {string[]} */ opts) => parseAgentArgs([...opts, "--", "Plan it."]).model;
 
-  it("gives a planner kind its model, an explicit --model winning in either order", () => {
-    expect(model([])).toBe("opus");
+  it("defaults to sonnet, gives judgment roles opus, an explicit --model winning in either order", () => {
+    expect(model([])).toBe("sonnet");
     expect(model(["--planner", "card"])).toBe("opus");
     expect(model(["--planner", "prd"])).toBe("opus");
+    expect(model(["--role", "skeptic"])).toBe("opus");
+    expect(model(["--role", "review"])).toBe("opus");
+    expect(model(["--role", "planner"])).toBe("opus");
     expect(model(["--planner", "prd", "--model", "sonnet"])).toBe("sonnet");
     expect(model(["--model", "sonnet", "--planner", "prd"])).toBe("sonnet");
+    expect(model(["--model", "opus"])).toBe("opus");
   });
 
   it("refuses another planner kind, naming card and prd", () => {
@@ -514,7 +518,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       kind: "agent",
       label: "count",
       session: `side-${id}`,
-      model: "opus",
+      model: "sonnet",
       configDir: null,
       prompt: "Count the fixtures.",
     });
@@ -524,7 +528,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(tab.at(-1)).toMatch(/^exec bash \S+\/side-[^/]+\.launch$/);
     const rec = c.session(id);
     // The record (found by side-<id>) keeps the label as given; the outside sees the label (RISA-2206).
-    expect(rec).toMatchObject({ kind: "side", model: "opus", remote: "count" });
+    expect(rec).toMatchObject({ kind: "side", model: "sonnet", remote: "count" });
     expect(rec.headless).toBeFalsy();
     const call = c.calls().find((x) => x.job === id);
     // The caller's machine config reaches it through the tab's line, and the usage hooks' variable.
@@ -538,7 +542,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(call.args).not.toContain("--bg");
     expect(call.args.at(-3)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
-    expect(arg("--model")).toBe("opus");
+    expect(arg("--model")).toBe("sonnet");
     expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
     expect(arg("--settings")).toContain('job-agent.ts\\" stop-hook');
