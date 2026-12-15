@@ -569,11 +569,14 @@ export function lastPrompt(heartbeatDir: string, sessions: { name: string; pid: 
 
 /**
  * Every heartbeat record of every session (each with `session` and `agent`), the
- * stale ones too; `live(session, pid)` filters.
+ * stale ones too; `live(session, pid)` filters. `sessions(name)`, when given, picks the
+ * session folders read at all: a folder it refuses is never opened (a reader that needs
+ * only a few sessions skips the thousands of records of ended ones, RISA-4066).
  */
 export function readHeartbeats(
   heartbeatDir: string,
   live: (session: string, pid: number) => boolean = () => true,
+  { sessions: only }: { sessions?: (name: string) => boolean } = {},
 ): any[] {
   const out: any[] = [];
   let sessions: { name: string }[];
@@ -585,6 +588,7 @@ export function readHeartbeats(
     return out;
   }
   for (const s of sessions) {
+    if (only && !only(s.name)) continue;
     let files: string[];
     try {
       files = readdirSync(join(heartbeatDir, s.name)).filter((f: string) => f.endsWith(".json"));
