@@ -254,3 +254,30 @@ describe("the SendMessage name of a project session", () => {
       );
   });
 });
+
+// lean-start slice 3: the orchestrator starts from the digest; other roles keep their reads.
+describe("the orchestrator's start", () => {
+  /** @type {Map<string, string>} */
+  const outs = new Map();
+  beforeAll(() => {
+    const cases = { orchestrator: ["orchestrator", "T"], planner: ["plan", "T"], backlog: ["backlog"] };
+    const parts = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) })
+      .split(/^===== /m)
+      .slice(1);
+    Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
+  });
+
+  it("runs the digest for its topic and no longer reads the preferences or the whole plan at start", () => {
+    const out = outs.get("orchestrator") ?? "";
+    expect(out).toContain("`risa orchestrator start T`");
+    expect(out).not.toMatch(/`[^`]*backlog prefs show`[^.]*\bstart\b|Read the preferences/);
+    expect(out).not.toContain("Then read ");
+    expect(out).toContain("risa doc orchestrator");
+  });
+
+  it("leaves the planner's and the backlog session's preferences reads in place", () => {
+    for (const key of ["planner", "backlog"]) expect(outs.get(key), key).toMatch(/preferences/i);
+    expect(outs.get("planner")).toContain("handbook/taste.md");
+    expect(outs.get("backlog")).toContain("handbook/taste.md");
+  });
+});
