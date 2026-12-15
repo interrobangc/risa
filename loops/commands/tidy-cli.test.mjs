@@ -303,10 +303,12 @@ describe("a list over many ended sessions", () => {
     }
   };
 
-  it("makes as many git, gh and ps calls over forty as over one", () => {
-    const one = counted(1);
+  it("makes as many git, gh and ps calls over forty as over two", () => {
+    // Two: one ended, one crashed, so both lists probe a pid (one batched ps where the
+    // platform's pids reach 990000, as Linux's do; macOS drops them unasked).
+    const two = counted(2);
     const forty = counted(ENDED);
-    expect(forty.tally).toEqual(one.tally);
+    expect(forty.tally).toEqual(two.tally);
     // Every dead session's temp folder is still listed.
     expect(forty.safe.filter((f) => f.kind === "session-tmp").map((f) => f.target)).toEqual(
       expect.arrayContaining(names),
