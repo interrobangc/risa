@@ -23,6 +23,8 @@
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: host.ts claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
+//   A Codex run's reading (writeCodexReading, from its log's limits: codex-log.ts limitsOf)
+//   has the same shape under the account `codex:<Codex home>` (codexAccount).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
 //
@@ -47,6 +49,7 @@ import { updateRecord } from "../sessions/context.ts";
 import { claudeAccount, claudeInput } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
+import { codexHome, type CodexLimits } from "./codex-log.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -527,6 +530,40 @@ export function readUsage(
 ) {
   const mine = (dir ? readReadings(dir) : []).filter((r) => (r.account ?? null) === account);
   return mergeReadings(mine, { now, staleMs: staleMsOf(env) });
+}
+
+/** The account a Codex run's readings are under: `codex:` and ENV's Codex home. */
+export function codexAccount(env: NodeJS.ProcessEnv = process.env) {
+  return `codex:${codexHome(env)}`;
+}
+
+/**
+ * Write Codex run SESSION's reading from LIMITS (codex-log.ts limitsOf's) in DIR, as the
+ * status line writes a Claude session's (changedAt kept while a figure is restated), under
+ * codexAccount(ENV). Nothing written (null) when LIMITS has no window. Throws on a bad
+ * name or an unwritable folder.
+ */
+export function writeCodexReading(
+  dir: string,
+  {
+    session,
+    pid = null,
+    limits,
+    now = Date.now(),
+    env = process.env,
+  }: { session: string; pid?: number | null; limits: CodexLimits; now?: number; env?: NodeJS.ProcessEnv },
+) {
+  if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
+  const windows: Partial<Record<WindowName, InputWindow>> = {};
+  for (const name of ["fiveHour", "sevenDay"] as const) {
+    const w = windowOf(limits[name], name);
+    if (w) windows[name] = w;
+  }
+  if (!Object.keys(windows).length) return null;
+  const account = codexAccount(env);
+  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
+    nextReading(current, { sessionId: null, windows }, { session, pid, now, account }),
+  );
 }
 
 /**
