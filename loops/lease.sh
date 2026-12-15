@@ -1044,8 +1044,8 @@ lease_now_ns_to() {
 }
 # lease_rank KIND ORDER EXPECT NOW → a waiter's place in its class at NOW (ns),
 # lower first (RISA-4040): one that has waited lease_pass_max by its queue key,
-# else past every such one by its expected time (EXPECT, else the kind's default),
-# then its queue key in seconds.
+# else past every such one by its expected time (EXPECT, else the kind's default).
+# Equal ranks go by the full queue keys (lease_waiter_ahead), so a tie keeps arrival order.
 lease_rank_to() {
   local _le=$4 _lm
   [[ $_le =~ ^[0-9]+$ ]] || lease_expect_default_to _le "$2"
@@ -1054,7 +1054,7 @@ lease_rank_to() {
   if (($3 + _lm * 1000000000 <= $5)); then
     printf -v "$1" '%s' "$3"
   else
-    printf -v "$1" '%s' $((4000000000000000000 + 10#$_le * 10000000000 + $3 / 1000000000))
+    printf -v "$1" '%s' $((4000000000000000000 + 10#$_le * 10000000000))
   fi
 }
 # lease_key DIR → a waiting mark's queue key (order; a mark from before keys:
@@ -1079,7 +1079,7 @@ lease_key_to() {
 # run, which keeps its place behind it, and for the short slots (SHORT given),
 # which the limit doesn't cover.
 lease_waiter_ahead() {
-  local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r pid v e now
+  local d=$2 short=${3:-} mine=${lease_waiting_key:-} me=${lease_pid:-$$} p prio=0 k r rm pid v e now
   ! lease_priority || prio=1
   [[ -f $d/name && $d != "$lease_waiting" ]] || return 1
   lease_field_to v "$d" taking
@@ -1096,9 +1096,10 @@ lease_waiter_ahead() {
     lease_field_to e "$d" expect
     lease_rank_to r "$1" "$k" "$e" "$now"
     lease_expect_to e
-    lease_rank_to mine "$1" "$mine" "$e" "$now"
+    lease_rank_to rm "$1" "$mine" "$e" "$now"
     lease_field_to pid "$d" pid
-    ((r < mine)) || { ((r == mine)) && [[ $pid =~ ^[0-9]+$ ]] && ((pid < me)); } || return 1
+    # An equal rank goes by the queue keys, then the lower pid (RISA-4040).
+    ((r < rm)) || { ((r == rm)) && { ((k < mine)) || { ((k == mine)) && [[ $pid =~ ^[0-9]+$ ]] && ((pid < me)); }; }; } || return 1
   fi
   if [[ -z $lease_load_run && -z $short ]]; then
     lease_field_to v "$d" load
@@ -1353,7 +1354,7 @@ lease_behind() {
       [[ $e =~ ^[0-9]+$ ]] || known=""
       lease_key_to k "$d"
       lease_rank_to rank "$kind" "$k" "$e" "$ns"
-      queue+=("$rank ${e:-0}")
+      queue+=("$rank $k ${e:-0}")
       lease_field_to w "$d" worktree
       ahead+=", $w"
       [[ ! $e =~ ^[0-9]+$ ]] || ahead+=" (usual $(fmt_secs "$e"))"
@@ -1370,12 +1371,12 @@ lease_behind() {
     fi
   done
   if [[ -n $known ]]; then
-    while read -r _ e; do
+    while read -r _ _ e; do
       [[ -n ${e:-} ]] || continue
       best=0
       for i in "${!free[@]}"; do if ((free[i] < free[best])); then best=$i; fi; done
       free[best]=$((free[best] + e * slow / 100))
-    done < <(printf '%s\n' ${queue[@]+"${queue[@]}"} | sort -n)
+    done < <(printf '%s\n' ${queue[@]+"${queue[@]}"} | sort -k1,1n -k2,2n)
     wait=${free[0]:-0}
     for i in "${free[@]}"; do if ((i < wait)); then wait=$i; fi; done
     lease_behind_wait=$wait
