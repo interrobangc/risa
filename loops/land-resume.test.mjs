@@ -6,9 +6,14 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
+// A PR-path kill-and-resume case runs two landings nearly whole (the killed one and its
+// resume, about 17 node starts, 9 s on an idle Mac) besides a refused one: no sleep to
+// cut, so its limit is a landing's, scaled for the load (RISA-4076).
+const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 
 describe("landing/land.sh --resume", () => {
   const board = () => join(root, "notices");
@@ -58,7 +63,7 @@ describe("landing/land.sh --resume", () => {
     });
 
     for (const step of ["mark", "to-test", "notice", "dev-sync", "flakes"])
-      it(`a landing killed before ${step} resumes to one merge and a synced dev`, () => {
+      it(`a landing killed before ${step} resumes to one merge and a synced dev`, LANDING, () => {
         killedAt(PRD, step);
         expect(existsSync(journal())).toBe(true);
         expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
