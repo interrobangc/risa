@@ -87,7 +87,7 @@ export const PRICES: Prices = {
   "claude-haiku-4-5": { input: 1, output: 5, write5m: 1.25, write1h: 2, read: 0.1 },
   // The GPT models Codex runs on, OpenAI's Standard tier read OPENAI_PRICES_READ (short-context
   // rates where two are given). A pro model has no cached-input price: its cached input is input.
-  // Each pro and mini is keyed so it never prices as its base model by prefix.
+  // Matched exactly (priceOf): a variant not listed here is unpriced, never its base's rate.
   "gpt-5.6-sol": openai(5, 0.5, 30),
   "gpt-5.6-terra": openai(2, 0.2, 12),
   "gpt-5.6-luna": openai(0.2, 0.02, 1.2),
@@ -160,11 +160,15 @@ export const KINDS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 const KIND_NAMES = { input: "input", output: "output", cacheWrite: "cache write", cacheRead: "cache read" };
 const DAY_MS = 86_400_000;
 
-/** MODEL's prices: its own row, else the longest key it starts with; null when none. */
+/**
+ * MODEL's prices: its own row, else the longest Claude key it starts with (a dated id,
+ * claude-haiku-4-5-20251001); null when none. An OpenAI model matches only its own row: its
+ * variants (gpt-5.1-codex-mini) are priced apart, so an unlisted one fails as unpriced.
+ */
 export function priceOf(model: string, prices: Prices = PRICES): Price | null {
   if (prices[model]) return prices[model];
   const key = Object.keys(prices)
-    .filter((k) => model.startsWith(`${k}-`))
+    .filter((k) => k.startsWith("claude-") && model.startsWith(`${k}-`))
     .sort((a, b) => b.length - a.length)[0];
   return key ? prices[key] : null;
 }

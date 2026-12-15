@@ -25,11 +25,21 @@ const usage = (/** @type {number[]} */ [input, cached, output, reasoning]) => ({
   total_tokens: input + output,
 });
 
-/** A Codex log in CWD on MODEL, one token_count per turn of TURNS ([input, cached, output, reasoning]). */
-function log(/** @type {string} */ id, /** @type {string} */ cwd, /** @type {string} */ model, turns) {
+/**
+ * A Codex log in CWD (on git BRANCH, if given) on MODEL, one token_count per turn of TURNS
+ * ([input, cached, output, reasoning]).
+ */
+function log(
+  /** @type {string} */ id,
+  /** @type {string} */ cwd,
+  /** @type {string} */ model,
+  turns,
+  /** @type {string | undefined} */ branch = undefined,
+) {
   const total = [0, 0, 0, 0];
+  const git = branch ? { git: { commit_hash: "abc123", branch, repository_url: null } } : {};
   const lines = [
-    { timestamp: "2026-12-01T10:00:00.000Z", type: "session_meta", payload: { id, cwd } },
+    { timestamp: "2026-12-01T10:00:00.000Z", type: "session_meta", payload: { id, cwd, ...git } },
     { timestamp: "2026-12-01T10:00:01.000Z", type: "turn_context", payload: { cwd, model } },
   ];
   turns.forEach((t, i) => {
@@ -54,16 +64,29 @@ const put = (/** @type {string} */ name, /** @type {string} */ text) => {
 };
 
 let slicePath = "";
+let ownPath = "";
 beforeAll(() => {
   mkdirSync(main, { recursive: true });
   mkdirSync(projects, { recursive: true });
   // A slice builder's log: two turns, both kept (same model, same counts: only the id parts them).
   slicePath = put(
     "rollout-2026-12-01T10-00-00-s1.jsonl",
-    log("s1", join(main, ".loops", "t-2"), "gpt-5.3-codex", [
-      [1000, 400, 300, 100],
-      [1000, 400, 300, 100],
-    ]),
+    log(
+      "s1",
+      join(main, ".loops", "t-2"),
+      "gpt-5.3-codex",
+      [
+        [1000, 400, 300, 100],
+        [1000, 400, 300, 100],
+      ],
+      "slice/t/2",
+    ),
+  );
+  // Topic t-2's own orchestrator, in a worktree named as t's slice 2 is: its prd branch
+  // makes it t-2's, never t's; and an unlisted variant of a priced model, unpriced.
+  ownPath = put(
+    "rollout-2026-12-01T10-00-00-q1.jsonl",
+    log("q1", join(main, ".loops", "t-2"), "gpt-5.3-codex-spark", [[11, 0, 3, 0]], "prd/t-2"),
   );
   put(
     "rollout-2026-12-01T10-00-00-p1.jsonl",
@@ -110,6 +133,14 @@ describe("the cost report on Codex logs", () => {
       (600 * p.input + 400 * p.read + 300 * p.output) / PRICES[BASE_MODEL].input,
     );
     expect(unpricedModels(rows)).toEqual(["gpt-zephyr-9"]);
+  });
+
+  it("tells topic t's slice 2 from topic t-2 by the log's branch", () => {
+    const t = collect(main, "p", { topic: "t", env, hub }).rows;
+    expect(t.some((r) => r.id.startsWith(ownPath))).toBe(false);
+    const own = collect(main, "p", { topic: "t-2", env, hub }).rows;
+    expect(own.map((r) => [r.id, r.line])).toEqual([[`${ownPath}#0`, "orchestration"]]);
+    expect(unpricedModels(own)).toEqual(["gpt-5.3-codex-spark"]);
   });
 
   it("with no Codex home, reads only the Claude transcripts, as before", () => {

@@ -29,7 +29,12 @@ const LOG = [
   {
     timestamp: "2026-12-01T10:00:00.000Z",
     type: "session_meta",
-    payload: { id: SID, timestamp: "2026-12-01T10:00:00.000Z", cwd: "/work/sample/.loops/demo-1" },
+    payload: {
+      id: SID,
+      timestamp: "2026-12-01T10:00:00.000Z",
+      cwd: "/work/sample/.loops/demo-1",
+      git: { commit_hash: "abc123", branch: "slice/demo/1", repository_url: null },
+    },
   },
   { timestamp: "2026-12-01T10:00:01.000Z", type: "turn_context", payload: { model: "gpt-5.1-codex" } },
   {
@@ -51,6 +56,7 @@ describe("parseCodexLog", () => {
     expect(log).toEqual({
       sessionId: SID,
       cwd: "/work/sample/.loops/demo-1",
+      branch: "slice/demo/1",
       model: "gpt-5.2",
       size: 5000,
       turns: [
