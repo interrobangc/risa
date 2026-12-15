@@ -552,35 +552,26 @@ describe("the scripts that wait or warn", () => {
   });
 
   // RISA-2779: a --continue start took no slot check, so a machine ran past its budget.
-  it("a --continue start of a slice holding no slot waits at a full budget; below it a slice starts as now", async () => {
+  // Two cases, one new.sh run each: one case running both took 10 s beside a second copy and
+  // timed out at 20 s in a slice check, its time spread over new.sh's ~15 node starts (RISA-4054).
+  // The default budget (6) is slice-budget.test.mjs's; the script reads it from slice-budget.ts.
+  it.each([
+    ["a --continue start of a slice holding no slot waits at a full budget", ["--continue"], "1", "0"],
+    ["below a full budget a slice starts as now", [], "2", "30"],
+  ])("%s", async (_, more, max, wait) => {
     const sleeper = spawn("sleep", ["300"]);
     try {
       liveSlice("v-1", "v", 1, sleeper);
-      try {
-        const r = await run("commands/new.sh", ["slice", "t", "1", "--continue"], {
-          RISA_MAX_SLICES: "1",
-          RISA_SLICE_WAIT: "0",
-        });
-        expect(r.status, r.out).toBe(0);
-        expect(r.out).toMatch(/waiting up to 0s for a slot before slice t-1/);
-      } finally {
-        fresh("t-1");
-      }
-      // The default budget (6) is slice-budget.test.mjs's; the script reads it from slice-budget.ts.
-      try {
-        const r = await run("commands/new.sh", ["slice", "t", "1"], {
-          RISA_MAX_SLICES: "2",
-          RISA_SLICE_WAIT: "30",
-        });
-        expect(r.status, r.out).toBe(0);
-        expect(r.out).not.toMatch(/live slices|slice slot/);
-        expect(existsSync(join(loops, "t-1"))).toBe(true);
-      } finally {
-        fresh("t-1");
-      }
+      const extra = { RISA_MAX_SLICES: max, RISA_SLICE_WAIT: wait };
+      const r = await run("commands/new.sh", ["slice", "t", "1", ...more], extra);
+      expect(r.status, r.out).toBe(0);
+      if (more.length) expect(r.out).toMatch(/waiting up to 0s for a slot before slice t-1/);
+      else expect(r.out).not.toMatch(/live slices|slice slot/);
+      if (!more.length) expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       sleeper.kill();
       dropSlice("v-1");
+      fresh("t-1");
     }
   });
 
