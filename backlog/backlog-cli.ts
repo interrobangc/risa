@@ -230,12 +230,12 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
         usageLines,
       );
     case "prefs":
-      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.mjs"), pos, opts);
+      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.ts"), pos, opts);
     case "memory":
       return (await import("./backlog-topics.ts")).memory(
         run,
-        await import("./memory-copy.mjs"),
-        await import("./memory-retire.mjs"),
+        await import("./memory-copy.ts"),
+        await import("./memory-retire.ts"),
         pos,
         opts,
       );

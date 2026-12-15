@@ -20,37 +20,39 @@ import { BacklogError } from "./format.mjs";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 
-/** @typedef {{ env?: Record<string, string | undefined>, log?: (line: string) => void }} Opts */
-/** What a command prints, and its exit code. @typedef {{ code: number, lines: string[] }} Result */
+type Opts = { env?: Record<string, string | undefined>; log?: (line: string) => void };
+/** What a command prints, and its exit code. */
+type Result = { code: number; lines: string[] };
+type Config = Record<string, any>;
 
-/** git's blob id of TEXT. @param {string} text */
-const blob = (text) => {
+/** git's blob id of TEXT. */
+const blob = (text: string) => {
   const body = Buffer.from(text, "utf8");
   return createHash("sha1")
     .update(Buffer.concat([Buffer.from(`blob ${body.length}\0`), body]))
     .digest("hex");
 };
-const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
+const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const readLocal = (/** @type {string} */ path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
-/** The doc's path in the repo (`paths.preferences`). @param {Record<string, any>} config */
-const rel = (config) => /** @type {string} */ (config.paths.preferences);
-const localPath = (config, dir) => join(dir, rel(config));
-const basePath = (dir) => resolve(dir, git(dir, ["rev-parse", "--git-path", "risa-prefs.base"]));
+const readLocal = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+/** The doc's path in the repo (`paths.preferences`). */
+const rel = (config: Config) => config.paths.preferences as string;
+const localPath = (config: Config, dir: string) => join(dir, rel(config));
+const basePath = (dir: string) => resolve(dir, git(dir, ["rev-parse", "--git-path", "risa-prefs.base"]));
 
 /** The recorded base (a blob, "-": none), or null when the worktree never pulled. */
-function readBase(dir) {
+function readBase(dir: string) {
   const text = readLocal(basePath(dir));
   return text === null ? null : text.trim() || "-";
 }
-function writeBase(dir, /** @type {string} */ base) {
+function writeBase(dir: string, base: string) {
   const path = basePath(dir);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${base}\n`);
 }
 
 /** Adds `/<paths.preferences>` to the repo's info/exclude, once. */
-function exclude(config, dir) {
+function exclude(config: Config, dir: string) {
   const path = join(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"])), "info", "exclude");
   const text = readLocal(path) ?? "";
   const line = `/${rel(config)}`;
@@ -60,7 +62,7 @@ function exclude(config, dir) {
 }
 
 /** Whether DIR's HEAD tracks the doc (the branch still holds the repo's copy). */
-function tracked(config, dir) {
+function tracked(config: Config, dir: string) {
   try {
     git(dir, ["cat-file", "-e", `HEAD:${rel(config)}`]);
     return true;
@@ -73,19 +75,16 @@ function tracked(config, dir) {
  * The store's copy of the doc into `<dir>/<paths.preferences>`, excluded from git, its
  * base recorded. With the repo home, nothing. Refuses over a local copy that differs from
  * its base (and from the store's), and over a branch that tracks the doc.
- * @param {Record<string, any>} config a valid config
- * @param {string} dir the worktree
- * @param {Opts} [opts]
- * @returns {Result}
+ * CONFIG: a valid config; DIR: the worktree.
  */
-export function pull(config, dir, { env = process.env } = {}) {
+export function pull(config: Config, dir: string, { env = process.env }: Opts = {}): Result {
   if (prefsHome(config, { env }) === "repo")
     return { code: 0, lines: [`nothing to pull: the repo holds the preferences (${rel(config)})`] };
   if (tracked(config, dir))
     throw new BacklogError(
       `this branch tracks ${rel(config)}, and the store holds the preferences: finish the move (backlog to-store) before pulling`,
     );
-  const text = /** @type {string} */ (prefsText(config, dir, { env, fetch: false }));
+  const text = prefsText(config, dir, { env, fetch: false }) as string;
   const path = localPath(config, dir);
   const mine = readLocal(path);
   if (mine !== null && mine !== text && blob(mine) !== (readBase(dir) ?? "-"))
@@ -101,13 +100,14 @@ export function pull(config, dir, { env = process.env } = {}) {
  * The local copy, when it differs from its base, as one store commit; refuses when the
  * store's copy is no longer the base. Records the new base. With the repo home (and no
  * pull), says to commit the doc on the branch.
- * @param {Record<string, any>} config a valid config
- * @param {string} dir the worktree
- * @param {string | undefined} message the commit message
- * @param {Opts} [opts]
- * @returns {Result}
+ * CONFIG: a valid config; DIR: the worktree; MESSAGE: the commit message.
  */
-export function save(config, dir, message, { env = process.env, log } = {}) {
+export function save(
+  config: Config,
+  dir: string,
+  message: string | undefined,
+  { env = process.env, log }: Opts = {},
+): Result {
   const base = readBase(dir);
   if (base === null && prefsHome(config, { env }) === "repo")
     return {
@@ -118,9 +118,9 @@ export function save(config, dir, message, { env = process.env, log } = {}) {
   const text = readLocal(localPath(config, dir));
   if (text === null || blob(text) === base)
     return { code: 0, lines: ["nothing to save: the preferences are saved"] };
-  const planning = /** @type {{ repo: string }} */ (planningStore(config));
+  const planning = planningStore(config) as { repo: string };
   const sha = storeFor(planning.repo, { env }).write(
-    /** @type {string} */ (prefsPath(config)),
+    prefsPath(config) as string,
     (now) => {
       if ((now === null ? "-" : blob(now)) !== base)
         throw new BacklogError("the store's preferences changed since the pull: pull again and redo");
@@ -139,12 +139,13 @@ export function save(config, dir, message, { env = process.env, log } = {}) {
 /**
  * The doc's text by its home (the store's copy, else `<root>/<paths.preferences>`),
  * exit 1 when there is none.
- * @param {Record<string, any>} config a valid config
- * @param {string} root the checkout whose file a repo home reads
- * @param {Opts} [opts]
- * @returns {Result & { text: string | null }}
+ * CONFIG: a valid config; ROOT: the checkout whose file a repo home reads.
  */
-export function show(config, root, { env = process.env } = {}) {
+export function show(
+  config: Config,
+  root: string,
+  { env = process.env }: Opts = {},
+): Result & { text: string | null } {
   const text = prefsText(config, root, { env });
   return text === null
     ? { code: 1, lines: [`no preferences doc (${rel(config)})`], text }

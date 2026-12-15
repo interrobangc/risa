@@ -4,7 +4,7 @@
 // The one reader, `memoryRetired`, reads the store's last fetched copy and never throws.
 //
 // The launchers ask it as a child process (the store module's top-level await keeps the
-// host module's synchronous loader from importing it): `node backlog/memory-retired.mjs
+// host module's synchronous loader from importing it): `node backlog/memory-retired.ts
 // <main>` exits 0 when <main>'s project is retired and 2 when not, printing nothing
 // itself (a config load may still warn), and 3 on a failure it caught, its message on
 // stderr. 1 is never an answer: Node exits 1 on an uncaught error (a transitive import
@@ -18,14 +18,15 @@ import { storeFor } from "./inbox-store.mjs";
 /** The marker's name in the project's store folder. */
 export const MARKER = "memory-retired.json";
 
-/** @typedef {{ at: string, by?: string, files?: Record<string, string> }} Marker a live marker */
+/** A live marker. */
+type Marker = { at: string; by?: string; files?: Record<string, string> };
+type Config = Record<string, any>;
 
 /**
  * The store's repo and the marker's file there, or null: no store.
- * @param {Record<string, any>} config a valid config
- * @returns {{ repo: string, file: string } | null}
+ * CONFIG: a valid config.
  */
-export function markerAt(config) {
+export function markerAt(config: Config): { repo: string; file: string } | null {
   const s = inboxStore(config);
   if (!s) return null;
   return { repo: s.repo, file: `${s.file.replace(/\.md$/, "")}/${MARKER}` };
@@ -34,10 +35,8 @@ export function markerAt(config) {
 /**
  * A marker's text parsed: the object when it has an `at`, else null (undone, broken,
  * none).
- * @param {string | null} text
- * @returns {Marker | null}
  */
-export function liveMarker(text) {
+export function liveMarker(text: string | null): Marker | null {
   if (text === null || !text.trim()) return null;
   try {
     const raw = JSON.parse(text);
@@ -51,11 +50,12 @@ export function liveMarker(text) {
 /**
  * The project's live marker, or null: no store, no clone, a broken file, an undone
  * marker, any error. Reads the last fetched copy unless FETCH.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined>, fetch?: boolean }} [opts]
- * @returns {Marker | null}
+ * CONFIG: a valid config.
  */
-export function memoryRetired(config, { env = process.env, fetch = false } = {}) {
+export function memoryRetired(
+  config: Config,
+  { env = process.env, fetch = false }: { env?: Record<string, string | undefined>; fetch?: boolean } = {},
+): Marker | null {
   try {
     const at = markerAt(config);
     if (!at) return null;
@@ -67,8 +67,8 @@ export function memoryRetired(config, { env = process.env, fetch = false } = {})
   }
 }
 
-/** Whether MAIN's project is retired: its config as every command finds it. @param {string | undefined} main */
-function retiredAt(main) {
+/** Whether MAIN's project is retired: its config as every command finds it. */
+function retiredAt(main: string | undefined) {
   if (!main) return false;
   try {
     const path = configIn(main);
@@ -94,7 +94,7 @@ export const NOT_RETIRED = 2;
 /** The reader's exit code for a failure it caught itself. */
 export const READER_CRASH = 3;
 if (self) {
-  let code;
+  let code: number;
   try {
     code = retiredAt(process.argv[2]) ? 0 : NOT_RETIRED;
   } catch (e) {

@@ -166,7 +166,7 @@
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
 // The preferences (paths.preferences; their home is backlog/prefs-home.ts, the pulled
-// copy backlog/prefs-copy.mjs): with the store home, the doc's copy in a worktree.
+// copy backlog/prefs-copy.ts): with the store home, the doc's copy in a worktree.
 //   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
 //                                            refuses over an unsaved copy; the repo home: nothing
 //   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
@@ -174,7 +174,7 @@
 //                                            commit it on the branch
 //   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
 //
-// The project's Claude memory through its store (backlog/memory-copy.mjs): the memory
+// The project's Claude memory through its store (backlog/memory-copy.ts): the memory
 // folder of the main checkout, as one file in the store; RISA_MEMORY_SYNC=off: nothing.
 //   backlog memory sync [--config-dir D] [--when start|end] [--quiet]   both ways under a lock: the
 //                                            store's file in one commit, then the local files, then
@@ -183,7 +183,7 @@
 //                                            minutes ago); --quiet prints only a failure
 //   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
 //   backlog memory retire [--config-dir D] [--undo]   retires the project's auto memory for every
-//                                            machine (backlog/memory-retire.mjs): a full sync, then
+//                                            machine (backlog/memory-retire.ts): a full sync, then
 //                                            the marker in the store; --undo turns it back; exit 2:
 //                                            refused, nothing written
 //   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0

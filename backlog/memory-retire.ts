@@ -1,22 +1,14 @@
 // Retiring a project's Claude auto memory for every machine at once: the marker
-// (memory-retired.mjs) written in the project's store folder, from a snapshot of what
+// (memory-retired.ts) written in the project's store folder, from a snapshot of what
 // this session could read, after a full memory sync. Nothing is deleted: the memory
 // files stay on disk and in the store's memory file, and `undo` turns it back.
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
 import { machineName } from "../loops/fleet/home.ts";
-import {
-  INDEX,
-  copiesIn,
-  memoryDir,
-  parseStore,
-  readLocal,
-  safeOnly,
-  storeOf,
-  sync,
-} from "./memory-copy.mjs";
-import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.mjs";
+import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, sync } from "./memory-copy.ts";
+import type { Files, Result as SyncResult } from "./memory-copy.ts";
+import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
 import { prefsHome } from "./prefs-home.ts";
 import { storeFor } from "./inbox-store.mjs";
 
@@ -26,46 +18,48 @@ export { MARKER };
 export const RETIRE_COMMAND = "risa backlog memory retire";
 export const GUIDE_COMMAND = "risa prompt backlog --guide memory";
 
-/** @typedef {Record<string, string>} Files a memory folder's files: name to text */
-/**
- * @typedef {{ status: "retired" | "added" | "already" | "refused" | "undone" | "none",
- *   why?: string, files?: string[], commit?: string | null, lines: string[] }} Result
- */
+type Env = Record<string, string | undefined>;
+type Config = Record<string, any>;
+type Result = {
+  status: "retired" | "added" | "already" | "refused" | "undone" | "none";
+  why?: string;
+  files?: string[];
+  commit?: string | null;
+  lines: string[];
+};
 
 /** A refusal thrown from inside the store write's edit: nothing is committed. */
 class Refusal extends Error {}
 
-const sha = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
-/** Only FILES' entries whose text is a string: a hand-edited memory.json may hold others (RISA-3612). @param {Record<string, unknown>} files @returns {Files} */
-const textsOnly = (files) =>
-  /** @type {Files} */ (
-    Object.fromEntries(Object.entries(files).filter(([, text]) => typeof text === "string"))
-  );
-/** The memory file's files a folder may hold, as the memory copy reads them, string texts only; throws on a file that isn't one. @param {string | null} text @returns {Files} */
-const memoryFiles = (text) => textsOnly(safeOnly(parseStore(text)));
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+/** Only FILES' entries whose text is a string: a hand-edited memory.json may hold others (RISA-3612). */
+const textsOnly = (files: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(files).filter(([, text]) => typeof text === "string")) as Files;
+/** The memory file's files a folder may hold, as the memory copy reads them, string texts only; throws on a file that isn't one. */
+const memoryFiles = (text: string | null): Files => textsOnly(safeOnly(parseStore(text)));
 
-/** FILES' names to the sha256 of each text, keys sorted. @param {Files} files */
-const hashes = (files) =>
+/** FILES' names to the sha256 of each text, keys sorted. */
+const hashes = (files: Files) =>
   Object.fromEntries(
     Object.keys(files)
       .sort()
-      .map((name) => [name, sha(/** @type {string} */ (files[name]))]),
+      .map((name) => [name, sha(files[name] as string)]),
   );
 
 /** Whether two hash maps hold the same names and hashes. */
-const sameMap = (/** @type {Record<string, string>} */ a, /** @type {Record<string, string>} */ b) => {
+const sameMap = (a: Record<string, string>, b: Record<string, string>) => {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 };
 
-const refused = (/** @type {string} */ why) => ({
-  status: /** @type {const} */ ("refused"),
+const refused = (why: string) => ({
+  status: "refused" as const,
   why,
   lines: [`memory not retired: ${why}`],
 });
 
 /** An error's own text. */
-const errorText = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Retires the project's auto memory, refusing (nothing written) with no store, with the
@@ -74,21 +68,29 @@ const errorText = (/** @type {unknown} */ e) => (e instanceof Error ? e.message 
  * snapshot taken before that sync (the memory file left as it was), refused while a
  * conflict copy is open there or when the store can't be reached. "added": a retired
  * project whose names or hashes changed; "already": nothing changed, no commit.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {{ env?: Record<string, string | undefined>, configDir?: string, now?: () => Date,
- *   log?: (line: string) => void, sleep?: (ms: number) => void }} [opts]
- * @returns {Result}
+ * CONFIG: a valid config; MAIN: the project's main checkout.
  */
 export function retire(
-  config,
-  main,
-  { env = process.env, configDir, now = () => new Date(), log, sleep } = {},
-) {
+  config: Config,
+  main: string,
+  {
+    env = process.env,
+    configDir,
+    now = () => new Date(),
+    log,
+    sleep,
+  }: {
+    env?: Env;
+    configDir?: string;
+    now?: () => Date;
+    log?: (line: string) => void;
+    sleep?: (ms: number) => void;
+  } = {},
+): Result {
   const marker = markerAt(config);
   const memory = storeOf(config);
   if (!marker || !memory) return refused("no store: auto memory stays as it is");
-  let home;
+  let home: ReturnType<typeof prefsHome>;
   try {
     home = prefsHome(config, { env });
   } catch (e) {
@@ -96,14 +98,13 @@ export function retire(
   }
   if (home !== "store") return refused("the preferences aren't in the private store");
   const dir = memoryDir(main, { env, configDir });
-  /** @type {Files} */
-  let snapshot;
+  let snapshot: Files;
   try {
     snapshot = readLocal(dir);
   } catch (e) {
     return refused(errorText(e));
   }
-  let synced;
+  let synced: SyncResult;
   try {
     synced = sync(config, main, {
       env,
@@ -119,15 +120,13 @@ export function retire(
     return refused(`memory sync ${synced.status}: ${synced.lines.join("; ")}`);
   const files = hashes(snapshot);
   const machine = machineName(env);
-  /** @type {ReturnType<typeof liveMarker>} */
-  let before = null;
-  let commit;
+  let before: ReturnType<typeof liveMarker> = null;
+  let commit: string | null;
   try {
     commit = storeFor(marker.repo, { env }).writeFiles(
       [marker.file, memory.file],
       (texts) => {
-        /** @type {Files} */
-        let tip;
+        let tip: Files;
         try {
           tip = memoryFiles(texts[memory.file] ?? null);
         } catch (e) {
@@ -166,14 +165,19 @@ export function retire(
 /**
  * Undoes a retirement: the marker rewritten as undone in one store commit. "none" with
  * no live marker (or no store). Throws a StoreError when the store can't be reached.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined>, now?: () => Date, log?: (line: string) => void }} [opts]
- * @returns {Result}
+ * CONFIG: a valid config.
  */
-export function undo(config, { env = process.env, now = () => new Date(), log } = {}) {
+export function undo(
+  config: Config,
+  {
+    env = process.env,
+    now = () => new Date(),
+    log,
+  }: { env?: Env; now?: () => Date; log?: (line: string) => void } = {},
+): Result {
   const marker = markerAt(config);
   const none = {
-    status: /** @type {const} */ ("none"),
+    status: "none" as const,
     lines: ["auto memory isn't retired: nothing to undo"],
   };
   if (!marker) return none;
@@ -198,11 +202,9 @@ export function undo(config, { env = process.env, now = () => new Date(), log } 
  * retired, the count of the memory file's entries to move (or its index's text), the
  * command and the guide, the preferences first when they aren't in the private store;
  * retired, each name whose text isn't the marker's. Never throws.
- * @param {Record<string, any>} config a valid config
- * @param {{ env?: Record<string, string | undefined> }} [opts]
- * @returns {string | null}
+ * CONFIG: a valid config.
  */
-export function memoryNotice(config, { env = process.env } = {}) {
+export function memoryNotice(config: Config, { env = process.env }: { env?: Env } = {}): string | null {
   try {
     const at = storeOf(config);
     if (!at) return null;
@@ -212,7 +214,7 @@ export function memoryNotice(config, { env = process.env } = {}) {
       const recorded = marker.files ?? {};
       const late = Object.keys(files)
         .sort()
-        .filter((name) => recorded[name] !== sha(/** @type {string} */ (files[name])));
+        .filter((name) => recorded[name] !== sha(files[name] as string));
       if (!late.length) return null;
       return `auto memory: ${late.join(", ")} arrived or changed after the retirement: move ${late.length === 1 ? "it" : "them"} as the guide says (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND} again`;
     }
