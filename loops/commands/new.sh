@@ -458,8 +458,14 @@ git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branc
 # draining the allowance's topic (dispatch --allow) still makes them. A reading
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then
+  # Judged by the drain of the CLI the slice runs on (sessions/agent-cli.ts); one that can't be
+  # known (a machine config that can't be read: agent-cli.ts's line above) refuses the slice.
+  slice_cli=$(node "$(dirname "$0")/../sessions/agent-cli.ts" cli slice) || {
+    echo "refused: slice $topic-$n: its CLI is unknown" >&2
+    exit 1
+  }
   drain_rc=0
-  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check --cli "$(node "$(dirname "$0")/../sessions/agent-cli.ts" cli slice 2>/dev/null || echo claude)" "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
+  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.ts" check --cli "$slice_cli" "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 

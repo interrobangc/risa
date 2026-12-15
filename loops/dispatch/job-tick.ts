@@ -627,6 +627,13 @@ export function tick(
   /** Whether signals are on (RISA_SIGNAL=off turns them off: no line, no load). */
   const on = env.RISA_SIGNAL !== "off";
   const records = readRecords(dir);
+  // A role's CLI that can't be known (agentOnCodex: no machine config) is said once a tick.
+  let toldUnknown = false;
+  const cliUnknown = (why: string) => {
+    if (toldUnknown) return;
+    toldUnknown = true;
+    out(`job tick: an agent job's CLI is unknown (${why}); its re-arm is judged by Claude's drain\n`);
+  };
   const readIn = new Map(records.map((r: any) => [r.id, r.state]));
   const actions = tickActions(records, {
     now,
@@ -634,7 +641,7 @@ export function tick(
     groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     drain,
     codexDrain,
-    onCodex: (r) => agentOnCodex(r, env),
+    onCodex: (r) => agentOnCodex(r, env, cliUnknown),
     since: signalsSince(dir, now, dry),
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
