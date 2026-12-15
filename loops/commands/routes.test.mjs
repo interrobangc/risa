@@ -480,3 +480,99 @@ describe("bin/risa's start (RISA-2585)", () => {
     expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
   });
 });
+
+describe("orchestrator start (RISA-2214)", () => {
+  const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
+  const plans = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).paths.plans;
+
+  /** A temp repo on the sample config with bin/risa, the front door, the digest and a fictional plan for `gizmo`. */
+  function fixture() {
+    const root = realpathSync(testTempDir("routes-orchestrator-"));
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "bin"), { recursive: true });
+    mkdirSync(join(repo, plans), { recursive: true });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts", "loops/dispatch/start-digest.ts"],
+      extra: ["shared/lib.sh"],
+    });
+    copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
+    copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
+    writeFileSync(
+      join(repo, plans, "gizmo-plan.md"),
+      [
+        "# gizmo: plan",
+        "",
+        "## Status",
+        "",
+        "**Now:** wave 1.",
+        "",
+        "| Slice | Wave | State |",
+        "| ----- | ---- | ----- |",
+        "| 1 | 1 | to do |",
+        "",
+        "## How to run this plan",
+        "",
+        "One wave.",
+        "",
+        "## Slice 1: Sprocket",
+        "",
+        "Stack: no · Reads: none · Tests: unit",
+        "",
+      ].join("\n"),
+    );
+    const git = (/** @type {string[]} */ ...a) =>
+      expect(runGroup("git", ["-C", repo, ...a], { limit: secs(60) }).status).toBe(0);
+    git("init", "-q", "-b", trunk);
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init", "--no-verify");
+    const home = join(root, "home");
+    mkdirSync(home);
+    const env = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([k]) => !k.startsWith("RISA_") && !["TRUNK", "CDPATH"].includes(k),
+        ),
+      ),
+      HOME: home,
+      PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+      NVM_DIR: join(home, "nvm"),
+      RISA_MACHINE_CONFIG: "",
+      RISA_NO_PIN: "1",
+      RISA_JOBS_DIR: join(root, "jobs"),
+    };
+    const risa = (/** @type {string[]} */ ...args) =>
+      runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: secs(60) });
+    return { risa };
+  }
+
+  it("routes to arms.ts in the dispatch context", () => {
+    expect(findRoute("orchestrator")).toMatchObject({
+      kind: "ts",
+      context: "dispatch",
+      file: "loops/commands/arms.ts",
+    });
+  });
+
+  it("prints the digest's six parts for a topic, and the usage with exit 2 for any other subcommand", () => {
+    const f = fixture();
+    const r = f.risa("orchestrator", "start", "gizmo");
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const heads = String(r.stdout)
+      .split("\n")
+      .filter((l) => l.startsWith("### "))
+      .map((l) => l.replace(/ \(.*\)$/, ""));
+    expect(heads).toEqual([
+      "### Status",
+      "### How to run this plan",
+      "### The open wave",
+      "### Jobs",
+      "### Anchors",
+      "### Preferences",
+    ]);
+    const nope = f.risa("orchestrator", "nope");
+    expect(nope.status).toBe(2);
+    expect(String(nope.stderr)).toContain("orchestrator start <topic>");
+    expect(String(nope.stdout)).toBe("");
+  });
+});

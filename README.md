@@ -74,9 +74,11 @@ database, `{ "url": "postgres://…" }`; `RISA_HUB_URL` overrides it, empty for 
 starts in, `auto` by default; `"inboxModel": "sonnet"`: the model the inbox session
 opens on, an alias or a full model id, `sonnet` by default; `"landerModel": "sonnet"`: the
 model of a `lander` topic's orchestrator, below a project's `lander.model`, `opus` by
-default; `"tenderTools": "Bash,Read,Grep"`: the tender's built-in tool list, comma-separated
-Claude Code tool names passed as its `--tools`, off (every tool) when unset; no other session
-reads it), and `install` (a list of commands, run from the home folder at the end of
+default; `"tenderTools": "Bash,Read,Write,Agent,ToolSearch,SendMessage,ListAgents,PushNotification"`:
+the tender's built-in tool list, comma-separated Claude Code tool names passed as its `--tools`,
+off (every tool) when unset; no other session reads it. That value, the one recommended, keeps
+every tool the tender's prompt names and cut a probe session's base from 29,309 to 16,186 tokens a
+turn (45%, Claude Code 2.1.347, Sonnet; research note `lean-start-spike`)), and `install` (a list of commands, run from the home folder at the end of
 every `risa install` without `--no-link`, after the projects' `hooks.install` steps; a
 failure only warns, so each must be safe to repeat). Set `hub`, `sessions` or `install`
 only once every project on the machine pins a release that reads it: an older one refuses

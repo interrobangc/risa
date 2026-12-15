@@ -39,6 +39,7 @@ import { docBudgetArgs } from "../config/hooks.ts";
 import { onPath } from "../config/host.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../asks/card-section.ts";
 import { topicFolder } from "./topic-folder.ts";
+import { commandUsage, namesOf } from "./usage.ts";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.ts";
 import {
   child,
@@ -128,6 +129,26 @@ const anchors = topical("anchors", (topic, rest, h, env, start) => {
   const plans = configText(h, "paths.plans");
   return startNode(start, "checks/anchors.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
+
+const orchestratorStart = topical("orchestrator start", (topic, rest, h, env, start) => {
+  const trunk = h.env.TRUNK || configText(h, "branches.trunk");
+  const plans = configText(h, "paths.plans");
+  return startNode(
+    start,
+    "dispatch/start-digest.ts",
+    [topic, "--base", trunk, "--plans", plans, ...rest],
+    env,
+  );
+});
+
+/** orchestrator start <topic>: the wave's start digest (RISA-2214); any other first word, the usage. */
+const orchestrator: Command = (word, args, h, start) => {
+  if (args[0] !== "start") {
+    put(2, commandUsage(namesOf(h), "orchestrator"));
+    return 2;
+  }
+  return orchestratorStart(word, args.slice(1), h, start);
+};
 
 /** metrics: cost/metrics.ts with the main checkout, its three logs and the skeptic record folder. */
 const metrics: Command = (_word, args, h, start) => {
@@ -497,6 +518,7 @@ export const arms: [string, Command][] = [
   ["watch", watch],
   ["status-trim", statusTrim],
   ["anchors", anchors],
+  ["orchestrator", orchestrator],
   ["metrics", metrics],
   ["wait", wait],
   ["queue", queue],
