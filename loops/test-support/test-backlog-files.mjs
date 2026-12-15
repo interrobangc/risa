@@ -22,7 +22,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 /** This checkout's root. */
 export const ROOT = resolve(import.meta.dirname, "../..");
 /** The entry points: the backlog command and the plan sync prd.sh runs. */
-export const ENTRY_POINTS = ["backlog/backlog.mjs", "backlog/plan-sync.mjs"];
+export const ENTRY_POINTS = ["backlog/backlog.mjs", "backlog/plan-sync.ts"];
 
 const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts))\1/g;
 

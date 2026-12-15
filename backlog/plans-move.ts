@@ -1,6 +1,6 @@
 // Moving a project's PRDs, plans and histories off its trunk into its planning store
 // (config.ts's planningStore): the second half of `backlog to-store`, on the backlog
-// move's model (backlog/backlog-move.mjs).
+// move's model (backlog/backlog-move.ts).
 //
 //   1. refuse (checkPlans) without an `inbox` group, when gh doesn't say the store repo
 //      is private, when origin's trunk can't be fetched, or when the main checkout has
@@ -33,63 +33,82 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import type { Claims } from "../loops/fleet/fleet-claims.ts";
 import * as amend from "./amend.ts";
-import { checkPrivate, TRIES } from "./backlog-move.mjs";
+import { checkPrivate, TRIES } from "./backlog-move.ts";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { PLAN_KINDS } from "./plan-home.mjs";
+import { PLAN_KINDS, type PlanKind } from "./plan-home.mjs";
 import { PREFS_FILE } from "./prefs-home.mjs";
+import type { Row } from "./registry.mjs";
 
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
 
-/**
- * @typedef {import("../loops/fleet/fleet-claims.ts").Claims} Claims
- * @typedef {import("./registry.mjs").Row} Row
- * @typedef {import("./plan-home.mjs").PlanKind} PlanKind
- * @typedef {{
- *   branch: string,            the branch's name (`prd/x`)
- *   remote: boolean,           read from the remote (another machine's claim), else the local branch
- *   why: string,               why the topic is on it (busyTopics' reason)
- *   optional: boolean,         a missing branch holds nothing (a replan row's)
- * }} BusyBranch
- * @typedef {{
- *   main: string,              the main checkout
- *   gitDir: string,            its git dir, for the temporary index
- *   store: { repo: string, folder: string } | null,   the planning store, null: no inbox group
- *   plansRel: string,          paths.plans, relative to the main checkout
- *   prefsRel?: string | null,  paths.preferences, relative to the main checkout; none: no doc moves
- *   configRel?: string,        the config file, for the no-group refusal (risa.json)
- *   remote: string, trunk: string,
- *   busy: Map<string, string>, the busy topics: topic → reason (busyTopics)
- *   busyBranches?: Map<string, BusyBranch[]>,   their branches (busyBranches), for the
- *                              preferences doc; none: every busy topic holds it back
- *   name: string,              the project's name
- *   by: string,
- *   env?: Record<string, string | undefined>,
- *   log?: (line: string) => void,
- * }} Move
- */
+interface BusyBranch {
+  /** The branch's name (`prd/x`). */
+  branch: string;
+  /** Read from the remote (another machine's claim), else the local branch. */
+  remote: boolean;
+  /** Why the topic is on it (busyTopics' reason). */
+  why: string;
+  /** A missing branch holds nothing (a replan row's). */
+  optional: boolean;
+}
+
+interface Move {
+  /** The main checkout. */
+  main: string;
+  /** Its git dir, for the temporary index. */
+  gitDir: string;
+  /** The planning store, null: no inbox group. */
+  store: { repo: string; folder: string } | null;
+  /** paths.plans, relative to the main checkout. */
+  plansRel: string;
+  /** paths.preferences, relative to the main checkout; none: no doc moves. */
+  prefsRel?: string | null;
+  /** The config file, for the no-group refusal (risa.json). */
+  configRel?: string;
+  remote: string;
+  trunk: string;
+  /** The busy topics: topic → reason (busyTopics). */
+  busy: Map<string, string>;
+  /** Their branches (busyBranches), for the preferences doc; none: every busy topic holds it back. */
+  busyBranches?: Map<string, BusyBranch[]>;
+  /** The project's name. */
+  name: string;
+  by: string;
+  env?: Record<string, string | undefined>;
+  log?: (line: string) => void;
+}
+
+interface BusyInput {
+  /** The worktrees' branches (`prd/x` or `refs/heads/prd/x`). */
+  worktreeBranches: string[];
+  /** The config's branches.prefixes. */
+  prefixes: Record<string, string>;
+  /** The store's fleet claims. */
+  claims: Claims | null;
+  project: string;
+  /** The PRD registry's rows. */
+  rows: Row[];
+}
 
 /**
  * The topics running or being planned, each with its reason: a worktree on the topic's
  * PRD or plan branch, a running fleet claim of this project's (any machine), a row
  * flagged `replan`. A landed claim, another project's claim and a branch with no
  * worktree name none. Pure: reads no git.
- * @param {{
- *   worktreeBranches: string[],                 the worktrees' branches (`prd/x` or `refs/heads/prd/x`)
- *   prefixes: { prd: string, plan: string },    the config's branches.prefixes
- *   claims: Claims | null,                      the store's fleet claims
- *   project: string,
- *   rows: Row[],                                the PRD registry's rows
- * }} o
- * @returns {Map<string, string>}
  */
-export function busyTopics({ worktreeBranches, prefixes, claims, project, rows }) {
-  /** @type {Map<string, string[]>} */
-  const why = new Map();
-  const add = (/** @type {string} */ topic, /** @type {string} */ reason) =>
-    why.set(topic, [...(why.get(topic) ?? []), reason]);
+export function busyTopics({
+  worktreeBranches,
+  prefixes,
+  claims,
+  project,
+  rows,
+}: BusyInput): Map<string, string> {
+  const why = new Map<string, string[]>();
+  const add = (topic: string, reason: string) => why.set(topic, [...(why.get(topic) ?? []), reason]);
   for (const ref of worktreeBranches) {
     const branch = ref.replace(/^refs\/heads\//, "");
     for (const prefix of [prefixes.prd, prefixes.plan]) {
@@ -110,13 +129,17 @@ export function busyTopics({ worktreeBranches, prefixes, claims, project, rows }
  * (local), another machine's running claim's PRD branch (read from the remote; MACHINE's
  * own claims have their worktrees), a replan row's PRD and plan branches where they exist
  * (local; with neither it tracks no file and holds nothing). Pure: reads no git.
- * @param {Parameters<typeof busyTopics>[0] & { machine?: string }} o
- * @returns {Map<string, BusyBranch[]>}
  */
-export function busyBranches({ worktreeBranches, prefixes, claims, project, rows, machine }) {
-  /** @type {Map<string, BusyBranch[]>} */
-  const out = new Map();
-  const add = (/** @type {string} */ topic, /** @type {BusyBranch} */ b) => {
+export function busyBranches({
+  worktreeBranches,
+  prefixes,
+  claims,
+  project,
+  rows,
+  machine,
+}: BusyInput & { machine?: string }): Map<string, BusyBranch[]> {
+  const out = new Map<string, BusyBranch[]>();
+  const add = (topic: string, b: BusyBranch) => {
     const list = out.get(topic) ?? [];
     if (!list.some((x) => x.branch === b.branch && x.remote === b.remote)) list.push(b);
     out.set(topic, list);
@@ -158,26 +181,22 @@ export function busyBranches({ worktreeBranches, prefixes, claims, project, rows
 /** The first release whose sessions read the preferences doc from the store. */
 export const PREFS_STORE_RELEASE = "0.5.4";
 
-/** V below MIN (x.y.z, a pre-release below its release); a non-version is below. @param {string} v @param {string} min */
-const below = (v, min) => {
-  const p = (/** @type {string} */ x) =>
-    /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/.exec(String(x).trim());
+/** V below MIN (x.y.z, a pre-release below its release); a non-version is below. */
+const below = (v: string, min: string) => {
+  const p = (x: string) => /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/.exec(String(x).trim());
   const [a, b] = [p(v), p(min)];
   if (!a || !b) return true;
   for (let i = 1; i <= 3; i++) if (Number(a[i]) !== Number(b[i])) return Number(a[i]) < Number(b[i]);
   return !!a[4] && !b[4];
 };
 
-/** A list in words: "a", "a and b", "a, b and c". @param {string[]} xs */
-const words = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+/** A list in words: "a", "a and b", "a, b and c". */
+const words = (xs: string[]) =>
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 
-/** @param {Move} o */
-function mover(o) {
-  const log = o.log ?? ((line) => console.error(line));
-  const git = (
-    /** @type {string[]} */ args,
-    /** @type {{ input?: string, env?: Record<string, string> }} */ x = {},
-  ) =>
+function mover(o: Move) {
+  const log = o.log ?? ((line: string) => console.error(line));
+  const git = (args: string[], x: { input?: string; env?: Record<string, string> } = {}): string =>
     execFileSync("git", ["-C", o.main, ...args], {
       encoding: "utf8",
       input: x.input,
@@ -186,14 +205,14 @@ function mover(o) {
       stdio: ["pipe", "pipe", "pipe"],
       timeout: GIT_TIMEOUT_MS,
     });
-  const tryGit = (/** @type {string[]} */ args) => {
+  const tryGit = (args: string[]) => {
     try {
       return git(args).trim();
     } catch {
       return null;
     }
   };
-  const show = (/** @type {string} */ rev, /** @type {string} */ rel) => {
+  const show = (rev: string, rel: string) => {
     try {
       return git(["show", `${rev}:${rel}`]);
     } catch {
@@ -212,18 +231,15 @@ function mover(o) {
   /**
    * The plans folder at TIP: its topics (topic → kind → the trunk's text) and its
    * other entries' names.
-   * @param {string} tip
    */
-  const plansAt = (tip) => {
+  const plansAt = (tip: string) => {
     const names = (tryGit(["ls-tree", "--name-only", tip, "--", `${dir}/`]) ?? "")
       .split("\n")
       .filter(Boolean)
       .map((p) => p.slice(dir.length + 1))
       .sort();
-    /** @type {Map<string, Map<PlanKind, string>>} */
-    const topics = new Map();
-    /** @type {string[]} */
-    const others = [];
+    const topics = new Map<string, Map<PlanKind, string>>();
+    const others: string[] = [];
     for (const name of names) {
       const m = TOPIC_FILE.exec(name);
       const text = m ? show(tip, `${dir}/${name}`) : null;
@@ -231,40 +247,34 @@ function mover(o) {
         others.push(name);
         continue;
       }
-      const kinds = topics.get(m[1]) ?? new Map();
-      kinds.set(/** @type {PlanKind} */ (m[2]), text);
+      const kinds = topics.get(m[1]) ?? new Map<PlanKind, string>();
+      kinds.set(m[2] as PlanKind, text);
       topics.set(m[1], kinds);
     }
     return { topics, others };
   };
-  const trunkPath = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) =>
-    `${dir}/${topic}-${kind}.md`;
+  const trunkPath = (topic: string, kind: PlanKind) => `${dir}/${topic}-${kind}.md`;
   const prefsRel = o.prefsRel ? o.prefsRel.replace(/^\.?\/+/, "") : null;
   /**
    * The preferences doc's text on TIP when the move takes it (origin's trunk tracks
    * it), else null.
-   * @param {string} tip
    */
-  const prefsAt = (tip) => (prefsRel ? show(tip, prefsRel) : null);
+  const prefsAt = (tip: string) => (prefsRel ? show(tip, prefsRel) : null);
   const configRel = o.configRel ?? "risa.json";
   /**
    * What holds the preferences doc (the trunk's text PREFS) on the trunk: each busy
    * topic whose branch can't take its removal, named with which branch and why. Empty:
    * the doc goes. Fetches a remote claim's branch.
-   * @param {string} prefs
-   * @returns {string[]}
    */
-  const prefsHolds = (prefs) => {
-    /** @type {string[]} */
-    const holds = [];
+  const prefsHolds = (prefs: string) => {
+    const holds: string[] = [];
     for (const topic of [...o.busy.keys()].sort()) {
       const branches = o.busyBranches?.get(topic);
       if (!branches) {
         holds.push(`${topic} (${o.busy.get(topic)}; its branch still tracks it)`);
         continue;
       }
-      /** @type {string[]} */
-      const why = [];
+      const why: string[] = [];
       for (const b of branches) {
         let rev;
         if (b.remote) {
@@ -283,8 +293,7 @@ function mover(o) {
           }
         }
         const name = b.remote ? `${o.remote}/${b.branch}` : b.branch;
-        /** @type {string[]} */
-        const fails = [];
+        const fails: string[] = [];
         const text = show(rev, configRel);
         // The release the branch runs: its pin, else (Risa's own repo, tool.self) its own
         // package.json's version (RISA-1408).
@@ -311,7 +320,7 @@ function mover(o) {
         if (release === null) fails.push(`pins no risaVersion in ${configRel}`);
         else if (below(release, PREFS_STORE_RELEASE))
           fails.push(`${ran}, before ${PREFS_STORE_RELEASE}, so its sessions read the trunk's copy`);
-        const theirs = show(rev, /** @type {string} */ (prefsRel));
+        const theirs = show(rev, prefsRel as string);
         if (theirs !== null && theirs !== prefs)
           fails.push(
             `its copy of the doc differs from ${o.remote}/${o.trunk}'s, so its next sync would conflict with or undo the removal`,
@@ -325,12 +334,8 @@ function mover(o) {
   return { log, git, tryGit, fetch, plansAt, prefsAt, prefsHolds, prefsRel, trunkPath, tracking, dir };
 }
 
-/**
- * The move's refusals, writing nothing. Returns origin's trunk tip it fetched.
- * @param {Move} o
- * @returns {{ tip: string }}
- */
-export function checkPlans(o) {
+/** The move's refusals, writing nothing. Returns origin's trunk tip it fetched. */
+export function checkPlans(o: Move): { tip: string } {
   if (!o.store)
     throw new fmt.BacklogError(
       `${o.configRel ?? "the config"} has no inbox group: move the inbox to a store first (inbox to-repo <git url>); nothing was written`,
@@ -344,7 +349,7 @@ export function checkPlans(o) {
     .flatMap(([topic, kinds]) => [...kinds.keys()].map((kind) => m.trunkPath(topic, kind)));
   const prefs = m.prefsAt(tip);
   const takesPrefs = prefs !== null && !m.prefsHolds(prefs).length;
-  if (takesPrefs) files.push(/** @type {string} */ (m.prefsRel));
+  if (takesPrefs) files.push(m.prefsRel as string);
   if (!files.length) return { tip };
   let status = "";
   try {
@@ -371,8 +376,8 @@ export function checkPlans(o) {
   return { tip };
 }
 
-/** The paths in `git status --porcelain` output. @param {string} out */
-const dirtyFiles = (out) =>
+/** The paths in `git status --porcelain` output. */
+const dirtyFiles = (out: string) =>
   out
     .split("\n")
     .filter(Boolean)
@@ -382,32 +387,27 @@ const dirtyFiles = (out) =>
  * Move the trunk's PRDs, plans and histories of every topic not busy to the planning
  * store. Returns the lines to print; a refusal throws a BacklogError, having written
  * nothing.
- * @param {Move} o
- * @returns {string[]}
  */
-export function movePlans(o) {
+export function movePlans(o: Move): string[] {
   checkPlans(o);
-  const store = /** @type {{ repo: string, folder: string }} */ (o.store);
+  const store = o.store as { repo: string; folder: string };
   const m = mover(o);
   const where = `${o.remote}/${o.trunk}`;
-  const storePath = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) =>
-    `${store.folder}/${topic}-${kind}.md`;
+  const storePath = (topic: string, kind: PlanKind) => `${store.folder}/${topic}-${kind}.md`;
   const prefsStore = `${store.folder}/${PREFS_FILE}`;
   const clone = storeFor(store.repo, { env: o.env ?? process.env });
 
   const tmpIndex = join(o.gitDir, `${o.name}-plans-move-index-${process.pid}`);
   /** What this move last wrote to the store: a later try may write over it, nothing else. */
-  /** @type {Record<string, string>} */
-  let wrote = {};
-  /** @type {string | null} */
-  let storeSha = null;
+  let wrote: Record<string, string> = {};
+  let storeSha: string | null = null;
   /** What the last try's trunk commit would have moved, for the refusal. */
   let what = "";
   try {
     for (let tries = 1; tries <= TRIES; tries++) {
       const tip = m.fetch();
       const { topics, others: all } = m.plansAt(tip);
-      const prefsRel = /** @type {string} */ (m.prefsRel);
+      const prefsRel = m.prefsRel as string;
       // The doc in the plans folder is the doc, not a leftover.
       const others = all.filter((name) => `${m.dir}/${name}` !== prefsRel);
       const busy = [...topics.keys()].filter((t) => o.busy.has(t));
@@ -422,15 +422,11 @@ export function movePlans(o) {
         ...(prefsGoes ? [prefsStore] : []),
       ];
 
-      /** @type {string[]} */
-      let movedNow = [];
-      /** @type {{ topic: string, differ: PlanKind[], storeRead: boolean }[]} */
-      let diverged = [];
+      let movedNow: string[] = [];
+      let diverged: { topic: string; differ: PlanKind[]; storeRead: boolean }[] = [];
       /** The doc's lot: moving (written or already there), skipped (the store's differs), or not taken. */
-      /** @type {"moving" | "skipped" | null} */
-      let prefsLot = null;
-      /** @type {Record<string, string>} */
-      let writing = {};
+      let prefsLot: "moving" | "skipped" | null = null;
+      let writing: Record<string, string> = {};
       if (files.length) {
         let sha;
         try {
@@ -441,24 +437,23 @@ export function movePlans(o) {
               diverged = [];
               prefsLot = null;
               writing = {};
-              /** @type {Record<string, string>} */
-              const out = {};
+              const out: Record<string, string> = {};
               /** Writes TEXT at F where the store holds none, or this move's older copy. */
-              const put = (/** @type {string} */ f, /** @type {string} */ text) => {
+              const put = (f: string, text: string) => {
                 if (texts[f] === null || (texts[f] === wrote[f] && texts[f] !== text)) {
                   out[f] = text;
                   writing[f] = text;
                 }
               };
               for (const topic of candidates) {
-                const kinds = /** @type {Map<PlanKind, string>} */ (topics.get(topic));
+                const kinds = topics.get(topic) as Map<PlanKind, string>;
                 const differ = PLAN_KINDS.filter((k) => {
                   const there = texts[storePath(topic, k)];
                   const ours = wrote[storePath(topic, k)];
                   return there !== null && there !== (kinds.get(k) ?? null) && there !== ours;
                 });
                 if (differ.length) {
-                  const has = (/** @type {PlanKind} */ k) => texts[storePath(topic, k)] !== null;
+                  const has = (k: PlanKind) => texts[storePath(topic, k)] !== null;
                   diverged.push({ topic, differ, storeRead: has("plan") || has("prd") });
                   continue;
                 }
@@ -473,7 +468,7 @@ export function movePlans(o) {
                 if (there !== null && there !== prefs && there !== wrote[prefsStore]) prefsLot = "skipped";
                 else {
                   prefsLot = "moving";
-                  put(prefsStore, /** @type {string} */ (prefs));
+                  put(prefsStore, prefs as string);
                 }
               }
               return out;
@@ -498,7 +493,7 @@ export function movePlans(o) {
         }
       }
       const moved = movedNow;
-      const prefsMoves = /** @type {"moving" | "skipped" | null} */ (prefsLot) === "moving";
+      const prefsMoves = (prefsLot as "moving" | "skipped" | null) === "moving";
 
       const busyLines = busy.map(
         (t) => `left ${t}'s plans on ${o.trunk}: ${o.busy.get(t)}; a rerun moves them once it lands`,
@@ -514,7 +509,7 @@ export function movePlans(o) {
           ? `skipped ${topic}: the store's ${pairs} ${differ.length > 1 ? "differ" : "differs"} from ${where}'s, both kept; the store's copy is read (it holds ${topic}'s plan or PRD): remove ${m.dir}/${topic}-*.md from ${o.trunk} to finish`
           : `skipped ${topic}: the store's ${pairs} ${differ.length > 1 ? "differ" : "differs"} from ${where}'s ${trunkFiles}, both kept; ${where}'s copy is read (the store holds no plan or PRD of ${topic}): remove ${pairs} from the store (${store.repo}) and rerun to finish`;
       });
-      if (/** @type {"moving" | "skipped" | null} */ (prefsLot) === "skipped")
+      if ((prefsLot as "moving" | "skipped" | null) === "skipped")
         divergedLines.push(
           `skipped the preferences doc: the store's ${prefsStore} differs from ${where}'s ${prefsRel}, both kept; the store's copy is read: remove ${prefsRel} from ${o.trunk} to finish, or remove ${prefsStore} from the store (${store.repo}) and rerun to move ${where}'s`,
         );
@@ -536,7 +531,7 @@ export function movePlans(o) {
       m.git(["read-tree", tip], { env });
       const removed = [
         ...moved.flatMap((t) =>
-          [.../** @type {Map<PlanKind, string>} */ (topics.get(t)).keys()].map((k) => m.trunkPath(t, k)),
+          [...(topics.get(t) as Map<PlanKind, string>).keys()].map((k) => m.trunkPath(t, k)),
         ),
         ...(prefsMoves ? [prefsRel] : []),
       ];

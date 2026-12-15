@@ -29,22 +29,51 @@ export const TOPIC_COLUMNS = ["topic", "flags", "held", "after", "hot", "notes",
 /** Columns written only when set: "" in a row, absent in an item. */
 const OPTIONAL = ["waits", "notify"];
 
-/**
- * @typedef {{ id: string, type: string, title: string, status: string, prd: string, owner: string, commit: string, waits: string, notify: string, notes: string, n: number, archived: boolean }} ItemRow
- * @typedef {{ topic: string, flags: string[], held: import("./registry.mjs").Held | null, after: string[], hot: string[], notes: string, review: import("./registry.mjs").Review | null, pos: number, archived: boolean }} TopicRow
- * @typedef {{ items: ItemRow[], topics: TopicRow[], preamble: string, archivePreamble: string | null }} Rows
- * @typedef {{ backlog: string, archive: string | null }} Texts
- */
+export interface ItemRow {
+  id: string;
+  type: string;
+  title: string;
+  status: string;
+  prd: string;
+  owner: string;
+  commit: string;
+  waits: string;
+  notify: string;
+  notes: string;
+  n: number;
+  archived: boolean;
+}
+export interface TopicRow {
+  topic: string;
+  flags: string[];
+  held: reg.Held | null;
+  after: string[];
+  hot: string[];
+  notes: string;
+  review: reg.Review | null;
+  pos: number;
+  archived: boolean;
+}
+export interface Rows {
+  items: ItemRow[];
+  topics: TopicRow[];
+  preamble: string;
+  archivePreamble: string | null;
+}
+export interface Texts {
+  backlog: string;
+  archive: string | null;
+}
 
-/** @param {fmt.Item} it @param {boolean} archived @returns {ItemRow} */
-const itemRow = (it, archived) => ({
-  .../** @type {ItemRow} */ (Object.fromEntries(ITEM_COLUMNS.map((c) => [c, it[c] ?? ""]))),
+const itemRow = (it: fmt.Item, archived: boolean): ItemRow => ({
+  ...(Object.fromEntries(
+    ITEM_COLUMNS.map((c) => [c, (it as Record<string, any>)[c] ?? ""]),
+  ) as unknown as ItemRow),
   n: fmt.IDS.num(it.id),
   archived,
 });
 
-/** @param {import("./registry.mjs").Row} r @param {number} pos @param {boolean} archived @returns {TopicRow} */
-const topicRow = (r, pos, archived) => ({
+const topicRow = (r: reg.Row, pos: number, archived: boolean): TopicRow => ({
   topic: r.topic,
   flags: [...r.flags],
   held: r.held ? { ...r.held } : null,
@@ -56,15 +85,17 @@ const topicRow = (r, pos, archived) => ({
   archived,
 });
 
-/** An item row back to format.mjs's item. @param {ItemRow} row @returns {fmt.Item} */
-const toItem = (row) => {
-  const it = /** @type {fmt.Item} */ (Object.fromEntries(ITEM_COLUMNS.map((c) => [c, row[c]])));
+/** An item row back to format.mjs's item. */
+const toItem = (row: ItemRow): fmt.Item => {
+  const it: Record<string, any> = Object.fromEntries(
+    ITEM_COLUMNS.map((c) => [c, (row as unknown as Record<string, any>)[c]]),
+  );
   for (const c of OPTIONAL) if (!it[c]) delete it[c];
-  return it;
+  return it as fmt.Item;
 };
 
-/** A topic row back to registry.mjs's row. @param {TopicRow} row @returns {import("./registry.mjs").Row} */
-const toRow = (row) => ({
+/** A topic row back to registry.mjs's row. */
+const toRow = (row: TopicRow): reg.Row => ({
   topic: row.topic,
   flags: [...row.flags],
   ...(row.held ? { held: { ...row.held } } : {}),
@@ -74,14 +105,13 @@ const toRow = (row) => ({
   ...(row.review ? { review: { ...row.review } } : {}),
 });
 
-const byPos = (/** @type {TopicRow} */ a, /** @type {TopicRow} */ b) => a.pos - b.pos;
+const byPos = (a: TopicRow, b: TopicRow) => a.pos - b.pos;
 
 /**
  * The two texts as rows. Throws a BacklogError where today's parser or registry does (a
  * duplicate id, an old-form or missing PRD table).
- * @param {Texts} texts @returns {Rows}
  */
-export function toRows({ backlog, archive }) {
+export function toRows({ backlog, archive }: Texts): Rows {
   const b = fmt.parse(backlog);
   const a = archive == null ? null : fmt.parse(archive);
   const archivedTopics = a ? reg.archivedRowsOf(a.preamble) : [];
@@ -103,12 +133,10 @@ export function toRows({ backlog, archive }) {
 /**
  * The rows as the two texts, as a write renders them; `archive` null when there was no
  * archive file and nothing is archived.
- * @param {Rows} rows @returns {Texts}
  */
-export function toTexts(rows) {
-  const items = (/** @type {boolean} */ archived) =>
-    rows.items.filter((r) => r.archived === archived).map(toItem);
-  const topics = (/** @type {boolean} */ archived) =>
+export function toTexts(rows: Rows): Texts {
+  const items = (archived: boolean) => rows.items.filter((r) => r.archived === archived).map(toItem);
+  const topics = (archived: boolean) =>
     rows.topics
       .filter((r) => r.archived === archived)
       .sort(byPos)
@@ -131,10 +159,9 @@ const SUMMARY_ROW = new RegExp(`^\\| (${fmt.IDS.pattern}) \\|`);
 
 /**
  * What the first differing line of `text` belongs to: the item whose block holds it, the
- * summary row's item, the PRD table row's topic, else the preamble.
- * @param {string} text @param {string} other the rendered text
+ * summary row's item, the PRD table row's topic, else the preamble. OTHER is the rendered text.
  */
-function firstDiff(text, other) {
+function firstDiff(text: string, other: string) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out = other.split("\n");
   let i = 0;
@@ -163,11 +190,9 @@ function firstDiff(text, other) {
  * Whether the texts are in the tool's normal form: rows and back give the same bytes.
  * Else what differs first: an item's id, a topic, or "the preamble". Duplicate ids (one
  * text's, or an id in both) and an old-form or missing PRD table are not normal.
- * @param {Texts} texts @returns {true | { first: string }}
  */
-export function normal(texts) {
-  /** @type {fmt.Item[]} */
-  const all = [];
+export function normal(texts: Texts): true | { first: string } {
+  const all: fmt.Item[] = [];
   for (const text of [texts.backlog, texts.archive]) {
     if (text == null) continue;
     try {
@@ -182,8 +207,7 @@ export function normal(texts) {
   // An id in both the backlog and the archive is one row: a duplicate too.
   const [both] = fmt.duplicateIds(all);
   if (both) return { first: both };
-  /** @type {Texts} */
-  let out;
+  let out: Texts;
   try {
     out = toTexts(toRows(texts));
   } catch {
@@ -197,13 +221,15 @@ export function normal(texts) {
   return true;
 }
 
-/** @param {ItemRow} a @param {ItemRow} b */
-const sameItem = (a, b) => a.archived === b.archived && ITEM_COLUMNS.every((c) => a[c] === b[c]);
+const sameItem = (a: ItemRow, b: ItemRow) =>
+  a.archived === b.archived &&
+  ITEM_COLUMNS.every(
+    (c) => (a as unknown as Record<string, any>)[c] === (b as unknown as Record<string, any>)[c],
+  );
 
-/** @param {TopicRow} r */
-const topicKey = (r) => JSON.stringify([r.archived, r.pos, ...TOPIC_COLUMNS.map((c) => r[c])]);
-/** @param {TopicRow[]} topics */
-const topicsKey = (topics) =>
+const topicKey = (r: TopicRow) =>
+  JSON.stringify([r.archived, r.pos, ...TOPIC_COLUMNS.map((c) => (r as unknown as Record<string, any>)[c])]);
+const topicsKey = (topics: TopicRow[]) =>
   JSON.stringify(
     [...topics].sort((a, b) => Number(a.archived) - Number(b.archived) || a.pos - b.pos).map(topicKey),
   );
@@ -213,15 +239,21 @@ const topicsKey = (topics) =>
  * item rows new or changed (moving between the backlog and the archive is one put), `drop`
  * the numbers (`n`) of the items gone from both texts, `topics` the whole list when any row, its order or its
  * archived mark changed, and either preamble when it changed.
- * @param {Rows} before @param {Rows} after
- * @returns {{ put: ItemRow[], drop: number[], topics?: TopicRow[], preamble?: string, archivePreamble?: string | null }}
  */
-export function changes(before, after) {
+export function changes(
+  before: Rows,
+  after: Rows,
+): {
+  put: ItemRow[];
+  drop: number[];
+  topics?: TopicRow[];
+  preamble?: string;
+  archivePreamble?: string | null;
+} {
   const was = new Map(before.items.map((r) => [r.id, r]));
   const now = new Set(after.items.map((r) => r.id));
-  /** @type {ReturnType<typeof changes>} */
-  const out = {
-    put: after.items.filter((r) => !was.has(r.id) || !sameItem(/** @type {ItemRow} */ (was.get(r.id)), r)),
+  const out: ReturnType<typeof changes> = {
+    put: after.items.filter((r) => !was.has(r.id) || !sameItem(was.get(r.id) as ItemRow, r)),
     drop: before.items.filter((r) => !now.has(r.id)).map((r) => r.n),
   };
   if (topicsKey(before.topics) !== topicsKey(after.topics)) out.topics = after.topics;

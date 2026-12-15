@@ -8,7 +8,7 @@
 // The third home (fleet-backlog): with the switch file `<folder>/backlog-on-hub.json` in
 // the store's clone the backlog is the hub's rows (loops/store/hub-ops.ts backlog.*), keyed by
 // the store's name for the project. The texts are rendered from one hub read
-// (backlog-rows.mjs toTexts); a write runs the same edit on them and sends the difference
+// (backlog-rows.ts toTexts); a write runs the same edit on them and sends the difference
 // at the read's rev, again on a stale answer. Never chosen by whether the hub answers: a
 // moved project with the hub down throws HubDown (HubOld for an old schema), and with no
 // hub URL on this machine NoHub. Each hub call has HUB_LIMIT_MS.
@@ -25,11 +25,11 @@ import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
 export { rowsOf, snapshotOf };
 
 // format.mjs reads the project's config as it loads (and exits without one), so it and
-// backlog-rows.mjs load on a moved project's first hub use, never with this module: a
+// backlog-rows.ts load on a moved project's first hub use, never with this module: a
 // reader of a git-form backlog needs neither, and the store CLI names the config first.
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./backlog-rows.mjs")} */
-const rowsModule = () => require("./backlog-rows.mjs");
+/** @returns {typeof import("./backlog-rows.ts")} */
+const rowsModule = () => require("./backlog-rows.ts");
 /** @returns {typeof import("./format.mjs")} */
 const fmtModule = () => require("./format.mjs");
 
@@ -285,7 +285,7 @@ export class SwitchFound extends Error {
  * `stopOnSwitch`, throws SwitchFound instead, as for a switch already in the clone).
  *
  * On the hub: the rows read (archived ones too) and rendered, EDIT, then the guard: the
- * edited texts must come back from rows byte for byte (backlog-rows.mjs normal), else a
+ * edited texts must come back from rows byte for byte (backlog-rows.ts normal), else a
  * BacklogError names the first item or topic that differs and nothing is written. Then one
  * backlog.write of the difference at the read rev (`queue` passed through); a stale rev
  * reads and edits again, TRIES times in all, then a StoreError as a refused push gives.

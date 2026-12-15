@@ -5,14 +5,14 @@
 // the switch's hashes, then byte for byte) and confirms again.
 //
 // Loaded by backlog-home.mjs as it loads, so it imports no module with a top-level await
-// (inbox-store.mjs, config.ts) and loads backlog-rows.mjs (whose format.mjs reads the
+// (inbox-store.mjs, config.ts) and loads backlog-rows.ts (whose format.mjs reads the
 // project's config as it loads) only on first use.
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import type { Rows, Texts } from "./backlog-rows.mjs";
+import type { Rows, Texts } from "./backlog-rows.ts";
 
 const require = createRequire(import.meta.url);
-const rowsModule = (): typeof import("./backlog-rows.mjs") => require("./backlog-rows.mjs");
+const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
 
 export type Hub = (op: string, args?: any) => any;
 
@@ -33,7 +33,7 @@ export const snapshotOf = (sw: { backlog?: unknown; archive?: unknown } | null |
   typeof sw?.backlog === "string" ? JSON.stringify([sw.backlog, sw.archive ?? null]) : undefined;
 
 /**
- * backlog.read's answer as backlog-rows.mjs's rows (an unset field "", a list []).
+ * backlog.read's answer as backlog-rows.ts's rows (an unset field "", a list []).
  */
 export const rowsOf = (r: any): Rows => ({
   items: r.items.map((x: any) => ({

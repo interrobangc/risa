@@ -47,39 +47,40 @@ import { checkoutRoot, ConfigError, loadConfig } from "../loops/config/config.ts
 import { exclude, pull, save, status } from "./plan-copy.mjs";
 import { PLAN_KINDS, planHome } from "./plan-home.mjs";
 
-/** @typedef {{ env?: Record<string, string | undefined> }} Opts */
-/**
- * @typedef {Opts & { configFile?: string }} AsideOpts `configFile`: the config file in
- *   use (loadConfig's path), whose trunk copy decides the plan home
- */
+interface Opts {
+  env?: Record<string, string | undefined>;
+}
+/** `configFile`: the config file in use (loadConfig's path), whose trunk copy decides the plan home. */
+type AsideOpts = Opts & { configFile?: string };
 
-const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
+const git = (dir: string, args: string[]): string =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });
-const show = (dir, ref, rel) => {
+const show = (dir: string, ref: string, rel: string) => {
   try {
     return git(dir, ["show", `${ref}:${rel}`]);
   } catch {
     return null;
   }
 };
-const asideDir = (dir, topic) =>
+const asideDir = (dir: string, topic: string) =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.aside`]).trim());
 
 /**
  * The trunk's copy of the config file in use, loaded as loadConfig loads it (RISA-1314):
  * FILE's path in its own checkout, read at TRUNK in DIR. FALLBACK when FILE lies in no
- * checkout, the trunk has no copy, or its copy doesn't load.
- * @param {string} dir the worktree
- * @param {string} trunk
- * @param {Record<string, any>} fallback the worktree's config
- * @param {string | undefined} file
- * @returns {Record<string, any>}
+ * checkout, the trunk has no copy, or its copy doesn't load. DIR is the worktree,
+ * FALLBACK the worktree's config.
  */
-export function trunkConfig(dir, trunk, fallback, file) {
+export function trunkConfig(
+  dir: string,
+  trunk: string,
+  fallback: Record<string, any>,
+  file: string | undefined,
+): Record<string, any> {
   const top = file && checkoutRoot(dirname(file));
   if (!file || !top) return fallback;
   const rel = relative(top, resolve(file));
@@ -102,15 +103,15 @@ export function trunkConfig(dir, trunk, fallback, file) {
 /**
  * The topic's plan files the trunk deleted and DIR's HEAD tracks (repo-relative), for a
  * store topic (by the trunk's config, trunkConfig); the ones the branch changed since the
- * merge base copied aside.
- * @param {Record<string, any>} config a valid config, the worktree's
- * @param {string} topic
- * @param {string} dir the worktree
- * @param {string} trunk
- * @param {AsideOpts} [opts]
- * @returns {string[]}
+ * merge base copied aside. CONFIG is a valid config, the worktree's; DIR the worktree.
  */
-export function aside(config, topic, dir, trunk, { env = process.env, configFile } = {}) {
+export function aside(
+  config: Record<string, any>,
+  topic: string,
+  dir: string,
+  trunk: string,
+  { env = process.env, configFile }: AsideOpts = {},
+): string[] {
   const rels = PLAN_KINDS.map((kind) => `${config.paths.plans}/${topic}-${kind}.md`);
   const deleted = new Set(
     git(dir, ["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...rels])
@@ -136,13 +137,13 @@ export function aside(config, topic, dir, trunk, { env = process.env, configFile
 /**
  * The copies aside back as the worktree's pulled copy, saved to the store when they
  * differ from it. One line.
- * @param {Record<string, any>} config a valid config
- * @param {string} topic
- * @param {string} dir the worktree
- * @param {Opts} [opts]
- * @returns {string}
  */
-export function restore(config, topic, dir, { env = process.env } = {}) {
+export function restore(
+  config: Record<string, any>,
+  topic: string,
+  dir: string,
+  { env = process.env }: Opts = {},
+): string {
   const from = asideDir(dir, topic);
   const names = existsSync(from) ? readdirSync(from).sort() : [];
   for (const name of names) {
@@ -176,13 +177,13 @@ export function restore(config, topic, dir, { env = process.env } = {}) {
  * one line, or "" when the worktree has no recorded base or no edit. Detects the edit as
  * `plans status` does, locally: a copy whose blob differs from its recorded base. Never
  * writes the worktree's copies; a save that fails keeps them, naming `plans save`.
- * @param {Record<string, any>} config a valid config
- * @param {string} topic
- * @param {string} dir the worktree
- * @param {Opts} [opts]
- * @returns {string}
  */
-export function retry(config, topic, dir, { env = process.env } = {}) {
+export function retry(
+  config: Record<string, any>,
+  topic: string,
+  dir: string,
+  { env = process.env }: Opts = {},
+): string {
   const base = resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]).trim());
   if (!existsSync(base) || status(config, topic, dir, { env, fetch: false }).code === 0) return "";
   const what = `${topic}'s plan had an edit no sync saved`;
@@ -197,8 +198,8 @@ export function retry(config, topic, dir, { env = process.env } = {}) {
   }
 }
 
-/** The copies aside removed. @param {string} topic @param {string} dir */
-export function drop(topic, dir) {
+/** The copies aside removed. */
+export function drop(topic: string, dir: string) {
   rmSync(asideDir(dir, topic), { recursive: true, force: true });
 }
 

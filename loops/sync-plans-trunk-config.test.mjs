@@ -1,4 +1,4 @@
-// plan-sync.mjs aside decides the plan home by the trunk's config (RISA-1314): a standing
+// plan-sync.ts aside decides the plan home by the trunk's config (RISA-1314): a standing
 // prd/ branch whose risa.json predates `inbox.planning`, synced with a trunk that set it
 // and moved the topic's plan to the store. A throwaway repo and bare store in the OS temp
 // folder, with the fixture project's config.
@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { aside } from "../backlog/plan-sync.mjs";
+import { aside } from "../backlog/plan-sync.ts";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig } from "./config/config.ts";

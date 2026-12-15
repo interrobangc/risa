@@ -8,7 +8,7 @@ import { HubDown, HubOld } from "../loops/store/hub-db.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
 import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.mjs";
-import { toRows } from "./backlog-rows.mjs";
+import { toRows } from "./backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";

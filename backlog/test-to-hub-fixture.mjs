@@ -14,7 +14,7 @@ import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { hashOf } from "./backlog-frozen.ts";
 import { ON_HUB, rowsOf } from "./backlog-home.mjs";
-import { normal, toTexts } from "./backlog-rows.mjs";
+import { normal, toTexts } from "./backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";

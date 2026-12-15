@@ -35,7 +35,7 @@ import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { queueDir } from "./backlog-queue.ts";
-import { toRows } from "./backlog-rows.mjs";
+import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { hubInProcEnv } from "./test-hub-hook.mjs";

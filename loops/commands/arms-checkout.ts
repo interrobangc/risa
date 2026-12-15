@@ -29,6 +29,7 @@ import type { Env, Here } from "./here.ts";
 import { CI_LIST_KEYS, getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 import { GitFailed, staleImports } from "./sync-renamed.ts";
 
@@ -419,7 +420,7 @@ export function merged(args: string[], dir: string, env: Env): string {
   }
 }
 
-const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.mjs");
+const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.ts");
 const shown: Io = { stdout: "inherit" };
 
 /**
@@ -485,7 +486,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
     return r.out;
   };
   const node = (file: string, nodeArgs: string[], io: Io = shown) =>
-    run("node", [file, ...nodeArgs], h.dir, env, io);
+    run("node", [...TS_HOOK_ARGS, file, ...nodeArgs], h.dir, env, io);
   const lib = (fn: string, libArgs: string[], unsynced = false, io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { unsynced, read: true }, io);
   const branch = read(git(["branch", "--show-current"]));

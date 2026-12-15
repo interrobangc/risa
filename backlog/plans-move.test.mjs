@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.mjs";
+import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
