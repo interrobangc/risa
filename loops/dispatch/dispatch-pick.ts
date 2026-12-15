@@ -227,6 +227,9 @@ export type PickFacts = {
   now?: number;
   machine?: string;
   drain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  /** Codex's drain, and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it, not `drain`. */
+  codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  codexKinds?: string[];
   landed?: Record<string, { sha: string }>;
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
@@ -684,11 +687,25 @@ export function pick(facts: PickFacts): Pick {
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
   // Near or past a usage limit: nothing new opens (drain-core.ts).
-  const held = facts.drain && facts.drain.state !== "normal" ? facts.drain : null;
-  const heldWhy = held ? `usage is ${held.state}: ${held.why}` : "";
-  // Whether the drain holds TOPIC: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
-  const holds = (topic: string): boolean =>
-    !!held && !(held.state === "draining" && held.allow && held.allow === topic);
+  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the CLI its role runs on.
+  const drainFor = (kind: "prd" | "plan") =>
+    facts.codexKinds?.includes(kind) ? (facts.codexDrain ?? facts.drain) : facts.drain;
+  const heldOf = (kind: "prd" | "plan") => {
+    const d = drainFor(kind);
+    return d && d.state !== "normal" ? d : null;
+  };
+  const whyOfHeld = (kind: "prd" | "plan") => {
+    const h = heldOf(kind);
+    return h ? `${facts.codexKinds?.includes(kind) ? "Codex " : ""}usage is ${h.state}: ${h.why}` : "";
+  };
+  const held = heldOf("prd") ?? heldOf("plan");
+  const heldWhy = whyOfHeld("prd");
+  const planHeldWhy = whyOfHeld("plan");
+  // Whether the drain holds TOPIC's KIND: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
+  const holds = (topic: string, kind: "prd" | "plan" = "prd"): boolean => {
+    const h = heldOf(kind);
+    return !!h && !(h.state === "draining" && h.allow && h.allow === topic);
+  };
   // The work switch (rule 9): off, nothing new starts or is planned in this repo.
   const workOff =
     facts.work && !facts.work.on
@@ -800,7 +817,8 @@ export function pick(facts: PickFacts): Pick {
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
     else if (s.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS))
       why = `${what} is being rotated`;
-    else if (holds(w.topic)) why = `${what} died; not reopened while ${heldWhy}`;
+    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd"))
+      why = `${what} died; not reopened while ${w.kind === "plan" ? planHeldWhy : heldWhy}`;
     else if (w.kind === "prd" && idleStanding(row))
       why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
     else if (
@@ -1022,7 +1040,7 @@ export function pick(facts: PickFacts): Pick {
   // A row flagged `hold` is never planned, whatever its state: a "hold" answer to a draft's restart
   // ask flags the row mid-tick, and its state is still `draft` until the next `prd list`.
   const planPick =
-    toWrite.find((r) => !flags(r).includes("hold") && !planBlock(r) && !holds(r.topic)) ?? null;
+    toWrite.find((r) => !flags(r).includes("hold") && !planBlock(r) && !holds(r.topic, "plan")) ?? null;
   // Rule 6's restart of a draft past MAX_REOPENS (rule 2's count): the ask, as rule 2's. The topic
   // then waits on it as on any open question (planBlock).
   const restartAsk = planPick?.state === "draft" && (planRestarts[planPick.topic] ?? 0) >= MAX_REOPENS;
@@ -1069,7 +1087,7 @@ export function pick(facts: PickFacts): Pick {
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
     } else if (planning(r.state)) {
       why = planBlock(r);
-      if (!why && holds(r.topic)) why = `no plan while ${heldWhy}`;
+      if (!why && holds(r.topic, "plan")) why = `no plan while ${planHeldWhy}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)
@@ -1132,7 +1150,9 @@ export function pick(facts: PickFacts): Pick {
   }
   return {
     action: "none",
-    why: workOff ?? (held ? heldWhy : facts.busy ? "the machine is busy" : "nothing to do"),
+    why:
+      workOff ??
+      (held ? (heldOf("prd") ? heldWhy : planHeldWhy) : facts.busy ? "the machine is busy" : "nothing to do"),
     reasons,
   };
 }
