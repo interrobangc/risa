@@ -50,7 +50,7 @@ import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
-import { heldText } from "../../backlog/registry.mjs";
+import { heldText } from "../../backlog/registry.ts";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";

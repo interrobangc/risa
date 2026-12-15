@@ -3,7 +3,8 @@
 // doctor and the store code share. Every function takes the run (backlog-context.ts) first.
 import * as fmt from "./format.ts";
 import * as inboxFmt from "./inbox-format.ts";
-import * as reg from "./registry.mjs";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 import { isAbsolute, relative } from "node:path";
 import { isBacklogOnly } from "./origin.ts";
 import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
@@ -217,7 +218,7 @@ export function ingest(
 /** The archive's PRD rows (none without an archive or its table). */
 export const archivedRows = (run: BacklogRun) => {
   const a = readArchive(run, { lenient: true });
-  return a ? reg.archivedRowsOf(a.preamble) : [];
+  return a ? checks.archivedRowsOf(a.preamble) : [];
 };
 
 /** Store lines filed (their key in an item's note here) but still in the store: the doctor's. */

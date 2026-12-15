@@ -176,7 +176,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry } from "../../backlog/registry.mjs";
+import { parseRegistry } from "../../backlog/registry.ts";
 import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";

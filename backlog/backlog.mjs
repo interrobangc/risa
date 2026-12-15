@@ -188,7 +188,7 @@
 //                                            refused, nothing written
 //   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0
 //
-// The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
+// The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.ts):
 //   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
 //                                            the archived ones), from the store's last fetched copy (--fetch:
 //                                            fetch it first); the done rows left out, then their count

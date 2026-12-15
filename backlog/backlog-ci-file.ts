@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import * as amend from "./amend.ts";
 import * as fmt from "./format.ts";
-import * as reg from "./registry.mjs";
+import * as reg from "./registry.ts";
 import { branchKinds, liveHot, neverHot } from "../loops/config/config.ts";
 import { quarantineCheckHook } from "../loops/config/hooks.ts";
 import { hasContextClaim, hotPrefixes } from "../loops/context-map.ts";

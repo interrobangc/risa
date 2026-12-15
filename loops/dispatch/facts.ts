@@ -26,7 +26,7 @@ import { readGoes, waveMinOf } from "./wave-min.ts";
 import { readLoadGate } from "./load-gate.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
-import { archivedRowsOf } from "../../backlog/registry.mjs";
+import { archivedRowsOf } from "../../backlog/registry-checks.ts";
 import { archiveText } from "../../backlog/backlog-home.ts";
 import {
   cwdOf,

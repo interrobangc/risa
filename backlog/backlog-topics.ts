@@ -4,7 +4,8 @@
 // backlog.mjs's usage lines come as arguments.
 import * as amend from "./amend.ts";
 import * as fmt from "./format.ts";
-import * as reg from "./registry.mjs";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
@@ -25,7 +26,7 @@ const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 // ---- the PRD registry ---------------------------------------------------
 
 /** What stateOf needs, from dev and the worktrees. */
-export function registryFacts(run: BacklogRun, items: Item[]): import("./registry.mjs").Facts {
+export function registryFacts(run: BacklogRun, items: Item[]): import("./registry.ts").Facts {
   const { config, mainCheckout, TRUNK, worktreeList, PREFIX, PLANNING } = run;
   const PLANS = `${config.paths.plans}/`;
   const plans = new Set(
@@ -61,7 +62,7 @@ const openItems = (items: Item[]) => {
 };
 
 /** "--first", "--last", "--before T", "--after T" → a position (or `fallback`). */
-function position(opts: Opts, fallback: import("./registry.mjs").Position | null) {
+function position(opts: Opts, fallback: import("./registry.ts").Position | null) {
   const given = [
     opts.first && { first: true as const },
     opts.last && { last: true as const },
@@ -71,11 +72,11 @@ function position(opts: Opts, fallback: import("./registry.mjs").Position | null
   if (given.length > 1) throw new fmt.BacklogError("give one of --first, --last, --before, --after");
   if (!given.length && !fallback)
     throw new fmt.BacklogError("where to? --first, --last, --before T or --after T");
-  return given[0] ?? (fallback as import("./registry.mjs").Position);
+  return given[0] ?? (fallback as import("./registry.ts").Position);
 }
 
 /**
- * Refuse filing waiting ITEMS into a topic that can't take them (reg.filingRefusal, RISA-1623):
+ * Refuse filing waiting ITEMS into a topic that can't take them (checks.filingRefusal, RISA-1623):
  * checked only against a registry in the new form (a backlog with none has nothing to check).
  */
 export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): void {
@@ -84,7 +85,7 @@ export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): 
   const archived = archivedRows(run);
   for (const it of items) {
     if (!it.prd || !reg.WAITING.includes(it.status)) continue;
-    const why = reg.filingRefusal(rows, archived, it.prd);
+    const why = checks.filingRefusal(rows, archived, it.prd);
     if (why) throw new fmt.BacklogError(why);
   }
 }
@@ -115,7 +116,7 @@ function writeRegistry(
   run: BacklogRun,
   tool: string,
   text: string,
-  edit: (rows: import("./registry.mjs").Row[]) => import("./registry.mjs").Row[],
+  edit: (rows: import("./registry.ts").Row[]) => import("./registry.ts").Row[],
 ): void {
   write(run, tool, { ids: [], text }, (b) => {
     b.preamble = reg.withRows(b.preamble, edit(reg.rowsOf(b.preamble)));
@@ -137,7 +138,10 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       }
       const b = read(run);
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
-      const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
+      const rows = checks.withoutAfter(
+        reg.rowsOf(b.preamble),
+        new Set(archivedRows(run).map((r) => r.topic)),
+      );
       const facts = registryFacts(run, b.items);
       const open = openItems(b.items);
       // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
@@ -251,7 +255,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           );
           if (back) {
             const a = c.archive();
-            a.preamble = reg.withArchivedRows(a.preamble, back.archived);
+            a.preamble = checks.withArchivedRows(a.preamble, back.archived);
           }
           return back !== null;
         },
@@ -288,16 +292,19 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       const res = write(
         run,
         "prd archive",
-        (x: ReturnType<typeof reg.archiveDone>) => ({
+        (x: ReturnType<typeof checks.archiveDone>) => ({
           ids: [],
           text: `prd archive ${x.moved.length} done row${x.moved.length === 1 ? "" : "s"}: ${x.moved.map((r) => r.topic).join(", ")}`,
         }),
         (b, c) => {
-          const x = reg.archiveDone(reg.rowsOf(b.preamble), registryFacts(run, b.items).worktrees);
+          const x = checks.archiveDone(reg.rowsOf(b.preamble), registryFacts(run, b.items).worktrees);
           if (!x.moved.length) return x;
           b.preamble = reg.withRows(b.preamble, x.rows);
           const a = c.archive();
-          a.preamble = reg.withArchivedRows(a.preamble, [...reg.archivedRowsOf(a.preamble), ...x.moved]);
+          a.preamble = checks.withArchivedRows(a.preamble, [
+            ...checks.archivedRowsOf(a.preamble),
+            ...x.moved,
+          ]);
           return x;
         },
       );
@@ -327,12 +334,12 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           const next = reg.updateRow(rows, topic, pairs, { today: run.today(), archived });
           // A follow-on released empty starts with nothing to build (RISA-2333).
           const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
-          const row = (r: import("./registry.mjs").Row[]) =>
-            r.find((x) => x.topic === topic) as import("./registry.mjs").Row;
-          const why = reg.liftRefusal(row(rows), row(next), left);
+          const row = (r: import("./registry.ts").Row[]) =>
+            r.find((x) => x.topic === topic) as import("./registry.ts").Row;
+          const why = checks.liftRefusal(row(rows), row(next), left);
           if (why) throw new fmt.BacklogError(why);
           b.preamble = reg.withRows(b.preamble, next);
-          return { lifted: reg.liftWord(row(rows), row(next), pairs) };
+          return { lifted: checks.liftWord(row(rows), row(next), pairs) };
         },
       );
       return console.log(`updated ${topic}`);

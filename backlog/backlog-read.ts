@@ -3,7 +3,8 @@
 // (backlog-context.ts) first.
 import * as fmt from "./format.ts";
 import * as inboxFmt from "./inbox-format.ts";
-import * as reg from "./registry.mjs";
+import * as reg from "./registry.ts";
+import * as checks from "./registry-checks.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { archiveNow, backlogNow, checkFrozen, driftNow, read, readArchive } from "./backlog-store-io.ts";
 import {
@@ -212,7 +213,7 @@ export function findings(run: BacklogRun): Finding[] {
 
   // The PRD registry (an old prose table is no one's to check).
   const registry = reg.parseRegistry(b.preamble);
-  if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows(run)));
+  if (registry.format === "new") out.push(...checks.findings(registry.rows, b.items, archivedRows(run)));
   if (STORE) out.push(...storeFindings(run));
   if (STORE && !PLANNING) out.push(...strandedFindings(run));
   // After storeFindings' fetch: the store commits that wrote the frozen files after the move.
