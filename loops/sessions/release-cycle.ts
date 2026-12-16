@@ -38,7 +38,7 @@ import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.ts";
-import { JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
+import { type Journal, JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
 import {
   binLink,
   compareVersions,
@@ -166,7 +166,7 @@ export function workOf(main: string, env: Env): { on: boolean; why: string } {
 /**
  * Cycle MAIN's managed tender and coordinator started on a release below ROOT's (the
  * target tool folder). The rest are injected for tests: LIVE (a record's liveness),
- * LANDING (whether a pid runs a landing), RENDER (a release folder's prompt for a role,
+ * LANDING (whether a pid runs a landing; default by the landing JOURNAL's pids), RENDER (a release folder's prompt for a role,
  * or null when it can't be read), RUN (end-session.sh and open-session.sh), WORK (the
  * repo's work switch; off, nothing) and OPENING (called with a kind just before its reopen; the function it returns, if any,
  * is called when that reopen fails).
@@ -182,6 +182,7 @@ export function cycleSessions({
   run = runCmd,
   live = (r) => recordLive(r),
   landing,
+  journal,
   render,
   work,
   opening = () => {},
@@ -196,6 +197,8 @@ export function cycleSessions({
   run?: CycleRunner;
   live?: (record: any) => boolean;
   landing?: (pid: number) => boolean;
+  /** the landing journal LANDING reads when not given (default the project's, journalOf) */
+  journal?: Journal;
   render?: (root: string, role: string) => string | null;
   work?: { on: boolean; why: string };
   opening?: (kind: string) => (() => void) | void;
@@ -210,12 +213,14 @@ export function cycleSessions({
       const r = run("bash", [join(dir, "loops", "prompt.sh"), role], { cwd: main, env: cmdEnv });
       return r.ok ? r.out : null;
     });
+  // Asked for the coordinator alone, so once a cycle: a journal that can't be read is "a
+  // landing may be under way", said once (RISA-4186).
   const landingOf =
     landing ??
     ((pid: number) => {
       let pids: Set<number>;
       try {
-        pids = landingPids(journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir } }).list());
+        pids = landingPids((journal ?? journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir } })).list());
       } catch (e) {
         if (!(e instanceof JournalDown)) throw e;
         console.error(

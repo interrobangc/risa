@@ -1,19 +1,42 @@
 // landing/land.sh's --resume (land.test.mjs has the rest; land-force has --force and --no-review):
 // the throwaway repo is test-support/land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { storeFor } from "../backlog/inbox-store-write.ts";
+import { loadConfig } from "./config/config.ts";
+import { journalOf } from "./landing/journal-store.ts";
+import { MARKER_FILE, markerText } from "./store/live-backend.ts";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { freshHub } from "./test-support/test-hub.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 // A PR-path kill-and-resume case runs two landings nearly whole (the killed one and its
 // resume, about 17 node starts, 9 s on an idle Mac) besides a refused one: no sleep to
 // cut, so its limit is a landing's, scaled for the load (RISA-4076).
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
+// The hub client packages at their real folders (pnpm's .pnpm/ copies), as land-fence.test.mjs links them.
+const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
+const HUB_CLIENTS = ["postgres", "@electric-sql/pglite"].map((name) => [
+  name,
+  realpathSync(join(NODE_MODULES, name)),
+]);
+/** A store whose last fetched marker lists claims: the project is hub-backed. */
+const MARKED = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
 
 describe("landing/land.sh --resume", () => {
   const board = () => join(root, "notices");
@@ -40,8 +63,8 @@ describe("landing/land.sh --resume", () => {
     });
   const PRD = ["throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--force", "--no-review", "--by-user"];
   const HOTFIX = ["hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"];
-  const killedAt = (args, step) => {
-    const r = run(args, { RISA_LAND_KILL_AT: step });
+  const killedAt = (args, step, extra = {}) => {
+    const r = run(args, { ...extra, RISA_LAND_KILL_AT: step });
     expect(r.signal, r.stderr + r.stdout).toBe("SIGKILL");
     return r;
   };
@@ -281,6 +304,82 @@ describe("landing/land.sh --resume", () => {
       expect(r.stdout).toContain("never aborted");
       expect(readFileSync(mergeHead(), "utf8").trim()).toBe(other);
       expect(existsSync(journal("hotfix-throwaway-y"))).toBe(true);
+    });
+  });
+  // Slice 7 (landing-queue-3): a project whose inbox store serves claims from the hub keeps
+  // its journal on the hub (freshHub), never in the landing folder.
+  describe("on a hub-backed project", () => {
+    const hubRoot = tempDir("land-resume-hub-");
+    let hubUrl = "";
+    let dropHub = async () => {};
+    let onHub = {};
+    beforeAll(async () => {
+      ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
+    });
+    afterAll(() => dropHub());
+    afterAll(() => removeTemp(hubRoot));
+    const hubRecord = (b) =>
+      journalOf({ config: loadConfig().config, store: MARKED, env: { ...process.env, ...onHub } }).get(b);
+    const folderRecords = () =>
+      existsSync(join(root, "landing"))
+        ? readdirSync(join(root, "landing")).filter((f) => f.endsWith(".json"))
+        : [];
+    let tip;
+    beforeEach(() => {
+      // The copied loops/ resolve the hub clients above the repo: this test's own node_modules.
+      for (const [name, dir] of HUB_CLIENTS) {
+        const link = join(root, "node_modules", name);
+        mkdirSync(dirname(link), { recursive: true });
+        symlinkSync(dir, link);
+      }
+      // The inbox store, its marker listing claims, fetched into the clones land reads.
+      const store = join(root, "store.git");
+      spawnSync("git", ["init", "-q", "--bare", store]);
+      const clones = join(root, "clones");
+      storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
+        [MARKER_FILE],
+        () => ({ [MARKER_FILE]: markerText(["claims"]) }),
+        "the marker",
+        { log: () => {} },
+      );
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: store } }, null, 2));
+      onHub = { RISA_INBOX_STORE: clones, RISA_HUB_URL: hubUrl, RISA_MACHINE_NAME: "galley" };
+      if (hubUrl.startsWith("pglite:")) onHub.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
+      branch({ "web/b.ts": "2" });
+      tip = git("rev-parse", "prd/throwaway-x");
+    });
+
+    it(
+      "cut off after its merge, it resumes from the hub record and drops it, writing no file",
+      LANDING,
+      () => {
+        killedAt(PRD, "mark", onHub);
+        expect(merges()).toEqual(["merged"]);
+        expect(hubRecord("prd/throwaway-x")).toMatchObject({ step: "merge", tip });
+        expect(folderRecords()).toEqual([]);
+        const refused = run(PRD, onHub);
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toContain("pnpm prd land --resume prd/throwaway-x");
+        const r = resume("prd/throwaway-x", onHub);
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(merges()).toEqual(["merged"]);
+        git("fetch", "-q", "origin");
+        expect(has("origin/dev", tip)).toBe(true);
+        expect(hubRecord("prd/throwaway-x")).toBeNull();
+        expect(folderRecords()).toEqual([]);
+      },
+    );
+
+    it("with its hub unreachable, it stops at its first journal call, merging nothing", () => {
+      const r = run(PRD, { ...onHub, RISA_HUB_URL: "postgres://127.0.0.1:1/none" });
+      expect(r.status, r.stderr + r.stdout).not.toBe(0);
+      expect(r.stderr).toContain("landing journal");
+      expect(r.stderr).toContain("hub");
+      expect(merges()).toEqual([]);
+      git("fetch", "-q", "origin");
+      expect(has("origin/dev", tip)).toBe(false);
+      expect(folderRecords()).toEqual([]);
     });
   });
 });

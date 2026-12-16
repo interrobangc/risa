@@ -273,10 +273,12 @@ export function main(
         err(`land-journal: ${e.problems.join("; ")}`);
         return 2;
       }
-      throw e;
+      err(`land-journal: ${e instanceof Error ? e.message : String(e)}`);
+      return 3;
     }
-  const journal = journalOf({ config, store: io.store, env, root: opts.root || undefined });
+  // Every error from here is 3, never 1 (`has`'s "no record"): a crash isn't "no landing" (RISA-4185).
   try {
+    const journal = journalOf({ config, store: io.store, env, root: opts.root || undefined });
     if (cmd === "step") {
       const [step, ...pairs] = words;
       if (!step) return usage("step needs the step");

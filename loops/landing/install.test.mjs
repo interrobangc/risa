@@ -20,13 +20,14 @@ import {
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { installPlan, reinstallAutostart, tagCommit } from "./install.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { relink } from "./link-check.ts";
 import { keepAliveDecision } from "../dispatch/keep-alive.ts";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
+import { JournalDown } from "./journal-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { readRecord, writeRecord } from "../sessions/sessions.ts";
 
@@ -464,6 +465,30 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const cycled = cycleSessions({ main, root: next, env: f.env, live, landing: idle });
     expect(cycled.map((a) => [a.kind, a.action])).toEqual([["coordinator", "cycle"]]);
     expect(f.calls()).toEqual(["v1.1.0 end coordinator", "v1.1.0 open coordinator"]);
+  });
+
+  // RISA-4186: a journal that can't be read is never "no landing": the coordinator is left,
+  // the line said once.
+  it("leaves the coordinator when the landing journal can't be read, saying so once", () => {
+    const f = fixture();
+    f.release("1.0.0", { coordinator: "coordinate" });
+    const next = f.release("1.1.0", { coordinator: "coordinate anew" });
+    const main = f.repo("alpha");
+    f.record(main, "coordinator", { managed: true, release: "1.0.0" });
+    const journal = {
+      list: () => {
+        throw new JournalDown("the hub can't be asked");
+      },
+    };
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const acts = cycleSessions({ main, root: next, env: f.env, live, journal });
+      expect(acts.map((a) => [a.kind, a.action])).toEqual([["coordinator", "left"]]);
+      expect(f.calls()).toEqual([]);
+      expect(said).toHaveBeenCalledTimes(1);
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("never cycles a session opened by hand, a dead one or one with no recorded release", () => {
