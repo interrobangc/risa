@@ -483,8 +483,12 @@ export type MachineRepo = {
 export type MachineAccount = { name: string; dir: string };
 export type HeadlessKind = (typeof HEADLESS_KINDS)[number];
 
-/** Every kind runs headless (headless.ts HEADLESS_KINDS, which a test holds equal); the `headless` key is ignored. */
-export const ALL_HEADLESS_KINDS: readonly string[] = [
+/**
+ * Every kind Risa opens, each run headless (session.sh's kinds, and the dispatcher's push helper
+ * under its own kind, `helper`); the one list, which headless.ts reads as its HEADLESS_KINDS. The
+ * `headless` key is ignored.
+ */
+export const ALL_HEADLESS_KINDS = [
   "backlog",
   "inbox",
   "coordinator",
@@ -496,7 +500,7 @@ export const ALL_HEADLESS_KINDS: readonly string[] = [
   "slice",
   "side",
   "helper",
-];
+] as const;
 export type Machine = {
   repos: MachineRepo[];
   path: string;

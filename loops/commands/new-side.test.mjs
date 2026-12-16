@@ -195,7 +195,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
   });
 
-  it("reruns a home Sonnet slice on its kept worktree with no headless sessions: the ready lines, on opus, no second worktree (RISA-3444)", () => {
+  it("reruns a home Sonnet slice on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
     let r = newSh("slice", "t", "8");
     expect(r.status, r.out).toBe(0);
     const wt = join(home, ".loops/t-8");
@@ -204,10 +204,11 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     const before = worktrees();
     r = newSh("slice", "t", "8", "--redo", "check-failed-twice");
     expect(r.status, r.out).toBe(0);
+    // Every slice starts headless now: the rerun line names its model and its attempt's tag.
     expect(r.out).toContain(
-      `Worktree t-8 ready (kept from its sonnet attempt, tag sonnet-attempt/t/8) at ${wt} on slice/t/8`,
+      "slice 8 of t reruns on opus (check-failed-twice); its sonnet attempt is tag sonnet-attempt/t/8",
     );
-    expect(r.out).toContain("spawn its agent on opus");
+    expect(git(wt, "branch", "--show-current")).toBe("slice/t/8");
     // At home: no side's Risa line.
     expect(r.out).not.toContain("bin/risa");
     expect(worktrees()).toBe(before);
