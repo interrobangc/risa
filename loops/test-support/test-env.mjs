@@ -2,9 +2,9 @@
 // setup (test-setup.mjs) runs it before any test. A shell that a risa command or a
 // session set up carries that session's config and state (every session has
 // RISA_CONFIG); none of it is a test's. This is the only place that knows the list.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { GIT_IDENTITY } from "./git-init.mjs";
 
@@ -121,6 +121,61 @@ export const CHECK_VARS = [
  */
 export function dropCallerRepoVars(env) {
   for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS]) delete env[name];
+}
+
+/**
+ * The agent CLIs no test may reach on the machine's own PATH: CI has none, so a test that
+ * spawns one with no stub passed locally and failed in CI with `spawnSync claude ENOENT`
+ * (RISA-4106). A test that needs one stubs it (RISA_CLAUDE_BIN, or a stub dir it puts on PATH).
+ */
+export const REAL_CLIS = ["claude", "codex"];
+
+/** Whether FILE is an executable file (a link followed). */
+function executable(file) {
+  try {
+    const s = statSync(file);
+    return s.isFile() && (s.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Takes, in place, the real agent CLIs (REAL_CLIS) out of ENV's PATH and drops its
+ * RISA_CLAUDE_BIN, so the tests see what CI sees. Each PATH dir holding one is dropped; with
+ * SHADOW (a new empty folder), one that holds anything else gives way to a folder under it of
+ * links to its other entries, so a codex installed beside node (an nvm global) or git (a
+ * Homebrew bin) takes none of them with it. The global setup (test-global-setup.mjs) runs it
+ * before the workers start, so a test's own stub dir, put on PATH later, is never dropped.
+ * Returns the dirs dropped.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} [shadow]
+ */
+export function dropRealClis(env, shadow) {
+  delete env.RISA_CLAUDE_BIN;
+  const dropped = [];
+  const kept = [];
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    if (!dir || !REAL_CLIS.some((name) => executable(join(dir, name)))) {
+      kept.push(dir);
+      continue;
+    }
+    dropped.push(dir);
+    if (!shadow) continue;
+    let names = [];
+    try {
+      names = readdirSync(dir).filter((name) => !REAL_CLIS.includes(name));
+    } catch {
+      // Unreadable: dropped whole.
+    }
+    if (!names.length) continue;
+    const stand = join(shadow, String(dropped.length));
+    mkdirSync(stand);
+    for (const name of names) symlinkSync(join(dir, name), join(stand, name));
+    kept.push(stand);
+  }
+  env.PATH = kept.join(delimiter);
+  return dropped;
 }
 
 /** A session's state variables, by prefix: the usage watch's and Claude Code's own. */
