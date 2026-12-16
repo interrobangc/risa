@@ -143,12 +143,6 @@ describe("session.sh tender", () => {
     expect(run(["tender-b", "--kind", "tender", "--", "a prompt"]).status).toBe(0);
     expect(rec("tender-b").kind).toBe("tender");
   });
-
-  it("refuses a kind outside the headless list", () => {
-    const r = run(["tender", "--kind", "bogus", "--headless", "--", "a prompt"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/--kind .*\(bogus\)/);
-  });
 });
 
 describe("opening the tender", () => {

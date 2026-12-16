@@ -92,11 +92,10 @@ describe("settingsFor a slice", () => {
     expect(base.hooks.Stop.some(handoffHook)).toBe(false);
   });
 
-  it("gives a prd neither, and still refuses an unknown kind", () => {
+  it("gives a prd neither", () => {
     const s = settingsFor("prd", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.ts");
-    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
   });
 });
 

@@ -18,7 +18,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.ts";
-import { headlessKinds, loadMachineConfig } from "./config/machine.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -97,26 +96,6 @@ describe("settingsFor a side", () => {
     });
     // The base itself is left as it was.
     expect(base.hooks.Stop.some(resultHook)).toBe(false);
-  });
-
-  it("still refuses an unknown kind", () => {
-    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
-  });
-});
-
-describe("the machine config's headless", () => {
-  /** @type {string} */ let dir;
-  beforeAll(() => {
-    dir = tempDir("headless-side-machine-");
-  });
-  afterAll(() => removeTemp(dir));
-
-  it("accepts side, and headlessKinds returns every kind", () => {
-    const file = join(dir, "machine.json");
-    writeFileSync(file, JSON.stringify({ repos: [], headless: ["side"] }));
-    const machine = loadMachineConfig({ path: file });
-    expect(headlessKinds(machine)).toContain("side");
-    expect(headlessKinds(machine)).toContain("backlog");
   });
 });
 

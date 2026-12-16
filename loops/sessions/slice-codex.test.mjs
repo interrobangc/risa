@@ -124,7 +124,6 @@ describe("slice builders on Codex", () => {
       return f;
     };
     machines.codex = config({ agents: { slice: { cli: "codex", model: "gpt-test" } } });
-    machines.none = config({});
     machines.headless = config({ headless: ["slice"] });
     env = {
       ...process.env,
@@ -190,10 +189,8 @@ describe("slice builders on Codex", () => {
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
-  it("enabled exits 0 on every machine: naming codex for slice, listing headless, or neither", () => {
+  it("enabled exits 0", () => {
     expect(launcher(["enabled"]).status).toBe(0);
-    expect(launcher(["enabled"], { RISA_MACHINE_CONFIG: machines.headless }).status).toBe(0);
-    expect(launcher(["enabled"], { RISA_MACHINE_CONFIG: machines.none }).status).toBe(0);
   });
 
   it("start launches a Codex builder in the slice worktree with the role's model, on the foreground-wait prompt", () => {

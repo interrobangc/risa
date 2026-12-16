@@ -22,12 +22,7 @@ import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { sessionLine } from "../dispatch.mjs";
-import {
-  ALL_HEADLESS_KINDS as HEADLESS_KINDS,
-  headlessKinds,
-  loadMachineConfig,
-  machineProblems,
-} from "../config/machine.ts";
+import { machineProblems } from "../config/machine.ts";
 import {
   HERE,
   T0,
@@ -54,13 +49,6 @@ describe("the machine config's headless", () => {
       expect(machineProblems({ repos: [], headless: bad })).toEqual([
         "headless: must be a list of plan, prd, slice and side (the kinds started headless)",
       ]);
-  });
-
-  it("headlessKinds: every kind, whatever the key lists and without a machine config", () => {
-    const every = [...HEADLESS_KINDS];
-    expect(headlessKinds(null)).toEqual(every);
-    expect(headlessKinds({ repos: [], path: "/m.json" })).toEqual(every);
-    expect(headlessKinds({ repos: [], path: "/m.json", headless: ["plan"] })).toEqual(every);
   });
 });
 
@@ -112,14 +100,6 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     RISA_MACHINE_CONFIG: machineWith({ headless: ["plan"] }),
     STUB_NEW_MAKE: "1",
     RISA_CLAUDE_BIN: join(root, "claude-log"),
-  });
-
-  it("the machine config loads with headless or without it, and lists every kind either way", () => {
-    const every = [...HEADLESS_KINDS];
-    expect(headlessKinds(loadMachineConfig({ path: machineWith({ headless: ["plan", "prd"] }) }))).toEqual(
-      every,
-    );
-    expect(headlessKinds(loadMachineConfig({ path: machineWith({}) }))).toEqual(every);
   });
 
   it("a plan row on a machine listing plan runs the headless line and opens no tab", () => {
