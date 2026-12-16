@@ -14,7 +14,6 @@ import {
   MAIN_IN_HOME,
   NO_CLAUDE_STATE,
   NO_TAILSCALE,
-  TEST_TOOL_ROOT,
   childEnv,
   dropCallerRepoVars,
   hermeticEnv,
@@ -336,12 +335,6 @@ describe("childEnv", () => {
     expect(() => childEnv({ PATH: "" }, { PATH: "/usr/bin" })).toThrow(/GIT_CONFIG_GLOBAL/);
   });
 
-  it("marks the checkout the tests run from, in the tests' env and a child's, whatever the shell held (RISA-4206)", () => {
-    expect(hermeticEnv({ RISA_TEST_TOOL_ROOT: "/elsewhere" }).RISA_TEST_TOOL_ROOT).toBe(TEST_TOOL_ROOT);
-    expect(existsSync(join(TEST_TOOL_ROOT, "loops", "config", "config.ts"))).toBe(true);
-    expect(childEnv({ PATH: "" }).RISA_TEST_TOOL_ROOT).toBe(TEST_TOOL_ROOT);
-  });
-
   it("carries the tests' shared compile cache, if any, into an env built from scratch (RISA-3997)", () => {
     const from = { ...process.env, RISA_TEST_COMPILE_CACHE: "/runner/temp/node-compile-cache" };
     expect(childEnv({ PATH: "" }, from).NODE_COMPILE_CACHE).toBe("/runner/temp/node-compile-cache");
@@ -359,12 +352,7 @@ describe("childEnv", () => {
   });
 
   it("carries the temp root the test's dirs are under, set or not in the parent (RISA-3983)", () => {
-    const from = {
-      GIT_CONFIG_GLOBAL: "/g",
-      GIT_CONFIG_NOSYSTEM: "1",
-      RISA_TEST_HOME: "/h",
-      RISA_TEST_TOOL_ROOT: "/t",
-    };
+    const from = { GIT_CONFIG_GLOBAL: "/g", GIT_CONFIG_NOSYSTEM: "1", RISA_TEST_HOME: "/h" };
     expect(childEnv({ PATH: "" }, { ...from, RISA_TEST_TEMP: "/scratch/run" }).RISA_TEST_TEMP).toBe(
       "/scratch/run",
     );

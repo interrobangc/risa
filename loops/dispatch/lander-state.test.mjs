@@ -209,7 +209,6 @@ function fixture(/** @type {{ machine?: string, dispatch?: any, lockPid?: number
     RISA_LANDER_DIR: join(root, "lander"),
     RISA_ASKS_DIR: join(root, "asks"),
     RISA_DISPATCH_STALE: "300",
-    RISA_CONFIG: "",
     RISA_CONFIG_FOUND: "",
   };
   const hub = hubAt(env, root);

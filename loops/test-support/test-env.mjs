@@ -5,7 +5,6 @@
 import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { GIT_IDENTITY } from "./git-init.mjs";
 
@@ -29,12 +28,6 @@ export const NO_TAILSCALE = join(dirname(FIXTURE_CONFIG), "no-tailscale", "tails
  * checkout is at (RISA-3656).
  */
 export const MAIN_IN_HOME = "no-main";
-
-/**
- * The checkout the tests run from (hermeticEnv's RISA_TEST_TOOL_ROOT): config.ts configPath
- * refuses its own config to a test whose env has no RISA_CONFIG (RISA-4206).
- */
-export const TEST_TOOL_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
@@ -223,9 +216,7 @@ function gitConfigIn(home, identity) {
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
- * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); RISA_TEST_TOOL_ROOT
- * the checkout's root (TEST_TOOL_ROOT), so a call with no RISA_CONFIG throws rather than read
- * the checkout's own config (config.ts configPath, RISA-4206); none of a
+ * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store-write.ts storeRoot); without it, an inherited value is dropped
@@ -258,7 +249,6 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
     if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name) || CHECK_VARS.includes(name)) continue;
     if (name === "RISA_INBOX_STORE" || name === "RISA_TEST_HOME") continue;
-    if (name === "RISA_TEST_TOOL_ROOT") continue;
     out[name] = value;
   }
   out.RISA_CONFIG = env.RISA_TEST_CONFIG || FIXTURE_CONFIG;
@@ -268,7 +258,6 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   out.RISA_SERVICES_CONFIG = "";
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
-  out.RISA_TEST_TOOL_ROOT = TEST_TOOL_ROOT;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
   if (home) {
     out.RISA_TEST_HOME = home;
@@ -285,15 +274,9 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
  * The keys a child env built from scratch takes from the tests' own (hermeticEnv's `home`):
  * without them the child's git reads HOME's gitconfig (on macOS a guessed identity, so a
  * test passes locally and fails on CI) and a send from it reaches the real ~/.risa
- * (RISA-3696, RISA-3607); without RISA_TEST_TOOL_ROOT a child of the checkout's own tool with
- * no RISA_CONFIG reads the real project's config unrefused (RISA-4206).
+ * (RISA-3696, RISA-3607).
  */
-export const CHILD_KEYS = [
-  "GIT_CONFIG_GLOBAL",
-  "GIT_CONFIG_NOSYSTEM",
-  "RISA_TEST_HOME",
-  "RISA_TEST_TOOL_ROOT",
-];
+export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TEST_HOME"];
 
 /**
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   CONFIG_DIR,
   CONFIG_FILE,
@@ -26,6 +26,7 @@ import {
   SHAPE,
   configIn,
   configPath,
+  TEST_TOOL_ROOT_KEY,
   configProblems,
   CI_LIST_KEYS,
   DRIFT_SKIP_KEYS,
@@ -43,6 +44,18 @@ import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
+
+/** RUN's value with the tests' guard off (configPath's RISA-4206 refusal), then on again. */
+function withoutGuard(run) {
+  const g = /** @type {Record<symbol, unknown>} */ (globalThis);
+  const was = g[TEST_TOOL_ROOT_KEY];
+  delete g[TEST_TOOL_ROOT_KEY];
+  try {
+    return run();
+  } finally {
+    g[TEST_TOOL_ROOT_KEY] = was;
+  }
+}
 /** The fixture project: today's names, every path it names its own. */
 const FIXTURE_PROJECT = join(HERE, "fixture-project", CONFIG_NAME);
 /** The config these tests read: the fixture project's, never this checkout's. */
@@ -166,12 +179,7 @@ describe("the loader", () => {
   });
 
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
-    vi.stubEnv("RISA_TEST_TOOL_ROOT", "");
-    try {
-      expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(withoutGuard(() => configPath({}))).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
   });
 
@@ -207,10 +215,8 @@ describe("the loader", () => {
       expect(configPath({}, tmp, pkg)).toBe(join(pkg, CONFIG_NAME));
       // Not a package (a checkout): its own, wherever it runs from.
       expect(configPath({}, project, join(tmp, "tool"))).toBe(join(tmp, "tool", CONFIG_NAME));
-      vi.stubEnv("RISA_TEST_TOOL_ROOT", "");
-      expect(configPath({}, project)).toBe(join(ROOT, CONFIG_NAME));
+      expect(withoutGuard(() => configPath({}, project))).toBe(join(ROOT, CONFIG_NAME));
     } finally {
-      vi.unstubAllEnvs();
       rmSync(tmp, { recursive: true, force: true });
     }
   });

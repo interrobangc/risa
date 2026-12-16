@@ -43,7 +43,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     // Hermetic: nothing from the shell, so a session's own settings (the usage watch off) can't leak in (B-818).
     env = {
       ...Object.fromEntries(
-        ["HOME", "TMPDIR", "TZ", "RISA_CONFIG", "RISA_MAIN", "RISA_TEST_TOOL_ROOT"].flatMap((k) =>
+        ["HOME", "TMPDIR", "TZ", "RISA_CONFIG", "RISA_MAIN"].flatMap((k) =>
           k in process.env ? [[k, process.env[k]]] : [],
         ),
       ),
