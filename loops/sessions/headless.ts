@@ -486,6 +486,8 @@ if (isMain(import.meta.url)) {
         if (isLive(record, processOf(record.pid))) {
           const r = runnerFor(record).stop({ ...record, codexSpec: codexSpecFile(defaultDir(), name) });
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
+          // Stopped, but by the signal: why the driver's own stop didn't do it.
+          if (r.said) console.error(`headless: ${name}: ${r.said}`);
         }
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
         console.log(`stopped ${name} (codex ${record.sessionId ?? record.pid})`);

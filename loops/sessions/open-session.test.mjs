@@ -668,7 +668,8 @@ describe("a standing session started headless (RISA-4083)", () => {
       expect(readFileSync(ledger, "utf8")).toBe("ledger --standing");
     } finally {
       writeFileSync(headless, kept);
-      rmSync(costDir, { recursive: true, force: true });
+      // Only the stand-in: the folder holds the real cost modules the driver imports.
+      rmSync(cost, { force: true });
     }
   });
 });

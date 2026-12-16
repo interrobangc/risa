@@ -545,24 +545,31 @@ export const codexRunner: Runner = {
   },
   /**
    * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit
-   * waited for; past that, or with no socket, SIGTERM to its process tree and group.
+   * waited for; past that, or with no socket, SIGTERM to its process tree and group. A stop that
+   * fell back to the signal says why in `said`, ok or not: the turn may never have been interrupted.
    */
   stop(record) {
     const pid = record.pid as number;
-    let socket = "";
-    if (typeof record.codexSpec === "string")
+    const why = ((): string => {
+      if (typeof record.codexSpec !== "string") return "no spec file named";
+      let socket: string;
       try {
         socket = String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "");
-      } catch {
-        // fallback: no spec file to read the socket from: the process tree is signalled below
+      } catch (e) {
+        return `its spec ${record.codexSpec} can't be read: ${(e as Error)?.message ?? e}`;
       }
-    if (socket && existsSync(socket) && askDriverStop(socket) === null) {
+      if (!socket) return `its spec ${record.codexSpec} names no socket`;
+      if (!existsSync(socket)) return `no socket at ${socket}`;
+      const refused = askDriverStop(socket);
+      if (refused) return refused;
       const until = Date.now() + STOP_EXIT_MS;
       while (startOf(pid) !== null && Date.now() < until) sleep(100);
-      if (startOf(pid) === null) return { ok: true, said: "" };
-    }
+      return startOf(pid) === null ? "" : `it answered the stop but didn't exit in ${STOP_EXIT_MS} ms`;
+    })();
+    if (!why) return { ok: true, said: "" };
+    const fell = `the driver didn't stop on its socket: ${why}; its process tree was signalled`;
     const left = stopCodexRun(pid);
-    return left ? { ok: false, said: left } : { ok: true, said: "" };
+    return left ? { ok: false, said: `${fell}, which failed: ${left}` } : { ok: true, said: fell };
   },
   /** By the driver's pid alone (no daemon): live while ps gives it a start. */
   state(record) {
