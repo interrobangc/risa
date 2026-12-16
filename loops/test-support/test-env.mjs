@@ -136,6 +136,7 @@ function executable(file) {
     const s = statSync(file);
     return s.isFile() && (s.mode & 0o111) !== 0;
   } catch {
+    // fallback: no such file (or unreadable) is no CLI.
     return false;
   }
 }
@@ -166,7 +167,7 @@ export function dropRealClis(env, shadow) {
     try {
       names = readdirSync(dir).filter((name) => !REAL_CLIS.includes(name));
     } catch {
-      // Unreadable: dropped whole.
+      // fallback: an unreadable dir is dropped whole.
     }
     if (!names.length) continue;
     const stand = join(shadow, String(dropped.length));
