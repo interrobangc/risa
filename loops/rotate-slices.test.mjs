@@ -93,7 +93,11 @@ const withOrchestrator = async (/** @type {(pid: number) => void} */ body) => {
   try {
     body(pid);
   } catch (e) {
-    spawnSync("kill", [String(pid)]);
+    try {
+      process.kill(pid);
+    } catch {
+      // fallback: the session ended already
+    }
     await s.done;
     throw e;
   }

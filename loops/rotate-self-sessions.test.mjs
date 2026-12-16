@@ -29,7 +29,6 @@ import {
   stubPid,
   until,
   useRotateSelf,
-  wt,
 } from "./test-support/rotate-fixture.mjs";
 
 useRotateSelf();

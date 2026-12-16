@@ -126,11 +126,11 @@ export const stopBackground = (/** @type {string} */ state) => {
       try {
         process.kill(r.pid);
       } catch {
-        // gone already
+        // fallback: gone already
       }
     }
   } catch {
-    // no rows: nothing started
+    // fallback: no rows, nothing started
   }
 };
 

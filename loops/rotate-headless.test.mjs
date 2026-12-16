@@ -3,7 +3,8 @@
 // against test-support/rotate-fixture.mjs's throwaway repo and its stub claude, whose `--bg`,
 // `agents --json` and `stop` are Claude Code's background sessions as the spike saw them
 // (`risa research show self-recovery-4-spike`). No tab backend is present: a stand-in
-// osascript and tmux on the PATH mark any call, and none may come.
+// osascript and tmux on the PATH mark any call, and none may come. Each successor's prompt is
+// `prompt.sh`'s.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
