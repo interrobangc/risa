@@ -1,8 +1,8 @@
 // `prd dispatch --restart` (RISA-1009) against a throwaway repo with the
 // dispatcher and its modules copied in. The running dispatcher is a stub process
-// holding the lock; the opener stub runs its --command line detached (standing in
-// for the background tab), and the tool's command (the fixture's `pnpm prd`) is a
-// stub `pnpm` that runs the copied dispatch.mjs. Nothing opens a tab or starts claude.
+// holding the lock; --restart starts the new one detached through the tool's command
+// (the fixture's `pnpm prd`), a stub `pnpm` that runs the copied dispatch.mjs.
+// Nothing starts claude.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,13 +15,6 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-// The opener: records its arguments, then runs the --command line detached.
-const OPEN_SH = `#!/usr/bin/env bash
-printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
-while (($#)); do [[ $1 == --command ]] && cmd=$2; shift; done
-nohup bash -c "$cmd" >/dev/null 2>&1 &
-echo "Opened in a new background iTerm2 tab."
-`;
 // The tool's command: \`pnpm prd dispatch …\` runs the copied dispatcher.
 const PNPM = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/pnpm.calls"
@@ -94,7 +87,6 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
   copyLoops(main);
-  writeFileSync(join(main, "loops/sessions/open-session.sh"), OPEN_SH);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
@@ -231,7 +223,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       );
       expect(s.keepAlive).toEqual({ inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } });
       // Detached, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
-      expect(calls("open")).toEqual([]);
       expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
       // --restart returns once the state names the new pid; its start line follows (RISA-1101).
       const started = `restarted (was pid ${holder.pid}; pid ${now}`;
@@ -274,7 +265,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       const now = lockHolder(lock);
       expect(now).toBeTruthy();
       expect(now).not.toBe(holder.pid);
-      expect(calls("open")).toEqual([]);
       expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
     },
     scaledWait(60_000),
