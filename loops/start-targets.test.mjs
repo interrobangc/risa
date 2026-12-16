@@ -1,3 +1,4 @@
+// Tests the dispatcher entry "dispatch.mjs" (its topic starts through dispatch/).
 // Topic starts and plan opens are start-checked (RISA-2168, RISA-2177): the dispatcher's
 // start of a topic passes the session's name to the opener (no claim wait) when the launch
 // bin's opener reads --claim-wait, and reads its exit (66: opened, its death counted next
