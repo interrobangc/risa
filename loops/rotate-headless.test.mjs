@@ -13,6 +13,7 @@ import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   root,
   main,
+  loops,
   sessions,
   state,
   env,
@@ -156,7 +157,9 @@ describe("a backlog session's rotation", () => {
       remote: "backlog-lab",
       dir: main,
     });
-    const brief = join(root, "lab-brief.md");
+    // Where rotate --self writes it: session.sh drops this path before its launch.
+    mkdirSync(join(loops, ".briefs"), { recursive: true });
+    const brief = join(loops, ".briefs", "backlog-lab.md");
     writeFileSync(brief, "Brief: the lab's notes are in its store.\n");
     const r = into("backlog-lab", pid, ["--brief", brief], { STUB_BG: "fail" });
     expect(r.status).toBe(1);

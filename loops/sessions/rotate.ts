@@ -71,12 +71,6 @@
 //                                             exit 0 when the hand-over closes
 //                                             the topic for a replan; exit 3 not;
 //                                             any other code: the check failed
-//   node rotate.ts  handoff-wait <name> <pid> <secs>
-//                                             waits up to SECS for the hand-off to
-//                                             start: exit 0 started; exit 1 refused,
-//                                             printing rotate-into's reason (the
-//                                             file is removed once read); exit 2
-//                                             no sign of it in time
 //   node rotate.ts  closes <topic> <main> <trunk> <prd branch>
 //                                             stdin: the registry's `list --json`;
 //                                             replan-close, its waits, then
@@ -92,7 +86,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
 import { runThrough } from "./open-session.ts";
-import { BRIEF_MAX_BYTES, briefProblem, waitHandoff } from "./rotate-facts.ts";
+import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 export { handoffOutcome, refusalFile, waitHandoff } from "./rotate-facts.ts";
 import { defaultDir } from "./sessions.ts";
 import { sliceStates } from "../landing/landed.ts";
@@ -440,17 +434,9 @@ if (isMain(import.meta.url)) {
       process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 3);
       break;
     }
-    case "handoff-wait": {
-      const [pid, secs] = more;
-      waitHandoff(defaultDir(), arg ?? "", Number(pid), Number(secs) || 0).then((out) => {
-        if (out.why) console.log(out.why);
-        process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
-      });
-      break;
-    }
     default:
       console.error(
-        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs> | closes <topic> <main> <trunk> <branch>",
+        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | closes <topic> <main> <trunk> <branch>",
       );
       process.exit(2);
   }
