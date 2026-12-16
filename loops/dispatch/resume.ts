@@ -408,6 +408,49 @@ export function resumePrep(
   return { decision: d, resuming };
 }
 
+/**
+ * Wakes the session of WORKTREE (a folder of .loops) after a usage limit, in the background
+ * (offload-runner-0): open-session.ts chooses its command with the carry-on prompt, from the
+ * release launchBin names; a dead headless record with its conversation comes back with
+ * `--bg --resume` (session.sh --headless --resume), one without starts a fresh headless session.
+ * Only a headless choice runs: a live one (attach) or a tab command is refused, never a tab.
+ */
+export function wake(p: ReturnType<typeof pathsOf>, worktree: string, env: NodeJS.ProcessEnv) {
+  const bin = launchBin({ main: p.main, env });
+  const opts = { cwd: p.main, env: { ...env, RISA_SESSIONS_DIR: p.sessions } };
+  const chose = run(
+    "node",
+    [join(bin, "sessions", "open-session.ts"), join(p.loops, worktree), "--carry-on"],
+    opts,
+  );
+  if (!chose.ok) return chose;
+  let choice: { session?: string; mode?: string; command?: string; headless?: boolean };
+  try {
+    choice = JSON.parse(chose.out);
+  } catch (e) {
+    return {
+      ok: false,
+      code: null,
+      out: "",
+      err: `open-session.ts's choice isn't JSON: ${(e as Error).message}`,
+    };
+  }
+  if (choice.headless !== true || !choice.command)
+    return {
+      ok: false,
+      code: null,
+      out: "",
+      err: `${choice.session ?? worktree} has no background launch (${choice.mode === "attach" ? "it is live" : `its open is ${choice.mode ?? "unknown"}`})`,
+    };
+  const r = run("bash", ["-c", choice.command], opts);
+  return r.ok
+    ? {
+        ...r,
+        out: `woken in the background (${choice.mode === "resume" ? "resuming its conversation" : "a fresh session"})`,
+      }
+    : r;
+}
+
 /** The resume's acts: TERM or KILL a live stalled session, or reopen one. Returns whether it acted. */
 export function resumeActs(
   p: ReturnType<typeof pathsOf>,
@@ -442,26 +485,15 @@ export function resumeActs(
       endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
-      const r = run(
-        "bash",
-        [
-          releaseScript(launchBin({ main: p.main }), "open-session.sh"),
-          a.worktree,
-          "--background",
-          "--carry-on",
-        ],
-        {
-          cwd: p.main,
-        },
-      );
-      // Never counted. The claim goes once its tab opened; one that never did is retried.
+      const r = wake(p, a.worktree, env);
+      // Never counted. The claim goes once its session started; one that never did is retried.
       if (r.ok)
         updateState(p.state, (s) => {
           delete s.resume?.claimed?.[a.session];
         });
       const last = (r.err || r.out).split("\n").pop() || "ok";
       out(
-        `  ${a.session}: ${r.ok ? last : `its tab never opened (failed (exit ${r.code}): ${last}); a later tick retries`}`,
+        `  ${a.session}: ${r.ok ? last : `it didn't start (failed (exit ${r.code ?? "timeout"}): ${last}); a later tick retries`}`,
       );
     }
   }

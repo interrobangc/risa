@@ -1,7 +1,7 @@
 // A headless session's questions reach the phone (RISA-438): `ask` from a headless
 // record's session files the question with push: "dispatcher" and prints the headless
 // line; asks.ts toPush picks what to push; the dispatcher's tick (dispatch/dispatch-fixture.mjs's
-// throwaway repo, its stub opener) sends one helper a tick and marks it pushed. Nothing
+// throwaway repo, its stub claude) starts one helper a tick and marks it pushed. Nothing
 // real is started. All projects and machines are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ import {
   env,
   loops,
   ok,
-  openCalls,
+  helperStarts,
   root,
   scripts,
   sessions,
@@ -145,23 +145,22 @@ describe("the tick pushes a headless session's question", () => {
     askFrom("prd-x", ["--question", "Rotate now?"]);
     return line;
   };
-  const helperOpens = () => openCalls().filter((c) => c[c.indexOf("--title") + 1] === "dispatch-push");
 
   it("one helper a tick, oldest first, with the line ask would have printed; marked pushedAt", () => {
     const line = fileTwo();
     const out = ok(["--once"]);
     expect(out).toContain("push: pushed a2 (x) for prd-x");
-    const opened = helperOpens();
+    const opened = helperStarts();
     expect(opened).toHaveLength(1);
-    const command = opened[0][opened[0].indexOf("--command") + 1];
-    expect(command).toContain(JSON.stringify(line).slice(1, -1));
+    // Its prompt, the start's last argument, carries the line.
+    expect(opened[0].at(-1)).toContain(JSON.stringify(line).slice(1, -1));
     expect(askFile("a2").pushedAt).toBe(new Date(T0 * 1000).toISOString());
     expect(askFile("a3")).not.toHaveProperty("pushedAt");
     ok(["--once"]);
-    expect(helperOpens()).toHaveLength(2);
+    expect(helperStarts()).toHaveLength(2);
     expect(askFile("a3").pushedAt).toBeTruthy();
     ok(["--once"]);
-    expect(helperOpens()).toHaveLength(2);
+    expect(helperStarts()).toHaveLength(2);
   });
 
   it("sends none while limited", () => {
@@ -183,16 +182,20 @@ describe("the tick pushes a headless session's question", () => {
     const out = ok(["--once"], { RISA_USAGE_WATCH: "" });
     expect(out).toContain("usage: now limited");
     expect(out).not.toContain("push:");
-    expect(helperOpens()).toEqual([]);
+    expect(helperStarts()).toEqual([]);
     expect(askFile("a2")).not.toHaveProperty("pushedAt");
   });
 
   it("a helper that didn't start leaves it unpushed, and the next tick sends it", () => {
     fileTwo();
-    const out = ok(["--once"], { STUB_OPEN_FAIL: "dispatch-push" });
-    expect(out).toContain("push: dispatch-push didn't start for a2 (tried again next tick): no tab");
+    const out = ok(["--once"], { STUB_BG_FAIL: "dispatch-push" });
+    expect(out).toContain(
+      "push: dispatch-push didn't start for a2 (tried again next tick): headless: dispatch-push didn't start headless: stub: --bg refused",
+    );
+    expect(helperStarts()).toHaveLength(1);
     expect(askFile("a2")).not.toHaveProperty("pushedAt");
     expect(ok(["--once"])).toContain("push: pushed a2 (x) for prd-x");
+    expect(helperStarts()).toHaveLength(2);
     expect(askFile("a2").pushedAt).toBeTruthy();
   });
 
@@ -207,7 +210,7 @@ describe("the tick pushes a headless session's question", () => {
     });
     const out = ok(["--once", "--dry-run"]);
     expect(out).toContain("push: would push a1 for prd-y: x: Go?");
-    expect(helperOpens()).toEqual([]);
+    expect(helperStarts()).toEqual([]);
     expect(JSON.parse(readFileSync(join(asks, "a1.json"), "utf8"))).not.toHaveProperty("pushedAt");
     expect(calls("open")).toEqual([]);
   });

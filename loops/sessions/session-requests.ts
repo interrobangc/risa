@@ -743,7 +743,7 @@ export function requestDecision({
 }
 
 /**
- * The background launch's command for an accepted request. A brief that went bad costs the
+ * The background launch (session.sh --headless) for an accepted request. A brief that went bad costs the
  * brief, never the session; a task's has no fallback (its brief is its steps),
  * so a bad one fails the prompt, never opening a task without them.
  */
@@ -766,6 +766,7 @@ export function requestLine({
   const role = r.role ? ` --role ${r.role}` : "";
   // The prompt is rendered in a checked assignment first: as an argument, a failing
   // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
+  // The line execs the wrapper itself, which exits once the background session is listed.
   return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role} --managed --headless -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$prompt"`;
 }
 

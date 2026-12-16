@@ -1,8 +1,7 @@
 // The dispatcher's session-request tick: dispatch.mjs on dispatch-fixture.mjs's
-// throwaway repo.
-import { execFileSync, spawnSync } from "node:child_process";
+// throwaway repo, each request's line launched in the background as the tick runs it.
 import {
-  chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -26,8 +25,8 @@ import {
   loops,
   sessions,
   state,
-  env,
   scripts,
+  claudeCalls,
   openCalls,
   ok,
   T0,
@@ -108,6 +107,8 @@ describe("the launch's scripts", () => {
   afterAll(() => removeTemp(at));
 });
 
+// The request's line runs as the tick launches it: the real session.sh, prompt.sh and lib.sh,
+// down to the fixture's stub claude (bg-claude-stub.ts), whose `--bg` calls are the launches.
 describe("the session-request tick", () => {
   const requests = () => join(loops, ".requests");
   const file = (name, opts = {}) => createRequest(requests(), { name, now: T0 * 1000, ...opts });
@@ -118,58 +119,69 @@ describe("the session-request tick", () => {
           .filter((f) => f.endsWith(".json"))
           .map((f) => JSON.parse(readFileSync(join(loops, ".notices", f), "utf8")).text)
       : [];
-  const opensOf = (name) => openCalls().filter((c) => c[3] === `backlog-${name}`);
+  /** The background launches of backlog-NAME: the stub claude's `--bg` calls under its Remote Control name. */
+  const launchesOf = (name) =>
+    claudeCalls()
+      .filter((c) => c.args[0] === "--bg")
+      .map((c) => c.args)
+      .filter((a) => a[a.indexOf("--remote-control") + 1]?.startsWith(`backlog - ${name} (`));
+  const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+  const projectName = () => loadConfig().config.name;
+  let stub = "";
 
-  it("opens backlog-<name> through session.sh, with the brief on top, and posts the opened notice", () => {
+  beforeAll(() => {
+    stub = readFileSync(scripts("sessions/session.sh"), "utf8");
+    copyLoops(main, {
+      roots: ["loops/config/config.ts", "loops/sessions/headless.ts", "loops/sessions/sessions.ts"],
+      extra: [
+        "sessions/session.sh",
+        "prompt.sh",
+        "shared/lib.sh",
+        "context-settings.json",
+        "inbox-settings.json",
+      ],
+    });
+    cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
+  });
+  afterAll(() => writeFileSync(scripts("sessions/session.sh"), stub));
+
+  it("launches backlog-<name> in the background through session.sh, with the brief on top, and posts the opened notice", () => {
     const brief = join(root, "a-brief.md");
     writeFileSync(brief, "Fictional task: sort the reminders.\n");
     const r = file("reminders", { brief, model: "sonnet", from: "backlog" });
     expect(ok()).toContain(`session request ${r.id}: opened backlog-reminders`);
-    const [open] = opensOf("reminders");
-    expect(open).toEqual([
-      "--command",
-      `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && exec ${scripts("sessions/session.sh")} backlog-reminders --kind backlog --managed --headless -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
-      "--title",
-      "backlog-reminders",
-      "--session",
-      "backlog-reminders",
-      "--background",
-    ]);
+    const launched = launchesOf("reminders");
+    expect(launched).toHaveLength(1);
+    const [args] = launched;
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(args[args.indexOf("--remote-control") + 1]).toBe(`backlog - reminders (${projectName()})`);
+    // The prompt follows the Remote Control name (session.sh puts the skeptics' --agents after it).
+    const prompt = args[args.indexOf("--remote-control") + 2];
+    expect(prompt).toMatch(/## Brief from the session before[\s\S]*Fictional task: sort the reminders/);
+    expect(prompt.indexOf("Fictional task")).toBeLessThan(prompt.indexOf("You are the new backlog"));
+    expect(record("backlog-reminders")).toMatchObject({
+      kind: "backlog",
+      managed: true,
+      headless: "true",
+      model: "sonnet",
+      remote: "backlog - reminders",
+    });
+    expect(openCalls()).toEqual([]);
     expect(stored(r.id).state).toBe("opened");
     expect(notices()).toEqual([`request ${r.id} (for backlog): opened \`backlog - reminders\``]);
     ok();
-    expect(opensOf("reminders")).toHaveLength(1);
+    expect(launchesOf("reminders")).toHaveLength(1);
   });
 
-  it("the opened line really starts a recorded session with the brief at the top", () => {
-    copyLoops(main, {
-      roots: ["loops/config/config.ts"],
-      extra: ["sessions/session.sh", "prompt.sh", "shared/lib.sh"],
-    });
-    cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
-    const seen = join(root, "claude-args");
-    const stub = join(root, "bin", "claude-args");
-    writeFileSync(stub, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > ${seen}\n`);
-    chmodSync(stub, 0o755);
-    const brief = join(root, "b-brief.md");
-    writeFileSync(brief, "Fictional task: tidy the labels.\n");
-    file("labels", { brief });
-    ok();
-    const [open] = opensOf("labels");
-    // Run in the foreground: the stub is no background daemon (headless.ts's launch is its own tests').
-    expect(open[1]).toContain(" --headless -- ");
-    const r = spawnSync("bash", ["-c", open[1].replace(" --headless -- ", " -- ")], {
-      env: { ...env, RISA_CLAUDE_BIN: stub },
-      encoding: "utf8",
-    });
-    expect(r.status).toBe(0);
-    const args = readFileSync(seen, "utf8");
-    expect(args).toContain(`--remote-control\nbacklog - labels (${loadConfig().config.name})\n`);
-    expect(args).toMatch(/## Brief from the session before[\s\S]*Fictional task: tidy the labels/);
-    expect(args.indexOf("Fictional task")).toBeLessThan(args.indexOf("You are the new backlog"));
-    expect(JSON.parse(readFileSync(join(sessions, "backlog-labels.json"), "utf8"))).toMatchObject({
+  it("a request with no model is launched on opus, recorded as a background session", () => {
+    const r = file("labels");
+    expect(ok()).toContain(`session request ${r.id}: opened backlog-labels`);
+    const [args] = launchesOf("labels");
+    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+    expect(record("backlog-labels")).toMatchObject({
       kind: "backlog",
       managed: true,
+      headless: "true",
       model: "opus",
       remote: "backlog - labels",
     });
@@ -179,7 +191,7 @@ describe("the session-request tick", () => {
     writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
     const r = file("busy");
     expect(ok()).toContain("refused (`backlog - busy` is already live)");
-    expect(opensOf("busy")).toEqual([]);
+    expect(launchesOf("busy")).toEqual([]);
     expect(stored(r.id)).toMatchObject({ state: "refused", why: "`backlog - busy` is already live" });
     expect(notices()[0]).toContain("not opened");
     ok();
@@ -192,13 +204,13 @@ describe("the session-request tick", () => {
     ok(["--pause", "t"]);
     ok();
     expect(stored(opened.id).state).toBe("opened");
-    expect(opensOf("now")).toHaveLength(1);
+    expect(launchesOf("now")).toHaveLength(1);
     ok(["--resume"]);
     const r = file("later");
     const told = notices();
     expect(ok(["--dry-run"])).toContain(`session request ${r.id}: would open backlog-later`);
     expect(stored(r.id).state).toBe("pending");
-    expect(opensOf("later")).toEqual([]);
+    expect(launchesOf("later")).toEqual([]);
     expect(notices()).toEqual(told);
   });
 
@@ -210,7 +222,7 @@ describe("the session-request tick", () => {
     expect(stored(b.id).state).toBe("pending");
     ok();
     expect(stored(b.id)).toMatchObject({ state: "refused", why: "`backlog - same` is already live" });
-    expect(opensOf("same")).toHaveLength(1);
+    expect(launchesOf("same")).toHaveLength(1);
   });
 
   it("the keep-alive never reopens a named session", () => {
@@ -219,6 +231,7 @@ describe("the session-request tick", () => {
     // The tender (queue-tender) is its own kept kind: off here, so every open counts.
     ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
     expect(openCalls()).toEqual([]);
+    expect(launchesOf("gone")).toEqual([]);
   });
 
   it("a kept session opened on this tick counts toward the limit", () => {
@@ -226,70 +239,39 @@ describe("the session-request tick", () => {
     expect(ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_MAX_BACKLOG_SESSIONS: "1" })).toContain(
       "1 backlog sessions are live, the limit is 1",
     );
-    expect(opensOf("one")).toEqual([]);
-  });
-});
-
-// The real opener (open-session.sh) on a fake tab host: an osascript that runs nothing,
-// or starts a sleeping stand-in session under FAKE_STARTS's name, as session.sh would.
-describe("the session-request tick through the real opener", () => {
-  const requests = () => join(loops, ".requests");
-  const stored = (id) => JSON.parse(readFileSync(join(requests(), `${id}.json`), "utf8"));
-  const osascript = () => join(root, "bin", "osascript");
-  let stub = "";
-  let quiet = "";
-  const FAKE_TAB = `#!/usr/bin/env bash
-cat >/dev/null
-[[ -z \${FAKE_REQ:-} ]] || cp "$FAKE_REQ" "$STUB_STATE/at-open.json"
-if [[ -n \${FAKE_STARTS:-} ]]; then
-  sleep 30 </dev/null >/dev/null 2>&1 &
-  echo $! >> "$STUB_STATE/started-pids"
-  mkdir -p "$FAKE_SESSIONS"
-  printf '{"pid":%s,"kind":"backlog","started":"%s"}' $! "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${"$"}{FAKE_SESSIONS}/$FAKE_STARTS.json"
-fi
-`;
-  const tick = (extra) =>
-    ok(["--once"], { RISA_OPEN_START_WAIT: "1", RISA_OPEN_SETTLE: "0", FAKE_SESSIONS: sessions, ...extra });
-
-  beforeAll(() => {
-    stub = readFileSync(scripts("sessions/open-session.sh"), "utf8");
-    quiet = readFileSync(osascript(), "utf8");
-    copyLoops(main, {
-      roots: ["loops/sessions/open-session.ts", "loops/config/host.ts", "loops/sessions/sessions.ts"],
-      extra: ["sessions/open-session.sh", "shared/lib.sh"],
-    });
-    writeFileSync(osascript(), FAKE_TAB);
-    execFileSync(osascript(), { input: "" });
-  });
-  afterAll(() => {
-    const pids = join(state, "started-pids");
-    if (existsSync(pids))
-      for (const pid of readFileSync(pids, "utf8").split("\n").filter(Boolean)) {
-        try {
-          process.kill(Number(pid));
-        } catch {
-          /* ended */
-        }
-      }
-    writeFileSync(scripts("sessions/open-session.sh"), stub);
-    writeFileSync(osascript(), quiet);
-    rmSync(join(sessions, "backlog-real-up.json"), { force: true });
+    expect(launchesOf("one")).toEqual([]);
   });
 
-  it("a tab that runs nothing is refused with the opener's reason and a notice", () => {
-    const r = createRequest(requests(), { name: "real-none", now: T0 * 1000 });
-    expect(tick({})).toContain(`session request ${r.id}: refused (`);
+  it("a launch that doesn't start is refused with its reason and a notice, and no record", () => {
+    const r = file("real-none");
+    expect(ok(["--once"], { STUB_BG_FAIL: "backlog - real-none" })).toContain(
+      `session request ${r.id}: refused (`,
+    );
     const settled = stored(r.id);
     expect(settled.state).toBe("refused");
-    expect(settled.why).toMatch(/no session started/);
-    expect(readdirSync(join(loops, ".notices")).length).toBeGreaterThan(0);
+    expect(settled.why).toContain("stub: --bg refused for backlog - real-none");
+    expect(existsSync(join(sessions, "backlog-real-none.json"))).toBe(false);
+    expect(notices().some((t) => t.includes(r.id) && t.includes("not opened"))).toBe(true);
   });
 
-  it("a tab that starts its session is opened, openingAt stamped before the opener ran", () => {
+  it("a launch that starts its session is opened, openingAt stamped before the launch ran", () => {
     const r = createRequest(requests(), { name: "real-up", now: T0 * 1000 });
-    const out = tick({ FAKE_STARTS: "backlog-real-up", FAKE_REQ: join(requests(), `${r.id}.json`) });
-    expect(out).toContain(`session request ${r.id}: opened backlog-real-up`);
+    // session.sh's stand-in keeps the request as the launch found it, then runs the real one.
+    const real = scripts("sessions/session-real.sh");
+    copyFileSync(scripts("sessions/session.sh"), real);
+    const seen = readFileSync(scripts("sessions/session.sh"), "utf8");
+    writeFileSync(
+      scripts("sessions/session.sh"),
+      `#!/usr/bin/env bash\ncp ${sh(join(requests(), `${r.id}.json`))} "$STUB_STATE/at-open.json"\nexec bash ${sh(real)} "$@"\n`,
+    );
+    try {
+      expect(ok()).toContain(`session request ${r.id}: opened backlog-real-up`);
+    } finally {
+      writeFileSync(scripts("sessions/session.sh"), seen);
+      rmSync(real, { force: true });
+    }
     expect(stored(r.id).state).toBe("opened");
+    expect(launchesOf("real-up")).toHaveLength(1);
     const atOpen = JSON.parse(readFileSync(join(state, "at-open.json"), "utf8"));
     expect(atOpen).toMatchObject({ state: "pending", openingAt: new Date(T0 * 1000).toISOString() });
   });

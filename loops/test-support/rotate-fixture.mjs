@@ -1,8 +1,8 @@
 // The throwaway repo rotation's tests share (rotate*.test.mjs, rm-done and rm-session.test.mjs):
 // sessions/rotate.sh, sessions/rotate-into.sh, sessions/rotate.ts, every other script and the backlog
 // tool copied in, a stub claude (RISA_CLAUDE_BIN, named claude-stub so no walk
-// up finds a real claude), RISA_ITERM_APP pointing nowhere (the opener prints
-// its command) and the stack hooks on the sample project's stub
+// up finds a real claude; its `--bg`, `agents` and `stop` are Claude Code's background
+// sessions, BG_STUB), RISA_ITERM_APP pointing nowhere and the stack hooks on the sample project's stub
 // (config-fixture.mjs's stubHookConfig). Nothing here starts a real claude,
 // opens a tab or signals a process it didn't start. A test file calls
 // useRotateRepo() once: the repo is the file's own, the state and sessions
@@ -57,9 +57,10 @@ Stack: no · Reads: none · Tests: unit
 `;
 export const MERGED = "| 1 | 1 | merged (opus) | abc |\n| 2 | 1 | **landed** in `dev` | def |";
 
-// The stub: records its pid, args and the record it sees at start, then
-// behaves as STUB_MODE says.
+// The stub: `--bg`, `agents` and `stop` go to BG_STUB; else it records its pid, args and
+// the record it sees at start, then behaves as STUB_MODE says.
 const STUB = `#!/usr/bin/env bash
+case \${1:-} in --bg | agents | stop) exec node "$(dirname "$0")/claude-bg.cjs" "$@" ;; esac
 mkdir -p "$STUB_STATE"
 echo "$$" > "$STUB_STATE/pid"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -72,33 +73,74 @@ case \${STUB_MODE:-exit} in
   stubborn) trap '' TERM; touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
   rotate) "$NODE" "$FRONT" rotate > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code" ;;
   self)
-    trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; exit 143' TERM
+    # The rotate-into rotate --self starts ends this session (TERM) while rotate --self may still
+    # run: the trap waits for it, so its exit code is kept, then the session ends.
+    trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; termed=1' TERM
     "$NODE" "$FRONT" rotate --self \${STUB_ARGS:-} > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code"
+    [[ -z \${termed:-} ]] || exit 143
     [[ -n \${STUB_STAY:-} ]] || exit 0
+    trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; exit 143' TERM
+    [[ -z \${termed:-} ]] || exit 143
     touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
 esac
 `;
 
-// A stand-in osascript (`osascript - <line> <title> <0|1>`) for --self's tab (with RISA_ITERM_APP at a folder that exists): FAKE_TAB
-// none opens a tab where nothing runs; run runs its line there (after removing FAKE_RM); rotating
-// marks the record rotating a moment later, as rotate-into's first step does; fail opens none (exit 1).
-// Each keeps the command of the line's --waiter pid as the tab opens, in waiter.args (RISA-2216).
-const FAKE_OSASCRIPT = `#!/usr/bin/env bash
-cat > /dev/null
-[[ ! $2 =~ --waiter[[:space:]]([0-9]+) ]] || ps -o args= -p "\${BASH_REMATCH[1]}" > "$STUB_STATE/waiter.args" 2>/dev/null || true
-case \${FAKE_TAB:-none} in
-  run) [[ -z \${FAKE_RM:-} ]] || rm -f "$FAKE_RM"; STUB_MODE=exit bash -c "$2" > "$STUB_STATE/tab.out" 2>&1 || true ;;
-  rotating) (sleep 0.3; node "$SESSIONS_MJS" set "$STUB_NAME" rotating=true) > /dev/null 2>&1 & ;;
-  fail) exit 1 ;;
-esac
+// Claude Code's background sessions as the spike saw them (`risa research show
+// self-recovery-4-spike`): `--bg` starts a sleeping process as the session (its args, one a
+// line, to <state>/args; STUB_BG=fail refuses it as an untrusted folder), `agents --json` lists
+// the live ones, `stop <id>` ends one. Every call is logged to <state>/calls. The sleepers'
+// args name the state folder, so stopBackground (and a lane's pkill) find them.
+const BG_STUB = `const fs = require("fs"), path = require("path"), cp = require("child_process");
+const S = process.env.STUB_STATE, a = process.argv.slice(2);
+fs.mkdirSync(S, { recursive: true });
+fs.appendFileSync(path.join(S, "calls"), JSON.stringify(a) + "\\n");
+const file = path.join(S, "rows.json");
+const rows = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []);
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  if (process.env.STUB_BG === "fail") {
+    console.error("Workspace not trusted. Run claude in " + process.cwd() + " once and accept the trust prompt, then retry.");
+    process.exit(1);
+  }
+  fs.writeFileSync(path.join(S, "args"), a.join("\\n") + "\\n");
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  const p = cp.spawn("bash", ["-c", 'exec -a "$0" sleep 300', path.join(S, "bg-session")], { detached: true, stdio: "ignore" });
+  p.unref();
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(file, JSON.stringify([...rows(), { pid: p.pid, id, cwd: process.cwd(), kind: "background",
+    startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }]));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(rows()));
+} else if (a[0] === "stop") {
+  const all = rows();
+  for (const r of all.filter((r) => r.id === a[1])) try { process.kill(r.pid); } catch {}
+  fs.writeFileSync(file, JSON.stringify(all.filter((r) => r.id !== a[1])));
+  console.log("stopped " + a[1]);
+}
 `;
 
-/** The paths and environment of a throwaway repo at ROOT (its own `repo`, `state`, stub and tabs). */
+/** Ends the background sessions BG_STUB started under STATE (its rows), before STATE goes. */
+export const stopBackground = (/** @type {string} */ state) => {
+  try {
+    for (const r of JSON.parse(readFileSync(join(state, "rows.json"), "utf8"))) {
+      try {
+        process.kill(r.pid);
+      } catch {
+        // fallback: gone already
+      }
+    }
+  } catch {
+    // fallback: no rows, nothing started
+  }
+};
+
+/** The paths and environment of a throwaway repo at ROOT (its own `repo`, `state` and stub). */
 const pathsAt = (root) => {
   const main = join(root, "repo");
   const loops = join(main, ".loops");
   const bin = join(root, "bin");
   const stub = join(bin, "claude-stub");
+  const machine = join(root, "machine.json");
   const env = {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
@@ -109,21 +151,19 @@ const pathsAt = (root) => {
     // rotate-into's TERM-to-KILL wait: a stub ends on TERM within a moment, so a few seconds
     // (scaled for the load) cover it; no test sits out the 20 s default when one doesn't.
     RISA_ROTATE_WAIT: waitSecs(3),
-    // rotate --self's wait for its tab (RISA-1082): the stand-in tab marks the record within
-    // half a second, so a few seconds (scaled) cover it, never the 30 s default.
-    RISA_ROTATE_START_WAIT: waitSecs(3),
+    // rotate --self's wait for the rotate-into it starts to mark the record (RISA-1082): a few
+    // node starts, so seconds (scaled), never the 30 s default; the wait ends as the mark shows.
+    RISA_ROTATE_START_WAIT: waitSecs(10),
     BACKLOG_BY: "",
     STUB_STATE: join(root, "state"),
     FRONT: join(main, "loops", "commands/cli.ts"),
     NODE: process.execPath,
     RISA_CONFIG: join(main, CONFIG_NAME),
     SAMPLE_STACK_STATE: join(root, "stack-state"),
-  };
-  // A tab that opens (the stand-in osascript, FAKE_TAB): for --self's hand-off tests.
-  const tabEnv = {
-    PATH: `${join(root, "tab-bin")}:${env.PATH}`,
-    RISA_ITERM_APP: join(root, "iTerm.app"),
-    SESSIONS_MJS: join(main, "loops", "sessions/sessions.ts"),
+    // Every fresh session is a background one (BG_STUB): the machine names only this repo, and
+    // the launch waits for its row a few seconds, never the 30 s default.
+    RISA_MACHINE_CONFIG: machine,
+    RISA_HEADLESS_WAIT: waitSecs(5),
   };
   return {
     root,
@@ -134,7 +174,6 @@ const pathsAt = (root) => {
     wt: join(loops, "w"),
     stub,
     env,
-    tabEnv,
   };
 };
 
@@ -145,11 +184,8 @@ const buildRepo = (root) => {
   mkdirSync(bin);
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  const tabBin = join(root, "tab-bin");
-  mkdirSync(tabBin);
-  writeFileSync(join(tabBin, "osascript"), FAKE_OSASCRIPT);
-  chmodSync(join(tabBin, "osascript"), 0o755);
-  mkdirSync(join(root, "iTerm.app"));
+  writeFileSync(join(bin, "claude-bg.cjs"), BG_STUB);
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   // No auto gc or maintenance: the init commit's ~1,200 loose objects can start a detached
   // `git maintenance run --auto` that packs and prunes them while rotateSelfLane's lanes copy
@@ -167,6 +203,9 @@ const buildRepo = (root) => {
   mkdirSync(join(main, "backlog"), { recursive: true });
   // Every script, not a list: standing-close reads the dispatcher's facts (dispatch.mjs and its imports).
   for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), scriptAt(f));
+  // The settings files a background start builds on (JSON only: no front door to filter for).
+  const settings = readdirSync(HERE).filter((f) => f.endsWith("-settings.json"));
+  for (const f of settings) copyFileSync(join(HERE, f), scriptAt(f));
   copyLoopsFolders(join(main, "loops"));
   cpSync(join(HERE, "prompts"), scriptAt("prompts"), { recursive: true });
   copyBacklog(main);
@@ -212,6 +251,17 @@ const helpersOn = (at, onFinished = undefined) => {
   };
   const pid = () => Number(readFileSync(join(at().state, "pid"), "utf8").trim());
   const briefsOf = () => join(at().loops, ".briefs");
+  /** The `--bg` launches' argv, in order: BG_STUB's calls. */
+  const launchesOf = () => {
+    const file = join(at().state, "calls");
+    return existsSync(file)
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => /** @type {string[]} */ (JSON.parse(l)))
+          .filter((a) => a[0] === "--bg")
+      : [];
+  };
   /** runInto's line as a started process: its spawnSync-like result, the event loop free meanwhile. */
   const runIntoAsync = async (line, name = "backlog") => {
     const r = await startIn("bash", ["-c", line], { STUB_MODE: "exit", STUB_NAME: name }, at().root).done;
@@ -285,7 +335,13 @@ const helpersOn = (at, onFinished = undefined) => {
         { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
         cwd,
       );
-      await until(() => existsSync(join(at().state, "ready")), wait);
+      // Up once rotate --self returned: staying (a refusal), or ended by the rotate-into it started.
+      let ended = false;
+      void s.done.then(() => (ended = true));
+      await until(
+        () => existsSync(join(at().state, "rotate.code")) && (ended || existsSync(join(at().state, "ready"))),
+        wait,
+      );
       return { s, pid: pid(), out: stateOf("rotate.out"), code: stateOf("rotate.code").trim() };
     },
     runInto: (line, name = "backlog") =>
@@ -295,13 +351,25 @@ const helpersOn = (at, onFinished = undefined) => {
         env: { ...at().env, STUB_MODE: "exit", STUB_NAME: name },
       }),
     runIntoAsync,
-    /** The new session's args: flags first, the prompt as the rest. */
-    newArgs: () => stateOf("args").split("\n"),
+    /** The new session's args: the argv of the last `--bg` launch (every fresh session is one). */
+    newArgs: () => launchesOf().at(-1) ?? [],
+    /**
+     * The output of the rotate-into rotate started for NAME (<sessions>/<NAME>.rotate.log), once it
+     * has finished: its last line names the fresh session, or why there is none (failing the test).
+     */
+    rotatedInto: async (name, ms = 30_000) => {
+      const file = join(at().sessions, `${name}.rotate.log`);
+      const out = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
+      const done = `${name} rotated into a fresh headless session`;
+      await until(() => out().includes(done) || /^rotate-into: /m.test(out()), ms);
+      expect(out()).toContain(done);
+      return out();
+    },
   };
 };
 
-export let root, main, loops, sessions, state, stub, env, wt, tabEnv;
-const fileRepo = helpersOn(() => ({ root, main, loops, sessions, state, stub, env, wt, tabEnv }));
+export let root, main, loops, sessions, state, stub, env, wt;
+const fileRepo = helpersOn(() => ({ root, main, loops, sessions, state, stub, env, wt }));
 export const {
   scripts,
   record,
@@ -316,6 +384,7 @@ export const {
   selfSession,
   runInto,
   newArgs,
+  rotatedInto,
 } = fileRepo;
 
 /** until()'s poll: often, so a test goes on as soon as what it waits for shows. */
@@ -333,13 +402,6 @@ export const until = async (what, ms = 10_000) => {
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
 };
-/** The rotate-into.sh line the opener printed. */
-export const printedLine = (out) => {
-  const lines = out.split("\n");
-  const i = lines.findIndex((l) => l.startsWith("No terminal tab here"));
-  expect(i).toBeGreaterThanOrEqual(0);
-  return lines[i + 1].trim();
-};
 
 /** The throwaway repo, built once for the file; each test starts with no stub state and no sessions. */
 export function useRotateRepo() {
@@ -347,10 +409,14 @@ export function useRotateRepo() {
     const p = pathsAt(realpathSync(tempDir("rotate-test-")));
     buildRepo(p.root);
     addWorktree(p);
-    ({ root, main, loops, sessions, state, stub, env, wt, tabEnv } = p);
+    ({ root, main, loops, sessions, state, stub, env, wt } = p);
   }, scaledWait(60_000));
-  afterAll(() => removeTemp(root));
+  afterAll(() => {
+    stopBackground(state);
+    removeTemp(root);
+  });
   beforeEach(() => {
+    stopBackground(state);
     rmSync(state, { recursive: true, force: true });
     rmSync(sessions, { recursive: true, force: true });
   });
@@ -406,8 +472,12 @@ export function rotateSelfLane() {
     for (const f of readdirSync(template)) cpSync(join(template, f), join(p.root, f), { recursive: true });
     addWorktree(p);
   }, scaledWait(60_000));
-  afterAll(() => removeTemp(p.root));
+  afterAll(() => {
+    stopBackground(p.state);
+    removeTemp(p.root);
+  });
   beforeEach(() => {
+    stopBackground(p.state);
     rmSync(p.state, { recursive: true, force: true });
     rmSync(p.sessions, { recursive: true, force: true });
   });
@@ -431,5 +501,11 @@ export const finish = async ({ s, pid }) => {
   process.kill(pid, "SIGTERM");
   await s.done;
 };
-// The prompt follows the names session.sh passes: --remote-control, then --name.
-export const promptOf = (args) => args.slice(args.indexOf("--name") + 2).join("\n");
+// The prompt follows the names session.sh passes: --remote-control's, then a foreground
+// session's --name; a `--bg` launch's is one argument, a foreground one's args file its lines.
+export const promptOf = (args) => {
+  const at = args.indexOf("--remote-control") + 2;
+  return args.slice(args[at] === "--name" ? at + 2 : at).join("\n");
+};
+/** A launch's settings: the file its --settings names, read. */
+export const settingsOf = (args) => JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));

@@ -1,5 +1,5 @@
-// sessions/rotate-into.sh, the line the opener prints, against test-support/rotate-fixture.mjs's
-// throwaway repo and stub claude.
+// sessions/rotate-into.sh, the line rotate starts in the background, against
+// test-support/rotate-fixture.mjs's throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -38,7 +38,10 @@ import {
   until,
   waitSecs,
   liveSession,
-  printedLine,
+  newArgs,
+  promptOf,
+  rotatedInto,
+  settingsOf,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
@@ -47,7 +50,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 useRotateRepo();
 
 describe("rotate-into.sh", () => {
-  /** Runs the printed line as the tab would; the new session is the stub in exit mode. */
+  /** Runs a rotate-into line as rotate starts it; the new session is the stub's background one. */
   const runLine = (line, extra = {}) =>
     spawnSync("bash", ["-c", line], {
       cwd: root,
@@ -55,8 +58,8 @@ describe("rotate-into.sh", () => {
       env: { ...env, STUB_MODE: "exit", STUB_NAME: "prd-w", ...extra },
     });
   /**
-   * Rotates the live session as rotate's printed line would (the first case reads that line
-   * from rotate itself), skipping rotate's own two seconds of checks: these cases test what
+   * Rotates the live session as rotate's line would (the first case has rotate itself start
+   * it), skipping rotate's own two seconds of checks: these cases test what
    * rotate-into carries over, one rotation each, so a loaded machine stays inside the limit.
    */
   const rotateInto = (/** @type {number} */ pid) =>
@@ -64,26 +67,30 @@ describe("rotate-into.sh", () => {
 
   it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name", async () => {
     const { s, pid } = await liveSession();
-    const line = printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout);
-    const r = runLine(line);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(
-      `Rotating prd-w: ending pid ${pid}, then a fresh session with the resume prompt.`,
+    expect(run("commands/cli.ts", ["rotate", "w"]).status).toBe(0);
+    const out = await rotatedInto("prd-w");
+    expect(out.split("\n")[0]).toBe(
+      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`,
+    );
+    expect(out).toContain(
+      `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
     );
     expect((await s.done).code).toBe(143);
     // rotating was set before the kill, and the new session cleared it.
     expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid, rotating: true });
-    const atStart = JSON.parse(stateFile("record-at-start"));
-    expect(atStart.pid).not.toBe(pid);
-    expect(atStart).not.toHaveProperty("rotating");
-    expect(atStart).not.toHaveProperty("ended");
+    const fresh = record("prd-w");
+    expect(fresh.pid).not.toBe(pid);
+    expect(fresh).not.toHaveProperty("rotating");
+    // The old wrapper's end landed before the new start, never on top of it.
+    expect(fresh).not.toHaveProperty("ended");
+    expect(fresh).not.toHaveProperty("exit");
     // A by-hand session stays by hand.
-    expect(atStart).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false });
+    expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false, headless: "true" });
     // Fresh, the same name, the resume prompt; not run-through.
-    const [settingsFlag, settingsFile, ...args] = stateFile("args").split("\n");
-    expect(settingsFlag).toBe("--settings");
-    expect(JSON.parse(settingsFile ?? "")).toMatchObject({ disableClaudeAiConnectors: true });
-    expect(args.slice(0, 6)).toEqual([
+    const args = newArgs();
+    expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
+    const at = args.indexOf("--permission-mode");
+    expect(args.slice(at, at + 6)).toEqual([
       "--permission-mode",
       "auto",
       "--model",
@@ -91,34 +98,34 @@ describe("rotate-into.sh", () => {
       "--remote-control",
       shown("prd-w", "prd", "prd-w"),
     ]);
-    const prompt = args.slice(6).join("\n");
+    expect(args).not.toContain("--continue");
+    const prompt = promptOf(args);
     expect(prompt).toContain('You are the PRD orchestrator for "w".');
     expect(prompt).toContain("**You're taking over after an interruption**");
     expect(prompt).not.toContain("**Landing mode: run everything through.**");
-    // The old wrapper's end landed before the new start, never on top of it.
-    expect(record("prd-w")).toMatchObject({ pid: atStart.pid, exit: 0 });
-    expect(record("prd-w")).not.toHaveProperty("rotating");
   });
 
   it("carries run-through over from the record", async () => {
     const { s, pid } = await liveSession({ auto: true });
     expect(rotateInto(pid).status).toBe(0);
     await s.done;
-    expect(JSON.parse(stateFile("record-at-start")).auto).toBe(true);
-    expect(stateFile("args")).toContain("**Landing mode: run everything through.**");
+    expect(record("prd-w")).toMatchObject({ auto: true });
+    expect(record("prd-w").pid).not.toBe(pid);
+    expect(promptOf(newArgs())).toContain("**Landing mode: run everything through.**");
   });
 
   it("carries run-through over from _Status_", async () => {
     const { s, pid } = await liveSession();
-    // _Status_ says run-through (an edit after rotate's own check, as a tab may see it).
+    // _Status_ says run-through (an edit after rotate's own check, as rotate-into may see it).
     writeFileSync(join(wt, "plans/w-plan.md"), plan(MERGED, "run everything through"));
     try {
       const r = rotateInto(pid);
       expect(r.stdout).toContain(`ending pid ${pid}`);
       expect(r.stdout).toContain("(run-through)");
       await s.done;
-      expect(JSON.parse(stateFile("record-at-start")).auto).toBe(true);
-      expect(stateFile("args")).toContain("**Landing mode: run everything through.**");
+      expect(record("prd-w")).toMatchObject({ auto: true });
+      expect(record("prd-w").pid).not.toBe(pid);
+      expect(promptOf(newArgs())).toContain("**Landing mode: run everything through.**");
     } finally {
       git(wt, "checkout", "--", "plans/w-plan.md");
     }
@@ -129,17 +136,18 @@ describe("rotate-into.sh", () => {
     const { s, pid } = await liveSession({ managed: true });
     expect(rotateInto(pid).status).toBe(0);
     await s.done;
-    expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ managed: true, auto: false });
-    expect(record("prd-w")).toMatchObject({ managed: true });
+    expect(record("prd-w")).toMatchObject({ managed: true, auto: false });
+    expect(record("prd-w").pid).not.toBe(pid);
   });
 
   it("carries the record's model over (RISA-1109)", async () => {
     const { s, pid } = await liveSession({ model: "fable" });
     expect(rotateInto(pid).status).toBe(0);
     await s.done;
-    expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ model: "fable" });
-    const args = stateFile("args").split("\n");
-    expect(args.slice(2, 8)).toEqual([
+    expect(record("prd-w").pid).not.toBe(pid);
+    const args = newArgs();
+    const at = args.indexOf("--permission-mode");
+    expect(args.slice(at, at + 6)).toEqual([
       "--permission-mode",
       "auto",
       "--model",
@@ -187,8 +195,9 @@ describe("rotate-into.sh", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`pid ${pid} ignored TERM for 1s: killed it.`);
     expect((await s.done).signal).toBe("SIGKILL");
-    expect(stubPid()).not.toBe(pid);
-    expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", pid: stubPid(), exit: 0 });
+    expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", headless: "true" });
+    expect(record("prd-w").pid).not.toBe(pid);
+    expect(newArgs()).not.toEqual([]);
   });
 
   describe("--waiter, the rotate --self that asked (RISA-2216)", () => {
@@ -234,7 +243,8 @@ describe("rotate-into.sh", () => {
       const r = runLine(line(pid, process.pid), { STUB_NAME: "backlog" });
       expect(r.status, r.stderr).toBe(0);
       await s.done;
-      expect(stubPid()).not.toBe(pid);
+      expect(record("backlog").pid).not.toBe(pid);
+      expect(newArgs()).not.toEqual([]);
       expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
     });
   });
@@ -428,7 +438,7 @@ if (a[0] === "--bg") {
 });
 
 // RISA-4043: a Codex planner's brief was deleted as it was read, so a Codex start that failed
-// (exit 1, no tab to fall back to) lost it.
+// (exit 1) lost it.
 describe("a Codex planner's brief", () => {
   // A fake codex: its pids to <state> (each file its argv), then Codex's first `--json` event and a sleep; with
   // FAKE_CODEX_FAIL set, it ends at once with an error, as a failed start does.

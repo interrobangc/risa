@@ -2,11 +2,12 @@
 // started with, so a release that changes its role's prompt would leave it running the
 // old one until someone ends and reopens it. session.sh records the release a session
 // starts on (its tool folder's package.json version) as the record's `release`; this
-// ends and reopens, in the background, each live managed tender and coordinator whose
+// ends and restarts, as a background session, each live managed tender and coordinator whose
 // recorded release is below the target's and whose role's rendered prompt
 // (`prompt.sh <role>` from each release, in the main checkout) differs between the two:
-// the target's end-session.sh, then its open-session.sh <kind> --background, what
-// `risa end tender; risa open tender --background` does by hand.
+// the target's end-session.sh (a background session's stop through Claude Code), then its
+// open-session.sh <kind> (a headless start), what `risa end tender; risa open
+// tender` does by hand.
 //
 // Never a session opened by hand (its record not managed), one with no recorded release
 // (started before it was recorded), or a coordinator with a landing under way (a landing/land.sh
@@ -15,9 +16,7 @@
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
 //
-// Nothing while the repo's work switch is off (machine.ts workSwitch), and nothing is
-// ended where no terminal backend can reopen it (host.ts canOpenTabs): open-session.sh
-// would only print its command, so the session is left running and its line says why.
+// Nothing while the repo's work switch is off (machine.ts workSwitch).
 //
 // One caller cycles: the dispatcher's tick (target: cycleTarget, the release the `risa`
 // link runs for an unpinned repo, else launchBin's folder, the pinned release), not while
@@ -25,7 +24,7 @@
 // folder: a release that changes only shell prompts never re-execs the dispatcher (its
 // code hash reads .mjs files), so its own folder would stay the old release. Each cycled
 // kind gets the keep-alive's start grace (OPENING: its keepAlive entry's openedAt), so
-// a tick before the new tab writes its record opens no second one.
+// a tick before the new session writes its record opens no second one.
 // landing/install.ts, once it relinked the machine's `risa` link to the new release, only says
 // (cycleAfterRelink): for each machine repo that runs the link (its pin unset or the new
 // release) and has its work switch on, each managed session on an older release, which
@@ -38,7 +37,6 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.ts";
-import { canOpenTabs } from "../config/host.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.ts";
 import { listRecords as listLandings } from "../landing/land-journal.ts";
 import {
@@ -170,8 +168,7 @@ export function workOf(main: string, env: Env): { on: boolean; why: string } {
  * target tool folder). The rest are injected for tests: LIVE (a record's liveness),
  * LANDING (whether a pid runs a landing), RENDER (a release folder's prompt for a role,
  * or null when it can't be read), RUN (end-session.sh and open-session.sh), WORK (the
- * repo's work switch; off, nothing), TABS (whether a terminal backend can reopen one) and
- * OPENING (called with a kind just before its reopen; the function it returns, if any,
+ * repo's work switch; off, nothing) and OPENING (called with a kind just before its reopen; the function it returns, if any,
  * is called when that reopen fails).
  */
 export function cycleSessions({
@@ -187,7 +184,6 @@ export function cycleSessions({
   landing,
   render,
   work,
-  tabs = () => canOpenTabs(env),
   opening = () => {},
 }: {
   main: string;
@@ -202,7 +198,6 @@ export function cycleSessions({
   landing?: (pid: number) => boolean;
   render?: (root: string, role: string) => string | null;
   work?: { on: boolean; why: string };
-  tabs?: () => boolean;
   opening?: (kind: string) => (() => void) | void;
 }): CycleAct[] {
   const target = releaseOf(root);
@@ -263,14 +258,6 @@ export function cycleSessions({
       });
       continue;
     }
-    if (!tabs()) {
-      act({
-        kind,
-        action: "left",
-        line: `release-cycle ${kind}: left on v${from} (${why} in v${target}, but no terminal backend here can reopen it; left running)`,
-      });
-      continue;
-    }
     // release-script.ts's choice, inline: a project runs modules reaching this one from node_modules.
     const script = (name: string) => {
       const nested = join(root, "loops", "sessions", name);
@@ -286,7 +273,7 @@ export function cycleSessions({
       continue;
     }
     const undo = opening(kind);
-    const opened = run("bash", [script("open-session.sh"), kind, "--background"], {
+    const opened = run("bash", [script("open-session.sh"), kind], {
       cwd: main,
       env: cmdEnv,
     });

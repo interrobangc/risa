@@ -2,13 +2,14 @@
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
 // command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.ts),
 // the pickup (commands/cli.ts) and the backlog command (backlog.mjs, its registry rows a
-// JSON file), a stub claude (RISA_CLAUDE_BIN), osascript, a load file and a
+// JSON file), the wrapper (sessions/session.sh), a stub claude (RISA_CLAUDE_BIN,
+// bg-claude-stub.ts: the background launches), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
 // no worktrees, branches, records, asks or dispatcher state, the clock at T0.
 // Nothing here starts a real claude, opens a tab or reads the real load.
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -16,12 +17,16 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "../test-support/config-fixture.mjs";
+import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { carryOnPrompt } from "../sessions/open-session.ts";
+import { projectFolder } from "../config/host.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -54,6 +59,14 @@ const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
 if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit \${STUB_OPEN_EXIT:-1}; fi
 echo "Opened in a new background iTerm2 tab."
+`;
+// session.sh: records its arguments. A wake's (--headless --resume, resume.ts wake) starts
+// unless STUB_SESSION_FAIL, failing as headless.ts does; any other start fails at once, silent.
+const SESSION_SH = `#!/usr/bin/env bash
+echo "$*" >> "$STUB_STATE/session.calls"
+[[ " $* " == *" --headless --resume "* ]] || exit 1
+[[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: no row in time" >&2; exit 1; }
+echo "started $1 headless"
 `;
 const TIDY = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).join(" ") + "\\n");
@@ -140,13 +153,20 @@ switch (process.env.STUB_PICKUP || "same") {
  * or another checkout's running the same tests, read as this tick's earlier session.
  */
 export const CLAUDE = `claude-stub-${randomBytes(4).toString("hex")}`;
-export let root, main, loops, sessions, asks, state, env, clock, rowsFile, inboxDir, claudeConfig;
+export let root, main, loops, sessions, asks, state, env, clock, rowsFile, inboxDir, claudeConfig, stubBin;
 export const scripts = (f) => join(main, "loops", f);
 export const calls = (f) => {
   const p = join(state, `${f}.calls`);
   return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
 };
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
+/** The stub claude's calls this test (bg-claude-stub.ts bgCalls): its background launches and agents reads. */
+export const claudeCalls = () => bgCalls(stubBin);
+/** The push helper's background starts this test: each one's claude args (its prompt the last). */
+export const helperStarts = () =>
+  claudeCalls()
+    .filter((c) => c.args[0] === "--bg" && c.args[c.args.indexOf("--name") + 1] === "dispatch-push")
+    .map((c) => c.args);
 /** A dispatch run's hard limit, scaled for the load: one that never exits (a dropped --once) fails its test, not the whole run. */
 const dispatchLimit = () => scaledWait(60_000);
 export const dispatch = (args = ["--once"], extra = {}, timeout = dispatchLimit()) =>
@@ -204,6 +224,36 @@ export const deadRecord = (name, extra = {}) => {
     }),
   );
 };
+/**
+ * A stopped background session NAME (prd-<topic> or plan-<topic>), as session.sh --headless
+ * records it, with its conversation's transcript: the wake after a usage limit resumes it
+ * (open-session.ts's `resume` choice). Its config folder: the one its kind gets here (HOME's).
+ */
+export const deadHeadless = (name, extra = {}) => {
+  const [kind, ...rest] = name.split("-");
+  const topic = rest.join("-");
+  const sessionId = `${createHash("sha1").update(name).digest("hex").slice(0, 8)}-0000-4000-8000-000000000000`;
+  const dir = join(loops, kind === "prd" ? topic : name);
+  const folder = join(root, "projects", projectFolder(dir));
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `${sessionId}.jsonl`), '{"type":"user"}\n');
+  deadRecord(name, {
+    kind,
+    topic,
+    headless: "true",
+    sessionId,
+    bgId: sessionId.slice(0, 8),
+    configDir: join(root, "home", ".claude"),
+    ...extra,
+  });
+};
+/** session.sh's launches this test that woke a stopped background session (--headless --resume). */
+export const wakes = () => calls("session").filter((l) => l.includes(" --headless --resume "));
+/** The launch the wake of managed session NAME (prd-<topic> or plan-<topic>) runs: its conversation, the carry-on prompt. */
+export const wakeOf = (name) => {
+  const [kind, ...rest] = name.split("-");
+  return `${name} --headless --resume --managed -- ${carryOnPrompt(kind, rest.join("-"))}`;
+};
 export const worktree = (name, branch) => {
   if (!existsSync(join(loops, name)))
     git(main, "worktree", "add", "-q", "-b", branch, join(loops, name), "dev");
@@ -237,8 +287,11 @@ export function useDispatchRepo() {
     clock = join(root, "clock");
     rowsFile = join(root, "rows.json");
     const bin = join(root, "bin");
+    stubBin = bin;
     mkdirSync(bin);
-    writeFileSync(join(bin, CLAUDE), "#!/usr/bin/env bash\nexit 0\n");
+    // The stub claude answers the background launches (`--bg`, `agents --json`, `stop`) and
+    // records them in bin (bg-claude-stub.ts); under the fixture's own name.
+    renameSync(bgClaudeStub(bin), join(bin, CLAUDE));
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     // Each run once here: macOS checks a new executable on its first run, a second or
     // more under load, which the test whose tick first runs it would pay (RISA-1262).
@@ -259,9 +312,9 @@ export function useDispatchRepo() {
     copyLoops(main);
     writeFileSync(scripts("commands/new.sh"), NEW_SH);
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
-    // The wrapper the launch lines name (releaseScript finds it under sessions/); never run
-    // here: a test that starts it copies the real one over.
-    writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
+    // The wrapper the launch lines name (releaseScript finds it under sessions/): SESSION_SH;
+    // a test that starts a session through it copies the real one over.
+    writeFileSync(scripts("sessions/session.sh"), SESSION_SH);
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.ts"), TIDY);
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);
@@ -344,5 +397,6 @@ export function useDispatchRepo() {
     writeFileSync(join(root, "processes"), "");
     rmSync(join(root, "home"), { recursive: true, force: true });
     rmSync(claudeConfig, { force: true });
+    for (const f of ["claude-bg.calls", "claude-bg.row.json"]) rmSync(join(stubBin, f), { force: true });
   });
 }
