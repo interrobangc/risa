@@ -4,7 +4,7 @@
 //
 //   journalOf({ config, store, env, root, hub, call, retry }) → { hub, step, note, get, drop, list }
 //     HUB true and the project's store serving claims from the hub (queueLive's test, without
-//     its file seam): the hub ops journal.step, journal.drop and journal.list
+//     its file seam: land-queue-wait.ts servedFromHub): the hub ops journal.step, journal.drop and journal.list
 //     (store/hub-ops.ts), the project the config's store name, the machine thisMachine (the one
 //     the landing queue's entries carry). Otherwise (the default until every reader goes
 //     through here) today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
@@ -25,12 +25,11 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../config/config.ts";
-import { targetOf } from "../fleet/fleet-digest.ts";
 import { storeNameOf } from "../fleet/peers.ts";
-import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { type JournalRecord, listRecords, readRecord, recordStep } from "./land-journal.ts";
-import { unserved } from "./land-queue-wait.ts";
+import { servedFromHub, unserved } from "./land-queue-wait.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */
 export class JournalDown extends Error {
@@ -53,18 +52,6 @@ export type Journal = {
 };
 
 type HubCall = (op: string, args?: any) => any;
-
-/** Whether the project's store serves claims from the hub (queueLive's test, no file seam). */
-export function servedFromHub({
-  config,
-  store,
-  env = process.env,
-}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}): boolean {
-  const cfg = config ?? loadConfig({ env }).config;
-  const target = targetOf(cfg, env);
-  if (!target) return false;
-  return liveBackend(store ?? target.store, "claims") === "hub";
-}
 
 /** The journal file of BRANCH in DIR, as land.sh names it. */
 export const journalFile = (dir: string, branch: string) => join(dir, `${branch.replace(/\//g, "-")}.json`);
