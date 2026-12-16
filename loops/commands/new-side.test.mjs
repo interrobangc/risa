@@ -4,7 +4,8 @@
 // with work off, a home that isn't Risa's own, or the side's PRD cap refuses, making nothing
 // (RISA-820). A Sonnet slice's --redo reruns it on opus in its kept worktree, in a side or at
 // home (RISA-2877, RISA-3444). Each case makes its own home and two sides (one with work
-// off), so any one runs alone; the stub stack hook and fake pnpm, lsof and nvm.
+// off), so any one runs alone; the stub stack hook and fake pnpm, lsof, nvm and claude (a home
+// slice's headless start launches the stub, a side's none: RISA-4095).
 // Tests ./new.sh
 import {
   existsSync,
@@ -18,7 +19,15 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { redoModel } from "../sessions/slice-redo.ts";
-import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
+import {
+  buildablePrompt,
+  claudeCalls,
+  claudeLaunches,
+  git,
+  makeRepo,
+  newShEnv,
+  runNewSh,
+} from "../test-support/new-sh-fixture.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
@@ -119,6 +128,8 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it("makes the side's topic worktree from its trunk, the marker, then the slice from that branch", () => {
+    // A side's slice starts no headless session, even with a prompt that builds (RISA-4095).
+    buildablePrompt(home);
     const r = newSh("slice", "t", "1");
     expect(r.status, r.out).toBe(0);
     const topicDir = join(side, ".loops/home-t");
@@ -141,6 +152,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     // Nothing in the home.
     expect(heads(home)).not.toContain("slice/t/1");
     expect(dirs(home)).not.toContain("t-1");
+    expect(claudeCalls(root).filter((c) => c.args[0] === "--bg")).toEqual([]);
   });
 
   it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
@@ -216,9 +228,12 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(redoModel(home, "t", 8, {})).toBe("opus");
   });
 
-  it("makes a slice with no Repo in the home, as before", () => {
+  it("makes a slice with no Repo in the home, as before, its headless session on the stub claude (RISA-4095)", () => {
+    buildablePrompt(home);
     const r = newSh("slice", "t", "5");
     expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("started headless: slice-t-5");
+    expect(claudeLaunches(root, "slice-t-5")).toHaveLength(1);
     expect(git(join(home, ".loops/t-5"), "branch", "--show-current")).toBe("slice/t/5");
     expect(r.out).not.toContain("bin/risa");
     expect(dirs(side)).not.toContain("home-t-5");
