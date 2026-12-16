@@ -411,10 +411,9 @@ ${data(text)}`,
   });
 
   // RISA-4052: a wave of eight starts on a busy load waited up to 150 s each at the load gate,
-  // 20 minutes in all. A start waits for no load now, naming it; the slice budget still holds:
-  // two starts in a row at a budget of one, the second waiting (0 s) for the first's slot.
+  // 20 minutes in all. A start waits for no load now, naming it: two starts in a row.
   it(
-    "starts slices in a row on a busy load without a load wait, naming the load, the budget still held (RISA-4052)",
+    "starts slices in a row on a busy load without a load wait, naming the load (RISA-4052)",
     () => {
       git(main, "branch", "prd/lw", "dev");
       const load = join(root, "load-4052");
@@ -445,12 +444,10 @@ ${data(text)}`,
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
-          // The first holds its slot (its claim kept until its session is live): the second waits for one.
-          if (n === 1) expect(r.out).not.toMatch(/for a slot/);
-          else
-            expect(r.out).toMatch(
-              /runs 1 live slices.*\(budget 1; RISA_MAX_SLICES\): waiting up to 0s for a slot before slice lw-2/,
-            );
+          // Neither waits for a slot: every slice starts headless now, and here its launch fails (the
+          // fixture has no prompts), which gives its claim back. The budget's hold on a headless
+          // start is slice-session.test.mjs's "a start held by a full slice budget".
+          expect(r.out).not.toMatch(/for a slot/);
         }
       } finally {
         for (const n of [1, 2])
@@ -485,9 +482,12 @@ ${data(text)}`,
         "f",
         n,
       ]);
-      // The probes the start once ran each in its own node: now the one probe's start.
+      // The probes the start once ran each in its own node: now the one probe's start. Only
+      // new.sh's own (named from its folder, loops/commands/../): the headless start's prompt
+      // (prompts/slice.sh), which every slice start now runs, reads its own.
       const reads = readFileSync(log, "utf8")
         .split("\n")
+        .filter((l) => l.includes("/loops/commands/../"))
         .filter((l) =>
           /slice-fields\.ts|slice-redo\.ts|agent-cli\.ts|drain-core\.ts|slice-session\.ts enabled|slice-start-probe\.ts/.test(
             l,
