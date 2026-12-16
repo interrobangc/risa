@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Codex resume through the runner:** A Codex session resumes through the runner. Input goes to a live driver, and a dead session gets a new driver that resumes the thread. The choice between input and a new driver is made by liveState, and an input leaves reopened and command as they are. (RISA-4084)
+- **Reopened Codex session resumes its thread:** A reopened Codex session resumes its thread, live or dead. A fix also covers the reopen types and the child start. (RISA-4084)
+- **Idle Codex thread wakes:** An idle Codex thread wakes on mail or a timer. The long-run preface drops the turn rule. The driver's mailbox import raises sessions -> asks to 16. (RISA-4084)
+- **Codex on app-server documented:** The docs now describe Codex sessions running on app-server: resume, rotate and wake. (RISA-4084)
+
 ## v0.25.2
 
 ### Changes a project may need to act on
