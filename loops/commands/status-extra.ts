@@ -195,7 +195,7 @@ export function dispatcherPart(
     : gone && !marked
       ? `dead (pid ${gone} gone; ${ticked ? `last tick ${span(now - tickAt)} ago, ` : ""}no clean stop)${paused ? `, and ${why}` : ""}: restart it with ${toolCmd.prd} dispatch --restart`
       : marked
-        ? `stopped (${marked.why}${markAge}${paused ? `; and ${why}` : ""}): start it in a tab of its own with ${toolCmd.prd} dispatch`
+        ? `stopped (${marked.why}${marked.by ? ` by ${marked.by}` : ""}${markAge}${paused ? `; and ${why}` : ""}): start it in a tab of its own with ${toolCmd.prd} dispatch`
         : `stopped${paused ? ` (and ${why})` : ""}: start it in a tab of its own with ${toolCmd.prd} dispatch`;
   const last = lastEntry(files.log);
   const tick = ticked

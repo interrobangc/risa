@@ -50,7 +50,7 @@ import {
 } from "./lander-store.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
-import { lockHolder } from "./state.ts";
+import { lockHolder, stopText } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { readReadings, stallHolds, usageDirOf } from "../cost/usage.ts";
@@ -925,7 +925,7 @@ export function dispatcherRunning(
   if (state.stopped && (state.stopped.pid == null || state.stopped.pid === holder.pid))
     return {
       running: false,
-      why: `the dispatcher is stopped${state.stopped.why ? ` (${state.stopped.why})` : ""}`,
+      why: `the dispatcher is stopped${state.stopped.why ? ` (${stopText(state.stopped)})` : ""}`,
     };
   if (isStuck(true, tickAgeS(state, now), staleLimitS(env)))
     return { running: false, why: `the dispatcher (pid ${holder.pid}) is alive but not ticking` };

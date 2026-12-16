@@ -164,6 +164,12 @@ export function everyOf(text: string): number | null {
   return m ? Number(m[1] ?? m[2]) : null;
 }
 
+/** The installed unit's --every, or null (none installed, or unreadable). */
+export function unitEvery(env: NodeJS.ProcessEnv = process.env): number | null {
+  const f = file(env);
+  return existsSync(f) ? everyOf(readFileSync(f, "utf8")) : null;
+}
+
 /** The status lines: installed, loaded, pid, the --every read back from the file. */
 export function statusLines(env: NodeJS.ProcessEnv = process.env): string[] {
   const f = file(env);

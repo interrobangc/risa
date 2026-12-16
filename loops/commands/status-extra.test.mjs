@@ -355,7 +355,7 @@ describe("the dispatcher's part", () => {
       files().state,
       JSON.stringify({
         paused: { at: ago(4 * H), why: "usage limit" },
-        stopped: { pid: 7, stoppedAt: ago(2 * H), why: "SIGTERM by --stop" },
+        stopped: { pid: 7, stoppedAt: ago(2 * H), why: "SIGTERM", by: "--stop" },
       }),
     );
     expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
