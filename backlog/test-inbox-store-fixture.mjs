@@ -4,6 +4,7 @@
 //
 // useStoreFixture() registers the file's hooks: before each test a fresh temp root and bare
 // remote (root and remote, live bindings), the commit identity set; after it both are gone.
+// Each remote is made by makeRemote: no git process outlives a push into it (RISA-4165).
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -37,13 +38,24 @@ export const onRemote = (...args) =>
   execFileSync("git", ["-C", remote, ...args], { encoding: "utf8" }).trim();
 export const commits = () => Number(onRemote("rev-list", "--count", BRANCH));
 
+/**
+ * A fresh bare remote at PATH, its receive-pack starting no auto maintenance: by default each
+ * push leaves a detached `git maintenance run --auto` in the remote, still running when a
+ * test removes the remote or makes a new one in its place (RISA-4165). Only the remote's own
+ * config stops it: git drops GIT_CONFIG_* from receive-pack's environment.
+ */
+export const makeRemote = (path) => {
+  execFileSync("git", ["init", "-q", "--bare", path]);
+  execFileSync("git", ["-C", path, "config", "receive.autogc", "false"]);
+};
+
 /** Registers the calling test file's hooks: a fresh root and bare remote per test. */
 export const useStoreFixture = () => {
   beforeEach(() => {
     Object.assign(process.env, IDENTITY);
     root = realpathSync(tempDir("inbox-store-"));
     remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", remote]);
+    makeRemote(remote);
   });
   afterEach(() => {
     for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];

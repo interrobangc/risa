@@ -212,18 +212,17 @@ keep_intent() {
     { echo "  couldn't keep the dispatcher's intent ($intent)" >&2; return 1; }
 }
 
-# reopen_dispatcher → start it detached (a node process: it needs no terminal), its output in
-# .loops/.dispatch.log, then wait until it holds its lock; only then drop the intent. Any
-# failure keeps the intent for the next run.
+# reopen_dispatcher → `dispatch --restart` (it detaches the dispatcher itself, through the
+# service when installed, and waits for its lock up to RISA_DISPATCH_START_SECS), its output in
+# .loops/.dispatch.log; then wait until the dispatcher holds its lock; only then drop the
+# intent. Any failure keeps the intent for the next run.
 reopen_dispatcher() {
   local limit=${RISA_RECOVER_DISPATCH_SECS:-60} deadline pid
   echo "• the dispatcher (it was running)"
   (
     cd "$main" || exit 1
-    # A session of its own (set -m), so closing this shell or its terminal never takes it down.
-    set -m
-    "$(cd "$bin/../.." && pwd)/bin/risa" --no-pin dispatch </dev/null >>"$loops/.dispatch.log" 2>&1 &
-  ) || { echo "  couldn't start it; its intent is kept" >&2; return 1; }
+    "$(cd "$bin/../.." && pwd)/bin/risa" --no-pin dispatch --restart </dev/null >>"$loops/.dispatch.log" 2>&1
+  ) || echo "  the restart failed (see .loops/.dispatch.log)" >&2
   deadline=$(($(now_secs) + limit))
   until pid=$(dispatch_pid); do
     (($(now_secs) < deadline)) || { echo "  it didn't take its lock within ${limit}s; its intent is kept" >&2; return 1; }
