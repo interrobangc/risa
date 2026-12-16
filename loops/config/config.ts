@@ -567,7 +567,23 @@ export function configPath(
     const found = root && configIn(root);
     if (found) return found;
   }
+  refuseTestEscape(toolRoot);
   return configIn(toolRoot) ?? join(toolRoot, CONFIG_NAME);
+}
+
+/**
+ * Under the tests (RISA_TEST_TOOL_ROOT in this process's env: test-env.mjs hermeticEnv, the
+ * checkout they run from), throws when the config would be that checkout's own: a call given
+ * an env with no RISA_CONFIG (`env: {}`, a child env built from scratch) would read the real
+ * project's config, and through it the real hub, main checkout and dispatcher (RISA-4206). A
+ * temp copy of loops/ is another root, its own config its fixture's. Pure path tests unset it.
+ */
+function refuseTestEscape(toolRoot: string): void {
+  const own = process.env.RISA_TEST_TOOL_ROOT;
+  if (!own || real(toolRoot) !== real(own)) return;
+  throw new ConfigError([
+    `${join(toolRoot, CONFIG_NAME)}: a test reached the checkout's own config through an env with no RISA_CONFIG; pass the test's env (process.env) or a RISA_CONFIG of its own (RISA-4206)`,
+  ]);
 }
 
 interface LoadOptions {

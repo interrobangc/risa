@@ -43,7 +43,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     // Hermetic: nothing from the shell, so a session's own settings (the usage watch off) can't leak in (B-818).
     env = {
       ...Object.fromEntries(
-        ["HOME", "TMPDIR", "TZ", "RISA_CONFIG"].flatMap((k) =>
+        ["HOME", "TMPDIR", "TZ", "RISA_CONFIG", "RISA_MAIN", "RISA_TEST_TOOL_ROOT"].flatMap((k) =>
           k in process.env ? [[k, process.env[k]]] : [],
         ),
       ),
@@ -57,6 +57,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
       RISA_LEASE_ROOT: join(loops, ".lease"),
       RISA_LANDING_DIR: join(loops, ".landing"),
       RISA_HUB_URL: "", // no hub: the outage check never reads or writes this machine's ~/.risa
+      RISA_MACHINE_CONFIG: "", // no machine config: never this machine's fleet (RISA-4206)
     };
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));

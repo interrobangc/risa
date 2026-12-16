@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_DIR,
   CONFIG_FILE,
@@ -166,7 +166,20 @@ describe("the loader", () => {
   });
 
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
-    expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
+    vi.stubEnv("RISA_TEST_TOOL_ROOT", "");
+    try {
+      expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a test the checkout's own config through an env with no RISA_CONFIG (RISA-4206)", () => {
+    expect(() => configPath({})).toThrow(/a test reached the checkout's own config.*RISA-4206/);
+    expect(() => loadConfig({ env: {} })).toThrow(ConfigError);
+    // Another tool root (a temp copy of loops/) and a named config stand.
+    expect(configPath({}, ROOT, join(ROOT, "no-such-tool"))).toBe(join(ROOT, "no-such-tool", CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
   });
 
@@ -194,8 +207,10 @@ describe("the loader", () => {
       expect(configPath({}, tmp, pkg)).toBe(join(pkg, CONFIG_NAME));
       // Not a package (a checkout): its own, wherever it runs from.
       expect(configPath({}, project, join(tmp, "tool"))).toBe(join(tmp, "tool", CONFIG_NAME));
+      vi.stubEnv("RISA_TEST_TOOL_ROOT", "");
       expect(configPath({}, project)).toBe(join(ROOT, CONFIG_NAME));
     } finally {
+      vi.unstubAllEnvs();
       rmSync(tmp, { recursive: true, force: true });
     }
   });
