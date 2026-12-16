@@ -222,8 +222,11 @@ export type DispatchState = {
   finish?: { reported?: string[] };
   landIdle?: LandIdleState;
   code?: { hash: string | null; pid: number; at: string; root?: string; follows?: boolean; every?: number };
-  stopped?: { pid: number; stoppedAt: string; why: string } | null;
+  /** The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. */
+  stopped?: { pid: number; stoppedAt: string; why: string; by?: string } | null;
   stopRequest?: { pid: number; by: string } | null;
+  /** The pid a --restart through the service stopped: the service's start reads it as --restarted, then clears it. */
+  restartedFrom?: number | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
   // Each self-ended orchestrator's topic at its end (RISA-3188, dispatch-pick.ts selfEndMemory).
@@ -501,6 +504,9 @@ export function everyOf(pid: number, state: DispatchState) {
 /** An error's first line, for a log line or a stop mark: "Error: boom". */
 export const firstLine = (e: unknown) =>
   (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("\n")[0];
+
+/** A stop mark's words: its why, then who stopped it ("SIGTERM by --stop"). */
+export const stopText = (m: { why: string; by?: string }) => (m.by ? `${m.why} by ${m.by}` : m.why);
 
 /** Removes the lock when this process holds it. */
 export const releaseLock = (lock: string) => {

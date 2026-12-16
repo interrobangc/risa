@@ -321,7 +321,7 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${next.pid})`);
       expect(await next.exited).toBe(0);
       expect(logText()).toContain("stopped (SIGTERM) by --stop");
-      expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM by --stop" });
+      expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM", by: "--stop" });
       expect(dstate().stopRequest).toBeNull();
     },
     scaledWait(60_000),
