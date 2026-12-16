@@ -166,6 +166,9 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(after.pid).toBe(before.pid);
     expect(after.started).toBe(before.started);
     expect(after.sessionId).toBe(THREAD);
+    // An input is no reopen: the stuck watch's marker and the run's command stay the launch's.
+    expect(after.reopened).toBeUndefined();
+    expect(after.command).toBe(before.command);
     // The one driver still runs: nothing was replaced.
     expect(sent("thread/resume")).toEqual([]);
     expect(alive(before.pid)).toBe(true);
@@ -206,5 +209,22 @@ describe("session.sh --headless --cli codex --resume", () => {
     const spec = JSON.parse(readFileSync(codexSpecFile(sessions, NAME), "utf8"));
     expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
     expect(spec.threadId).toBe(THREAD);
+  });
+
+  it("replaces a driver whose pid another process took (its start not the record's)", async () => {
+    expect(launch().status).toBe(0);
+    const before = record();
+    killGroup(before.pid);
+    expect(await ended(before.pid)).toBe(false);
+    // The record names a running pid (this test's) whose start isn't the record's (an hour off).
+    const file = join(sessions, `${NAME}.json`);
+    const started = new Date(Date.now() - 3_600_000).toISOString();
+    writeFileSync(file, JSON.stringify({ ...before, pid: process.pid, started }, null, 2));
+
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    expect(sent("thread/resume").map((m) => m.params.threadId)).toEqual([THREAD]);
+    expect(record().pid).toBe(driverState().pid);
+    expect(record().pid).not.toBe(process.pid);
   });
 });
