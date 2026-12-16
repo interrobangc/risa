@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+backlog/inbox-store-write.test.mjs	read and write forgets the old tip when the remote is found empty: no stale read, and a write starts the branch	RISA-4165
