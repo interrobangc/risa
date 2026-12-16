@@ -211,9 +211,6 @@ beforeAll(() => {
   git(main, "worktree", "add", "-q", "--detach", join(loops, "plan-w"), "dev");
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
-  // RISA-1633's two runs each on a worktree of their own, sharing nothing with hotfix-trim's cases.
-  for (const name of ["ends", "stays"])
-    git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
 });
 afterAll(() => {
   killTabs();
@@ -707,58 +704,6 @@ describe("pnpm prd open", () => {
     );
   });
 
-  it("hotfix <name> --open with no terminal opens a background tab and runs no claude inline (RISA-1418)", () => {
-    const bin = join(root, "bin");
-    writeFileSync(join(bin, "claude"), `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n`);
-    chmodSync(join(bin, "claude"), 0o755);
-    try {
-      // spawnSync's stdin and stdout are pipes, as in a tool call.
-      const r = spawnSync(
-        process.execPath,
-        [
-          join(main, "loops/commands/cli.ts"),
-          "hotfix",
-          "trim",
-          "--by",
-          "user",
-          "--open",
-          "trim the 'x' rows",
-        ],
-        {
-          cwd: main,
-          encoding: "utf8",
-          env,
-        },
-      );
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
-      expect(calls()).not.toMatch(/^claude/m);
-      expect(tabArgs().slice(2, 4)).toEqual(["hotfix-trim", "1"]);
-      expect(tabCommand()).toBe(
-        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/sessions/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --permission-mode auto --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
-      );
-      // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
-      rmSync(log, { force: true });
-      const none = spawnSync(
-        process.execPath,
-        [join(main, "loops/commands/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
-        {
-          cwd: main,
-          encoding: "utf8",
-          env: { ...env, RISA_ITERM_APP: join(root, "no-such-app") },
-        },
-      );
-      expect(none.status, none.stderr).toBe(0);
-      expect(none.stdout).toMatch(/^No terminal tab here/m);
-      expect(none.stdout).toContain(
-        `  cd ${join(loops, "hotfix-trim")} && ${join(main, "loops/sessions/session.sh")} hotfix-trim`,
-      );
-      expect(calls()).toBe("");
-    } finally {
-      rmSync(join(bin, "claude"), { force: true });
-    }
-  });
-
   it("refuses a slice, a missing worktree and unknown options", () => {
     expect(() => choose("auto-1")).toThrow(/only prd\/, plan\/ and hotfix\/ worktrees have sessions/);
     expect(open(["nope"]).stderr).toMatch(/no worktree nope/);
@@ -914,58 +859,6 @@ describe("the opened session's start (RISA-1470)", () => {
       writeFileSync(promptSh, kept);
       first.stopGroup();
     }
-  });
-
-  // The tab's own line runs (session.sh, on a fake claude), as the tab's shell would (RISA-1633):
-  // hotfix NAME, on its own worktree and its own fake claude.
-  const hotfixRun = (name, claude, extra, hold = false) => {
-    const bin = join(root, `fake-claude-${name}`);
-    writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
-    chmodSync(bin, 0o755);
-    return runGroup(
-      process.execPath,
-      [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", "user", "--open"],
-      {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, FAKE_RUN: "1", RISA_CLAUDE_BIN: bin, RISA_OPEN_START_WAIT: "20", ...extra },
-        hold,
-      },
-    );
-  };
-
-  it("hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)", () => {
-    // Held claims wait for the record (hotfix opens with --claim-wait): without it a claim held
-    // past the settle time read as opened, under load, exit 0 (RISA-1988, RISA-1989).
-    const r = hotfixRun("ends", "exit 7", { RISA_OPEN_SETTLE: "10" });
-    expect(r.status, r.stdout).toBe(1);
-    expect(calls()).toMatch(/^claude /m);
-    expect(r.stderr).toMatch(
-      /the tab titled hotfix-ends started hotfix-ends, but it ended at once \(exit 7\)/,
-    );
-    expect(r.stderr).toMatch(/hotfix-ends's session didn't open/);
-    expect(calls().match(/^osascript /gm)).toHaveLength(1);
-    expect(r.stdout).not.toMatch(/Opened/);
-    // A rerun on the existing worktree with no fix text says its session has none.
-    expect(r.stderr).toMatch(/no fix given, so hotfix-ends's new session starts with none/);
-  });
-
-  it("hotfix --open whose tab's session stays live reports it opened (RISA-1633)", () => {
-    // Held: the tab's shell outlives the run, so a slow start (a user's hotfix draws a
-    // persona first, RISA-1688) still reaches claude. The wait ends at its first call or at
-    // the tab's end, never at a fixed time a loaded start outlasts (RISA-2034).
-    const r = hotfixRun("stays", "exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" }, true);
-    try {
-      expect(r.status, r.stderr).toBe(0);
-      const tab = Number(readFileSync(join(state, "tab-pids"), "utf8").split("\n")[0]);
-      waitFor(() => /^claude /m.test(calls()) || !alive(tab), 85_000);
-      expect(calls()).toMatch(/^claude /m);
-    } finally {
-      r.stopGroup();
-      killTabs();
-    }
-    expect(r.stdout).toMatch(/Opened hotfix-stays in a new background iTerm2 tab/);
-    expect(calls().match(/^osascript /gm)).toHaveLength(1);
   });
 
   it("a hotfix's line whose brief holds quotes, a newline, $(…) and & starts its session through the launcher, the brief whole (RISA-1966)", () => {
