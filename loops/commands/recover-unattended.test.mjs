@@ -42,11 +42,11 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     calls()
       .split("\n")
       .filter((l) =>
-        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch --restart$)/.test(
           l,
         ),
       );
-  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch"));
+  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch --restart"));
   const reports = () =>
     existsSync(asks())
       ? readdirSync(asks())
@@ -90,7 +90,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/didn't take its lock within 0s; its intent is kept/);
       expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher/);
-      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
       expect(existsSync(intent())).toBe(true);
       expect(existsSync(lock())).toBe(false);
@@ -101,7 +101,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       r = recover([]);
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
-      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
       expect(existsSync(intent())).toBe(false);
     },
@@ -151,7 +151,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(r.stdout).toMatch(
       /Starting the recovery agent \(claude --remote-control recover\) as a background session/,
     );
-    expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
+    expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
     // Started once the new dispatcher held its lock, as a background session in the main checkout.
     expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
     const args = readFileSync(join(state, "agent-args"), "utf8").split("\n");
