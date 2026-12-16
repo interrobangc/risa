@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/fleet/tender-wake.test.mjs	wakes on a touch, not before the floor after the scan began, and at ms with none	RISA-4194
