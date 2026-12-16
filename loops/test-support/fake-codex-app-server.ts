@@ -1,0 +1,93 @@
+// A fake `codex app-server` (offload-codex-app-server-1), run as `codex app-server …` through a shim on PATH
+// (`codexShim`). JSON lines on stdio. It answers initialize, thread/start (thread id FAKE_THREAD_ID), thread/resume,
+// turn/start (turn ids turn-1, turn-2, …), turn/steer, turn/interrupt and account/rateLimits/read, and appends every
+// message it receives, and its argv, to the file FAKE_CODEX_RECORD (one JSON line each; the argv line is
+// `{"argv":[…]}`). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
+// receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
+// `{"on":…,"exit":<code>}` makes it exit on that method without replying.
+import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain } from "../shared/is-main.mjs";
+
+/** Writes a `codex` shim into BIN that runs this fake with node; its path. */
+export function codexShim(bin: string): string {
+  const file = join(bin, "codex");
+  writeFileSync(
+    file,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(import.meta.url))} "$@"\n`,
+  );
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/** The messages (and argv line) the fake recorded in FILE, oldest first. */
+export function fakeRecord(file: string): any[] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l: string) => JSON.parse(l));
+}
+
+function run() {
+  const record = process.env.FAKE_CODEX_RECORD;
+  const scriptFile = process.env.FAKE_CODEX_SCRIPT;
+  const threadId = process.env.FAKE_THREAD_ID ?? "thread-fake-1";
+  const rec = (v: unknown) => record && appendFileSync(record, JSON.stringify(v) + "\n");
+  const send = (m: object) => process.stdout.write(JSON.stringify(m) + "\n");
+  rec({ argv: process.argv.slice(2) });
+  let turns = 0;
+  const cues = () =>
+    scriptFile && existsSync(scriptFile)
+      ? readFileSync(scriptFile, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l: string) => JSON.parse(l))
+      : [];
+  const rateLimits = {
+    limitId: "codex",
+    primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 2_000_000_000 },
+    secondary: { usedPercent: 20, windowDurationMins: 10080, resetsAt: 2_100_000_000 },
+  };
+  const result = (method: string, params: any) => {
+    switch (method) {
+      case "initialize":
+        return { userAgent: "fake-codex/0", codexHome: "/fake" };
+      case "thread/start":
+        return { thread: { id: threadId } };
+      case "thread/resume":
+        return { thread: { id: params?.threadId ?? threadId } };
+      case "turn/start":
+        return { turn: { id: `turn-${++turns}`, status: "inProgress" } };
+      case "turn/steer":
+        return { turnId: params?.expectedTurnId ?? `turn-${turns}` };
+      case "account/rateLimits/read":
+        return { rateLimits, rateLimitsByLimitId: { codex: rateLimits } };
+      default:
+        return {};
+    }
+  };
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      rec(msg);
+      if (typeof msg.method !== "string") continue;
+      const hit = cues().filter((c: any) => c.on === msg.method);
+      const quit = hit.find((c: any) => c.exit !== undefined);
+      if (quit) process.exit(quit.exit);
+      if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
+      for (const cue of hit) for (const m of cue.send ?? []) send(m);
+    }
+  });
+  process.stdin.on("end", () => process.exit(0));
+}
+
+if (isMain(import.meta.url)) run();
