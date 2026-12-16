@@ -71,7 +71,7 @@
 // file that runs claude's background commands, so its CLI gives the attach line and
 // session.sh its resume mode), chosen for apart:
 //   - live: mode `attach`, the command `headless.ts attach-line <name>`'s line
-//     (open-session.sh opens it in a tab, or prints it with --print);
+//     (open-session.sh prints it);
 //   - dead, not rotating, its configDir the folder the session now gets (the host
 //     layer's choice for its kind) and a transcript of its sessionId under that
 //     folder's projects: mode `resume`, its conversation woken headless with the
@@ -198,7 +198,7 @@ export function inboxUntrusted(
 /**
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
- * closed tab), which also names whatever it was waiting on as stale. The words are
+ * stop), which also names whatever it was waiting on as stale. The words are
  * prompts/code-read/lines.md's, read when called.
  */
 export function carryOnPrompt(

@@ -864,6 +864,21 @@ exec '${process.execPath}' "$@"
 describe("the opened session's start (RISA-1470)", () => {
   const sessions = () => join(loops, ".sessions");
 
+  it("a reopen while a session.sh is still starting (its start claim) is refused (RISA-1961)", () => {
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    const claim = join(sessions(), "prd-auto.pending");
+    try {
+      mkdirSync(sessions(), { recursive: true });
+      writeFileSync(claim, JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }));
+      expect(() => choose("auto")).toThrow(
+        /open: prd-auto is already starting \(its session\.sh, pid \d+, hasn't started claude yet\)/,
+      );
+    } finally {
+      wrapper.stopGroup();
+      rmSync(claim, { force: true });
+    }
+  });
+
   it("a coordinator open whose tab's session.sh exits 3, a first start live by then, counts as opened: one tab, no second claude (RISA-2123)", () => {
     writeRecord("coordinator", { kind: "coordinator", managed: true });
     const claude = join(root, "fake-claude-coordinator");
