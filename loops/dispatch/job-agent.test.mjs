@@ -1,7 +1,7 @@
 // `risa job agent` (RISA-1202, RISA-1926): the pure parts, then agent jobs end to end
-// against a temp RISA_JOBS_DIR and RISA_SESSIONS_DIR, a stub tmux as the tab opener (it
-// runs the tab's line in the background) and a stub claude that stays up until it is
-// ended (no real Claude Code session, no terminal).
+// against a temp RISA_JOBS_DIR and RISA_SESSIONS_DIR and a stub claude answering `--bg`,
+// `agents --json` and `stop` (RISA-4083: no tab, no terminal), whose session stays up until it is
+// ended (no real Claude Code session).
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -30,8 +30,7 @@ import {
   resultPath,
   runsLauncher,
   stopHook,
-  stopLostAgent,
-  tabLine,
+  sessionStart,
   outsideName,
   OUTSIDE_NAME_MAX,
 } from "./job-agent.ts";
@@ -41,8 +40,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-// The tool's loops/: the job command and what the tab path runs (open-session.sh,
-// session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the
+// The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
@@ -57,7 +55,6 @@ const SCRIPTS = {
   extra: [
     "shared/lib.sh",
     "sessions/session.sh",
-    "sessions/open-session.sh",
     "sessions/end-session.sh",
     "inbox-settings.json",
     "context-settings.json",
@@ -67,39 +64,51 @@ const SCRIPTS = {
 // end-session.sh runs message-pickup.ts, which imports from backlog/ too (RISA-2843).
 const PICKUP_BACKLOG = { roots: ["loops/asks/message-pickup.ts"] };
 
-// The stub claude: logs its args, its CLAUDE_CONFIG_DIR and the job's environment, then
-// stays up until it is ended (end-session.sh's TERM, or the test's KILL). It runs outside
-// any runGroup (the tab detaches it), so it has its own watchdog: it exits (3) once the
-// test's process (STUB_TEST_PID) is gone, and after STUB_MAX_MS (2 minutes) at most, so
-// nothing outlives a killed test.
+// The stub claude. `--bg` starts the session as a process of its own (a copy of this script with no
+// arguments, detached, carrying the --bg arguments) and lists it as the daemon's row; `agents --json`
+// lists that row while its pid lives; `stop` ends it with TERM. The session logs its arguments, its
+// CLAUDE_CONFIG_DIR and the job's environment, then stays up until it is ended (the TERM, or the
+// test's KILL). It runs outside any runGroup (the supervisor detaches it), so it has its own
+// watchdog: it exits (3) once the test's process (STUB_TEST_PID) is gone, and after STUB_MAX_MS
+// (2 minutes) at most, so nothing outlives a killed test. Run bare (a fake wrapper's claude), it is
+// that session with no arguments.
 const STUB = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path");
-const e = process.env;
-const gone = () => { try { process.kill(Number(e.STUB_TEST_PID), 0); return false; } catch (x) { return x.code !== "EPERM"; } };
-if (gone()) process.exit(3);
-fs.appendFileSync(path.join(e.STUB_STATE, "calls"), JSON.stringify({ args: process.argv.slice(2),
-  dir: e.CLAUDE_CONFIG_DIR ?? null, pid: process.pid, job: e.RISA_JOB_ID, name: e.RISA_SESSION_NAME,
-  jobs: e.RISA_JOBS_DIR, machine: e.RISA_MACHINE_CONFIG ?? null, hook: e.RISA_CONTEXT_HOOK ?? null }) + "\\n");
-// STUB_TERM_MS: how long it takes to exit on TERM (Claude Code's archive), logged once out.
-process.on("SIGTERM", () => setTimeout(() => {
-  fs.appendFileSync(path.join(e.STUB_STATE, "exits"), JSON.stringify({ pid: process.pid, term: true }) + "\\n");
-  process.exit(143);
-}, Number(e.STUB_TERM_MS) || 0));
-setInterval(() => { if (gone()) process.exit(3); }, 200);
-setTimeout(() => process.exit(3), Number(e.STUB_MAX_MS) || 120000);
-`;
-
-// The stub tmux, the tab opener: logs its args; a new window runs its line in the
-// background, as tmux does, without the caller's RISA_MACHINE_CONFIG (a real tab starts
-// from the terminal's environment); there is never a session to find.
-const TMUX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), { spawn } = require("child_process");
-const a = process.argv.slice(2);
-fs.appendFileSync(path.join(process.env.STUB_STATE, "tabs"), JSON.stringify(a) + "\\n");
-if (a[0] === "has-session") process.exit(1);
-const env = { ...process.env };
-delete env.RISA_MACHINE_CONFIG;
-spawn("sh", ["-c", a.at(-1)], { detached: true, stdio: "ignore", env }).unref();
+const e = process.env, a = process.argv.slice(2);
+const rowFile = e.STUB_STATE ? path.join(e.STUB_STATE, "row.json") : "";
+const live = (pid) => { try { process.kill(pid, 0); return true; } catch (x) { return x.code === "EPERM"; } };
+if (a[0] === "--bg") {
+  const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+  const child = spawn(process.argv[1], [], { detached: true, stdio: "ignore", env: { ...e, STUB_BG_ARGS: JSON.stringify(a) } });
+  child.unref();
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(rowFile, JSON.stringify({ pid: child.pid, id, cwd: process.cwd(), kind: "background",
+    startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+} else if (a[0] === "agents") {
+  const row = fs.existsSync(rowFile) ? JSON.parse(fs.readFileSync(rowFile, "utf8")) : null;
+  console.log(JSON.stringify(row && live(row.pid) ? [row] : []));
+} else if (a[0] === "stop") {
+  if (fs.existsSync(rowFile)) {
+    const row = JSON.parse(fs.readFileSync(rowFile, "utf8"));
+    try { process.kill(row.pid, "SIGTERM"); } catch (x) { /* gone */ }
+    fs.rmSync(rowFile, { force: true });
+  }
+  console.log("stopped " + a[1]);
+} else {
+  const gone = () => !live(Number(e.STUB_TEST_PID));
+  if (gone()) process.exit(3);
+  fs.appendFileSync(path.join(e.STUB_STATE, "calls"), JSON.stringify({ args: e.STUB_BG_ARGS ? JSON.parse(e.STUB_BG_ARGS) : a,
+    dir: e.CLAUDE_CONFIG_DIR ?? null, pid: process.pid, job: e.RISA_JOB_ID, name: e.RISA_SESSION_NAME,
+    jobs: e.RISA_JOBS_DIR, machine: e.RISA_MACHINE_CONFIG ?? null, hook: e.RISA_CONTEXT_HOOK ?? null }) + "\\n");
+  // STUB_TERM_MS: how long it takes to exit on TERM (Claude Code's archive), logged once out.
+  process.on("SIGTERM", () => setTimeout(() => {
+    fs.appendFileSync(path.join(e.STUB_STATE, "exits"), JSON.stringify({ pid: process.pid, term: true }) + "\\n");
+    process.exit(143);
+  }, Number(e.STUB_TERM_MS) || 0));
+  setInterval(() => { if (gone()) process.exit(3); }, 200);
+  setTimeout(() => process.exit(3), Number(e.STUB_MAX_MS) || 120000);
+}
 `;
 
 describe("agentPrompt and isResult", () => {
@@ -124,42 +133,51 @@ describe("agentPrompt and isResult", () => {
   });
 });
 
-describe("tabLine", () => {
+describe("sessionStart", () => {
   const o = {
     loops: "/t/loops",
-    cwd: "/p",
     id: "j-1",
     session: "side-j-1",
     model: "opus",
     jobs: "/p/jobs",
     sessions: "/p/sessions",
     configDir: "/c",
+    prompt: "the prompt",
   };
-  it("carries the caller's RISA_MACHINE_CONFIG into the tab, an empty one too, and none when unset", () => {
-    expect(tabLine({ ...o, machineConfig: "/m/machine.json" })).toContain(
-      "RISA_MACHINE_CONFIG='/m/machine.json'",
+  it("carries the caller's RISA_MACHINE_CONFIG, an empty one too, and none when unset", () => {
+    expect(sessionStart({ ...o, machineConfig: "/m/machine.json" }).vars.RISA_MACHINE_CONFIG).toBe(
+      "/m/machine.json",
     );
-    expect(tabLine({ ...o, machineConfig: "" })).toContain("RISA_MACHINE_CONFIG='' ");
-    expect(tabLine(o)).not.toContain("RISA_MACHINE_CONFIG");
+    expect(sessionStart({ ...o, machineConfig: "" }).vars.RISA_MACHINE_CONFIG).toBe("");
+    expect(sessionStart(o).vars).not.toHaveProperty("RISA_MACHINE_CONFIG");
   });
 
-  it("preloads the type hook for the prompt's start from a node_modules install only", () => {
-    expect(tabLine({ ...o, loops: "/p/node_modules/risa/loops" })).toContain(
-      "node --import '/p/node_modules/risa/loops/commands/ts-hook.mjs' '/p/node_modules/risa/loops/dispatch/job-agent-prompt.ts' prompt",
-    );
-    expect(tabLine(o)).not.toContain("--import");
+  it("starts session.sh headless, never in a tab", () => {
+    const { args } = sessionStart(o);
+    expect(args.slice(0, 5)).toEqual([
+      "/t/loops/sessions/session.sh",
+      "side-j-1",
+      "--kind",
+      "side",
+      "--headless",
+    ]);
+    expect(args.at(-1)).toBe("the prompt");
   });
 
   it("goes by its label to the outside, keeping side-<id> as session.sh's name (RISA-2206)", () => {
-    const line = tabLine({ ...o, label: "triage the inbox" });
-    expect(line).toContain("--remote-control 'triage the inbox' ");
-    expect(line).toContain("session.sh' 'side-j-1' --kind side");
-    expect(tabLine({ ...o, label: "" })).toContain("--remote-control 'side-j-1' ");
-    expect(tabLine(o)).toContain("--remote-control 'side-j-1' ");
+    const remote = (/** @type {object} */ x) => {
+      const { args } = sessionStart({ ...o, ...x });
+      return args[args.indexOf("--remote-control") + 1];
+    };
+    expect(sessionStart({ ...o, label: "triage the inbox" }).args[1]).toBe("side-j-1");
+    expect(remote({ label: "triage the inbox" })).toBe("triage the inbox");
+    expect(remote({ label: "" })).toBe("side-j-1");
+    expect(remote({})).toBe("side-j-1");
   });
 
   it("cleans a label with a newline or past the limit into one short line", () => {
-    expect(tabLine({ ...o, label: "fix it\nnow" })).toContain("--remote-control 'fix it now' ");
+    const { args } = sessionStart({ ...o, label: "fix it\nnow" });
+    expect(args[args.indexOf("--remote-control") + 1]).toBe("fix it now");
     expect(outsideName(" \n\t ", "side-j-1")).toBe("side-j-1");
     const long = outsideName("x".repeat(200), "side-j-1");
     expect(long).toBe("x".repeat(OUTSIDE_NAME_MAX));
@@ -261,7 +279,6 @@ describe.concurrent("risa job agent", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let tool;
   /** @type {string} */ let project;
-  /** @type {string} */ let tmux;
   /** @type {string} */ let fakeTool;
   /** @type {NodeJS.ProcessEnv} */ let baseEnv;
   /** @type {string[]} */ const states = [];
@@ -289,11 +306,14 @@ describe.concurrent("risa job agent", () => {
     copyLoops(tool, SCRIPTS);
     copyBacklog(tool, PICKUP_BACKLOG);
     cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
-    // The fake tool: the same loops/, its opener the case's FAKE_OPENER script.
+    // The fake tool: the same loops/, its session.sh the case's FAKE_OPENER script (given --session <name>).
     copyLoops(fakeTool, SCRIPTS);
     copyBacklog(fakeTool, PICKUP_BACKLOG);
     cpSync(join(HERE, "..", "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
-    writeFileSync(join(fakeTool, "loops/sessions/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
+    writeFileSync(
+      join(fakeTool, "loops/sessions/session.sh"),
+      'exec bash "$FAKE_OPENER" --session "$1" "$@"\n',
+    );
     // A fake wrapper (a script named session.sh: `session.sh <name>` in ps) over a stub
     // claude, which ends with it; and a detacher that prints the pid it started.
     mkdirSync(join(root, "fake"));
@@ -319,9 +339,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
-    tmux = join(root, "tmux-stub");
-    writeFileSync(tmux, TMUX);
-    chmodSync(tmux, 0o755);
     // A ps that fails (exit 2, as a ps that can't fork or is killed) while its case's
     // STUB_STATE holds ps-fails, else runs the machine's.
     const realPs = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
@@ -334,9 +351,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     baseEnv = {
       ...process.env,
       RISA_CLAUDE_BIN: stub,
-      RISA_ITERM_APP: join(root, "no-iterm"),
-      RISA_HOST_TABS: "tmux",
-      RISA_OPEN_SETTLE: "0",
       RISA_END_WAIT: "2",
       RISA_JOB_POLL_MS: "50",
       RISA_JOB_KILL_GRACE: "2",
@@ -354,8 +368,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       "RISA_CLAUDE_CONFIG_DIR",
       "RISA_SESSION_NAME",
       "RISA_JOB_ID",
-      "RISA_TMUX",
-      "TMUX",
     ])
       delete baseEnv[k];
   }, scaledWait(60_000));
@@ -417,7 +429,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     /** @type {NodeJS.ProcessEnv} */
     const env = {
       ...baseEnv,
-      RISA_TMUX: tmux,
       RISA_JOBS_DIR: jobs,
       RISA_SESSIONS_DIR: sessions,
       RISA_MACHINE_CONFIG: machine,
@@ -433,7 +444,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       return { status: r.status, out: r.stdout, err: r.stderr.trim() };
     };
     const calls = () => callsIn(state);
-    const tabs = () => linesOf(state, "tabs");
     const job = (/** @type {string} */ id) => JSON.parse(readFileSync(join(jobs, `${id}.json`), "utf8"));
     const session = (/** @type {string} */ id) => {
       const f = join(sessions, `side-${id}.json`);
@@ -441,15 +451,15 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     };
     const log = (/** @type {string} */ id) =>
       existsSync(join(jobs, `${id}.log`)) ? readFileSync(join(jobs, `${id}.log`), "utf8") : "";
-    /** Starts an agent job and waits for its tab's opener to report the session up. */
+    /** Starts an agent job and waits for its background session to be up. */
     const startAgent = async (/** @type {string[]} */ opts = []) => {
       const r = await cli(["agent", ...opts, "--", "Count the fixtures."]);
       expect(r.status, r.err).toBe(0);
       const id = r.out.trim();
-      await until(() => log(id).includes(`Opened side-${id}`) && calls().some((x) => x.job === id));
+      await until(() => session(id) && calls().some((x) => x.job === id));
       return id;
     };
-    return { jobs, sessions, env, cli, calls, tabs, job, session, startAgent, log };
+    return { jobs, sessions, env, cli, calls, job, session, startAgent, log };
   };
 
   /** Job ID's result left in case C, whole (as the Stop hook writes it): its runner polls for it. */
@@ -497,21 +507,10 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(r.stderr).toBe("");
   });
 
-  it("refuses with one line where no terminal tab can open", async ({ onTestFinished }) => {
-    const c = setup(onTestFinished, {}, { RISA_TMUX: "" });
-    const r = await c.cli(["agent", "--", "anything"]);
-    expect(r.status).toBe(1);
-    expect(r.err.split("\n")).toHaveLength(1);
-    expect(r.err).toMatch(
-      /^job: side agents open in a terminal tab, and none can open here .*: use a subagent$/,
-    );
-    expect(existsSync(c.jobs)).toBe(false);
-  });
-
-  it("opens the side session in a tab with Remote Control; its Stop hook's result ends the job done", async ({
+  it("starts the side session in the background with Remote Control; its Stop hook's result ends the job done", async ({
     onTestFinished,
   }) => {
-    // A machine whose headless lists no side.
+    // A machine whose headless lists no side: every kind runs in the background.
     const c = setup(onTestFinished, { headless: ["slice"] });
     const id = await c.startAgent(["--label", "count"]);
     expect(c.job(id)).toMatchObject({
@@ -522,33 +521,29 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       configDir: null,
       prompt: "Count the fixtures.",
     });
-    // The tab, titled by the session, runs its launcher (open-session.sh), which runs session.sh.
-    const tab = c.tabs().find((a) => a[0] === "new-session" || a[0] === "new-window");
-    expect(tab).toContain(`side-${id}`);
-    expect(tab.at(-1)).toMatch(/^exec bash \S+\/side-[^/]+\.launch$/);
     const rec = c.session(id);
     // The record (found by side-<id>) keeps the label as given; the outside sees the label (RISA-2206).
     expect(rec).toMatchObject({ kind: "side", model: "sonnet", remote: "count" });
-    expect(rec.headless).toBeFalsy();
+    expect(rec.headless).toBe("true");
     const call = c.calls().find((x) => x.job === id);
-    // The caller's machine config reaches it through the tab's line, and the usage hooks' variable.
+    // The caller's machine config reaches it through the start's environment.
     expect(call).toMatchObject({
       pid: rec.pid,
       name: `side-${id}`,
       jobs: c.jobs,
       machine: c.env.RISA_MACHINE_CONFIG,
     });
-    expect(call.hook).toMatch(/context\.ts$/);
-    expect(call.args).not.toContain("--bg");
-    expect(call.args.at(-3)).toBe(agentPrompt("Count the fixtures.", id));
+    expect(call.args[0]).toBe("--bg");
+    expect(call.args).toContain(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
     expect(arg("--model")).toBe("sonnet");
     expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
-    expect(arg("--settings")).toContain('job-agent.ts\\" stop-hook');
+    const settings = JSON.parse(readFileSync(arg("--settings"), "utf8"));
+    expect(JSON.stringify(settings)).toContain('job-agent.ts\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
-    const settings = JSON.parse(arg("--settings"));
     expect(settings.statusLine.command).toContain("cost/usage.mjs");
+    expect(settings.worktree).toEqual({ bgIsolation: "none" });
     expect(JSON.stringify(settings.hooks.StopFailure)).toContain("cost/usage.mjs");
     expect(JSON.stringify(settings.hooks.PostToolUse)).toContain("RISA_CONTEXT_HOOK");
 
@@ -559,7 +554,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       RISA_SESSION_NAME: `side-${id}`,
     };
     const input = (/** @type {string} */ text) => ({
-      session_id: "tab-session",
+      session_id: rec.sessionId,
       cwd: project,
       last_assistant_message: text,
     });
@@ -591,7 +586,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const pid = c.session(id).pid;
     leaveResult(c, id);
     await until(() => c.job(id).state === "done");
-    expect(alive(pid)).toBe(false);
+    await until(() => !alive(pid));
     // It exited on its own after the TERM, never KILLed.
     expect(linesOf(String(c.env.STUB_STATE), "exits")).toContainEqual({ pid, term: true });
     expect(c.log(id)).not.toMatch(/killed/);
@@ -654,12 +649,12 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect((await c.cli(["stop", id])).status).toBe(0);
   });
 
-  // ---- the start and every end (RISA-2171, RISA-2178), through a fake opener ----
+  // ---- the start and every end (RISA-2171, RISA-2178), through a fake session.sh ----
 
-  // A fake opener's head: its --session and --command, a claim writer (whole: a temp file, then mv)
+  // A fake opener's head: its --session, a claim writer (whole: a temp file, then mv)
   // and a detached fake wrapper.
-  const PRELUDE = `name="" command=""
-while (($#)); do case $1 in --session) name=$2; shift ;; --command) command=$2; shift ;; esac; shift; done
+  const PRELUDE = `name=""
+while (($#)); do case $1 in --session) name=$2; shift ;; esac; shift; done
 mkdir -p "$RISA_SESSIONS_DIR"
 claim() {
   local f=$RISA_SESSIONS_DIR/$name.pending
@@ -835,13 +830,14 @@ echo "opener: done"; exit 0`,
   }) => {
     const c = fakeCase(
       onTestFinished,
-      `node "$FAKE_DETACH" bash -c "$command" > /dev/null
+      `wrapper > /dev/null
 for _ in $(seq 100); do [[ -e $RISA_SESSIONS_DIR/$name.json ]] && break; sleep 0.1; done
 sleep 1; echo "opener: failing"; exit 1`,
+      { FAKE_SESSION: join(root, "fake-slow/session.sh") },
     );
     const id = await startFake(c);
     await stateIs(c, id, "failed");
-    expect(c.log(id)).toMatch(/didn't open in a tab/);
+    expect(c.log(id)).toMatch(/didn't start/);
     const pid = stubOf(c, id);
     expect(pid).toBeTruthy();
     await until(() => !alive(pid));
@@ -878,7 +874,19 @@ sleep 1; echo "opener: failing"; exit 1`,
     const pid = c.session(id).pid;
     process.kill(c.job(id).runnerPid, "SIGKILL");
     await until(() => !alive(c.job(id).runnerPid));
-    const r = stopLostAgent(c.job(id), c.env);
+    // In a process of its own: the daemon's rows come from its environment's claude (the stub).
+    const ran = await runAsync(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        `import { stopLostAgent } from ${JSON.stringify(join(tool, "loops/dispatch/job-agent.ts"))};
+console.log(JSON.stringify(stopLostAgent(JSON.parse(process.env.LOST_JOB), process.env)));`,
+      ],
+      { cwd: project, env: { ...c.env, LOST_JOB: JSON.stringify(c.job(id)) }, onFinished: onTestFinished },
+    );
+    expect(ran.status, ran.stderr).toBe(0);
+    const r = JSON.parse(ran.stdout);
     expect(r.openerGone).toBe(true);
     expect(r.stopped.length).toBeGreaterThan(0);
     await until(() => !alive(pid));

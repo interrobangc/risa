@@ -43,8 +43,8 @@ import {
   stateFile,
   run,
   liveSession,
-  printedLine,
-  tabEnv,
+  rotatedInto,
+  sessions,
   shown,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
@@ -358,10 +358,10 @@ describe("the pure part", () => {
 });
 
 describe("pnpm prd rotate", () => {
-  it("prints the rotate-into command with the record's pid when there's no iTerm2, and ends nothing", async () => {
+  it("starts rotate-into in the background with the record's pid, which ends the session", async () => {
     const { s, pid } = await liveSession();
-    const log = runLog();
-    const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], log.env);
+    const events = runLog();
+    const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], events.env);
     expect(r.status).toBe(0);
     // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
     const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
@@ -370,7 +370,7 @@ describe("pnpm prd rotate", () => {
       `Rotating prd-w: pid ${pid} (from its record): the fresh session opens ${as}.`,
     );
     // One rotate event (RISA-1040).
-    expect(log.rotations()).toEqual([
+    expect(events.rotations()).toEqual([
       expect.objectContaining({
         kind: "rotate",
         topic: "w",
@@ -380,27 +380,42 @@ describe("pnpm prd rotate", () => {
         reason: "slow now",
       }),
     ]);
-    expect(printedLine(r.stdout)).toBe(
-      `cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
+    const log = join(sessions, "prd-w.rotate.log");
+    expect(r.stdout).toContain(`Started rotate-into for prd-w in the background (its output: ${log}).`);
+    const out = await rotatedInto("prd-w");
+    expect(out.split("\n")[0]).toBe(
+      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
     );
-    // Nothing was ended or marked.
-    expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-    expect(record("prd-w")).not.toHaveProperty("rotating");
-    process.kill(pid, "SIGTERM");
-    await s.done;
+    expect((await s.done).code).toBe(143);
+    expect(record("prd-w").pid).not.toBe(pid);
   });
 
   it("runs one rotation in under half the node starts it did, with the same pid and name (RISA-3710)", async () => {
     const { s, pid } = await liveSession();
     // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
     // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
-    // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one.
+    // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one. The rotate-into
+    // it starts in the background (its own, rotate-into.test.mjs) counts for none: a start under it
+    // goes uncounted.
     const shim = join(root, "node-count");
     const starts = join(state, "node-starts");
     mkdirSync(shim, { recursive: true });
     writeFileSync(
       join(shim, "node"),
-      `#!/usr/bin/env bash\necho x >> "$NODE_STARTS"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+      [
+        "#!/usr/bin/env bash",
+        "p=$PPID",
+        "while ((p > 1)); do",
+        '  [[ $(ps -o command= -p "$p") != *rotate-into.sh* ]] || exec ' +
+          JSON.stringify(process.execPath) +
+          ' "$@"',
+        '  p=$(ps -o ppid= -p "$p" | tr -d " ")',
+        "  [[ -n $p ]] || break",
+        "done",
+        'echo x >> "$NODE_STARTS"',
+        `exec ${JSON.stringify(process.execPath)} "$@"`,
+        "",
+      ].join("\n"),
     );
     chmodSync(join(shim, "node"), 0o755);
     const r = run("sessions/rotate.sh", ["w"], { PATH: `${shim}:${env.PATH}`, NODE_STARTS: starts });
@@ -409,43 +424,21 @@ describe("pnpm prd rotate", () => {
     expect(r.stdout).toContain(
       `Rotating prd-w: pid ${pid} (from its record): the fresh session opens as "${shown("prd-w", "prd", "prd-w")}" on Remote Control.`,
     );
-    process.kill(pid, "SIGTERM");
-    await s.done;
+    await rotatedInto("prd-w");
+    expect((await s.done).code).toBe(143);
   });
 
-  it("logs opened once the opener has opened the tab, and failed, never opened, when it fails (RISA-1168)", async () => {
-    const { s, pid } = await liveSession();
-    const opens = runLog();
-    const r = run("commands/cli.ts", ["rotate", "w"], { ...tabEnv, ...opens.env, FAKE_TAB: "none" });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/^Opened prd-w in a new background iTerm2 tab/m);
-    expect(opens.rotations()).toEqual([expect.objectContaining({ name: "prd-w", outcome: "opened" })]);
-
-    const fails = runLog();
-    const f = run("commands/cli.ts", ["rotate", "w"], { ...tabEnv, ...fails.env, FAKE_TAB: "fail" });
-    expect(f.status).not.toBe(0);
-    expect(f.stdout).not.toContain("Opened");
-    expect(fails.rotations()).toEqual([
-      expect.objectContaining({
-        topic: "w",
-        name: "prd-w",
-        outcome: "failed",
-        line: "the opener failed (exit 1)",
-      }),
-    ]);
-    expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-    process.kill(pid, "SIGTERM");
-    await s.done;
-  });
-
-  it("takes the calling shell's ancestor claude when there's no record", () => {
+  it("takes the calling shell's ancestor claude when there's no record", async () => {
     expect(
       spawnSync(stub, [], { cwd: wt, encoding: "utf8", env: { ...env, STUB_MODE: "rotate" } }).status,
     ).toBe(0);
     const out = stateFile("rotate.out");
     expect(stateFile("rotate.code").trim()).toBe("0");
     expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
-    expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`);
+    expect(out).toContain("Started rotate-into for prd-w in the background");
+    expect((await rotatedInto("prd-w")).split("\n")[0]).toBe(
+      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`,
+    );
   });
 
   it("refuses while a requested run has no verdict, naming it, and passes with --mid-wave", async () => {
@@ -477,8 +470,9 @@ describe("pnpm prd rotate", () => {
       );
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"], withGh);
       expect(r.status).toBe(0);
-      process.kill(pid, "SIGTERM");
-      await s.done;
+      await rotatedInto("prd-w");
+      expect((await s.done).code).toBe(143);
+      expect(record("prd-w").pid).not.toBe(pid);
     } finally {
       git(main, "remote", "remove", "origin");
     }
@@ -568,8 +562,9 @@ describe("pnpm prd rotate", () => {
       const pid = stubPid();
       r = run("commands/cli.ts", ["rotate", "s"], storeEnv);
       expect([r.status, r.stderr]).toEqual([0, ""]);
-      process.kill(pid, "SIGTERM");
-      await s.done;
+      await rotatedInto("prd-s");
+      expect((await s.done).code).toBe(143);
+      expect(record("prd-s").pid).not.toBe(pid);
     } finally {
       git(main, "worktree", "remove", "--force", swt);
       git(main, "branch", "-D", "prd/s");
@@ -602,20 +597,24 @@ describe("pnpm prd rotate", () => {
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
-      process.kill(pid, "SIGTERM");
-      await s.done;
+      await rotatedInto("prd-w");
+      expect((await s.done).code).toBe(143);
     });
 
     it("lets the user's word and an account swap's hand-off go ahead", async () => {
       const { s, pid } = await liveSession();
       let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
-      // An account swap's hand-off (account.ts handOffLine).
+      await rotatedInto("prd-w");
+      expect((await s.done).code).toBe(143);
+      // An account swap's hand-off (account.ts handOffLine), of the fresh session.
+      const fresh = record("prd-w").pid;
+      expect(fresh).not.toBe(pid);
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
       expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain(`pid ${fresh} (from its record)`);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
-      process.kill(pid, "SIGTERM");
-      await s.done;
+      await rotatedInto("prd-w");
     });
   });
 });
@@ -751,8 +750,9 @@ Intro.
     scaledWait(60_000),
   );
 
-  /** Rotates as now: the opener's line, the worktree and the branch as they were, one opened event. */
-  const rotatesAsNow = (pid, args = [], says = "") => {
+  /** Rotates as now: rotate-into started on the live session, the worktree and the branch as they were, one opened event. */
+  const rotatesAsNow = async (args = [], says = "") => {
+    const pid = record("prd-rp").pid;
     const tip = git(main, "rev-parse", "prd/rp");
     const log = runLog();
     const r = run("commands/cli.ts", ["rotate", "rp", ...args], log.env);
@@ -766,9 +766,11 @@ Intro.
     expect(log.rotations()).toEqual([
       expect.objectContaining({ topic: "rp", outcome: "opened", midWave: args.includes("--mid-wave") }),
     ]);
+    await rotatedInto("prd-rp");
+    expect(record("prd-rp").pid).not.toBe(pid);
   };
 
-  // With no tab the rotation only prints its line: one session sees each way it rotates as now.
+  // One session, rotated into a fresh one each time, sees each way it rotates as now.
   it(
     "rotates as now mid-wave; saying why, off the trunk or with a tail that conflicts; and with code past the last landing, which rm --replan refuses",
     async () => {
@@ -776,11 +778,11 @@ Intro.
       commit("plans/rp-plan.md", STATUS, "docs(rp): status");
       const { s, pid } = await rpSession();
       try {
-        rotatesAsNow(pid, ["--mid-wave"]);
+        await rotatesAsNow(["--mid-wave"]);
+        expect((await s.done).code).toBe(143);
         git(main, "checkout", "-q", "-b", "side");
         try {
-          rotatesAsNow(
-            pid,
+          await rotatesAsNow(
             [],
             "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
           );
@@ -790,14 +792,13 @@ Intro.
         }
         writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
         git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
-        rotatesAsNow(
-          pid,
+        await rotatesAsNow(
           [],
           "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
         );
         // A code tail: no replan close is tried at all.
         commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
-        rotatesAsNow(pid);
+        await rotatesAsNow();
         const r = run("commands/rm.sh", ["rp", "--replan"]);
         expect(r.status).toBe(1);
         expect(r.stderr).toContain(
@@ -805,7 +806,8 @@ Intro.
         );
         expect(existsSync(rpDir())).toBe(true);
       } finally {
-        process.kill(pid, "SIGTERM");
+        // Ended by the first rotation unless it failed first.
+        spawnSync("kill", [String(pid)]);
         await s.done;
       }
     },

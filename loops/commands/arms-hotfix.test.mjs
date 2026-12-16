@@ -6,17 +6,16 @@
 // copy of loops/ and bin/risa, a topic's worktree .loops/t, a real machine config naming the repo
 // (ROOT/machine.json), and every program the command starts or reads replaced by a stub
 // (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
-// open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
-// prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
+// session.sh (exit STUB_SESSION),
+// prompt.sh (answers `prompt <its args>`), the backlog command
 // (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
 // STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (`get` and `set` on a JSON file, STUB_SESSIONS, `pending` and `live` failing; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
-// and the files after the run: the exit code; the sessions started (open-session.sh given its
-// command, session.sh run here or headless, or the command printed for the user: folder, name,
+// and the files after the run: the exit code; the sessions started (session.sh run here or headless, or the command printed for the user: folder, name,
 // model, permission mode, flags, prompt); the worktree made and where; the backlog written (the
-// urgent item filed, the item taken); the hung tab reported; the reservations folder
+// urgent item filed, the item taken); the reservations folder
 // (.loops/.hotfix-items) and the sessions records. A dead holder is a pid that has exited. No output
-// is compared as text. What the item's checks, its claim and a failed or hung open do on a real
+// is compared as text. What the item's checks, its claim and a failed start do on a real
 // backlog is ../hotfix-cmd.test.mjs's, and not repeated here.
 import {
   existsSync,
@@ -31,7 +30,7 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
-import { SAMPLE, installed, launches, runs, startsIn } from "../test-support/arms-record.ts";
+import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
@@ -42,11 +41,11 @@ import { runGroup } from "../test-support/test-temp.mjs";
  * What a case does: its exit code; the sessions started ([how, model, flags before `--`]), all in
  * .loops/hotfix-x as hotfix-x, with PERM (auto unless named) and PROMPT's arguments; whether commands/new.sh
  * made the worktree, and from AT (repo unless named); the backlog command's writes (each run in
- * the main checkout); whether the hung tab was reported; the reservations ([name, target]; none
+ * the main checkout); the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
  * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the words a refusal's
  * stderr must name (NAMES).
- * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], hung?: boolean, items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
+ * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt), the
@@ -60,8 +59,6 @@ const RELEASE = "home/.risa/releases/v9.9.9";
 const KIND = ["--kind", "hotfix", "--topic", "x"];
 /** @type {[string, string, string[]]} */
 const HINT = ["hint", "opus", []];
-/** @type {[string, string, string[]]} */
-const OPEN = ["open", "opus", KIND];
 /** @type {[string, string, string[]]} */
 const HERE = ["session", "opus", KIND];
 /** @type {[string, string, string[]]} */
@@ -304,7 +301,7 @@ const CASES = [
   },
   {
     name: "the worktree already there, --open with no fix",
-    want: { code: 0, launch: [OPEN], prompt: ["hotfix", "x"], sessions: BY_USER },
+    want: { code: 0, launch: [HEADLESS], prompt: ["hotfix", "x"], sessions: BY_USER },
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
   },
@@ -323,36 +320,6 @@ const CASES = [
     },
     args: ["hotfix", "x", "--item", ID, "--open"],
     env: { RISA_OPEN_HERE: "1" },
-  },
-  {
-    name: "--open headless, 124, the recorded starter (coordinator)",
-    want: {
-      code: 0,
-      launch: [OPEN, HEADLESS],
-      prompt: P(BRIEF),
-      made: true,
-      hung: true,
-      backlog: [SET("coordinator")],
-      items: [],
-      sessions: { "hotfix-x": { by: "coordinator", item: ID, filing: "" } },
-    },
-    args: ["hotfix", "x", "--item", ID, "--open"],
-    env: { STUB_OPEN: "124", RISA_HOTFIX_TAB_LATE_WAIT: "1" },
-    setup: records({ "hotfix-x": { by: "coordinator" } }),
-  },
-  {
-    name: "--open headless, 124: the headless start fails too",
-    want: {
-      code: 1,
-      launch: [OPEN, HEADLESS],
-      prompt: P("SAM-7: Fix it"),
-      made: true,
-      hung: true,
-      items: [],
-      sessions: TAKEN(),
-    },
-    args: ["hotfix", "x", "--by", "agent", "--item", ID, "--open", "Fix it"],
-    env: { STUB_OPEN: "124", STUB_SESSION: "1", RISA_HOTFIX_TAB_LATE_WAIT: "1" },
   },
   // --item: a brief given, unreadable; its checks and claims are ../hotfix-cmd.test.mjs's.
   {
@@ -408,7 +375,7 @@ const CASES = [
     name: "--open headless, the machine config's permission mode",
     want: {
       code: 0,
-      launch: [OPEN],
+      launch: [HEADLESS],
       prompt: P("Fix it"),
       perm: "acceptEdits",
       made: true,
@@ -435,7 +402,7 @@ for (const [where, place, more] of /** @type {[string, Partial<HotfixCase>, Part
     ...place,
     want: {
       code: 0,
-      launch: [OPEN],
+      launch: [HEADLESS],
       prompt: P(BRIEF),
       made: true,
       backlog: [SET()],
@@ -527,15 +494,11 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
       .map((s) => [s.args, rel(s.pwd)]),
     `${at}the backlog written`,
   ).toEqual((w.backlog ?? []).map((a) => [a, "repo"]));
-  expect(ran("loops/dispatch/run.ts").length, `${at}the hung tab reported`).toBe(w.hung ? 1 : 0);
-  const headless = got.filter((l) => l.flags.includes("--headless"));
   const env = { RISA_MAIN: "<root>/repo", ...w.env };
   for (const s of [...seen.started, ...seen.logged]) {
     expect(s.file.startsWith(tool), `${at}${s.file} from the tool`).toBe(true);
     expect(s.cdpath, `${at}${s.file}: CDPATH unset`).toBe(false);
     for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
-    if (s.file.endsWith("/session.sh"))
-      expect(Boolean(s.env.RISA_START_NOTE), `${at}the start note`).toBe(headless.length > 0);
   }
   const state = JSON.parse(seen.after);
   expect(state.items, `${at}the reservations`).toEqual(w.items ?? null);
@@ -554,36 +517,5 @@ describe("what risa hotfix starts and writes", () => {
       CASES.forEach((c, i) => check(c, seen[i]));
     },
     scaledWait(90_000),
-  );
-
-  it(
-    "--open with no terminal hands open-session.sh a line that, run, gives prompt.sh a quoted brief whole (RISA-1966)",
-    async () => {
-      const brief = "it's a 'quoted' brief";
-      const c = /** @type {HotfixCase} */ ({
-        name: "--open, a quoted brief",
-        args: ["hotfix", "x", "--open", "--by", "user", brief],
-        want: { code: 0 },
-      });
-      // Runs the --command line open-session.sh was given, as its tab would, on the stubs; the
-      // arguments prompt.sh got, as JSON.
-      const ranLine = (/** @type {Project} */ f) => {
-        const opened = startsIn(readFileSync(join(f.root, "stub.log"), "utf8")).starts.find((s) =>
-          s.file.endsWith("/loops/sessions/open-session.sh"),
-        );
-        const line = opened?.args[opened.args.indexOf("--command") + 1] ?? "false";
-        const log = join(f.root, "line.log");
-        writeFileSync(log, "");
-        runGroup("bash", ["-c", line], { encoding: "utf8", env: { ...process.env, STUB_LOG: log } });
-        const prompt = startsIn(readFileSync(log, "utf8")).starts.find((s) =>
-          s.file.endsWith("/loops/prompt.sh"),
-        );
-        return JSON.stringify(prompt?.args ?? null);
-      };
-      const { seen } = await runs([["hotfix", { ...harnessCase(c), after: ranLine }]]);
-      expect(seen[0].code, seen[0].err).toBe(0);
-      expect(JSON.parse(seen[0].after)).toEqual(["hotfix", "x", brief]);
-    },
-    scaledWait(60_000),
   );
 });

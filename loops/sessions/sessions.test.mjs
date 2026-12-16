@@ -1246,35 +1246,20 @@ describe.concurrent("sessions start through the wrapper", () => {
   // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
   // allow flag moved it). Two starts, not six or three: the second's captain differs from the
   // first's, and each start is a node and a session.sh run of seconds under load (RISA-3644).
-  it("each start of the main backlog session is a new captain, its tab titled the same", async (context) => {
+  it("each start of the main backlog session is a new captain", async (context) => {
     const { state, record, run } = await setup(context);
     let last = null;
     for (let i = 0; i < 2; i++) {
-      const r = await run("commands/cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
+      const r = await run("commands/cli.ts", ["plan"]);
       expect(r.status).toBe(0);
       const captain = record("backlog").remote;
       expect(ADMIRALS).toContain(captain);
       expect(captain).not.toBe(last);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
-      expect(r.stdout).toContain(`\x1b]0;${shown("backlog", "backlog", captain)}\x07`);
       expect(record("backlog")).toMatchObject({ kind: "backlog", remote: captain });
       last = captain;
     }
-  });
-
-  it("titles no other session's tab: a backlog-<name> one keeps its name", async (context) => {
-    const { record, run } = await setup(context);
-    const r = await run(
-      "sessions/session.sh",
-      ["backlog-notes", "--", "--remote-control", "backlog - notes", "x"],
-      {
-        RISA_TAB_TITLE: "always",
-      },
-    );
-    expect(r.status).toBe(0);
-    expect(r.stdout).not.toContain("\x1b]0;");
-    expect(record("backlog-notes")).toMatchObject({ kind: "backlog", remote: "backlog - notes" });
   });
 
   // The hotfix worktree and the machine config's permission mode, as open-session.mjs gives its
@@ -1286,35 +1271,16 @@ describe.concurrent("sessions start through the wrapper", () => {
     return { RISA_MACHINE_CONFIG: machine };
   };
 
-  it("pnpm prd hotfix without --open prints the wrapped command; --open with no tty opens a background tab", async (context) => {
+  it("pnpm prd hotfix without --open prints the wrapped command", async (context) => {
     const c = await setup(context);
-    const { loops, state, scripts, run } = c;
+    const { loops, scripts, run } = c;
     const mode = hotfixTrim(c);
     const printed = await run("commands/cli.ts", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
     // No machine config, auto: commands/arms-hotfix.test.mjs's printed starts.
-    // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
-    const opener = scripts("sessions/open-session.sh");
-    writeFileSync(
-      opener,
-      `#!/usr/bin/env bash\nmkdir -p "$STUB_STATE"\nprintf '%s\\n' "$@" > "$STUB_STATE/opened"\n`,
-    );
-    chmodSync(opener, 0o755);
-    try {
-      expect(
-        (await run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], mode)).status,
-      ).toBe(0);
-    } finally {
-      rmSync(opener);
-    }
-    const opened = readFileSync(join(state, "opened"), "utf8").split("\n");
-    expect(opened[0]).toBe("--command");
-    expect(opened[1]).toContain(
-      " hotfix-trim --kind hotfix --topic trim -- --model sonnet --permission-mode acceptEdits --remote-control hotfix-trim ",
-    );
-    expect(opened.slice(2, 5)).toEqual(["--title", "hotfix-trim", "--background"]);
+    // --open with no tty is a background launch (no tab): sessions/hotfix-arm.test.mjs.
   });
 
   it("pnpm prd hotfix --open records the session it runs in place", async (context) => {
@@ -1375,29 +1341,22 @@ describe.concurrent("sessions start through the wrapper", () => {
     }
   });
 
-  it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", async (context) => {
-    const { loops, sessions, state, scripts, run } = await setup(context);
-    // A fake open-session.sh records its arguments, one per line (RISA-1421).
-    const fake = scripts("sessions/open-session.sh");
-    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/open-args"\n');
+  it("pnpm prd plan <topic> --open with no terminal starts the planner in the background, running no claude here", async (context) => {
+    const { sessions, state, scripts, run } = await setup(context);
+    // A fake session.sh records its arguments, one per line (RISA-1421).
+    const fake = scripts("sessions/session.sh");
+    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/session-args"\n');
     chmodSync(fake, 0o755);
     mkdirSync(state, { recursive: true });
-    try {
-      const r = await run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
-      expect(r.status).toBe(0);
-      const args = readFileSync(join(state, "open-args"), "utf8").split("\n");
-      expect(args.slice(0, 1)).toEqual(["--command"]);
-      expect(args.slice(2, 5)).toEqual(["--title", "plan-v", "--background"]);
-      expect(args[1]).toBe(
-        `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v --kind plan --topic v --` +
-          ` --model sonnet --remote-control plan-v "$(${scripts("prompt.sh")} plan v)"`,
-      );
-      // Nothing ran in place: no claude call, no session record.
-      expect(existsSync(join(state, "args"))).toBe(false);
-      expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
-    } finally {
-      rmSync(fake, { force: true });
-    }
+    const r = await run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
+    expect(r.status).toBe(0);
+    const args = readFileSync(join(state, "session-args"), "utf8").split("\n");
+    expect(args.slice(0, 7)).toEqual(["plan-v", "--kind", "plan", "--topic", "v", "--headless", "--"]);
+    expect(args.slice(7, 11)).toEqual(["--model", "sonnet", "--remote-control", "plan-v"]);
+    expect(args[11]).toContain("plan");
+    // Nothing ran in place: no claude call, no session record.
+    expect(existsSync(join(state, "args"))).toBe(false);
+    expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
   });
 });
 

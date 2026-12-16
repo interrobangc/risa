@@ -5,9 +5,9 @@
 // stop a rotation either (RISA-1338), untracked files and all (RISA-1420), nor
 // does one whose _Status_ row reads `held` (RISA-1711). Against test-support/rotate-fixture.mjs's throwaway
 // repo; the headless record's pid is a real sleeping process of the test's, so
-// `ps` has a start to read. No claude runs.
+// `ps` has a start to read, and the stub's `agents --json` lists it. No claude runs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -23,7 +23,10 @@ import {
   MERGED,
   run,
   scripts,
+  record,
+  rotatedInto,
   sessions,
+  state,
   useRotateRepo,
   wt,
 } from "./test-support/rotate-fixture.mjs";
@@ -37,10 +40,21 @@ afterAll(() => {
   for (const p of sleepers) p.kill();
 });
 
-/** A live headless slice-w-N record at a sleeper's pid, as session.sh --headless writes it. */
+/**
+ * A live headless slice-w-N record at a sleeper's pid, as session.sh --headless writes it, and
+ * its row in the stub daemon's `agents --json` (none for an ended one).
+ */
 const headlessSlice = (/** @type {number} */ n, extra = {}) => {
   const p = spawn("sleep", ["600"], { stdio: "ignore" });
   sleepers.push(p);
+  const bgId = `5d1c2b3${n}`;
+  const sessionId = `${bgId}-4e5f-4a6b-8c7d-9e0f1a2b3c4d`;
+  const rowsFile = join(state, "rows.json");
+  const rows = existsSync(rowsFile) ? JSON.parse(readFileSync(rowsFile, "utf8")) : [];
+  const others = rows.filter((/** @type {{ id: string }} */ r) => r.id !== bgId);
+  const row = { pid: p.pid, id: bgId, kind: "background", sessionId, status: "busy", state: "working" };
+  mkdirSync(state, { recursive: true });
+  writeFileSync(rowsFile, JSON.stringify("ended" in extra ? others : [...others, row]));
   mkdirSync(sessions, { recursive: true });
   writeFileSync(
     join(sessions, `slice-w-${n}.json`),
@@ -52,8 +66,8 @@ const headlessSlice = (/** @type {number} */ n, extra = {}) => {
       model: "opus",
       dir: join(loops, `w-${n}`),
       headless: "true",
-      sessionId: "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-      bgId: "5d1c2b3a",
+      sessionId,
+      bgId,
       ...extra,
     }),
   );
@@ -73,15 +87,23 @@ const withSlices = async (/** @type {number[]} */ ns, /** @type {() => Promise<v
   }
 };
 
-/** A live prd-w for BODY, ended after it. */
+/** A live prd-w for BODY, whose last rotate ends it: a fresh prd-w takes over. */
 const withOrchestrator = async (/** @type {(pid: number) => void} */ body) => {
   const { s, pid } = await liveSession();
   try {
     body(pid);
-  } finally {
-    process.kill(pid, "SIGTERM");
+  } catch (e) {
+    try {
+      process.kill(pid);
+    } catch {
+      // fallback: the session ended already
+    }
     await s.done;
+    throw e;
   }
+  await rotatedInto("prd-w");
+  expect((await s.done).code).toBe(143);
+  expect(record("prd-w").pid).not.toBe(pid);
 };
 
 describe("rotate.sh with a headless slice", () => {

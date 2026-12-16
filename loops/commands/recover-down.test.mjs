@@ -1,6 +1,6 @@
 // `pnpm prd down` then `pnpm prd recover` (down.sh, recover.sh): the down record,
 // what each stops and starts and in what order, the stack engine, --at and --wait;
-// then the same with the dispatcher running (stopped, reopened in a background tab,
+// then the same with the dispatcher running (stopped, restarted detached,
 // waited for). The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 // Tests ./recover.sh and ./down.sh through the front door (./cli.ts)
 import { spawnSync } from "node:child_process";
@@ -39,7 +39,11 @@ describe("down and recover", () => {
   const effects = (marked = false) =>
     calls()
       .split("\n")
-      .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) )/.test(l))
+      .filter((l) =>
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+          l,
+        ),
+      )
       .map((l) => (marked ? l : l.replace(/ \(record\)$/, "")));
   const down = (extra = {}) => {
     const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "down"], {
@@ -246,9 +250,13 @@ describe("down and recover with the dispatcher", () => {
   const effects = () =>
     calls()
       .split("\n")
-      .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) )/.test(l))
+      .filter((l) =>
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+          l,
+        ),
+      )
       .map((l) => l.replace(/ \(record\)$/, ""));
-  const tabs = () => effects().filter((l) => l.startsWith("osascript"));
+  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch"));
   // RISA-1171: the reopen runs a whole recover, then waits on the new dispatcher's
   // lock; in a loaded full run it outran the limit Vitest read at the run's start.
   // Its own limit is twice the base, scaled for the load read here.
@@ -317,21 +325,19 @@ describe("down and recover with the dispatcher", () => {
   });
 
   it(
-    "recover clears the stale lock, reopens it in a background tab, waits for its lock, then opens the agent",
+    "recover clears the stale lock, restarts it detached, waits for its lock, then opens the agent",
     () => {
       staleLock();
       const out = okRecover([]);
       expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
-      expect(out).toMatch(
-        /• the dispatcher \(it was running\)\n {2}Opened dispatch in a new background iTerm2 tab[^\n]*\n {2}running \(pid \d+\)/,
-      );
-      expect(tabs()).toEqual(["osascript dispatch"]);
+      expect(out).toMatch(/• the dispatcher \(it was running\)\n {2}running \(pid \d+\)/);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
       const e = effects();
-      expect(e.indexOf("osascript dispatch")).toBeGreaterThan(e.indexOf("test-db up"));
+      expect(e.indexOf("risa --no-pin dispatch")).toBeGreaterThan(e.indexOf("test-db up"));
       // The agent opened only once the new dispatcher held its lock.
       expect(e.at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
-      expect(readFileSync(join(state, "tab-line"), "utf8").trim()).toBe(
-        `cd ${main} && exec ${join(main, "bin/risa")} --no-pin dispatch`,
+      expect(readFileSync(join(state, "dispatch-line"), "utf8").trim()).toBe(
+        `${main} ${join(main, "bin/risa")} --no-pin dispatch`,
       );
       const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
       expect(readFileSync(lock(), "utf8").trim()).toBe(started);
@@ -344,7 +350,7 @@ describe("down and recover with the dispatcher", () => {
 
   it("a second recover doesn't reopen it (it runs now)", () => {
     okRecover(["--no-agent"]);
-    expect(tabs()).toEqual([]);
+    expect(dispatches()).toEqual([]);
     endDispatchers();
     rmSync(lock(), { force: true });
   });
@@ -353,7 +359,7 @@ describe("down and recover with the dispatcher", () => {
     const { pid } = fakeDispatcher();
     try {
       expect(okRecover(["--no-agent"])).not.toMatch(/dispatcher/);
-      expect(tabs()).toEqual([]);
+      expect(dispatches()).toEqual([]);
       expect(readFileSync(lock(), "utf8").trim()).toBe(String(pid));
     } finally {
       rmSync(lock(), { force: true });

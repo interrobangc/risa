@@ -16,6 +16,9 @@ import {
   asks,
   calls,
   deadRecord,
+  deadHeadless,
+  wakeOf,
+  wakes,
   dstate,
   env,
   loops,
@@ -228,7 +231,7 @@ describe("the outage tick", () => {
       await markFixture();
       reading(10);
       worktree("a", "prd/a");
-      deadRecord("prd-a", { kind: "prd", topic: "a" });
+      deadHeadless("prd-a");
       setRows([{ topic: "a", state: "running" }]);
       writeFileSync(
         join(usageDir(), "prd-a.json"),
@@ -245,7 +248,8 @@ describe("the outage tick", () => {
       );
       const r = await tick({}, watchOn);
       expect(r.action).toBe("resume");
-      expect(openCalls()).toEqual([["a", "--background", "--carry-on"]]);
+      expect(wakes()).toEqual([wakeOf("prd-a")]);
+      expect(openCalls()).toEqual([]);
     },
     CASE_MS,
   );

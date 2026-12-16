@@ -38,12 +38,31 @@ const SCRIPT_ROOTS = [
   "loops/prompts/flavor-line.ts",
   "loops/sessions/session-names.ts",
   "loops/config/machine.ts",
+  "loops/sessions/headless.ts",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 echo run >> "$STUB_STATE/runs"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
+`;
+
+// The background launch's stub claude (RISA-4083): `--bg` counts a run in $STUB_STATE/runs and
+// lists a row for the daemon, its pid $STUB_PID (a live process of the test's); `agents --json`
+// gives the rows.
+const BG_STUB = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const S = process.env.STUB_STATE, a = process.argv.slice(2), rowFile = path.join(S, "row.json");
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  fs.appendFileSync(path.join(S, "runs"), "run\\n");
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
+    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
+}
 `;
 
 let root, project, state, env, config;
@@ -153,7 +172,7 @@ describe("session.sh coordinator", () => {
 describe("opening the coordinator", () => {
   const wrapper = join("/o", "session.sh");
   const line = (managed = " --managed") =>
-    `cd /m && ${wrapper} coordinator --kind coordinator${managed} --alone start -- --model opus --permission-mode auto ` +
+    `cd /m && ${wrapper} coordinator --kind coordinator${managed} --alone start --headless -- --model opus --permission-mode auto ` +
     `--remote-control 'coordinator (harbor)' "$(/o/prompt.sh coordinator)"`;
 
   it("opens fresh in the main checkout as coordinator (<project>) on opus", () => {
@@ -167,6 +186,7 @@ describe("opening the coordinator", () => {
       mode: "fresh",
       auto: false,
       managed: true,
+      headless: true,
       command: line(),
     });
   });
@@ -190,15 +210,16 @@ describe("opening the coordinator", () => {
       kind: "coordinator",
       mode: "fresh",
       managed: true,
+      headless: true,
     });
     expect(choice.command).toMatch(
-      /^cd \S+ && \S+\/session\.sh coordinator --kind coordinator --managed --alone start -- --model opus --permission-mode \S+ --remote-control 'coordinator \(harbor\)' "\$\(\S+\/prompt\.sh coordinator\)"$/,
+      /^cd \S+ && \S+\/session\.sh coordinator --kind coordinator --managed --alone start --headless -- --model opus --permission-mode \S+ --remote-control 'coordinator \(harbor\)' "\$\(\S+\/prompt\.sh coordinator\)"$/,
     );
   });
 });
 
 describe("a second coordinator start (RISA-2123)", () => {
-  /** The opener's line for the coordinator, run as its tab would. */
+  /** The opener's line for the coordinator, run as open-session.sh runs a background launch. */
   const start = () => {
     const { command } = chooseMainCommand({
       name: "coordinator",
@@ -208,7 +229,15 @@ describe("a second coordinator start (RISA-2123)", () => {
       project: "harbor",
       env: {},
     });
-    return runGroup("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
+    const bg = join(root, "claude-bg-stub");
+    writeFileSync(bg, BG_STUB);
+    chmodSync(bg, 0o755);
+    rmSync(join(state, "row.json"), { force: true });
+    return runGroup("bash", ["-c", command], {
+      cwd: project,
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: bg, STUB_PID: String(process.pid), RISA_HEADLESS_WAIT: "5" },
+    });
   };
   const runs = () =>
     existsSync(join(state, "runs"))

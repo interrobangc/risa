@@ -2,10 +2,9 @@
 // commands/recover.sh, commands/down.sh, commands/recover-lib.ts, commands/inventory-facts.ts, commands/inventory.ts): these
 // scripts copied in, real git worktrees (a PRD, its slices, a planner), slot leases,
 // the sample project's stub stack hook (its state and calls shared with the fakes),
-// and fake lsof, open, sleep, claude, nvm and osascript (with RISA_ITERM_APP a folder
-// here): nothing touches real containers, servers, slots, sessions, tabs, asks or
+// and fake lsof, open, sleep, claude, nvm and osascript (notifications only): nothing touches real containers, servers, slots, sessions, tabs, asks or
 // worktrees. The dispatcher is a node process that only sleeps, its pid in the lock;
-// the fake tab for it starts one (a minute at most). The fakes keep their state
+// the fake `risa dispatch` (main/bin/risa) starts one (a minute at most). The fakes keep their state
 // (running projects, listening ports) in FAKE_STATE. A describe group calls
 // useRecoverRepo() once: the repo is built before its first test and removed after
 // its last; the calls log is cleared before each test.
@@ -53,19 +52,10 @@ exit 1
 `;
 
 const FAKES = {
-  // The opener's tab: logs its title (and " [dispatcher locked]" when a live
-  // dispatcher holds its lock then), and keeps the line the tab would run, per
-  // title. The dispatcher's tab starts a stand-in dispatcher that takes the lock,
-  // unless $FAKE_STATE/dispatch-fails exists. A notification (-e) logs only that.
+  // A notification (-e) logs only that: no tab is ever opened.
   osascript: `#!/usr/bin/env bash
 cat >/dev/null
-[[ $1 == - ]] || { echo "osascript notify" >> "$FAKE_LOG"; exit 0; }
-lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
-echo "osascript $3$lk" >> "$FAKE_LOG"; printf '%s\\n' "$2" > "$FAKE_STATE/tab-line"; printf '%s\\n' "$2" > "$FAKE_STATE/tab-$3"
-if [[ $3 == dispatch && ! -f $FAKE_STATE/dispatch-fails ]]; then
-  node -e "setTimeout(() => {}, 60000)" </dev/null >/dev/null 2>&1 &
-  echo $! >> "$FAKE_STATE/dispatchers"; echo $! > "$FAKE_DISPATCH_LOCK"
-fi
+echo "osascript notify" >> "$FAKE_LOG"
 `,
   open: `#!/usr/bin/env bash
 echo "open $*" >> "$FAKE_LOG"
@@ -86,6 +76,28 @@ if [[ $1 == --permission-mode ]]; then
   [[ $2 == auto ]] || { echo "claude: permission mode $2, not auto" >> "$FAKE_LOG"; exit 1; }
   shift 2
 fi
+if [[ $1 == --bg ]]; then
+  # A background start (the recovery agent, unattended): logs the same line and records its cwd and
+  # args, lists a stand-in session as the daemon's row, and stops it on stop.
+  lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
+  rc=""; sid=""; nm=agent
+  for ((i = 1; i < $#; i++)); do
+    case \${!i} in
+      --remote-control) j=$((i + 1)); rc=\${!j} ;;
+      --session-id) j=$((i + 1)); sid=\${!j} ;;
+      --name) j=$((i + 1)); nm=\${!j} ;;
+    esac
+  done
+  echo "claude --remote-control $rc (agent)$lk" >> "$FAKE_LOG"
+  printf '%s\\n' "$PWD" "$@" > "$FAKE_STATE/agent-args"
+  node -e "setTimeout(() => {}, 60000)" </dev/null >/dev/null 2>&1 &
+  echo $! >> "$FAKE_STATE/dispatchers"
+  printf '[{"pid":%s,"id":"%s","cwd":"%s","kind":"background","startedAt":%s,"sessionId":"%s","name":"%s","status":"busy","state":"working"}]\\n' "$!" "\${sid:0:8}" "$PWD" "$(($(date +%s) * 1000))" "$sid" "$nm" > "$FAKE_STATE/row.json"
+  echo "backgrounded · \${sid:0:8} · $nm"
+  exit 0
+fi
+if [[ $1 == agents ]]; then cat "$FAKE_STATE/row.json" 2>/dev/null || echo "[]"; exit 0; fi
+if [[ $1 == stop ]]; then rm -f "$FAKE_STATE/row.json"; exit 0; fi
 if [[ $1 == --remote-control ]]; then
   lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
   echo "claude --remote-control $2 (agent)$lk" >> "$FAKE_LOG"
@@ -175,12 +187,10 @@ function build() {
     RISA_MIN_FREE_GB: "",
     RISA_LEASE_ROOT: "",
     RISA_CLOCK_FILE: "",
-    RISA_ITERM_APP: join(root, "iTerm.app"),
     RISA_SESSIONS_DIR: "",
     RISA_LANDING_DIR: "",
     RISA_ASKS_DIR: "",
   };
-  mkdirSync(join(root, "iTerm.app"));
   for (const k of [
     "RISA_RECOVER_PROBE_SECS",
     "RISA_RECOVER_STEP_SECS",
@@ -203,6 +213,21 @@ function build() {
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
+  // `risa --no-pin dispatch`, started detached by recover: logs, and starts a stand-in dispatcher
+  // that takes the lock, unless $FAKE_STATE/dispatch-fails exists.
+  mkdirSync(join(main, "bin"));
+  writeFileSync(
+    join(main, "bin/risa"),
+    `#!/usr/bin/env bash
+lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
+echo "risa $*$lk" >> "$FAKE_LOG"; printf '%s\\n' "$PWD $0 $*" > "$FAKE_STATE/dispatch-line"
+if [[ \${@: -1} == dispatch && ! -f $FAKE_STATE/dispatch-fails ]]; then
+  node -e "setTimeout(() => {}, 60000)" </dev/null >/dev/null 2>&1 &
+  echo $! >> "$FAKE_STATE/dispatchers"; echo $! > "$FAKE_DISPATCH_LOCK"
+fi
+`,
+    { mode: 0o755 },
+  );
   env.RISA_CONFIG = stubHookConfig(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.sample-*\n");
   git(main, "add", ".");

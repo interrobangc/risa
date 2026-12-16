@@ -4,7 +4,7 @@
 // (asks.ts fallbackPushes, handToDispatcher) and its tick pushes it through the helper,
 // as self-recovery-4's push step does (headless-push.test.mjs). The dispatcher's own asks
 // start no helper when `risa ask` printed the relay line. The throwaway repo and stub
-// opener are dispatch/dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
+// claude are dispatch/dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   asks,
   deadRecord,
   ok,
+  helperStarts,
   openCalls,
   sessions,
   setClock,
@@ -88,7 +89,6 @@ describe("fallbackPushes", () => {
 });
 
 describe("the tick hands an unrelayed question to the dispatcher", () => {
-  const helperOpens = () => openCalls().filter((c) => c[c.indexOf("--title") + 1] === HELPER_SESSION);
   const record = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ fields) => {
     mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
@@ -121,11 +121,12 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
     expect(out).toContain("push: pushed a1 (x) for plan-x");
     expect(askFile("a1").push).toBe("dispatcher");
     expect(askFile("a1").pushedAt).toBe(new Date(T0 * 1000).toISOString());
-    const opened = helperOpens();
+    const opened = helperStarts();
     expect(opened).toHaveLength(1);
-    expect(opened[0][opened[0].indexOf("--command") + 1]).toContain("x: Split slice 2 in two?");
+    // Its prompt, the start's last argument, carries the question's line.
+    expect(opened[0].at(-1)).toContain("x: Split slice 2 in two?");
     ok(["--once"]);
-    expect(helperOpens()).toHaveLength(1);
+    expect(helperStarts()).toHaveLength(1);
   });
 
   it("with a live backlog session: nothing at 5 minutes, the hand-over at 11", () => {
@@ -134,12 +135,12 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
     file("plan-x", 5);
     expect(ok(["--once"])).not.toContain("push:");
     expect(askFile("a1").push).toBe("go-between");
-    expect(helperOpens()).toEqual([]);
+    expect(helperStarts()).toEqual([]);
     setClock(T0 + 6 * 60);
     expect(ok(["--once"])).toContain("push: a1 (x) handed to the dispatcher");
     expect(askFile("a1")).toMatchObject({ push: "dispatcher" });
     expect(askFile("a1").pushedAt).toBeTruthy();
-    expect(helperOpens()).toHaveLength(1);
+    expect(helperStarts()).toHaveLength(1);
   });
 
   it("a live tab asker's overdue question is never handed over", () => {
@@ -149,7 +150,7 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
     expect(ok(["--once"])).not.toContain("push:");
     expect(askFile("a1").push).toBe("go-between");
     expect(askFile("a1")).not.toHaveProperty("pushedAt");
-    expect(helperOpens()).toEqual([]);
+    expect(helperStarts()).toEqual([]);
   });
 
   it("the dispatcher's own reopen ask, filed while the backlog session is live, starts no helper", () => {
@@ -163,7 +164,7 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
     expect(out).toContain("filed ask a1");
     expect(out).toContain(`${HELPER_SESSION}: none started: the backlog session relays it`);
     expect(askFile("a1")).toMatchObject({ session: "dispatch", push: "go-between" });
-    expect(helperOpens()).toEqual([]);
+    expect(helperStarts()).toEqual([]);
     expect(openCalls()).toHaveLength(2);
   });
 });

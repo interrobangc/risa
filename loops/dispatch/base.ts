@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
-import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.ts";
+import { claudeBin, claudeChoiceFor, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
@@ -143,6 +143,45 @@ export const helperClaude = (main: string, env: NodeJS.ProcessEnv) => ({
 /** The helper's tab command; PREFIX (host.ts claudeEnvPrefix) sets its claude's config folder. */
 export const helperLine = (h: { main: string; claude: string; line: string; prefix?: string }) =>
   `cd ${sh(h.main)} && ${h.prefix ?? ""}${sh(h.claude)} --model haiku --remote-control ${HELPER_SESSION} ${sh(helperPrompt(h.line))}`;
+
+/** What launchHelper runs commands with: dispatch/run.ts's run (passed in: run.ts imports this file). */
+type Run = (
+  cmd: string,
+  args: string[],
+  opts?: Record<string, any>,
+) => { ok: boolean; code: number | null; out: string; err: string };
+
+/**
+ * Starts the push helper (offload-runner-0): a background session of the helper kind,
+ * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on haiku under its Remote
+ * Control name, its prompt pushing LINE. Its claude's config folder is the helper role's for
+ * MAIN (host.ts claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
+ * record is written: it ends itself once pushed. BIN: the loops folder it runs from (launchBin's).
+ * The one call the steps make; RUN's outcome back.
+ */
+export function launchHelper({
+  main,
+  sessions,
+  line,
+  env,
+  run,
+  bin = launchBin({ main, env }),
+}: {
+  main: string;
+  sessions: string;
+  line: string;
+  env: NodeJS.ProcessEnv;
+  run: Run;
+  bin?: string;
+}) {
+  const args = ["--model", "haiku", "--remote-control", HELPER_SESSION, helperPrompt(line)];
+  const launch = ["launch", HELPER_SESSION, "helper", "--display", HELPER_SESSION, "--", ...args];
+  const choice = claudeChoiceFor({ main, role: "helper", env });
+  return run("node", [join(bin, "sessions", "headless.ts"), ...launch], {
+    cwd: main,
+    env: { ...claudeEnv(env, choice), RISA_SESSIONS_DIR: sessions },
+  });
+}
 
 // ---- files -----------------------------------------------------------------------
 

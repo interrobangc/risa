@@ -21,8 +21,8 @@
 #                                    failed start reruns it
 #                                 5. dev servers (the serve hook, through the
 #                                    migrations check: serve_stack)
-#                                 6. the dispatcher, in a background iTerm2 tab
-#                                    (the opener), when it was running (the down
+#                                 6. the dispatcher, a detached process with its
+#                                    output in .loops/.dispatch.log (no tab), when it was running (the down
 #                                    record, a stale lock or a kept intent says
 #                                    so), only when every step above succeeded;
 #                                    it waits for the new one to hold its lock
@@ -38,7 +38,7 @@
 #                                    leaving managed ones to the dispatcher
 #   recover.sh --no-agent         steps 1-7 only: print the sessions instead
 #   recover.sh --unattended       for a job with no terminal (the watchdog):
-#                                 the recovery agent opens in a background tab,
+#                                 the recovery agent starts as a background session,
 #                                 and a failure files one report (prd ask
 #                                 --report, topic recover; RISA_RECOVER_REPORT=off
 #                                 files none: the watchdog's later tries in one
@@ -212,13 +212,18 @@ keep_intent() {
     { echo "  couldn't keep the dispatcher's intent ($intent)" >&2; return 1; }
 }
 
-# reopen_dispatcher → open it in a background tab, then wait until it holds its
-# lock; only then drop the intent. Any failure keeps the intent for the next run.
+# reopen_dispatcher → start it detached (a node process: it needs no terminal), its output in
+# .loops/.dispatch.log, then wait until it holds its lock; only then drop the intent. Any
+# failure keeps the intent for the next run.
 reopen_dispatcher() {
   local limit=${RISA_RECOVER_DISPATCH_SECS:-60} deadline pid
   echo "• the dispatcher (it was running)"
-  "$bin/../sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$(cd "$bin/../.." && pwd)/bin/risa") --no-pin dispatch" --title dispatch --background \
-    </dev/null 2>&1 | sed 's/^/  /' || { echo "  couldn't open its tab; its intent is kept" >&2; return 1; }
+  (
+    cd "$main" || exit 1
+    # A session of its own (set -m), so closing this shell or its terminal never takes it down.
+    set -m
+    "$(cd "$bin/../.." && pwd)/bin/risa" --no-pin dispatch </dev/null >>"$loops/.dispatch.log" 2>&1 &
+  ) || { echo "  couldn't start it; its intent is kept" >&2; return 1; }
   deadline=$(($(now_secs) + limit))
   until pid=$(dispatch_pid); do
     (($(now_secs) < deadline)) || { echo "  it didn't take its lock within ${limit}s; its intent is kept" >&2; return 1; }
@@ -279,10 +284,9 @@ after_infrastructure() {
     wrapper=$(cd "$bin/.." && pwd)/sessions/session.sh
     prompt=$("$bin/../prompt.sh" recover)
     if ((unattended)); then
-      echo "Opening the recovery agent (claude --remote-control recover) in a background tab, in the main checkout."
-      "$bin/../sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$wrapper") recover --kind recovery -- --remote-control recover $(printf %q "$prompt")" \
-        --title recover --background </dev/null 2>&1 | sed 's/^/  /' ||
-        { echo "  couldn't open the recovery agent's tab" >&2; failed+=("the recovery agent"); }
+      echo "Starting the recovery agent (claude --remote-control recover) as a background session, in the main checkout."
+      (cd "$main" && "$wrapper" recover --kind recovery --headless -- --remote-control recover "$prompt") </dev/null 2>&1 | sed 's/^/  /'
+      ((PIPESTATUS[0] == 0)) || { echo "  couldn't start the recovery agent" >&2; failed+=("the recovery agent"); }
     else
       echo "Opening the recovery agent (claude --remote-control recover) in the main checkout."
       release_lock
