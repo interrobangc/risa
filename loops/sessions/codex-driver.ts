@@ -66,6 +66,13 @@ export const SOCKET_PATH_MAX = 103;
 
 const BYPASS = "--dangerously-bypass-hook-trust";
 
+/** The parts of a control connection the driver uses. */
+type Conn = {
+  setEncoding(enc: string): unknown;
+  on(event: string, fn: (chunk: string) => void): unknown;
+  end(data: string, cb?: () => void): unknown;
+};
+
 /** A request that got no reply by its deadline. */
 class Deadline extends Error {}
 
@@ -74,6 +81,7 @@ export function readDriverState(file: string): DriverState | null {
   try {
     return JSON.parse(readFileSync(file, "utf8")) as DriverState;
   } catch {
+    // fallback: no state file yet (a driver starting or never run), or one mid-write
     return null;
   }
 }
@@ -181,8 +189,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
     tap = tap.slice(i + 1);
   });
   let exitedHow = "";
-  child.on("exit", (code, signal) => (exitedHow = signal ? `signal ${signal}` : `code ${code}`));
-  child.on("error", (e) => (exitedHow = e.message));
+  child.on(
+    "exit",
+    (code: number | null, signal: string | null) =>
+      (exitedHow = signal ? `signal ${signal}` : `code ${code}`),
+  );
+  child.on("error", (e: Error) => (exitedHow = e.message));
 
   const sandboxPolicy: SandboxPolicy = {
     type: "workspaceWrite",
@@ -258,7 +270,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     return error;
   };
 
-  const answer = async (conn: { end(data: string, cb?: () => void): unknown }, line: string) => {
+  const answer = async (conn: Conn, line: string) => {
     let reply: object;
     let after: (() => void) | null = null;
     try {
@@ -307,7 +319,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       ? await req<{ thread: { id: string } }>("thread/resume", { threadId: spec.threadId, ...threadParams })
       : await req<{ thread: { id: string } }>("thread/start", threadParams);
     if (existsSync(spec.socket)) unlinkSync(spec.socket);
-    server = createServer((conn) => {
+    server = createServer((conn: Conn) => {
       conn.setEncoding("utf8");
       let buf = "";
       conn.on("data", (chunk: string) => {
