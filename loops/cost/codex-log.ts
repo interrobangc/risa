@@ -1,6 +1,7 @@
 // The Codex log reader: a Codex session log's id, working folder, model, size and one
 // usage row per turn, and where Codex keeps its logs. Only this module knows Codex's log
-// format; the context watch and the cost report call it. Pure apart from the finds.
+// format; the cost report calls it, and the Codex driver maps app-server's rate-limit snapshots through it
+// (snapshotLimits). Pure apart from the finds.
 //
 // The format, read from Codex 0.177.4 (the binary's embedded protocol types:
 // RolloutItem, SessionMeta, TurnContext, EventMsg::TokenCount, TokenCountEvent,
@@ -170,6 +171,33 @@ export function limitsOf(text: string): CodexLimits {
       if (!name || typeof percent !== "number" || !Number.isFinite(percent)) continue;
       out[name] = { percent: Math.max(0, percent), resetsAt: resetIso(w.resets_at) };
     }
+  }
+  return out;
+}
+
+/** The fields snapshotLimits reads of app-server's RateLimitSnapshot (codex-rpc.ts types it whole). */
+type Snapshot = {
+  limitId?: string | null;
+  primary?: { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null;
+  secondary?: { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null;
+};
+
+/**
+ * App-server's rate-limit SNAPSHOT (`account/rateLimits/updated`, `account/rateLimits/read`) as
+ * limits, by limitsOf's rules: a snapshot whose limitId is neither null nor "codex" is another
+ * meter and gives {}; each window by its windowDurationMins (300 fiveHour, 10080 sevenDay,
+ * others skipped), usedPercent its percent, resetsAt (Unix seconds) as ISO. Pure.
+ */
+export function snapshotLimits(snapshot: Snapshot | null | undefined): CodexLimits {
+  const out: CodexLimits = {};
+  if (!snapshot || typeof snapshot !== "object") return out;
+  if (snapshot.limitId != null && snapshot.limitId !== "codex") return out;
+  for (const w of [snapshot.primary, snapshot.secondary]) {
+    if (!w || typeof w !== "object") continue;
+    const name = WINDOW_MINUTES[w.windowDurationMins as number];
+    const percent = w.usedPercent;
+    if (!name || typeof percent !== "number" || !Number.isFinite(percent)) continue;
+    out[name] = { percent: Math.max(0, percent), resetsAt: resetIso(w.resetsAt) };
   }
   return out;
 }

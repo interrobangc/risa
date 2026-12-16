@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.ts";
+import { contextDirOf, hookDecision, kilo, sessionSize, sizeRecord, updateRecord } from "./context.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
 import { isHeadless } from "./headless.ts";
@@ -61,9 +61,8 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";
   if (c.event !== null && c.event !== "PostToolUse") return "";
-  if (typeof c.transcript !== "string") return "";
-  // A Codex slice's limits are written as its usage reading (context.ts readSize).
-  const size = readSize(c.transcript, { env, pid });
+  // A Codex slice's size is its driver's live number (context.ts sessionSize).
+  const size = sessionSize(session as { cli?: unknown }, { sessions, name, pid, transcript: c.transcript });
   if (size === null) return "";
   const dir = contextDirOf(sessions);
   let message: string | null = null;
