@@ -26,6 +26,8 @@ A new topic made from another topic's leftovers, findings or audit is added held
 
 **The safe mark.** Beside that check, at each landing and catch-up, run `risa release list`. Once R's lanes have landed on the newest release with no refusal it caused, mark it: `risa release safe <version>`. No project gets a pin bump onto a release before its mark.
 
+**CodeRabbit's findings.** At each catch-up, run `risa coderabbit findings --last 5 --file`: it files each new CodeRabbit inline comment on a merged PR as a `fixes-bug-later` bug (RISA-4059).
+
 A follow-on with no unfinished item can't be released (`prd set flags-=hold` refuses), and its due line says `NO ITEMS`: file its parts first (`risa card` files a card's later parts when it attaches it). A held row without the marker (`planning-gate-later`) gets no checkpoint. A follow-on gets no card of its own unless its scope changed since the checkpoint.
 
 ## Row flags
