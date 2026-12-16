@@ -151,6 +151,21 @@ describe("landing/land.sh --resume", () => {
       expect(merges()).toEqual([]);
     });
 
+    // A journal that can't be read (here its folder is a file) never reads as "no record".
+    it("a journal that can't be read stops the landing and the resume, merging nothing", () => {
+      const notAFolder = join(root, "not-a-folder");
+      writeFileSync(notAFolder, "x\n");
+      const r = run(PRD, { RISA_LANDING_DIR: notAFolder });
+      expect(r.status, r.stderr + r.stdout).toBe(1);
+      expect(r.stderr).toContain("ENOTDIR");
+      expect(merges()).toEqual([]);
+      git("fetch", "-q", "origin");
+      expect(has("origin/dev", tip)).toBe(false);
+      const again = resume("prd/throwaway-x", { RISA_LANDING_DIR: notAFolder });
+      expect(again.status).toBe(3);
+      expect(again.stderr).toContain("ENOTDIR");
+    });
+
     it("a refusal at the push drops the journal: nothing landed", () => {
       // A move onto the branch's own file: one an unsynced landing can't take
       // either, so the push still refuses (RISA-1519).

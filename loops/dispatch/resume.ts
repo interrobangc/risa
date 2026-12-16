@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "./drain-core.ts";
-import { listRecords as listLandings } from "../landing/land-journal.ts";
+import { JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
 import {
   applyFinish,
   failedKey,
@@ -45,6 +45,7 @@ import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
 import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
+import type { Journal } from "../landing/journal-store.ts";
 
 // ---- the pin bump ---------------------------------------------------------------
 
@@ -264,7 +265,10 @@ function fileReport(
 /**
  * The resume's decision, and its claims and marks applied (before the pick, so a claimed
  * session is never a death the reopen rule counts). Returns the decision and the sessions
- * the pick leaves to it.
+ * the pick leaves to it. The landing journals come through the journal store (JOURNAL, the
+ * tests'; default journalOf on P's landing folder). A journal that can't be read (JournalDown)
+ * is never taken as "no landing": every claimed session, and every one claimed this tick,
+ * waits as one with a landing marker does (none ended or reopened), and one line says why.
  */
 export function resumePrep(
   p: ReturnType<typeof pathsOf>,
@@ -275,7 +279,14 @@ export function resumePrep(
     env,
     out,
     lanes,
-  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; lanes?: string[] },
+    journal,
+  }: {
+    dryRun: boolean;
+    env: NodeJS.ProcessEnv;
+    out: (l: string) => void;
+    lanes?: string[];
+    journal?: Pick<Journal, "list">;
+  },
 ) {
   const now = g.facts.now;
   // Away from the home (lanes given): this machine's claimed lanes' sessions only; every other
@@ -308,9 +319,20 @@ export function resumePrep(
     // commands: null below
     out(`resume: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const journals = listLandings(p.landing);
-  const journalPids = new Set(journals.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0));
   const landing: Set<string> = new Set();
+  let journals: ReturnType<Journal["list"]> = [];
+  try {
+    journals = (journal ?? journalOf({ env: { ...env, RISA_LANDING_DIR: p.landing } })).list();
+  } catch (e) {
+    if (!(e instanceof JournalDown)) throw e;
+    // Never "no landing": every session the resume holds or claims now waits this tick.
+    for (const s of Object.keys(claimed)) landing.add(s);
+    for (const m of marks) landing.add(m.session);
+    out(
+      `resume: the landing journal couldn't be read, so no claimed session is ended or reopened this tick: ${e.message}`,
+    );
+  }
+  const journalPids = landingPids(journals);
   const held: ResumeJournal[] = [];
   for (const j of journals) {
     const branch = String(j.branch ?? "");

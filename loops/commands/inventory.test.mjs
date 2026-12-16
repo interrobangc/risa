@@ -1,5 +1,8 @@
 // The recovery inventory (inventory.ts): facts in, classes and ordered actions out.
 import { describe, expect, it } from "vitest";
+import { collectFacts } from "./inventory-facts.ts";
+import { JournalDown } from "../landing/journal-store.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { actionLine, classify, formatInventory, inventory, STEPS } from "./inventory.ts";
 
 const wt = (name, branch, extra = {}) => ({
@@ -324,6 +327,35 @@ describe("cut-off landings", () => {
   it("has none without a journal", () => {
     expect(inventory(COLD).landings).toEqual([]);
     expect(lines(inventory(COLD)).some((l) => l.startsWith("resume-landing"))).toBe(false);
+  });
+});
+
+describe("cut-off landings through the store", () => {
+  const facts = (journal) =>
+    collectFacts({
+      main: testTempDir("inv-landing-"),
+      env: { ...process.env, RISA_LANDING_DIR: "" },
+      journal,
+    });
+
+  it("lists a store's record, its file the branch's hub row", () => {
+    const f = facts({
+      list: () => [{ branch: "prd/t", path: "pr", step: "merge", at: "2026-11-20T10:00:00Z" }],
+    });
+    expect(f.landings).toEqual([
+      { branch: "prd/t", path: "pr", step: "merge", at: "2026-11-20T10:00:00Z", file: "hub:prd/t" },
+    ]);
+    expect(f.landingsError).toBeUndefined();
+  });
+
+  it("a down hub lists none and says it couldn't read them", () => {
+    const f = facts({
+      list: () => {
+        throw new JournalDown("the hub is down");
+      },
+    });
+    expect(f.landings).toEqual([]);
+    expect(formatInventory(inventory({ ...COLD, ...f, worktrees: [] }))).toContain("the hub is down");
   });
 });
 

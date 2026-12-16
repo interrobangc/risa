@@ -19,7 +19,7 @@ import {
   swapGraceMs,
 } from "./drain-core.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { listRecords as listLandings } from "../landing/land-journal.ts";
+import { type Journal, JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
 import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
@@ -209,6 +209,40 @@ export function drainOf(
 }
 
 /**
+ * The names of the live SESSIONS running a landing: a land.sh (or the land command) under one in
+ * TABLE, or a pid JOURNAL's records name (journal-store.ts landingPids). A journal that can't be
+ * read (JournalDown) can't rule a landing out: every live session counts as landing, so none is
+ * stopped, and one line (WHAT's) says why. No TABLE: none (the callers end nothing then).
+ */
+export function landingSessions({
+  sessions,
+  table,
+  journal,
+  out,
+  what,
+}: {
+  sessions: { name: string; pid: number; live: boolean }[];
+  table: Map<number, { ppid: number; args: string }> | null;
+  journal: Journal;
+  out: (l: string) => void;
+  what: string;
+}): Set<string> {
+  let pids: Set<number>;
+  try {
+    pids = landingPids(journal.list());
+  } catch (e) {
+    if (!(e instanceof JournalDown)) throw e;
+    out(
+      `${what}: the landing journal couldn't be read (${e.message}), so every live session counts as landing: none is stopped this tick`,
+    );
+    return new Set(sessions.filter((s) => s.live).map((s) => s.name));
+  }
+  return new Set(
+    sessions.filter((s) => s.live && table && landingUnder(s.pid, table, pids)).map((s) => s.name),
+  );
+}
+
+/**
  * The swap step's decision (drain-core.ts swapActions) while the state file names a swap (ACCT,
  * accountsNow), from the sessions' readings and the process table (a landing under one); null
  * with no swap. Its `table`: whether the process table was read (unread, nothing is ended).
@@ -218,6 +252,7 @@ export function swapOf(
   g: ReturnType<typeof gather>,
   env: NodeJS.ProcessEnv,
   acct: AccountsNow,
+  journal?: Journal,
 ) {
   if (!acct.swap || !p.usage) return null;
   const now = g.facts.now;
@@ -236,14 +271,13 @@ export function swapOf(
     // nothing ended below
     console.error(`drain: reading the process list failed: ${(e as Error).message}`);
   }
-  const journalPids = new Set(
-    listLandings(p.landing)
-      .map((r) => Number(r.pid))
-      .filter((n) => Number.isInteger(n) && n > 0),
-  );
-  const landing: Set<string> = new Set(
-    sessions.filter((s) => s.live && table && landingUnder(s.pid, table, journalPids)).map((s) => s.name),
-  );
+  const landing = landingSessions({
+    sessions,
+    table,
+    journal: journal ?? journalOf({ env, root: p.loops }),
+    out: (l) => console.error(l),
+    what: "account swap",
+  });
   const stalls: Record<string, any> = {};
   for (const r of readings) if (r?.stalled) stalls[String(r.session)] = r.stalled;
   const prev = readState(p.state).swap;
@@ -306,6 +340,7 @@ export function drainStep(
     account = claudeAccount(env),
     swap = null,
     auto = null,
+    journal,
   }: {
     dryRun: boolean;
     env: NodeJS.ProcessEnv;
@@ -313,6 +348,8 @@ export function drainStep(
     account?: string | null;
     swap?: ReturnType<typeof swapOf>;
     auto?: ReturnType<typeof autoSwapOf>;
+    /** the landing journal (journal-store.ts); default this project's */
+    journal?: Journal;
   },
 ) {
   const now = g.facts.now;
@@ -410,14 +447,13 @@ export function drainStep(
       // A landing can't be told apart: none is ever stopped, so nothing is ended.
       out("usage limited: the process table can't be read, so nothing is ended this tick");
     else {
-      const journalPids = new Set(
-        listLandings(p.landing)
-          .map((r) => Number(r.pid))
-          .filter((n) => Number.isInteger(n) && n > 0),
-      );
-      const landing: Set<string> = new Set(
-        sessions.filter((s) => s.live && table && landingUnder(s.pid, table, journalPids)).map((s) => s.name),
-      );
+      const landing = landingSessions({
+        sessions,
+        table,
+        journal: journal ?? journalOf({ env, root: p.loops }),
+        out,
+        what: "usage limited",
+      });
       const stalls: Record<string, any> = {};
       for (const r of readings) if (r?.stalled) stalls[String(r.session)] = r.stalled;
       for (const a of limitActions({ sessions, landing, stalls, reported, drain, drains, now })) {
