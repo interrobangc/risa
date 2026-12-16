@@ -60,7 +60,7 @@ describe("oneShot", () => {
     expect(readOnly[readOnly.indexOf("--output-last-message") + 1]).toBe(last);
     expect(readOnly).not.toContain("--add-dir");
     expect(readOnly).not.toContain("sandbox_workspace_write.network_access=true");
-    expect(readOnly.at(-1).startsWith(codexPreface())).toBe(true);
+    expect(readOnly.at(-1).startsWith(codexPreface("one-shot"))).toBe(true);
     expect(readOnly.at(-1).endsWith("Do it.")).toBe(true);
 
     const write = run({ sandbox: "workspace-write", writable: ["/main/.loops/.lander"] });
