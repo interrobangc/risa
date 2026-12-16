@@ -378,7 +378,8 @@ describe("down and recover with the dispatcher", () => {
   it("recover leaves a running dispatcher alone", () => {
     const { pid } = fakeDispatcher();
     try {
-      expect(okRecover(["--no-agent"])).not.toMatch(/• the dispatcher/);
+      // The dispatcher's own bullet, at a line start: a temp path can hold "dispatcher" (RISA-4172).
+      expect(okRecover(["--no-agent"])).not.toMatch(/^• the dispatcher\b/m);
       expect(dispatches()).toEqual([]);
       expect(readFileSync(lock(), "utf8").trim()).toBe(String(pid));
     } finally {
