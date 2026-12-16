@@ -290,19 +290,26 @@ fi
 # The brief kept until the start succeeded (RISA-4043): a failed start keeps it for the next open.
 kept_brief="" stored=""
 # start_fresh ARGS… → session.sh ARGS (a headless start) in this folder. Started: the brief and
-# the store's copy go, and this exits 0. Failed: rotating is cleared and this exits 1, naming it.
+# the store's copy go, and this exits 0. Failed: rotating is cleared, the brief put back where it
+# was, and this exits 1, naming it. session.sh drops .loops/.briefs/<name>.md before its launch,
+# which may then fail: so the brief is copied aside first, never lost with a failed start.
 start_fresh() {
-  local code=0 out why again=$name
+  local code=0 out why again=$name spare=""
   [[ $kind != prd ]] || again=$topic
+  if [[ -n $kept_brief ]]; then
+    spare=$kept_brief.rotating
+    cp "$kept_brief" "$spare" || spare=""
+  fi
   out=$("$bin/sessions/session.sh" "$@" 2>&1) || code=$?
   if ((code == 0)); then
-    [[ -z $kept_brief ]] || rm -f "$kept_brief"
+    [[ -z $kept_brief ]] || rm -f "$kept_brief" ${spare:+"$spare"}
     [[ -z $stored ]] || drop_brief
     echo "$name rotated into a fresh headless session${codex:+ on Codex}."
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
   sessions set "$name" rotating= > /dev/null 2>&1 || true
+  [[ -z $spare ]] || mv -f "$spare" "$kept_brief" || kept_brief=$spare
   echo "rotate-into: the headless start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open $again starts it fresh${kept_brief:+; its brief is kept at $kept_brief}" >&2
   exit 1
 }
