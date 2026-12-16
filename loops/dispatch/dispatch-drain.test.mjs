@@ -5,6 +5,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRequest } from "../sessions/session-requests.ts";
+import { JournalDown, journalOf } from "../landing/journal-store.ts";
+import { limitActions } from "./drain-core.ts";
+import { landingSessions } from "./drain.ts";
 import {
   root,
   loops,
@@ -198,6 +201,60 @@ describe("the drain", () => {
     await until(() => gone(y));
     expect(gone(hand) || gone(kept)).toBe(false);
     expect(drainAsks()).toHaveLength(1);
+  });
+
+  it("limited: a journal record (the store's folder) whose pid runs under a live session keeps it running", async () => {
+    reading(99.7);
+    const pidFile = join(root, "journal-child.pid");
+    rmSync(pidFile, { force: true });
+    const y = liveSession("prd-y", {
+      kind: "prd",
+      topic: "y",
+      script: `sleep 1000 & echo $! > ${pidFile}; wait`,
+    });
+    await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "");
+    const child = Number(readFileSync(pidFile, "utf8").trim());
+    try {
+      journalOf({ root: loops, env: {} }).step("prd/y", "merge", { pid: String(child) });
+      const out = ok(["--once"], on);
+      expect(out).toContain(
+        "usage limited: prd-y left running (it runs a landing: ended once that finishes)",
+      );
+      expect(gone(y)).toBe(false);
+    } finally {
+      try {
+        process.kill(child, "SIGKILL");
+      } catch {
+        /* gone */
+      }
+    }
+  });
+
+  it("a landing journal that can't be read (JournalDown) counts every live session as landing: none is stopped, one line says why", () => {
+    const sessions = [
+      { name: "prd-a", pid: 101, live: true, managed: true, kind: "prd" },
+      { name: "plan-b", pid: 102, live: true, managed: true, kind: "plan" },
+      { name: "prd-c", pid: 103, live: false, managed: true, kind: "prd" },
+    ];
+    const lines = [];
+    const journal = {
+      list: () => {
+        throw new JournalDown("the hub is down");
+      },
+    };
+    const landing = landingSessions({
+      sessions,
+      table: new Map(),
+      journal,
+      out: (l) => lines.push(l),
+      what: "usage limited",
+    });
+    expect([...landing].sort()).toEqual(["plan-b", "prd-a"]);
+    expect(lines).toHaveLength(1);
+    const drain = { state: "limited", why: "5h 99.7%" };
+    const acts = limitActions({ sessions, landing, stalls: {}, drain, now: T0 * 1000 });
+    expect(acts.filter((a) => a.type === "end" || a.type === "kill")).toEqual([]);
+    expect(acts.map((a) => a.session).sort()).toEqual(["plan-b", "prd-a"]);
   });
 
   it("limited on overage, and a session that ignores TERM is killed a tick later", async () => {
