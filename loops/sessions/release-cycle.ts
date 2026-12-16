@@ -38,7 +38,7 @@ import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.ts";
-import { listRecords as listLandings } from "../landing/land-journal.ts";
+import { JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
 import {
   binLink,
   compareVersions,
@@ -213,11 +213,16 @@ export function cycleSessions({
   const landingOf =
     landing ??
     ((pid: number) => {
-      const pids = new Set(
-        listLandings(landingDir)
-          .map((r) => Number(r.pid))
-          .filter((n: number) => Number.isInteger(n) && n > 0),
-      );
+      let pids: Set<number>;
+      try {
+        pids = landingPids(journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir } }).list());
+      } catch (e) {
+        if (!(e instanceof JournalDown)) throw e;
+        console.error(
+          `release-cycle: the landing journal couldn't be read (${e.message}): a landing may be under way`,
+        );
+        return true;
+      }
       try {
         return landingUnder(pid, processTable(), pids);
       } catch (e) {

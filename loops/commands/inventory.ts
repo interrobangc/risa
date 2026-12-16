@@ -152,6 +152,8 @@ export type Facts = {
   disk?: { freeGb: number | null; minGb?: number };
   /** cut-off landings: the journal's records */
   landings?: LandingFacts[];
+  /** the journal is on the hub and the hub couldn't be asked: the landings are unknown */
+  landingsError?: string;
 };
 
 export type Action = {
@@ -222,6 +224,8 @@ export function inventory(facts: Facts) {
     warnings.push(
       `free disk is ${freeGb} GB, under ${minGb} GB: new stacks may be refused (${toolCmd.prd} reclaim)`,
     );
+  if (facts.landingsError)
+    warnings.push(`can't read the cut-off landings, so none are listed: ${facts.landingsError}`);
   if (facts.downRecordError) warnings.push(`can't read the down record: ${facts.downRecordError} (ignored)`);
   for (const l of takenOver)
     warnings.push(`${l.path}: ${l.holder ?? "its holder"} is gone; lease.sh takes it over by itself`);
