@@ -171,20 +171,20 @@ describe("one tick per action", () => {
     expect(calls("rm")).toEqual([]);
   });
 
-  it("a start whose launch fails leaves no record, no worktree and no count, and starts on a later tick (B-468)", () => {
+  it("a start whose launch fails leaves no record and no worktree, counts once, and a later start clears the count (B-468, RISA-4112)", () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
-    expect(dstate().reopens ?? {}).toEqual({});
+    expect(dstate().reopens).toEqual({ "prd-a": 1 });
     // One line for the failed launch, after the commands/new.sh line.
     expect(
       logText()
         .split("\n")
         .filter((l) => l.includes("prd-a")),
     ).toHaveLength(1);
-    // The launch works again: the next tick starts it afresh, no reopen.
+    // The launch works again: the next tick starts it afresh, no reopen, and clears the count.
     git(main, "branch", "-q", "-D", "prd/a");
     expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
     expect(calls("new")).toEqual(["prd a", "prd a"]);
