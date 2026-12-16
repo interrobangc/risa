@@ -8,19 +8,24 @@
 //     one array of the config folder's live sessions; one daemon per config folder, so every
 //     command runs under the folder the session was started in (the record's configDir); a
 //     resume is `--bg --resume <sessionId> "<prompt>"` and nothing else.
-//   - Codex: today's detached `codex exec --json` run (agent-cli.ts longRun's line, built by
-//     the caller), its session id (the first `thread.started` event's thread_id) and its
-//     process-tree stop. It never resumes and has nothing to attach to.
+//   - Codex: one detached driver process (codex-driver.ts) a session, holding its `codex
+//     app-server` and thread (offload-codex-app-server-1). Launch writes the driver's spec file
+//     (the caller's DriverSpec, the only copy) and waits for the driver's state file to name the
+//     thread; the record's pid is the driver's, its sessionId the thread's. Stop asks the driver
+//     on its control socket (interrupt the turn, then exit), and signals its process tree only
+//     past a grace or with no socket. It never resumes and has nothing to attach to.
 //
 // The policy (settings files, records, refusals of a live or a non-headless record) stays in
 // headless.ts, which calls this; sessions.ts's liveness reads `state` and `rows` here. This
 // module imports neither of them. RISA_CLAUDE_BIN (host.ts claudeBin) is the claude it runs;
 // RISA_HEADLESS_WAIT the seconds a launch waits for its session (default 30).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CODEX, claudeBin, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
+import { SOCKET_PATH_MAX, readDriverState, type DriverSpec } from "./codex-driver.ts";
 
 /** A row of `claude agents --json`. */
 export type AgentRow = {
@@ -49,6 +54,8 @@ export type RunnerRecord = {
   bgId?: string;
   sessionId?: string;
   configDir?: string;
+  /** A Codex session's spec file (headless.ts gives it a stop; never a record's field). */
+  codexSpec?: string;
   [key: string]: unknown;
 };
 
@@ -90,15 +97,14 @@ export type ClaudeLaunch = {
   env: NodeJS.ProcessEnv;
 };
 
-/** A Codex launch: the run's command line, folder, env and log file. */
+/** A Codex launch: the driver's spec (its log, state file and socket among it), its file and the driver's env. */
 export type CodexLaunch = {
   name: string;
-  cmd: string;
-  args: string[];
-  cwd: string;
+  spec: DriverSpec;
+  /** Where the spec is written, beside the session's log: kept for the session's life. */
+  specFile: string;
   env: NodeJS.ProcessEnv;
-  log: string;
-  /** Whether the run's pid still runs (sessions.ts processOf; a zombie is gone). */
+  /** Whether the driver's pid still runs (sessions.ts processOf; a zombie is gone). */
   running: (pid: number) => boolean;
 };
 
@@ -161,20 +167,6 @@ export function recordFields(row: AgentRow, startedMs: number, configDir: string
     bgId: row.id,
     configDir,
   };
-}
-
-/** The session id in Codex's `--json` output TEXT: the first `thread.started` event's thread_id, or null. Pure. */
-export function codexSessionId(text: string): string | null {
-  for (const line of (text ?? "").split("\n")) {
-    if (!line.startsWith("{")) continue;
-    try {
-      const e = JSON.parse(line);
-      if (e?.type === "thread.started" && typeof e.thread_id === "string" && e.thread_id) return e.thread_id;
-    } catch {
-      // fallback: a line cut short mid-write is read again on the next poll
-    }
-  }
-  return null;
 }
 
 /** claude ARGS under ENV: { code, out } (stdout and stderr together). */
@@ -368,7 +360,7 @@ export function terminateTree(
 }
 
 /**
- * SIGTERM to a Codex run PID's process tree and its process group (launchCodex starts it as
+ * SIGTERM to a Codex driver PID's process tree and its process group (the runner starts it as
  * the group's leader). Null when sent, else what failed, both failures named.
  */
 export function stopCodexRun(pid: number): string | null {
@@ -446,65 +438,133 @@ export const claudeRunner: Runner = {
   },
 };
 
-/** Today's Codex exec runs: a detached process tree, no daemon. */
+/** The driver script a Codex session runs (`node codex-driver.ts <spec file>`). */
+const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
+
+/** How long a stop waits for the driver's answer and then its exit before signalling its tree. */
+const STOP_ANSWER_MS = 20_000;
+const STOP_EXIT_MS = 5_000;
+
+/**
+ * The files of a Codex session NAME under the headless folder DIR (`<sessions>/.headless`): its
+ * log, spec, state file and control socket. The socket goes beside them when its path fits
+ * SOCKET_PATH_MAX, else under the temp folder, else /tmp, named by LAUNCHID. Pure but for tmpdir.
+ */
+export function codexFiles(dir: string, name: string, launchId: string) {
+  const at = (ext: string) => join(dir, `${name}.codex.${ext}`);
+  const short = `risa-${launchId.slice(0, 8)}.sock`;
+  const socket =
+    [at("sock"), join(tmpdir(), short), join("/tmp", short)].find(
+      (p) => Buffer.byteLength(p) <= SOCKET_PATH_MAX,
+    ) ?? join("/tmp", short);
+  return { log: at("log"), specFile: at("spec.json"), state: at("state.json"), socket };
+}
+
+/**
+ * Asks the driver on SOCKET to stop (it interrupts the turn, then exits): null when it said ok,
+ * else what failed. Synchronous: one node child runs driverRequest.
+ */
+function askDriverStop(socket: string): string | null {
+  const code = `import(${JSON.stringify(pathToFileURL(DRIVER).href)})
+  .then((m) => m.driverRequest(${JSON.stringify(socket)}, { op: "stop" }, ${STOP_ANSWER_MS}))
+  .then((r) => { if (!r?.ok) { console.error(r?.error ?? "the driver refused the stop"); process.exit(1); } },
+    (e) => { console.error(e?.message ?? String(e)); process.exit(1); });`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: STOP_ANSWER_MS + 5_000,
+  });
+  if (r.error) return r.error.message;
+  return r.status === 0 ? null : firstLine(r.stderr ?? "") || `exit ${r.status}`;
+}
+
+/** Codex sessions: one detached driver a session (codex-driver.ts), no daemon. */
 export const codexRunner: Runner = {
   cli: CODEX,
-  /** The run detached in its own process group, its output to LOG, until its first event names the session. */
-  launch(spec) {
-    const { name, cmd, args, cwd, env, log, running } = spec as CodexLaunch;
-    mkdirSync(dirname(log), { recursive: true });
-    const fd = openSync(log, "w");
+  /**
+   * The spec written, the driver started detached in its own process group (its output to the
+   * spec's log), until its state file names the thread. A driver that names none in
+   * RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
+   */
+  launch(launch) {
+    const { name, spec, specFile, env, running } = launch as CodexLaunch;
+    mkdirSync(dirname(specFile), { recursive: true });
+    mkdirSync(dirname(spec.log), { recursive: true });
+    writeFileSync(specFile, `${JSON.stringify(spec, null, 2)}\n`);
+    // A fresh log and no state of a former driver; the driver appends to the log itself.
+    writeFileSync(spec.log, "");
+    rmSync(spec.state, { force: true });
+    const fd = openSync(spec.log, "a");
     let pid: number | undefined;
     try {
-      const child = spawn(cmd, args, { cwd, env, detached: true, stdio: ["ignore", fd, fd] });
-      child.on("error", () => {}); // a missing codex: no pid, said below
+      const child = spawn(process.execPath, [DRIVER, specFile], {
+        cwd: spec.cwd,
+        env,
+        detached: true,
+        stdio: ["ignore", fd, fd],
+      });
+      child.on("error", () => {}); // no pid, said below
       child.unref();
       pid = child.pid;
     } finally {
       closeSync(fd);
     }
-    const tail = () =>
-      readFileSync(log, "utf8")
-        .split("\n")
-        .map((l: string) => l.trim())
-        .filter(Boolean)
-        .at(-1) ?? "";
-    if (!pid) throw new Refusal(`${name} didn't start headless: ${cmd} didn't start`);
-    // A run that names no session is stopped, its failure to stop said (no record will find it).
+    if (!pid) throw new Refusal(`${name} didn't start headless: the codex driver didn't start`);
+    // A driver that names no thread is stopped, its failure to stop said (no record will find it).
     const stopped = () => {
       const left = stopCodexRun(pid as number);
       return left ? `; stopping it failed: ${left}` : "; stopped";
     };
     const deadline = waitDeadline();
-    let sessionId: string | null;
-    while (!(sessionId = codexSessionId(readFileSync(log, "utf8")))) {
+    for (;;) {
+      const s = readDriverState(spec.state);
+      if (s?.status === "ended")
+        throw new Refusal(`${name} didn't start headless: codex ended: ${s.error ?? "no error"}${stopped()}`);
+      if (s?.threadId && (s.status === "idle" || s.status === "running")) {
+        const startedMs = startOf(pid);
+        if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
+        return {
+          pid,
+          started: new Date(startedMs).toISOString(),
+          sessionId: s.threadId,
+          cli: CODEX,
+          // A Claude record's, cleared: none of them is a Codex session's.
+          bgId: "",
+          configDir: "",
+        };
+      }
       if (!running(pid))
-        throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}${stopped()}`);
+        throw new Refusal(`${name} didn't start headless: the codex driver ended with no thread${stopped()}`);
       if (Date.now() >= deadline)
-        throw new Refusal(`${name} didn't start headless: no session id from codex in time${stopped()}`);
-      sleep(200);
+        throw new Refusal(`${name} didn't start headless: no thread from codex in time${stopped()}`);
+      sleep(100);
     }
-    const startedMs = startOf(pid);
-    if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
-    return {
-      pid,
-      started: new Date(startedMs).toISOString(),
-      sessionId,
-      cli: CODEX,
-      // A Claude record's, cleared: none of them is a Codex session's.
-      bgId: "",
-      configDir: "",
-    };
   },
   resume(record, _prompt, name = String(record.sessionId)) {
     throw new Refusal(`${name} is a Codex session: it starts afresh, never resumes`);
   },
-  /** SIGTERM to the run's process tree and group. */
+  /**
+   * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit
+   * waited for; past that, or with no socket, SIGTERM to its process tree and group.
+   */
   stop(record) {
-    const left = stopCodexRun(record.pid as number);
+    const pid = record.pid as number;
+    let socket = "";
+    if (typeof record.codexSpec === "string")
+      try {
+        socket = String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "");
+      } catch {
+        // fallback: no spec file to read the socket from: the process tree is signalled below
+      }
+    if (socket && existsSync(socket) && askDriverStop(socket) === null) {
+      const until = Date.now() + STOP_EXIT_MS;
+      while (startOf(pid) !== null && Date.now() < until) sleep(100);
+      if (startOf(pid) === null) return { ok: true, said: "" };
+    }
+    const left = stopCodexRun(pid);
     return left ? { ok: false, said: left } : { ok: true, said: "" };
   },
-  /** By the run's pid alone (no daemon): live while ps gives it a start. */
+  /** By the driver's pid alone (no daemon): live while ps gives it a start. */
   state(record) {
     if (!record?.pid) return { state: "gone" };
     return startOf(record.pid) === null ? { state: "gone" } : { state: "live", pid: record.pid };

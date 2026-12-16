@@ -150,51 +150,6 @@ export function oneShot({
   ];
 }
 
-/**
- * The argv of a long headless Codex run of PROMPT in CWD (headless.ts's Codex launch): the
- * workspace-write sandbox with network, the outbox under Risa's home and WRITABLE beside CWD,
- * Risa's hooks running HOOK and STOP's commands at its Stop (codex-hooks.ts), and `--json`,
- * whose first event names the session's id.
- */
-export function longRun({
-  model,
-  prompt,
-  cwd,
-  writable = [],
-  hook,
-  stop = [],
-  env = process.env,
-}: {
-  /** The model; "" leaves Codex its own default (RISA-4044). */
-  model: string;
-  prompt: string;
-  cwd: string;
-  /** Folders the run may write beside CWD and the outbox. */
-  writable?: string[];
-  /** The hook script the hooks run (a slice's slice-context.ts). */
-  hook: string;
-  /** Commands Codex's Stop hook runs too (a slice's hand-off writer). */
-  stop?: string[];
-  env?: Record<string, string | undefined>;
-}): string[] {
-  return [
-    CODEX,
-    "exec",
-    ...(model ? ["-m", model] : []),
-    "--sandbox",
-    "workspace-write",
-    "-C",
-    cwd,
-    "--skip-git-repo-check",
-    "--json",
-    "-c",
-    "sandbox_workspace_write.network_access=true",
-    ...[outboxFolder(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
-    ...codexHooks({ hook, stop }).args,
-    `${codexPreface()}\n\n${prompt}`,
-  ];
-}
-
 if (isMain(import.meta.url)) {
   const [verb, role] = process.argv.slice(2);
   if (verb !== "cli" || !(AGENT_ROLES as readonly string[]).includes(role ?? "")) {

@@ -3,7 +3,7 @@
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This file is the policy (settings, records, refusals); runner.ts (the runner
 // seam, offload-runner-0) runs claude's background commands (`--bg`, `agents --json`, `stop`,
-// `attach`) and today's Codex exec run, and reads their output; every other file calls this
+// `attach`) and a Codex session's driver (codex-driver.ts), and reads their output; every other file calls this
 // CLI or sessions.ts's daemonPid. The facts the runner relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
@@ -40,7 +40,7 @@
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
 //       <loops>/dispatch/job-agent.ts stop-hook`, the job's result writer).
-//   parseBg, rowFor, recordFields, codexSessionId, terminateTree: runner.ts's, re-exported:
+//   parseBg, rowFor, recordFields, terminateTree: runner.ts's, re-exported:
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
 //       (`--bg`'s printed id, RISA-3012), else the one with that sessionId, else
@@ -77,19 +77,19 @@
 //       settingsFile). On failure it stops any session it saw start and exits 1
 //       with one line on stderr.
 //   node headless.ts launch <name> <kind> --display <d> --cli codex -- --model <m> "<prompt>"
-//       a Codex session (codex-adapter-later): makes the launchId, starts agent-cli.ts
-//       longRun (`codex exec --json …`, the adapter's line) detached in its own process
-//       group, in the current folder, under the session env settingsFor gives a Claude
-//       launch, with the kind's context hook (a slice's slice-context.ts) and its own Stop
-//       commands (a slice's hand-off writer) as Codex hooks, writing the main checkout's
-//       .loops and .git; its output goes to <sessions dir>/.headless/<name>.codex.log. It
-//       waits (RISA_HEADLESS_WAIT) for the first event naming the session's id and prints
-//       pid, started (the pid's start), sessionId (Codex's), launchId and cli=codex, with
-//       bgId, configDir and settingsFile empty (a Claude record's, cleared). Exit 1 as above,
-//       the run's process tree killed. Codex's event, read from Codex 0.177.4 (its published
-//       source, codex-rs/exec/src/exec_events.rs): `--json` prints one JSON object a line
-//       on stdout, the first `{ "type": "thread.started", "thread_id": "<id>" }`, the id its
-//       hook input's session_id and its session log's.
+//       a Codex session (offload-codex-app-server-1): makes the launchId and writes the
+//       driver's spec (codex-driver.ts DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
+//       the only copy, kept for the session's life: the current folder, the session env
+//       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, the prompt
+//       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
+//       and its own Stop commands (a slice's hand-off writer) as Codex hooks, the outbox and the
+//       main checkout's .loops and .git as writable folders, and the log, state file and control
+//       socket beside it (runner.ts codexFiles). The runner starts the driver detached in its own
+//       process group, its output to <name>.codex.log, and waits (RISA_HEADLESS_WAIT) for its
+//       state file to name the thread; it prints pid (the driver's), started (the pid's start),
+//       sessionId (the thread's), launchId and cli=codex, with bgId, configDir and
+//       settingsFile empty (a Claude record's, cleared). Exit 1 as above, the driver's process
+//       tree killed.
 //   node headless.ts launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
 //       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
@@ -101,8 +101,9 @@
 //       `claude stop <bgId>` under the record's configDir, then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
 //       the daemon dropped, RISA-3458), SIGTERM to it and its descendants first
-//       (exit 1 when that fails). A Codex record (cli codex): SIGTERM to its process tree
-//       and group while its pid runs, then `ended`; never `claude stop`
+//       (exit 1 when that fails). A Codex record (cli codex): while its pid runs, `stop` on
+//       its driver's socket (interrupt the turn, then exit), SIGTERM to its process tree and
+//       group past a grace or with no socket; then `ended`; never `claude stop`
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
@@ -113,7 +114,8 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
-import { longRun, outboxFolder } from "./agent-cli.ts";
+import { codexPreface, outboxFolder } from "./agent-cli.ts";
+import { codexHooks } from "./codex-hooks.ts";
 import {
   CODEX,
   dropsFor,
@@ -137,19 +139,11 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import {
-  Refusal,
-  codexSessionId,
-  parseBg,
-  recordFields,
-  rowFor,
-  runnerFor,
-  terminateTree,
-} from "./runner.ts";
+import { Refusal, codexFiles, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
 
 // The CLI's spawns and the daemon's rows live in runner.ts (offload-runner-0); daemonPid in
 // sessions.ts (liveState's, RISA-3329); importers keep this path.
-export { codexSessionId, daemonPid, isHeadless, parseBg, recordFields, rowFor, terminateTree };
+export { daemonPid, isHeadless, parseBg, recordFields, rowFor, terminateTree };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -365,7 +359,13 @@ export function codexArgs(args: string[]): { model: string; prompt: string } {
   return { model, prompt: rest[0] as string };
 }
 
-/** A fresh headless Codex session: longRun detached, its first event's id, and the record's fields. */
+/** A headless Codex session NAME's driver spec file, beside its log (codexFiles). */
+export const codexSpecFile = (dir: string, name: string): string => {
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
+  return codexFiles(join(dir, ".headless"), name, "").specFile;
+};
+
+/** A fresh headless Codex session: its driver's spec, the driver started, its thread's id and the record's fields. */
 function launchCodex(name: string, kind: string, rest: string[]) {
   const { model, prompt } = codexArgs(rest);
   const dir = defaultDir();
@@ -389,23 +389,25 @@ function launchCodex(name: string, kind: string, rest: string[]) {
   const writable = main ? [join(main, ".loops"), join(main, ".git")] : [];
   for (const d of [outboxFolder(env), ...writable]) mkdirSync(d, { recursive: true });
   const stop = ownStopHook(kind)?.hooks.map((h) => h.command) ?? [];
-  const [cmd, ...args] = longRun({
-    model,
-    prompt,
-    cwd,
-    writable,
-    hook: own.RISA_CONTEXT_HOOK as string,
-    stop,
-    env,
-  });
-  const log = join(dir, ".headless", `${name}.codex.log`);
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
+  const files = codexFiles(join(dir, ".headless"), name, launchId);
   const run = runnerFor(CODEX).launch({
     name,
-    cmd: cmd as string,
-    args,
-    cwd,
+    specFile: files.specFile,
+    spec: {
+      session: name,
+      cwd,
+      // The session env, and the Codex home it runs under: a replacement driver has only the spec.
+      env: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
+      model,
+      prompt: `${codexPreface()}\n\n${prompt}`,
+      hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
+      writable: [outboxFolder(env), ...writable],
+      log: files.log,
+      state: files.state,
+      socket: files.socket,
+    },
     env: { ...process.env, ...own },
-    log,
     running: (pid) => processOf(pid) !== null,
   });
   return {
@@ -480,9 +482,9 @@ if (isMain(import.meta.url)) {
     } else if (cmd === "stop") {
       const record = headlessRecord(name);
       if (isCodex(record)) {
-        // No daemon: the run is its own process tree, in its own group (launchCodex).
+        // No daemon: the driver is its own process tree, in its own group (launchCodex).
         if (isLive(record, processOf(record.pid))) {
-          const r = runnerFor(record).stop(record);
+          const r = runnerFor(record).stop({ ...record, codexSpec: codexSpecFile(defaultDir(), name) });
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
         }
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });

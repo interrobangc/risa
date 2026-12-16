@@ -2,7 +2,7 @@
 // (`codexShim`). JSON lines on stdio. It answers initialize, thread/start (thread id FAKE_THREAD_ID), thread/resume,
 // turn/start (turn ids turn-1, turn-2, …), turn/steer, turn/interrupt and account/rateLimits/read, and appends every
 // message it receives, and its argv, to the file FAKE_CODEX_RECORD (one JSON line each; the argv line is
-// `{"argv":[…]}`). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
+// `{"argv":[…],"pid":…,"ppid":…}`, ppid its driver's; a `%p` in the path is its pid, a file a run). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
 // receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
 // `{"on":…,"exit":<code>}` makes it exit on that method without replying; `{"on":…,"raw":[<lines>]}` writes those
 // text lines (garbled replies, log lines) in place of the reply (`"raw":[]`: no reply at all);
@@ -33,12 +33,12 @@ export function fakeRecord(file: string): any[] {
 }
 
 function run() {
-  const record = process.env.FAKE_CODEX_RECORD;
+  const record = process.env.FAKE_CODEX_RECORD?.replace("%p", String(process.pid));
   const scriptFile = process.env.FAKE_CODEX_SCRIPT;
   const threadId = process.env.FAKE_THREAD_ID ?? "thread-fake-1";
   const rec = (v: unknown) => record && appendFileSync(record, JSON.stringify(v) + "\n");
   const send = (m: object) => process.stdout.write(JSON.stringify(m) + "\n");
-  rec({ argv: process.argv.slice(2) });
+  rec({ argv: process.argv.slice(2), pid: process.pid, ppid: process.ppid });
   let turns = 0;
   const cues = () =>
     scriptFile && existsSync(scriptFile)
