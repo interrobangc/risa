@@ -10,7 +10,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 - **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub (a pause stops starts, plans and reopens; a lander's wave and the kept sessions go on); `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
 - **Draft rows:** no start, no finish ask; `plan` again.
-- **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
+- **Keep-alive** (by record and daemon row) reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
 - **Asks waits:** hub notices (60 s). **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
 - **Fixes lanes:** 3 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone: `hotfix-urgent-<n>`; `--wave-go --by --why`); idle end.
 - **Stuck watch:** one ask per stuck orchestrator (quiet 30m, unhandled action, notice unread 10m).
@@ -29,7 +29,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_
 
 Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
-**Starts:** every session is a background one: `runner.ts` (`runnerFor`).
+**Starts:** all background (`claude --bg`, no isolation) through `runner.ts` (`runnerFor`); `claude -p` one-shots stay out. A start writing no record counts toward `MAX_REOPENS`.
 
 **`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
 
