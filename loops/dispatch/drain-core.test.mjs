@@ -1076,60 +1076,75 @@ describe("commands/new.sh slice while draining", () => {
     }
   });
 
-  it("--allow lets one topic's slice past the drain line, never the stop; --allow none clears it", () => {
-    const dispatch = (...args) =>
-      spawnSync("node", [join(HERE, "dispatch.mjs"), ...args], {
-        cwd: main,
-        env: { ...env, RISA_MAIN: main },
-        encoding: "utf8",
-      });
-    const allowFile = join(loops, ".drain-allow");
-    try {
-      reading(98);
-      const set = dispatch("--allow", "t");
-      expect(set.status, set.stderr).toBe(0);
-      expect(set.stdout).toContain(
-        "drain allowance: t starts, plans, reopens and resumes past the drain line",
-      );
-      expect(set.stdout).toContain("(was none)");
-      expect(readFileSync(allowFile, "utf8")).toBe("t\n");
-      expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain("drain allowance: t");
-      let r = newSlice();
-      expect(r.status, r.out).toBe(0);
-      expect(existsSync(join(loops, "t-1"))).toBe(true);
-      fresh();
+  // One start per --allow reading, never four in one (RISA-4127: four took 13.9 s at load 36).
+  // Alone, the start past the line took about 6 s and a refused case 1-2 s at load 8-9, so
+  // each case's limit is 40 s, grown with the load, as the under-the-line cases' (RISA-4111).
+  const dispatch = (...args) =>
+    spawnSync("node", [join(HERE, "dispatch.mjs"), ...args], {
+      cwd: main,
+      env: { ...env, RISA_MAIN: main },
+      encoding: "utf8",
+    });
+  const allowFile = () => join(loops, ".drain-allow");
+  const allowCase = (name, body) =>
+    it(
+      `--allow ${name}`,
+      () => {
+        try {
+          body();
+        } finally {
+          rmSync(allowFile(), { force: true });
+          fresh();
+        }
+      },
+      scaledWait(40_000),
+    );
 
-      // Another topic's allowance doesn't let t past.
-      expect(dispatch("--allow", "other").stdout).toContain("(was t)");
-      r = newSlice();
-      expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain("refused: slice t-1: usage is draining");
-      fresh();
+  allowCase("t lets t's slice past the drain line", () => {
+    reading(98);
+    const set = dispatch("--allow", "t");
+    expect(set.status, set.stderr).toBe(0);
+    expect(set.stdout).toContain("drain allowance: t starts, plans, reopens and resumes past the drain line");
+    expect(set.stdout).toContain("(was none)");
+    expect(readFileSync(allowFile(), "utf8")).toBe("t\n");
+    expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain("drain allowance: t");
+    const r = newSlice();
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(loops, "t-1"))).toBe(true);
+  });
 
-      // At the stop the allowance ends.
-      dispatch("--allow", "t");
-      reading(99.7);
-      r = newSlice();
-      expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain("refused: slice t-1: usage is limited");
-      fresh();
+  allowCase("of another topic doesn't let t past", () => {
+    reading(98);
+    dispatch("--allow", "t");
+    expect(dispatch("--allow", "other").stdout).toContain("(was t)");
+    const r = newSlice();
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("refused: slice t-1: usage is draining");
+  });
 
-      // none clears it.
-      const cleared = dispatch("--allow", "none");
-      expect(cleared.stdout).toContain("drain allowance: none (was t)");
-      expect(existsSync(allowFile)).toBe(false);
-      reading(98);
-      r = newSlice();
-      expect(r.status, r.out).toBe(1);
-      fresh();
+  allowCase("t ends at the stop", () => {
+    dispatch("--allow", "t");
+    reading(99.7);
+    const r = newSlice();
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("refused: slice t-1: usage is limited");
+  });
 
-      const bad = dispatch("--allow", "a b");
-      expect(bad.status).toBe(2);
-      expect(bad.stderr).toContain("--allow takes a topic, or none");
-    } finally {
-      rmSync(allowFile, { force: true });
-      fresh();
-    }
+  allowCase("none clears it", () => {
+    dispatch("--allow", "t");
+    const cleared = dispatch("--allow", "none");
+    expect(cleared.stdout).toContain("drain allowance: none (was t)");
+    expect(existsSync(allowFile())).toBe(false);
+    reading(98);
+    const r = newSlice();
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("refused: slice t-1: usage is draining");
+  });
+
+  allowCase("takes a topic, or none", () => {
+    const bad = dispatch("--allow", "a b");
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("--allow takes a topic, or none");
   });
 
   // One start per case, never four in one (RISA-4111: four took ~25 s at load 11-13). One
