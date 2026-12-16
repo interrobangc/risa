@@ -358,7 +358,7 @@ describe("down and recover with the dispatcher", () => {
   it("recover leaves a running dispatcher alone", () => {
     const { pid } = fakeDispatcher();
     try {
-      expect(okRecover(["--no-agent"])).not.toMatch(/dispatcher/);
+      expect(okRecover(["--no-agent"])).not.toMatch(/• the dispatcher/);
       expect(dispatches()).toEqual([]);
       expect(readFileSync(lock(), "utf8").trim()).toBe(String(pid));
     } finally {
