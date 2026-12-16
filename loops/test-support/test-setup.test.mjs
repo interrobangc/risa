@@ -21,10 +21,10 @@ describe("dropRealClis", () => {
     const real = binDir(root, "real", ["claude"]);
     const a = binDir(root, "a", ["tool"]);
     const b = binDir(root, "b", []);
-    const env = { PATH: [a, real, b].join(delimiter), RISA_CLAUDE_BIN: "/elsewhere/claude" };
-    expect(dropRealClis(env)).toEqual([real]);
-    expect(env.PATH).toBe([a, b].join(delimiter));
-    expect(env.RISA_CLAUDE_BIN).toBeUndefined();
+    const fake = { PATH: [a, real, b].join(delimiter), RISA_CLAUDE_BIN: "/elsewhere/claude" };
+    expect(dropRealClis(fake)).toEqual([real]);
+    expect(fake.PATH).toBe([a, b].join(delimiter));
+    expect(fake.RISA_CLAUDE_BIN).toBeUndefined();
   });
 
   it("keeps a dropped dir's other tools on PATH through the shadow folder", () => {
@@ -32,10 +32,10 @@ describe("dropRealClis", () => {
     const real = binDir(root, "real", ["codex", "node"]);
     const shadow = join(root, "shadow");
     mkdirSync(shadow);
-    const env = { PATH: real };
-    dropRealClis(env, shadow);
-    expect(env.PATH).not.toContain(real);
-    const [stand] = env.PATH.split(delimiter);
+    const fake = { PATH: real };
+    dropRealClis(fake, shadow);
+    expect(fake.PATH).not.toContain(real);
+    const [stand] = fake.PATH.split(delimiter);
     expect(readdirSync(stand)).toEqual(["node"]);
   });
 });
