@@ -68,7 +68,6 @@ import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
-import { lockHolder, pathsOf, readState, stopHolder } from "./state.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -453,7 +452,9 @@ function restartDispatcher(main: string, env: NodeJS.ProcessEnv) {
  * dispatcher holds the lock or the unit isn't loaded and a dispatcher is wanted. A loaded unit
  * whose pid holds the lock (or with no holder) is left alone, its file changed or not.
  */
-function installService(main: string, env: NodeJS.ProcessEnv) {
+async function installService(main: string, env: NodeJS.ProcessEnv) {
+  // state.ts reaches the whole dispatcher: read when needed, so the commands that only read this file stay light
+  const { lockHolder, pathsOf, readState } = await import("./state.ts");
   const every = dispatcherService.unitEvery(env);
   const { changed, file } = dispatcherService.write(main, every ? { every } : {}, env);
   const p = pathsOf(main, env);
@@ -480,7 +481,7 @@ function installService(main: string, env: NodeJS.ProcessEnv) {
   restartDispatcher(main, env);
 }
 
-function install(main: string, env: NodeJS.ProcessEnv = process.env) {
+async function install(main: string, env: NodeJS.ProcessEnv = process.env) {
   const w = where(env);
   const { path, missing } = watchdogJobPath(env);
   const texts = render(w.kind, { main, path });
@@ -508,7 +509,7 @@ function install(main: string, env: NodeJS.ProcessEnv = process.env) {
   console.log(
     `${toolCmd.prd} down --stay keeps everything down; ${toolCmd.prd} autostart remove uninstalls it.`,
   );
-  installService(main, env);
+  await installService(main, env);
 }
 
 async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
@@ -533,6 +534,7 @@ async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
 
 /** The dispatcher service's part of remove: stop its dispatcher on purpose first, remove the unit, then start a loose one. */
 async function removeService(main: string, env: NodeJS.ProcessEnv) {
+  const { lockHolder, pathsOf, stopHolder } = await import("./state.ts");
   const p = pathsOf(main, env);
   const holder = lockHolder(p.lock);
   const running = holder !== null && dispatcherService.loaded(env) && dispatcherService.pid(env) === holder;
@@ -640,7 +642,7 @@ export async function main(): Promise<void> {
     else throw new Error(`autostart: unknown argument ${argv[i]}`);
   }
   if (!mainDir) throw new Error(`autostart: --main DIR (${toolCmd.prd} autostart passes it)`);
-  if (cmd === "install") install(mainDir);
+  if (cmd === "install") await install(mainDir);
   else if (cmd === "remove") await remove(mainDir);
   else if (cmd === "status") process.exit((await status(mainDir)) ? 0 : 1);
   else {
