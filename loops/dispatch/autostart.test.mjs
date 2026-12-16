@@ -101,11 +101,10 @@ describe("pnpm prd autostart (stub launchctl)", () => {
   /** The recorded `<tool command> dispatch --restart` calls. */
   const restarts = () => lines(risaCalls).filter((l) => l.endsWith("dispatch --restart"));
   const dispatcherFile = () => join(agents, `${dispatcherLabel()}.plist`);
-  const dispatcherFlag = () => join(root, `flag.${dispatcherLabel()}`);
   const lock = () => join(main, ".loops", ".dispatch.lock");
   /** A stand-in dispatcher: a process holding the lock; the unit's pid is the stub's answer. */
   const holdLock = ({ unit }) => {
-    const child = spawn("sleep", ["300"], { stdio: "ignore" });
+    const child = spawn("sleep", ["300"], { stdio: "ignore" }); // raw-child: a stand-in dispatcher, killed in afterAll
     sleepers.push(child);
     writeFileSync(lock(), `${child.pid}\n`);
     if (unit) writeFileSync(join(root, "dpid"), `${child.pid}\n`);
