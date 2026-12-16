@@ -14,7 +14,7 @@ import {
   statusLines,
   write,
 } from "./dispatcher-service.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const stub = (dir, name, body) => {
   mkdirSync(dir, { recursive: true });
@@ -125,7 +125,7 @@ esac`,
       };
     }
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => rmSync(calls, { force: true }));
 
   it("write writes the file and calls nothing; the same text again is unchanged", () => {
@@ -165,6 +165,7 @@ esac`,
   });
   it("remove unloads and deletes", () => {
     expect(remove(env)).toBe(true);
+    expect(names().some((c) => (kind === "launchd" ? /^bootout/ : /^--user stop/).test(c))).toBe(true);
     expect(installed(env)).toBe(false);
     expect(loaded(env)).toBe(false);
     expect(statusLines(env)[0]).toContain("not installed");

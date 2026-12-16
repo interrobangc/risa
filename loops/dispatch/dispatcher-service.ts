@@ -169,10 +169,11 @@ export function statusLines(env: NodeJS.ProcessEnv = process.env): string[] {
   const f = file(env);
   if (!existsSync(f)) return [`dispatcher service: not installed (${f})`];
   const every = everyOf(readFileSync(f, "utf8"));
-  const p = loaded(env) ? pid(env) : null;
+  const on = loaded(env);
+  const p = on ? pid(env) : null;
   return [
     `dispatcher service: installed (${f})`,
-    `  loaded: ${loaded(env) ? "yes" : "no"}`,
+    `  loaded: ${on ? "yes" : "no"}`,
     `  pid: ${p ?? "none"}`,
     `  every: ${every ?? "?"}s`,
   ];
