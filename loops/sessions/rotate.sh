@@ -45,25 +45,17 @@
 #
 # Every run, once it knows the topic (with --self, the session), appends one
 # rotate event to the run log (landing/run-log.ts): topic, name, outcome (opened, once
-# the hand-off is confirmed: the opener's tab or printed command, and with --self
-# the hand-off seen to start; failed, with its line, when the opener fails or
-# --self's wait sees no start (RISA-1168); closed; replan; refused, with its
+# the hand-off is confirmed: rotate-into.sh started, and with --self the hand-off
+# seen to start; failed, with its line, when rotate-into doesn't start or --self's
+# wait sees no start (RISA-1168); closed; replan; refused, with its
 # line), midWave and the reason when given (RISA-1040: a landing with no
 # rotation after it shows; landing/land-idle.ts counts neither failed nor refused).
 #
-# Then it opens rotate-into.sh in a background terminal tab (iTerm2, else tmux) (the opener's
-# --background) and returns at once, so the calling session can say its last
-# line; the tab ends the old session and starts the fresh one under the same
-# name. With neither, it prints that command to run and ends nothing.
-#
-# A tab iTerm2 doesn't answer (the opener's exit 124: an AppleEvent timed out, -1712, a
-# dialog open in it; RISA-2298) marks the host hung (RISA-2142's mark and its one notice:
-# dispatch/run.ts --tabs-hung). A rotation that runs unattended (a run-through orchestrator
-# or planner: its record's auto, or an orchestrator's plan _Status_) then runs rotate-into.sh
-# --headless detached, with no tab, its output in <sessions>/<name>.rotate.log, and says so;
-# one that needs someone at its tab (a backlog, researcher or inbox session, any orchestrator
-# or planner that asks the user) ends nothing and exits 124, naming the cause and the fix
-# (dismiss the iTerm2 dialog, or restart iTerm2).
+# Then it starts rotate-into.sh detached (its own process session, so the old session's stop
+# never takes it along), its output in <sessions>/<name>.rotate.log, and returns at once, so
+# the calling session can say its last line; rotate-into ends the old session and starts the
+# fresh one headless (a Claude Code background session, reached from Remote Control) under
+# the same name.
 #
 #   rotate.sh --self [--brief <file>] [--reason <text>]
 #   rotate.sh --self --brief-path
@@ -84,18 +76,16 @@
 # its record was run-through), never a resume of the long conversation; --brief
 # leads its prompt (--brief-path: .loops/.briefs/plan-<topic>.md). Any other kind,
 # an unrecorded caller and a slice agent's shell are refused.
-# Once its tab is open, --self waits for the hand-off to start (handoff, below)
-# and exits 1 when it didn't: the session carries on. Before the tab it refuses a
-# line whose repo keeps its records elsewhere than this session's (RISA-1178).
-# The line (the tab's and a slice's detached one) ends with --waiter <this script's pid>
+# Once rotate-into is started, --self waits for the hand-off to start (handoff, below)
+# and exits 1 when it didn't: the session carries on.
+# The line ends with --waiter <this script's pid>
 # (RISA-2216): a --self stopped or given up before rotate-into's first step leaves no
 # hand-off running behind it, since rotate-into then refuses, ending nothing.
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
 # headless (sessions/slice-session.ts live), and its own by the hooks' rule for an empty
 # pid (heartbeat.ts sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
-# Its rotate-into.sh runs detached, with no tab (no one watches a headless
-# slice's), and it reopens through sessions/slice-session.ts start --continue; --brief
+# It reopens through sessions/slice-session.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
@@ -148,88 +138,38 @@ detach() {
 }
 
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
-# before an opening, so a wait on this opening (handoff-wait) never reads an earlier attempt's
-# refusal as its own (RISA-3849). Run before the opener, never after: the tab may refuse at once.
+# before a start, so a wait on this start (handoff-wait) never reads an earlier attempt's
+# refusal as its own (RISA-3849). Run before rotate-into starts, never after: it may refuse at once.
 clear_refused() {
   rm -f "$RISA_SESSIONS_DIR/$1.refused"
 }
 
-# tab_hung LINE NAME PID → after the opener's 124 (RISA-2298): the host marked hung (its one
-# notice). A timed-out AppleEvent may still open the tab (RISA-1959), so first a wait of up to
-# RISA_ROTATE_TAB_LATE_WAIT seconds (default 10) for its rotate-into on NAME (PID the session's;
-# sessions/rotate.ts handoff-wait): started, and this returns, the caller going on as for an opened
-# tab; refused, and it says why and exits 1. Neither, then LINE run headless and detached when the
-# rotation runs unattended ($unattended), saying so; else a refusal naming the cause and the fix, exit 124.
-unattended="" tabless=""
-tab_hung() {
-  local log=$RISA_SESSIONS_DIR/$2.rotate.log late rc=0
-  node "$bin/dispatch/run.ts" --tabs-hung "$main" "a rotation's tab open ($2) timed out" || true
-  late=$(node "$bin/sessions/rotate.ts" handoff-wait "$2" "$3" "${RISA_ROTATE_TAB_LATE_WAIT:-10}") || rc=$?
-  if ((rc == 0)); then
-    tabless=""
-    echo "iTerm2 didn't answer the tab open for $2 in time (-1712), but the tab opened late ($late): no headless start."
-    return 0
-  elif ((rc == 1)); then
-    rotate_log failed "the late tab's rotate-into refused: $late"
-    die "rotate: iTerm2 didn't answer the tab open for $2 in time (-1712); the tab opened late, but its rotate-into refused: $late"
-  fi
-  if [[ -z $unattended ]]; then
-    rotate_log failed "iTerm2 didn't answer the tab open (-1712)"
-    echo "rotate: iTerm2 didn't answer the tab open for $2 (AppleEvent timed out, -1712), and $2 needs someone at its tab, so it doesn't start headless; nothing was ended. Dismiss the iTerm2 dialog, or restart iTerm2, then rotate again" >&2
-    exit 124
-  fi
-  detach "$1 --headless" "$log" || {
+# start_into LINE NAME → LINE (a rotate-into.sh line) detached, its output in
+# <sessions>/<NAME>.rotate.log; dies, logging failed, when it couldn't be started. NAME's earlier
+# refusal goes first, so a wait on this start (handoff) never reads an old one as its own.
+start_into() {
+  local log=$RISA_SESSIONS_DIR/$2.rotate.log
+  mkdir -p "$RISA_SESSIONS_DIR"
+  clear_refused "$2"
+  detach "$1" "$log" || {
     rotate_log failed "rotate-into didn't start"
-    die "rotate: iTerm2 didn't answer the tab open for $2 (-1712), and its headless rotate-into didn't start; nothing was ended"
+    die "rotate: rotate-into for $2 didn't start; nothing was ended${self:+. This session carries on}"
   }
-  tabless=1
-  echo "iTerm2 didn't answer the tab open for $2 (AppleEvent timed out, -1712): rotating it headless instead, with no tab (its output: $log)."
+  echo "Started rotate-into for $2 in the background (its output: $log)."
 }
 
-# handoff LINE TITLE NAME PID AS → --self's opening: the tab, then the truth of it (RISA-1082). The
-# opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
-# up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
-# marks the record rotating, or the record is already replaced: sessions/rotate.ts handoff-wait); none,
-# and this says so, with rotate-into's reason when it left one, and exits 1. With no tab (neither iTerm2 nor tmux), the
-# printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
-# opened once started (or printed), failed when the opener fails or no start is seen. AS is shown's
-# phrase for the fresh session, or "" (the old wording).
+# handoff LINE NAME PID AS → --self's start, then the truth of it (RISA-1082): rotate-into may
+# still refuse. So wait up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on
+# this session (its first step marks the record rotating, or the record is already replaced:
+# sessions/rotate.ts handoff-wait); none, and this says so, with rotate-into's reason when it
+# left one, and exits 1. The run log's outcome follows: opened once started, failed when
+# rotate-into doesn't start or no start is seen. AS is shown's phrase for the fresh session,
+# or "".
 handoff() {
-  local line=$1 title=$2 name=$3 pid=$4 as=${5:-} out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30} theirs ours
-  # The tab starts in a fresh shell: its rotate-into finds the record under the repo the line cd's
-  # to, never this session's RISA_SESSIONS_DIR. Another folder than this one's, and it would refuse
-  # where no one reads it (RISA-1178): say so now, before anything ends.
-  theirs=$(cd "$loops/.sessions" 2>/dev/null && pwd -P) || theirs=""
-  ours=$(cd "$RISA_SESSIONS_DIR" 2>/dev/null && pwd -P) || ours=$RISA_SESSIONS_DIR
-  [[ $theirs == "$ours" ]] ||
-    refuse "rotate --self: the fresh $name's tab would look for its record in ${theirs:-$loops/.sessions}, but this session's is in $ours; nothing was ended. This session carries on (pid $pid)"
-  clear_refused "$name"
+  local line=$1 name=$2 pid=$3 as=${4:-} rc=0 why secs=${RISA_ROTATE_START_WAIT:-30}
   # This script's pid rides along (RISA-2216): stopped or given up before rotate-into's first step,
-  # and rotate-into refuses, ending nothing. A printed command (no tab) goes without it.
-  local waited="$line --waiter $$"
-  if [[ $name == slice-* ]]; then
-    # A headless slice (RISA-912): no one watches a tab of its, and its stop must not take
-    # rotate-into with it, so it runs detached (its own process session), its output in a log.
-    local log=$RISA_SESSIONS_DIR/$name.rotate.log
-    detach "$waited" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
-    echo "Started rotate-into for $name in the background (its output: $log)."
-  else
-    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$waited" --title "$title" --background) || rc=$?
-    # A printed command is the caller's to run after this script ends: without the waiter.
-    [[ $out == Opened* ]] || out=${out//" --waiter $$"/}
-    [[ -z $out ]] || echo "$out"
-    if ((rc == 124)); then
-      tab_hung "$waited" "$name" "$pid"
-    elif ((rc != 0)); then
-      rotate_log failed "the opener failed (exit $rc)"
-      exit "$rc"
-    elif [[ $out != Opened* ]]; then
-      [[ -z $as ]] || echo "Once that runs, the fresh session opens$as."
-      rotate_log opened
-      exit 0
-    fi
-  fi
-  rc=0
+  # and rotate-into refuses, ending nothing.
+  start_into "$line --waiter $$" "$name"
   why=$(node "$bin/sessions/rotate.ts" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
     0)
@@ -237,12 +177,8 @@ handoff() {
       rotate_log opened
       if [[ $name == slice-* ]]; then
         echo "The hand-off started ($why): this session (pid $pid) is about to be stopped; a fresh headless $name starts with --continue."
-      elif [[ -n $tabless ]]; then
-        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh headless $name starts, with no tab."
-      elif [[ -n $as ]]; then
-        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh session opens in that tab$as."
       else
-        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab."
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh headless $name starts${as}."
       fi
       ;;
     1)
@@ -251,23 +187,10 @@ handoff() {
       ;;
     *)
       rotate_log failed "the hand-off did not start within ${secs}s"
-      die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s ($([[ $name == slice-* ]] && echo "its output: $RISA_SESSIONS_DIR/$name.rotate.log" || echo "look for the tab titled $title")). This session carries on (pid $pid)"
+      die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s (its output: $RISA_SESSIONS_DIR/$name.rotate.log). This session carries on (pid $pid)"
       ;;
   esac
   exit 0
-}
-
-# Both openings run the opener under the dispatcher's limit (dispatch/run.ts --tab, RISA-2142): a hung
-# one (an iTerm dialog) is killed and fails with a line saying so, exit 124.
-# open_tab LINE NAME → plain rotate's opening: the tab (or the printed command), logged opened once
-# the opener has done it, failed when it fails (RISA-1168).
-open_tab() {
-  local rc=0
-  clear_refused "$2"
-  node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$1" --title "$2" --background || rc=$?
-  ((rc != 124)) || tab_hung "$1" "$2" "$pid"
-  ((rc == 0 || rc == 124)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
-  rotate_log opened
 }
 
 # slice_caller <topic>/<n> → the calling session as `sessions.ts caller` prints it
@@ -335,7 +258,7 @@ if [[ -n $self ]]; then
       fi
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a fresh headless session of the slice starts with --continue."
-      handoff "$line" "$self_name" "$self_name" "$self_pid" ""
+      handoff "$line" "$self_name" "$self_pid" ""
       ;;
     backlog)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a backlog session"
@@ -358,7 +281,7 @@ if [[ -n $self ]]; then
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       title=""
       if [[ $self_name == backlog ]]; then
-        # The main backlog session's next one is a new captain (captain.ts): its Remote Control name and tab title.
+        # The main backlog session's next one is a new captain (captain.ts): its Remote Control name.
         title=$(node "$bin/sessions/captain.ts" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
@@ -373,7 +296,7 @@ if [[ -n $self ]]; then
       else
         echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
       fi
-      handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid" "$as"
+      handoff "$line" "$self_name" "$self_pid" "$as"
       ;;
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
@@ -383,7 +306,7 @@ if [[ -n $self ]]; then
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" inbox "${remote:-$self_name}")
       echo "Rotating $self_name: pid $self_pid (the calling session)${as:+: the fresh session opens$as}."
-      handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
+      handoff "$line" "$self_name" "$self_pid" "$as"
       ;;
     plan)
       # A planner (RISA-1395): a fresh one in its plan worktree, never a resume of this conversation.
@@ -405,10 +328,8 @@ if [[ -n $self ]]; then
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" plan "${remote:-$self_name}")
-      # A run-through planner asks no one: with no tab it may start headless (tab_hung).
-      [[ $(node "$bin/sessions/sessions.ts" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a new planner of $self_topic opens$as (a fresh session, not a resume)."
-      handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
+      handoff "$line" "$self_name" "$self_pid" "$as"
       ;;
     prd)
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: an orchestrator hands over through _Status_, not a brief"
@@ -448,9 +369,8 @@ for d in "$loops"/*/; do
 done
 # What the rest reads, in one node start (sessions/rotate-facts.ts, RISA-3710: each was its own,
 # ~2 s a rotation): the topic's outstanding runs (not mid-wave), its held slices, which slices run
-# headless, the session's live pid and auto, the plan's run-through mode and the fresh session's
-# Remote Control name. Best effort, each read as its old call's failure read.
-f_out=5 f_runs="" f_held="" f_headless="" f_pid="" f_auto="" f_through=0 f_shown=""
+# headless, the session's live pid and the fresh session's Remote Control name. Best effort, each read as its old call's failure read.
+f_out=5 f_runs="" f_held="" f_headless="" f_pid="" f_shown=""
 facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" rotation "$topic" "$dir/$plan" "$name" "${project_name:-}" \
   "$([[ -n $mid_wave ]] && echo - || echo "$dir")" ${slice_nums[@]+"${slice_nums[@]}"} 2>/dev/null) || true
 while IFS=$'\t' read -r k v; do
@@ -460,8 +380,6 @@ while IFS=$'\t' read -r k v; do
     held) f_held=$v ;;
     headless) f_headless=$v ;;
     pid) f_pid=$v ;;
-    auto) f_auto=$v ;;
-    run-through) f_through=$v ;;
     shown) f_shown=$v ;;
   esac
 done <<<"$facts"
@@ -595,12 +513,10 @@ fi
 
 line="cd $(printf %q "$dir") && $(printf %q "$bin/sessions/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
-# A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
-# them) asks no one: with no tab it may start headless (tab_hung).
-[[ $f_auto != true && $f_through != 1 ]] || unattended=1
 # rotate-into.sh opens an orchestrator under its own name (the facts' shown, as shown phrases it).
 as=""
 [[ -z $f_shown ]] || as=$(printf ' as "%s" on Remote Control' "$f_shown")
 echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."
-[[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
-open_tab "$line" "$name"
+[[ -z $self ]] || handoff "$line" "$name" "$pid" "$as"
+start_into "$line" "$name"
+rotate_log opened

@@ -1,8 +1,8 @@
 // The throwaway repo rotation's tests share (rotate*.test.mjs, rm-done and rm-session.test.mjs):
 // sessions/rotate.sh, sessions/rotate-into.sh, sessions/rotate.ts, every other script and the backlog
 // tool copied in, a stub claude (RISA_CLAUDE_BIN, named claude-stub so no walk
-// up finds a real claude), RISA_ITERM_APP pointing nowhere (the opener prints
-// its command) and the stack hooks on the sample project's stub
+// up finds a real claude; its `--bg`, `agents` and `stop` are Claude Code's background
+// sessions, BG_STUB), RISA_ITERM_APP pointing nowhere and the stack hooks on the sample project's stub
 // (config-fixture.mjs's stubHookConfig). Nothing here starts a real claude,
 // opens a tab or signals a process it didn't start. A test file calls
 // useRotateRepo() once: the repo is the file's own, the state and sessions
@@ -57,9 +57,10 @@ Stack: no · Reads: none · Tests: unit
 `;
 export const MERGED = "| 1 | 1 | merged (opus) | abc |\n| 2 | 1 | **landed** in `dev` | def |";
 
-// The stub: records its pid, args and the record it sees at start, then
-// behaves as STUB_MODE says.
+// The stub: `--bg`, `agents` and `stop` go to BG_STUB; else it records its pid, args and
+// the record it sees at start, then behaves as STUB_MODE says.
 const STUB = `#!/usr/bin/env bash
+case \${1:-} in --bg | agents | stop) exec node "$(dirname "$0")/claude-bg.cjs" "$@" ;; esac
 mkdir -p "$STUB_STATE"
 echo "$$" > "$STUB_STATE/pid"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -78,6 +79,55 @@ case \${STUB_MODE:-exit} in
     touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
 esac
 `;
+
+// Claude Code's background sessions as the spike saw them (`risa research show
+// self-recovery-4-spike`): `--bg` starts a sleeping process as the session (its args, one a
+// line, to <state>/args; STUB_BG=fail refuses it as an untrusted folder), `agents --json` lists
+// the live ones, `stop <id>` ends one. Every call is logged to <state>/calls. The sleepers'
+// args name the state folder, so stopBackground (and a lane's pkill) find them.
+const BG_STUB = `const fs = require("fs"), path = require("path"), cp = require("child_process");
+const S = process.env.STUB_STATE, a = process.argv.slice(2);
+fs.mkdirSync(S, { recursive: true });
+fs.appendFileSync(path.join(S, "calls"), JSON.stringify(a) + "\\n");
+const file = path.join(S, "rows.json");
+const rows = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []);
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  if (process.env.STUB_BG === "fail") {
+    console.error("Workspace not trusted. Run claude in " + process.cwd() + " once and accept the trust prompt, then retry.");
+    process.exit(1);
+  }
+  fs.writeFileSync(path.join(S, "args"), a.join("\\n") + "\\n");
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  const p = cp.spawn("bash", ["-c", 'exec -a "$0" sleep 300', path.join(S, "bg-session")], { detached: true, stdio: "ignore" });
+  p.unref();
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(file, JSON.stringify([...rows(), { pid: p.pid, id, cwd: process.cwd(), kind: "background",
+    startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }]));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(rows()));
+} else if (a[0] === "stop") {
+  const all = rows();
+  for (const r of all.filter((r) => r.id === a[1])) try { process.kill(r.pid); } catch {}
+  fs.writeFileSync(file, JSON.stringify(all.filter((r) => r.id !== a[1])));
+  console.log("stopped " + a[1]);
+}
+`;
+
+/** Ends the background sessions BG_STUB started under STATE (its rows), before STATE goes. */
+export const stopBackground = (/** @type {string} */ state) => {
+  try {
+    for (const r of JSON.parse(readFileSync(join(state, "rows.json"), "utf8"))) {
+      try {
+        process.kill(r.pid);
+      } catch {
+        // gone already
+      }
+    }
+  } catch {
+    // no rows: nothing started
+  }
+};
 
 // A stand-in osascript (`osascript - <line> <title> <0|1>`) for --self's tab (with RISA_ITERM_APP at a folder that exists): FAKE_TAB
 // none opens a tab where nothing runs; run runs its line there (after removing FAKE_RM); rotating
@@ -99,6 +149,7 @@ const pathsAt = (root) => {
   const loops = join(main, ".loops");
   const bin = join(root, "bin");
   const stub = join(bin, "claude-stub");
+  const machine = join(root, "machine.json");
   const env = {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
@@ -118,6 +169,10 @@ const pathsAt = (root) => {
     NODE: process.execPath,
     RISA_CONFIG: join(main, CONFIG_NAME),
     SAMPLE_STACK_STATE: join(root, "stack-state"),
+    // Every fresh session is a background one (BG_STUB): the machine names only this repo, and
+    // the launch waits for its row a few seconds, never the 30 s default.
+    RISA_MACHINE_CONFIG: machine,
+    RISA_HEADLESS_WAIT: waitSecs(5),
   };
   // A tab that opens (the stand-in osascript, FAKE_TAB): for --self's hand-off tests.
   const tabEnv = {
@@ -145,6 +200,8 @@ const buildRepo = (root) => {
   mkdirSync(bin);
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
+  writeFileSync(join(bin, "claude-bg.cjs"), BG_STUB);
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
   const tabBin = join(root, "tab-bin");
   mkdirSync(tabBin);
   writeFileSync(join(tabBin, "osascript"), FAKE_OSASCRIPT);
@@ -167,6 +224,9 @@ const buildRepo = (root) => {
   mkdirSync(join(main, "backlog"), { recursive: true });
   // Every script, not a list: standing-close reads the dispatcher's facts (dispatch.mjs and its imports).
   for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), scriptAt(f));
+  // The settings files a background start builds on.
+  for (const f of readdirSync(HERE).filter((f) => f.endsWith("-settings.json")))
+    copyFileSync(join(HERE, f), scriptAt(f));
   copyLoopsFolders(join(main, "loops"));
   cpSync(join(HERE, "prompts"), scriptAt("prompts"), { recursive: true });
   copyBacklog(main);
@@ -349,8 +409,12 @@ export function useRotateRepo() {
     addWorktree(p);
     ({ root, main, loops, sessions, state, stub, env, wt, tabEnv } = p);
   }, scaledWait(60_000));
-  afterAll(() => removeTemp(root));
+  afterAll(() => {
+    stopBackground(state);
+    removeTemp(root);
+  });
   beforeEach(() => {
+    stopBackground(state);
     rmSync(state, { recursive: true, force: true });
     rmSync(sessions, { recursive: true, force: true });
   });
@@ -406,8 +470,12 @@ export function rotateSelfLane() {
     for (const f of readdirSync(template)) cpSync(join(template, f), join(p.root, f), { recursive: true });
     addWorktree(p);
   }, scaledWait(60_000));
-  afterAll(() => removeTemp(p.root));
+  afterAll(() => {
+    stopBackground(p.state);
+    removeTemp(p.root);
+  });
   beforeEach(() => {
+    stopBackground(p.state);
     rmSync(p.state, { recursive: true, force: true });
     rmSync(p.sessions, { recursive: true, force: true });
   });

@@ -94,8 +94,7 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  *     `outstanding-runs`: those runs, ", "-joined;
  *   - `held`: the plan's held slices (rotate.ts heldSlices); `headless`: of the slice numbers given, those
  *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
- *   - `pid`: NAME's live pid (sessions.ts live), empty when none; `auto`: its record's auto;
- *   - `run-through`: 1 when the plan's _Status_ records the run-through mode;
+ *   - `pid`: NAME's live pid (sessions.ts live), empty when none;
  * shownFact gives the last line, `shown`.
  */
 export async function rotationFacts({
@@ -176,8 +175,6 @@ export async function rotationFacts({
   const record = guard(() => readRecord(sessions, name), null);
   const live = guard(() => (record ? liveState(record) : null), null);
   lines.push(["pid", live?.state === "live" ? String(live.pid) : ""]);
-  lines.push(["auto", String((record as Record<string, unknown> | null)?.auto ?? "")]);
-  lines.push(["run-through", guard(() => runThrough(planText), false) ? "1" : "0"]);
   return lines.map(([k, v]) => `${k}\t${v.replace(/[\t\n]/g, " ")}`).join("\n");
 }
 

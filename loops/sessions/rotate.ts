@@ -42,8 +42,8 @@
 //     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
 //     and runs commands/rm.sh --replan; commands/new.sh's refusal of a slice reads the same rows.
 //   - handoffOutcome({ record, pid, refusal }): whether `rotate --self`'s
-//     hand-off started (RISA-1082: the opener's "Opened … tab" only says a tab
-//     opened). Started: the record is marked rotating (rotate-into.sh's first
+//     hand-off started (RISA-1082: a started rotate-into.sh may still
+//     refuse). Started: the record is marked rotating (rotate-into.sh's first
 //     step) or replaced (another pid: a fresh session already took it).
 //     Refused: rotate-into.sh left its refusal (refusalFile: "<pid>\t<reason>",
 //     for this pid). Else still waiting.
