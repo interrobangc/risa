@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.26.1
+
 ### Changes a project may need to act on
 
 - **The landing journal moves onto the hub:** a project whose store serves claims from the hub keeps its landing journal there (per machine), no longer in `.landing/`; finish any cut-off landing (`risa land --resume <branch>`) before taking this release, since one left in `.landing/` is no longer read. A journal that can't be read stops a landing and makes every reader wait. (RISA-1589)
