@@ -18,6 +18,7 @@ import {
   itemsLeft,
   itemsOf,
   landedTopics,
+  triagedOf,
   withTickMemo,
   workItemsLeft,
 } from "../landing/landed.ts";
@@ -256,7 +257,10 @@ export function worktreesOf(main: string) {
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
  * Finish's rule (landing/landed.ts workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
- * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
+ * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened. Its triaged
+ * ones too, as rm's work-left reads them (RISA-2504): rm parks such a topic, and a guard that
+ * counted them left started it again on every tick (RISA-4080). Only planned, non-standing rows
+ * are candidates (a standing row's triaged items are its work).
  * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
  */
 export function withItemsLanded(
@@ -267,7 +271,10 @@ export function withItemsLanded(
   return Object.fromEntries(
     Object.entries(landed).filter(([t]) => {
       const list = items(t);
-      return !list || !workItemsLeft(itemsLeft(list), inProgressOf(list), [], blockedOf(list)).length;
+      return (
+        !list ||
+        !workItemsLeft(itemsLeft(list), inProgressOf(list), [], blockedOf(list), triagedOf(list)).length
+      );
     }),
   );
 }

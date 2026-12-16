@@ -3,6 +3,7 @@
 // in-progress item is rm's close-out sweep's, not work left (RISA-1293).
 import { describe, expect, it } from "vitest";
 import { withItemsLanded } from "../dispatch.mjs";
+import { pick } from "./dispatch-pick.ts";
 import { finishDecision } from "../landing/finish.ts";
 import { inProgressOf, itemsLeft, workItemsLeft } from "../landing/landed.ts";
 
@@ -16,8 +17,13 @@ describe("withItemsLanded", () => {
     expect(withItemsLanded("/r", LANDED, () => [landedItem, inProgress])).toEqual(LANDED);
   });
 
-  it("drops a topic with a triaged item left", () => {
-    expect(withItemsLanded("/r", LANDED, () => [inProgress, triaged])).toEqual({});
+  // RISA-4080: rm parks a topic with only triaged items left; the guard dropping it started it again.
+  it("keeps a topic landed when its only items left are triaged or in-progress", () => {
+    expect(withItemsLanded("/r", LANDED, () => [inProgress, triaged])).toEqual(LANDED);
+  });
+
+  it("drops a topic with an inbox item left", () => {
+    expect(withItemsLanded("/r", LANDED, () => [triaged, { id: "RC-16", status: "inbox" }])).toEqual({});
   });
 
   it("keeps a topic landed when every item is finished", () => {
@@ -26,6 +32,37 @@ describe("withItemsLanded", () => {
 
   it("keeps a topic landed when its items can't be read", () => {
     expect(withItemsLanded("/r", LANDED, () => null)).toEqual(LANDED);
+  });
+});
+
+// RISA-4080: a parked topic (no worktree, row planned, only triaged items) stays down; a standing
+// row's triaged items are its work, so it still starts (it is never a landed candidate either).
+describe("the pick on a landed row with only triaged items left", () => {
+  const NOW = Date.parse("2026-03-01T12:00:00Z");
+  const at = (row) =>
+    pick({
+      now: NOW,
+      rows: [row],
+      landed: withItemsLanded("/r", { [row.topic]: { sha: "aaaaaaaa" } }, () => [triaged]),
+      caps: { fixesMin: 1 },
+    });
+
+  it("never starts a planned topic again", () => {
+    const p = at({ topic: "t", state: "planned", flags: [], waiting: 1, open: 1, waitingIds: ["RC-15"] });
+    expect(p.action).toBe("none");
+  });
+
+  it("still starts a standing one", () => {
+    const p = at({
+      topic: "fixes-t",
+      state: "planned",
+      flags: ["standing"],
+      waiting: 1,
+      open: 1,
+      waitingIds: ["RC-15"],
+    });
+    expect(p.action).toBe("start");
+    expect(p.topic).toBe("fixes-t");
   });
 });
 
