@@ -2,7 +2,6 @@
 // throwaway repo with the scripts copied in and a stand-in claude answering `--bg`, `agents --json`
 // and `stop`. Every hotfix, the user's and an agent's, starts as a background session: no tab is
 // opened (no osascript is there to call).
-import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +11,7 @@ import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -65,7 +64,7 @@ beforeAll(() => {
   chmodSync(stub, 0o755);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", onFinished: () => {} });
   env = {
     ...process.env,
     FAKE_LOG: log,
@@ -116,7 +115,7 @@ beforeAll(() => {
     git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
 });
 afterAll(() => {
-  sleeper.kill();
+  sleeper.stopGroup();
   removeTemp(root);
 });
 beforeEach(() => {

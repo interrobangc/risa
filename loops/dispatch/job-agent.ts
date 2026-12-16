@@ -198,9 +198,6 @@ export function outsideName(label: string | undefined, session: string) {
   return one ? one.slice(0, OUTSIDE_NAME_MAX).trimEnd() : session;
 }
 
-/** S quoted for sh. */
-const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
-
 /**
  * How a side session starts (RISA-4083): the arguments of `bash` (session.sh, from the job's
  * cwd) and the variables the job's environment adds. On Claude it is session.sh's `--headless`

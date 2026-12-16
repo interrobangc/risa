@@ -30,7 +30,6 @@ import {
   resultPath,
   runsLauncher,
   stopHook,
-  stopLostAgent,
   sessionStart,
   outsideName,
   OUTSIDE_NAME_MAX,
