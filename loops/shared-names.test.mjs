@@ -21,6 +21,7 @@ const TODAY = {
   inboxMerged: "fixture-inbox-merged",
   unsyncedMerge: "fixture-unsynced-merge",
   launchdLabel: "com.fixture.prd-watchdog",
+  dispatcherLabel: "com.fixture.dispatcher",
   ciContext: "fixture-ci",
 };
 

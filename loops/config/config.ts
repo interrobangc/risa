@@ -988,6 +988,8 @@ export function sharedNames(config: Config = loadConfig().config) {
     unsyncedMerge: `${name}-unsynced-merge`,
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
+    /** the dispatcher's launchd job or systemd unit (dispatch/dispatcher-service.ts) */
+    dispatcherLabel: `com.${name}.dispatcher`,
     /** a service's launchd job or systemd unit (config/service-config.ts) */
     serviceLabel: (service: string): string => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */

@@ -83,7 +83,7 @@ export type OtherRelease = { file: string; runs: string | null; log: string | nu
 export type JobForm = "pin" | "no-pin" | "prd.sh";
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
-const xml = (s: string) =>
+export const xml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /**
@@ -131,16 +131,16 @@ export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): stri
 }
 
 /** A word systemd reads as one: quoted, with \\ and " escaped (and $, for a command line). Pure. */
-const unitWord = (s: string, command = false) => {
+export const unitWord = (s: string, command = false) => {
   const q = s.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `"${command ? q.replaceAll("$", "$$$$") : q}"`;
 };
 /** systemd's specifiers (%) taken literally. Pure. */
-const unitText = (s: string) => s.replaceAll("%", "%%");
+export const unitText = (s: string) => s.replaceAll("%", "%%");
 /** A path as one word of an ExecStart line. Pure. */
-const execWord = (path: string) => unitText(unitWord(path, true));
+export const execWord = (path: string) => unitText(unitWord(path, true));
 /** The bin/risa of the release whose loops/ folder TOOL is. Pure. */
-const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
+export const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
 /** The ExecStart line for a tool folder. Pure. */
 const execStart = (tool: string, flag = "") => `ExecStart=${execWord(risaBin(tool))}${flag} watchdog`;
 
