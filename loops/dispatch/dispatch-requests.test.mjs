@@ -156,7 +156,9 @@ describe("the session-request tick", () => {
     file("labels", { brief });
     ok();
     const [open] = opensOf("labels");
-    const r = spawnSync("bash", ["-c", open[1]], {
+    // Run in the foreground: the stub is no background daemon (headless.ts's launch is its own tests').
+    expect(open[1]).toContain(" --headless -- ");
+    const r = spawnSync("bash", ["-c", open[1].replace(" --headless -- ", " -- ")], {
       env: { ...env, RISA_CLAUDE_BIN: stub },
       encoding: "utf8",
     });

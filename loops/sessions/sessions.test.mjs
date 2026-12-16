@@ -1360,29 +1360,22 @@ describe.concurrent("sessions start through the wrapper", () => {
     }
   });
 
-  it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", async (context) => {
-    const { loops, sessions, state, scripts, run } = await setup(context);
-    // A fake open-session.sh records its arguments, one per line (RISA-1421).
-    const fake = scripts("sessions/open-session.sh");
-    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/open-args"\n');
+  it("pnpm prd plan <topic> --open with no terminal starts the planner in the background, running no claude here", async (context) => {
+    const { sessions, state, scripts, run } = await setup(context);
+    // A fake session.sh records its arguments, one per line (RISA-1421).
+    const fake = scripts("sessions/session.sh");
+    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/session-args"\n');
     chmodSync(fake, 0o755);
     mkdirSync(state, { recursive: true });
-    try {
-      const r = await run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
-      expect(r.status).toBe(0);
-      const args = readFileSync(join(state, "open-args"), "utf8").split("\n");
-      expect(args.slice(0, 1)).toEqual(["--command"]);
-      expect(args.slice(2, 5)).toEqual(["--title", "plan-v", "--background"]);
-      expect(args[1]).toBe(
-        `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v --kind plan --topic v --` +
-          ` --model sonnet --remote-control plan-v "$(${scripts("prompt.sh")} plan v)"`,
-      );
-      // Nothing ran in place: no claude call, no session record.
-      expect(existsSync(join(state, "args"))).toBe(false);
-      expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
-    } finally {
-      rmSync(fake, { force: true });
-    }
+    const r = await run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
+    expect(r.status).toBe(0);
+    const args = readFileSync(join(state, "session-args"), "utf8").split("\n");
+    expect(args.slice(0, 7)).toEqual(["plan-v", "--kind", "plan", "--topic", "v", "--headless", "--"]);
+    expect(args.slice(7, 11)).toEqual(["--model", "sonnet", "--remote-control", "plan-v"]);
+    expect(args[11]).toContain("plan");
+    // Nothing ran in place: no claude call, no session record.
+    expect(existsSync(join(state, "args"))).toBe(false);
+    expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
   });
 });
 
