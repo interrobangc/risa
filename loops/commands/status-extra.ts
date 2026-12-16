@@ -58,6 +58,7 @@ import {
   pathsOf,
   readState,
   staleCode,
+  stopText,
 } from "../dispatch.mjs";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
@@ -195,7 +196,7 @@ export function dispatcherPart(
     : gone && !marked
       ? `dead (pid ${gone} gone; ${ticked ? `last tick ${span(now - tickAt)} ago, ` : ""}no clean stop)${paused ? `, and ${why}` : ""}: restart it with ${toolCmd.prd} dispatch --restart`
       : marked
-        ? `stopped (${marked.why}${markAge}${paused ? `; and ${why}` : ""}): start it in a tab of its own with ${toolCmd.prd} dispatch`
+        ? `stopped (${stopText(marked)}${markAge}${paused ? `; and ${why}` : ""}): start it in a tab of its own with ${toolCmd.prd} dispatch`
         : `stopped${paused ? ` (and ${why})` : ""}: start it in a tab of its own with ${toolCmd.prd} dispatch`;
   const last = lastEntry(files.log);
   const tick = ticked

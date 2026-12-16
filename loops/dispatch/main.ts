@@ -20,7 +20,9 @@
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
 //                                           command (its current release) as a detached process (no
 //                                           terminal; its output in .loops/.dispatch.log), keeping
-//                                           its --every and keep-alive state; none running: starts one
+//                                           its --every and keep-alive state; none running: starts one.
+//                                           With the dispatcher service installed (autostart install),
+//                                           it, and a plain start, reload the service instead
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
@@ -340,6 +342,7 @@ import { worktreesOf } from "./facts.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
+import * as dispatcherService from "./dispatcher-service.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -364,6 +367,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     by: string | null;
     why: string | null;
     reexec: string | null;
+    service: boolean;
     help?: boolean;
   } = {
     every: 60,
@@ -385,6 +389,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     by: null,
     why: null,
     reexec: null,
+    service: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -437,6 +442,8 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
       if (!o.why) throw new Error("--why takes a reason");
     } else if (a === "--reexec") o.reexec = argv[++i] ?? "";
     // (internal: the old code's hash, passed by the re-exec)
+    else if (a === "--service") o.service = true;
+    // (internal: a start by the dispatcher service's unit, dispatcher-service.ts)
     else if (a === "-h" || a === "--help") o.help = true;
     else
       throw new Error(
@@ -493,6 +500,91 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
   if ((realOr(checkout) + sep).startsWith(releases + sep))
     return { main: null, why: `no project here: ${checkout} is an installed release, not a project; ${fix}` };
   return { main: checkout, why: null };
+}
+
+/** The host's refusals that mean no service host here: none on this platform, or a test that names none. */
+const NO_HOST = /^host: (no autostart host on |a test must set )/;
+
+/**
+ * Whether the dispatcher service (dispatcher-service.ts) is installed. A machine with no
+ * service host (NO_HOST) has none; any other host error throws, so a restart never falls
+ * back to a loose dispatcher without a trace.
+ */
+function serviceOn(env: NodeJS.ProcessEnv = process.env) {
+  try {
+    return dispatcherService.installed(env);
+  } catch (e) {
+    if (e instanceof Error && NO_HOST.test(e.message)) return false;
+    throw e;
+  }
+}
+
+/** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
+async function stopForRestart(p: ReturnType<typeof pathsOf>) {
+  const was = lockHolder(p.lock);
+  if (was && !(await stopHolder(p, was, "--restart"))) {
+    console.error(
+      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
+    );
+    process.exit(1);
+  }
+  return was;
+}
+
+/**
+ * A restart's last step: wait RISA_DISPATCH_START_SECS (60) for a new lock holder (not WAS)
+ * whose start the state records. None in time exits 1, naming WHAT was started.
+ */
+async function newHolder(p: ReturnType<typeof pathsOf>, was: number | null, what: string) {
+  const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
+  const deadline = Date.now() + limit;
+  while (Date.now() < deadline) {
+    const pid = lockHolder(p.lock);
+    const code = readState(p.state).code;
+    if (pid && pid !== was && code?.pid === pid) return { pid, hash: code.hash };
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  console.error(`${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what})`);
+  return process.exit(1);
+}
+
+/**
+ * --restart (and a plain start) with the service installed: stop the holder as --stop does,
+ * clear the stop mark and record the stopped pid (the service's start reads it as
+ * --restarted, so keep-alive stops are kept), rewrite the unit when --every changed, then
+ * unload and load it (the holder is gone, so the unload TERMs nothing; the load starts the
+ * unit on its current file) and wait for the new lock holder. Takes no lock itself.
+ */
+async function restartThroughService(
+  p: ReturnType<typeof pathsOf>,
+  o: ReturnType<typeof parse>,
+  log: (lines: string[], now: number) => void,
+) {
+  const was = await stopForRestart(p);
+  const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
+  updateState(p.state, (s) => {
+    s.stopped = null;
+    s.restartedFrom = from;
+  });
+  let every = dispatcherService.unitEvery();
+  try {
+    if (o.everySet && o.every !== every) {
+      dispatcherService.write(p.main, { every: o.every });
+      every = o.every;
+    }
+    dispatcherService.reload();
+  } catch (e) {
+    console.error(`${toolCmd.prd}: couldn't start the dispatcher service: ${firstLine(e)}`);
+    process.exit(1);
+  }
+  const now = await newHolder(p, was, "the service was reloaded");
+  log(
+    [`restart: pid ${was ?? "none"} -> ${now.pid} through the service, code ${now.hash ?? "unknown"}`],
+    nowOf(),
+  );
+  console.log(
+    `Restarted the dispatcher through its service: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every ?? "?"}s${from ? ", keep-alive kept" : ""}).`,
+  );
 }
 
 async function main() {
@@ -629,15 +721,15 @@ async function main() {
     );
     return;
   }
+  // With the service installed, a restart and a plain start go through it: never a loose copy beside it.
+  if ((o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) && serviceOn()) {
+    await restartThroughService(p, o, log);
+    return;
+  }
   if (o.restart) {
-    const was = lockHolder(p.lock);
-    const every = o.everySet ? o.every : (was && everyOf(was, readState(p.state))) || 60;
-    if (was && !(await stopHolder(p, was, "--restart"))) {
-      console.error(
-        `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-      );
-      process.exit(1);
-    }
+    const held = lockHolder(p.lock);
+    const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
+    const was = await stopForRestart(p);
     // Through the tool's command, so the new one runs the release it points to now.
     const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
     // A detached process of its own (a node process: it needs no terminal), its output in the
@@ -655,22 +747,7 @@ async function main() {
       console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
       process.exit(1);
     }
-    const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
-    const deadline = Date.now() + limit;
-    let now: { pid: number; hash: string | null } | null = null;
-    while (!now && Date.now() < deadline) {
-      const pid = lockHolder(p.lock);
-      const code = readState(p.state).code;
-      if (pid && pid !== was && code?.pid === pid) now = { pid, hash: code.hash };
-      else await new Promise((res) => setTimeout(res, 100));
-    }
-    if (!now) {
-      console.error(
-        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (it was started)`,
-      );
-      process.exit(1);
-      return;
-    }
+    const now = await newHolder(p, was, "it was started");
     log([`restart: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"}`], nowOf());
     console.log(
       `Restarted the dispatcher: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every}s${was ? ", keep-alive kept" : ""}).`,
@@ -684,7 +761,22 @@ async function main() {
     return;
   }
 
+  // A start by the service honours a deliberate stop: --stop keeps it down, a reboot
+  // included, until --restart clears the mark; a stray signal's or a crash's mark doesn't.
+  const before = readState(p.state);
+  if (o.service && o.reexec === null && before.stopped?.by === "--stop") {
+    log(
+      ["service start: stopped on purpose by --stop: the service stays down until dispatch --restart"],
+      nowOf(),
+    );
+    process.exit(0);
+  }
   const lock = takeLock(p.lock);
+  if (!lock.ok && o.service) {
+    // An exit 0, so a loose dispatcher someone started never sets off the service's restarts.
+    log([`service start: a dispatcher is already running (pid ${lock.pid}); this one exits`], nowOf());
+    process.exit(0);
+  }
   if (!lock.ok) {
     console.error(`${toolCmd.prd}: a dispatcher is already running (pid ${lock.pid}); --stop ends it`);
     process.exit(1);
@@ -694,7 +786,11 @@ async function main() {
   let ended = false;
   const markEnd = (
     why: string,
-    { line = `stopped (${why})`, release = true }: { line?: string | null; release?: boolean } = {},
+    {
+      line = `stopped (${why})`,
+      release = true,
+      by = "",
+    }: { line?: string | null; release?: boolean; by?: string } = {},
   ) => {
     if (ended) return;
     ended = true;
@@ -706,7 +802,7 @@ async function main() {
     }
     try {
       updateState(p.state, (s) => {
-        s.stopped = { pid: process.pid, stoppedAt: stamp(now), why };
+        s.stopped = { pid: process.pid, stoppedAt: stamp(now), why, ...(by ? { by } : {}) };
         s.stopRequest = null;
       });
     } catch {
@@ -732,7 +828,7 @@ async function main() {
           `${toolCmd.prd}: couldn't ${intent ? "keep" : "drop"} the dispatcher's intent to reopen: ${firstLine(e)}`,
         );
       }
-    markEnd(by ? `${sig} by ${by}` : sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}` });
+    markEnd(sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}`, by });
     process.exit(0);
   };
   const crash = (what: string, e: unknown) => {
@@ -751,13 +847,16 @@ async function main() {
   });
 
   const reexeced = o.reexec;
+  // A start by the service after a --restart through it: the stopped one's pid, as --restarted.
+  const restarted = o.restarted ?? (o.service && before.restartedFrom ? String(before.restartedFrom) : null);
   // Whether it follows the `risa` link (a release install) or its own checkout.
   const follows = !o.once && followsLink(OWN_ROOT, linkedRoot());
   if (!o.once) {
     // A start begins again after "stop keeping it alive" (a re-exec or a --restart is no start).
     updateState(p.state, (s) => {
-      if (s.keepAlive && !reexeced && o.restarted === null) s.keepAlive = clearKeepStops(s.keepAlive);
+      if (s.keepAlive && !reexeced && restarted === null) s.keepAlive = clearKeepStops(s.keepAlive);
       s.stopped = null;
+      s.restartedFrom = null;
       s.stopRequest = null;
       s.code = {
         hash: CODE_AT_START,
@@ -770,8 +869,8 @@ async function main() {
     });
     const what = reexeced
       ? `re-exec'd on new code ${CODE_AT_START} (was ${reexeced}; `
-      : o.restarted !== null
-        ? `restarted (was pid ${o.restarted}; `
+      : restarted !== null
+        ? `restarted (was pid ${restarted}; `
         : "started (";
     const pin = pinWarningAt(OWN_ROOT);
     log(startLines(`${what}pid ${process.pid}, every ${o.every}s)`, pin), nowOf());
