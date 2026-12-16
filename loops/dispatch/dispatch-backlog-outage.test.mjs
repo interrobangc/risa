@@ -14,6 +14,9 @@ import {
   T0,
   calls,
   deadRecord,
+  deadHeadless,
+  wakeOf,
+  wakes,
   dstate,
   env as fixtureEnv,
   loops,
@@ -161,7 +164,7 @@ describe("a moved project's outage tick", () => {
       }),
     );
     worktree("a", "prd/a");
-    deadRecord("prd-a", { kind: "prd", topic: "a" });
+    deadHeadless("prd-a");
     writeFileSync(
       join(usage, "prd-a.json"),
       JSON.stringify({
@@ -177,7 +180,8 @@ describe("a moved project's outage tick", () => {
     );
     const r = await tick({}, { ...down, RISA_USAGE_WATCH: "" });
     expect(r.action).toBe("resume");
-    expect(openCalls()).toEqual([["a", "--background", "--carry-on"]]);
+    expect(wakes()).toEqual([wakeOf("prd-a")]);
+    expect(openCalls()).toEqual([]);
   });
 
   it("with no hub configured here, its line carries the backlog command's own words", async () => {

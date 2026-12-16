@@ -25,6 +25,9 @@ import {
   asks as fixtureAsks,
   calls,
   deadRecord,
+  deadHeadless,
+  wakeOf,
+  wakes,
   env as fixtureEnv,
   loops as fixtureLoops,
   main as fixtureMain,
@@ -129,6 +132,8 @@ describe("the tick away from home", () => {
   /** @type {NodeJS.ProcessEnv} */
   let tickEnv;
   const usageDir = () => join(fixtureLoops, ".usage");
+  /** A stopped background session's config folder: the one its kind gets under the tick's HOME. */
+  const AT_HOME = { configDir: join(root, "home", ".claude") };
 
   /** The store's FILE as TEXT, written from a writer clone of its own. */
   const put = (/** @type {string} */ file, /** @type {string} */ text) =>
@@ -275,23 +280,25 @@ describe("the tick away from home", () => {
   });
 
   it("resumes a claimed lane stopped on a usage limit after the reset", async () => {
-    deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
+    deadHeadless("prd-alpha", AT_HOME);
     stalled("prd-alpha");
     const r = await tickOnce(USAGE_ON);
     expect(r.action).toBe("resume");
     expect(r.laneCare).toBe(true);
-    expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+    expect(wakes()).toEqual([wakeOf("prd-alpha")]);
+    expect(openCalls()).toEqual([]);
   });
 
   it("resumes the claimed lane when an unclaimed session stalled first, leaving that one's mark and claim alone", async () => {
     betaFirst();
-    deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
+    deadHeadless("prd-alpha", AT_HOME);
     stalled("prd-alpha");
     const betaMark = markOf("prd-beta");
     const r = await tickOnce(USAGE_ON);
     expect(r.action).toBe("resume");
     expect(r.laneCare).toBe(true);
-    expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+    expect(wakes()).toEqual([wakeOf("prd-alpha")]);
+    expect(openCalls()).toEqual([]);
     expect(markOf("prd-beta")).toEqual(betaMark);
     expect(readState().resume.claimed["prd-beta"]).toEqual(BETA_CLAIM);
   });
@@ -299,33 +306,33 @@ describe("the tick away from home", () => {
   it("resumes a claimed planner (plan-<topic>) stopped on a usage limit", async () => {
     worktree("plan-delta", "plan/delta");
     betaFirst();
-    deadRecord("plan-delta", { kind: "plan", topic: "delta" });
+    deadHeadless("plan-delta", AT_HOME);
     stalled("plan-delta");
     const r = await tickOnce(USAGE_ON);
     expect(r.action).toBe("resume");
     expect(r.laneCare).toBe(true);
-    expect(openCalls()).toEqual([["plan-delta", "--background", "--carry-on"]]);
+    expect(wakes()).toEqual([wakeOf("plan-delta")]);
+    expect(openCalls()).toEqual([]);
     expect(readState().resume.claimed["prd-beta"]).toEqual(BETA_CLAIM);
   });
 
   it("at home, both stalled sessions resume one a tick as before", async () => {
     put(HOMES_FILE, `${JSON.stringify({ [PROJECT]: { machine: ME } }, null, 2)}\n`);
     try {
-      deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
-      deadRecord("prd-beta", { kind: "prd", topic: "beta" });
+      deadHeadless("prd-alpha", AT_HOME);
+      deadHeadless("prd-beta", AT_HOME);
       stalled("prd-alpha");
       stalled("prd-beta");
       const first = await tickOnce(USAGE_ON);
       expect(first.action).toBe("resume");
-      // Both claimed; alpha opened (its claim done), beta waits its tick.
-      expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+      // Both claimed; alpha woken (its claim done), beta waits its tick.
+      expect(wakes()).toEqual([wakeOf("prd-alpha")]);
+      expect(openCalls()).toEqual([]);
       expect(Object.keys(readState().resume.claimed)).toEqual(["prd-beta"]);
       const second = await tickOnce(USAGE_ON);
       expect(second.action).toBe("resume");
-      expect(openCalls()).toEqual([
-        ["alpha", "--background", "--carry-on"],
-        ["beta", "--background", "--carry-on"],
-      ]);
+      expect(wakes()).toEqual([wakeOf("prd-alpha"), wakeOf("prd-beta")]);
+      expect(openCalls()).toEqual([]);
     } finally {
       put(HOMES_FILE, `${JSON.stringify({ [PROJECT]: { machine: HOME } }, null, 2)}\n`);
     }
