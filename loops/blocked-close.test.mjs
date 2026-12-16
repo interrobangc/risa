@@ -105,8 +105,8 @@ describe("withItemsLanded with blocked items", () => {
     expect(withItemsLanded("/r", LANDED, () => [landedItem, blocked])).toEqual(LANDED);
   });
 
-  it("drops one with a triaged item left", () => {
-    expect(withItemsLanded("/r", LANDED, () => [blocked, triaged])).toEqual({});
+  it("keeps one whose items left are blocked and triaged (RISA-4080)", () => {
+    expect(withItemsLanded("/r", LANDED, () => [blocked, triaged])).toEqual(LANDED);
   });
 });
 

@@ -6,13 +6,13 @@
 // repos a run makes are not indexed and rescanned (RISA-1300). Vitest starts its workers
 // after this runs, and they and the scripts they spawn inherit its TMPDIR, so their
 // `os.tmpdir()`, `mktemp` and `${TMPDIR:-/tmp}` all land under it.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitFloorLine } from "../config/machine.ts";
 import { localTestPgUrl } from "./test-db.mjs";
-import { dropCallerRepoVars } from "./test-env.mjs";
+import { dropCallerRepoVars, dropRealClis } from "./test-env.mjs";
 
 /** The folder every test run's temp files go under, in the OS temp folder. */
 export const NOINDEX_TEMP = "risa-tests.noindex";
@@ -50,11 +50,17 @@ export default async function setup() {
   // (RISA-3564), and under a check, a fixture's lease take beats into its lease-wait (RISA-3610).
   dropCallerRepoVars(process.env);
   checkGit();
-  noindexTemp();
+  const temp = noindexTemp();
+  // No real claude or codex on the workers' PATH and no inherited RISA_CLAUDE_BIN: a test
+  // that spawns one unstubbed fails here as in CI, which has none (RISA-4106). Named as
+  // test-temp.mjs's tempDir names its dirs, so a killed run's is swept.
+  const shadow = mkdtempSync(join(temp, `real-clis-rt${process.pid}-`));
+  dropRealClis(process.env, shadow);
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres
   // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it.
   const url = await localTestPgUrl({
     root: fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, ""),
   });
   if (url) process.env.RISA_TEST_PG_URL = url;
+  return () => rmSync(shadow, { recursive: true, force: true });
 }
