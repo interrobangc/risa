@@ -152,7 +152,7 @@ setTimeout(() => process.exit(0), 120000);
   it("a Codex launch that fails opens no tab and starts nothing", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], { ...codexMachine(), FAKE_CODEX: "silent", RISA_HEADLESS_WAIT: "0" });
-    expect(out).toContain("prd-a: headless launch failed");
+    expect(out).toContain("prd-a: its Codex launch failed");
     expect(out).toContain("nothing started");
     expect(openCalls()).toEqual([]);
     expect(existsSync(join(root, "repo", ".loops", "a"))).toBe(false);

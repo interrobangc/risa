@@ -18,10 +18,9 @@
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
-//                                           command (its current release) in a background tab, keeping
-//                                           its --every and keep-alive state; none running: starts one;
-//                                           no terminal tab (iTerm2, else tmux): refuses
-//                                           before stopping anything
+//                                           command (its current release) as a detached process (no
+//                                           terminal; its output in .loops/.dispatch.log), keeping
+//                                           its --every and keep-alive state; none running: starts one
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
@@ -91,8 +90,8 @@
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (one hour), on a tick that does nothing else (and isn't
-// paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
-// tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
+// paused), it runs `tidy --yes`. It needs no terminal: every session it opens is a
+// background one.
 //
 // Each tick first takes the drain decision (drain-core.ts) from the usage readings
 // (usage.ts, .loops/.usage/), at the lines read from the machine config each tick (its
@@ -180,7 +179,7 @@
 //
 // Each tick, not while limited, it pushes a headless session's question (RISA-438: the
 // session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
-// oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
+// oldest unpushed open one goes through the helper (base.ts launchHelper) with the line `ask` would
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
 // start is retried next tick (pushStep). Beside the due defaults, the go-between's
 // fallback (asks-relay; asks.ts fallbackPushes): a `push: "go-between"` question nobody
@@ -283,10 +282,12 @@
 // it becomes this tick's start past the home gate (the worktree, the record, the session); a
 // failure after the claim, the start case's included, drops it (dropIn). A dry run prints
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -304,7 +305,6 @@ import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.ts";
-import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
@@ -336,7 +336,7 @@ import {
   undeliveredIds,
   updateState,
 } from "./state.ts";
-import { endHook, loadHome, nowOf, refreshHome, run, setOnEnd } from "./run.ts";
+import { endHook, loadHome, nowOf, refreshHome, setOnEnd } from "./run.ts";
 import { worktreesOf } from "./facts.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
@@ -632,14 +632,6 @@ async function main() {
   }
   if (o.restart) {
     const was = lockHolder(p.lock);
-    // No tab to open (neither iTerm2 nor tmux): refuse before stopping anything. A detached one
-    // would end at the start's own check below, so either way none would run.
-    if (!canOpenTabs()) {
-      console.error(
-        `${toolCmd.prd}: --restart needs a terminal tab (iTerm2, else tmux) for the new dispatcher, as dispatch does to open sessions, and none can open here (${tabsHost().where}); ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
-      );
-      process.exit(1);
-    }
     const every = o.everySet ? o.every : (was && everyOf(was, readState(p.state))) || 60;
     if (was && !(await stopHolder(p, was, "--restart"))) {
       console.error(
@@ -649,17 +641,19 @@ async function main() {
     }
     // Through the tool's command, so the new one runs the release it points to now.
     const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
-    const r = run(
-      "bash",
-      [join(HERE, "sessions", "open-session.sh"), "--command", line, "--title", "dispatch", "--background"],
-      {
+    // A detached process of its own (a node process: it needs no terminal), its output in the
+    // dispatcher's log.
+    try {
+      const out = openSync(p.log, "a");
+      const child = spawn("bash", ["-c", line], {
         cwd: p.main,
-      },
-    );
-    if (!r.ok) {
-      console.error(
-        `${toolCmd.prd}: couldn't open the dispatcher's tab: ${(r.err || r.out).split("\n").pop()}`,
-      );
+        detached: true,
+        stdio: ["ignore", out, out],
+      });
+      child.unref();
+      closeSync(out);
+    } catch (e) {
+      console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
       process.exit(1);
     }
     const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
@@ -673,7 +667,7 @@ async function main() {
     }
     if (!now) {
       console.error(
-        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (its tab opened)`,
+        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (it was started)`,
       );
       process.exit(1);
       return;
@@ -691,12 +685,6 @@ async function main() {
     return;
   }
 
-  if (!canOpenTabs()) {
-    console.error(
-      `${toolCmd.prd}: dispatch needs a terminal tab (iTerm2, else tmux) to open sessions, and none can open here (${tabsHost().where}); --dry-run shows what it would do`,
-    );
-    process.exit(1);
-  }
   const lock = takeLock(p.lock);
   if (!lock.ok) {
     console.error(`${toolCmd.prd}: a dispatcher is already running (pid ${lock.pid}); --stop ends it`);

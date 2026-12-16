@@ -60,11 +60,12 @@ printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.cal
 if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit \${STUB_OPEN_EXIT:-1}; fi
 echo "Opened in a new background iTerm2 tab."
 `;
-// session.sh: records its arguments. A wake's (--headless --resume, resume.ts wake) starts
-// unless STUB_SESSION_FAIL, failing as headless.ts does; any other start fails at once, silent.
+// session.sh: records its arguments. A background launch (--headless: a start, or a wake's
+// --headless --resume, resume.ts wake) starts unless STUB_SESSION_FAIL, failing as headless.ts
+// does; any other call fails at once, silent.
 const SESSION_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/session.calls"
-[[ " $* " == *" --headless --resume "* ]] || exit 1
+[[ " $* " == *" --headless "* ]] || exit 1
 [[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: no row in time" >&2; exit 1; }
 echo "started $1 headless"
 `;

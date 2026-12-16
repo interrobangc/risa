@@ -16,7 +16,6 @@ export {
   codeHash,
   codeTarget,
   followsLink,
-  helperLine,
   helperPrompt,
   launchBin,
   linkedRoot,

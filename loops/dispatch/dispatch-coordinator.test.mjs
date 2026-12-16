@@ -6,14 +6,7 @@
 import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import {
-  COORDINATOR_KIND,
-  KEPT_KINDS,
-  hasRemoteControl,
-  hubConfigured,
-  keepAliveDecision,
-  keptKinds,
-} from "./keep-alive.ts";
+import { COORDINATOR_KIND, KEPT_KINDS, hubConfigured, keepAliveDecision, keptKinds } from "./keep-alive.ts";
 import { createRequest } from "../sessions/session-requests.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -65,7 +58,7 @@ describe("hubConfigured", () => {
 
 describe("keepAliveDecision for the coordinator", () => {
   const coordinator = (/** @type {Record<string, any>} */ facts = {}) =>
-    keepAliveDecision({ kinds: keptKinds({}, { hub: true }), processes: [], now: NOW, ...facts }).find(
+    keepAliveDecision({ kinds: keptKinds({}, { hub: true }), now: NOW, ...facts }).find(
       (d) => d.kind === "coordinator",
     );
 
@@ -76,17 +69,6 @@ describe("keepAliveDecision for the coordinator", () => {
       why: "no live coordinator session",
       deaths: 0,
     });
-  });
-
-  it("finds one opened by hand under its project's Remote Control name, and not another project's", () => {
-    const args = "claude --model opus --remote-control coordinator (bakery) You are";
-    expect(hasRemoteControl(args, "coordinator", "claude", "bakery")).toBe(true);
-    expect(hasRemoteControl(args, "coordinator", "claude", "dairy")).toBe(false);
-    expect(coordinator({ processes: [args], project: "bakery" })).toMatchObject({
-      action: "none",
-      why: "live, opened by hand",
-    });
-    expect(coordinator({ processes: [args], project: "dairy" })).toMatchObject({ action: "open" });
   });
 
   it("waits with a reason in unready, and stays stopped once told", () => {

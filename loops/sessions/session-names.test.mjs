@@ -1,7 +1,7 @@
 // Session names for the outside (RISA-799, RISA-914): session.sh qualifies
 // claude's --remote-control name and passes it as --name (and the main backlog's
 // tab title), against a throwaway repo with the scripts copied in and a stub
-// claude (RISA_CLAUDE_BIN); the keep-alive's and session requests' matchers
+// claude (RISA_CLAUDE_BIN); session requests' matchers
 // still find each kind on the new process args; and a pushed question leads with
 // the asking session's label (asks/ask.ts).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -20,7 +20,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.ts";
 import { label, personaFor, poolOf, shortLabel } from "../prompts/flavor.ts";
-import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.ts";
 import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
@@ -380,13 +379,9 @@ describe("a display name read back (RISA-1039)", () => {
   it("the matchers find each kind under either order", () => {
     for (const remote of ["Adm Ross · backlog (caretook)", "backlog (caretook) · Admiral Ross"]) {
       const ps = psLine(["--remote-control", remote, "x"]);
-      expect(hasRemoteControl(ps, "backlog", CLAUDE), remote).toBe(true);
       expect(backlogRemoteOf(ps, CLAUDE), remote).toBe("backlog");
     }
-    for (const remote of ["Ens Kim · inbox (caretook)", "inbox (caretook) · Ensign Kim"])
-      expect(hasRemoteControl(psLine(["--remote-control", remote, "x"]), "inbox", CLAUDE)).toBe(true);
     const req = psLine(["--remote-control", "backlog - triage (caretook)", "x"]);
-    expect(hasRemoteControl(req, "backlog", CLAUDE)).toBe(false);
     expect(backlogRemoteOf(req, CLAUDE)).toBe("backlog-triage");
   });
 });
@@ -396,8 +391,6 @@ describe("the matchers on the new process args, unchanged", () => {
     const { args } = wrap("backlog", ["--remote-control", "Ross", "x"]);
     const ps = psLine(args);
     expect(ps).toContain(`--remote-control Adm Ross · backlog (${PROJECT})`);
-    expect(remoteNamesOf("backlog").some((n) => hasRemoteControl(ps, n, CLAUDE))).toBe(true);
-    expect(hasRemoteControl(ps, "backlog", CLAUDE)).toBe(true);
     expect(backlogRemoteOf(ps, CLAUDE)).toBe("backlog");
     // The bare admiral, as it ran before: neither matcher knows it.
     expect(backlogRemoteOf(psLine(["--remote-control", "Ross", "x"]), CLAUDE)).toBeNull();
@@ -406,15 +399,10 @@ describe("the matchers on the new process args, unchanged", () => {
   it("a request session is its own name, never the main backlog", () => {
     const ps = psLine(wrapShared(...TRIAGE_START).args);
     expect(backlogRemoteOf(ps, CLAUDE)).toBe("backlog-triage");
-    expect(remoteNamesOf("backlog").some((n) => hasRemoteControl(ps, n, CLAUDE))).toBe(false);
   });
 
-  it("the inbox is still the inbox, and an orchestrator is no kept kind", () => {
-    const inbox = psLine(wrap("inbox", ["--remote-control", "inbox", "x"]).args);
-    expect(remoteNamesOf("inbox").some((n) => hasRemoteControl(inbox, n, CLAUDE))).toBe(true);
+  it("an orchestrator is no backlog session", () => {
     const prd = psLine(wrapShared(...PRD_START).args);
-    expect(hasRemoteControl(prd, "backlog", CLAUDE)).toBe(false);
-    expect(hasRemoteControl(prd, "inbox", CLAUDE)).toBe(false);
     expect(backlogRemoteOf(prd, CLAUDE)).toBeNull();
   });
 });

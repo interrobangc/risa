@@ -38,7 +38,7 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
       .split("\n")
       .includes(`worktree ${dir}`);
 
-  it("removes a leftover holding only node_modules, makes the worktree and opens one orchestrator", async () => {
+  it("removes a leftover holding only node_modules, makes the worktree and starts one orchestrator", async () => {
     const dir = join(fixtureLoops, "t");
     mkdirSync(join(dir, "node_modules", "left"), { recursive: true });
     setRows([{ topic: "t", state: "planned" }]);
@@ -47,7 +47,8 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     expect(calls("new")).toEqual(["prd t"]);
     expect(listed(dir)).toBe(true);
     expect(existsSync(join(dir, "node_modules"))).toBe(false);
-    expect(openCalls()).toHaveLength(1);
+    expect(calls("session")).toHaveLength(1);
+    expect(openCalls()).toEqual([]);
   });
 
   it("refuses a folder holding anything else: no launch, the refusal logged once, forgotten once it's gone", async () => {
@@ -62,6 +63,7 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
       expect(naming(first)).toHaveLength(1);
       expect(naming(second)).toEqual([]);
       expect(calls("new")).toEqual([]);
+      expect(calls("session")).toEqual([]);
       expect(openCalls()).toEqual([]);
       expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("mine\n");
       rmSync(dir, { recursive: true, force: true });
@@ -75,14 +77,10 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     }
   });
 
-  // A start on a wave go that fails: commands/new.sh's failure (RISA-2257), then the opener's
-  // (RISA-2277), no tab opened or the session ended at once (66).
+  // A start on a wave go that fails: commands/new.sh's failure (RISA-2257), then the background
+  // launch's (RISA-2277).
   const NEW_FAILS = { STUB_NEW_FAIL: "1" };
-  const openFails = (/** @type {string} */ exit) => ({
-    STUB_NEW_MAKE: "1",
-    STUB_OPEN_FAIL: "prd-t",
-    STUB_OPEN_EXIT: exit,
-  });
+  const LAUNCH_FAILS = { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" };
   /** N ticks with STUBS on BY's wave go for t: the coordinator mailbox messages they send, and whether the go is left. */
   const ticks = async (
     /** @type {string} */ by,
@@ -105,28 +103,21 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     expect(told[0]).toContain("no room");
   });
 
-  it("a tab that never opens tells once over two ticks with the reason and keeps the go", async () => {
-    const r = await ticks("coordinator", 2, openFails("1"));
+  it("a launch that fails tells once over two ticks with the reason and keeps the go", async () => {
+    const r = await ticks("coordinator", 2, LAUNCH_FAILS);
     expect(calls("new")).toEqual(["prd t", "prd t"]);
     expect(r.told).toHaveLength(1);
     expect(r.told[0]).toContain("start t ");
-    expect(r.told[0]).toContain("no tab");
+    expect(r.told[0]).toContain("didn't start headless");
     expect(r.goLeft).toBe(true);
   });
 
   it.each([
     ["commands/new.sh fails", NEW_FAILS, 0],
-    ["tab never opens", openFails("1"), 1],
-  ])("a user's go whose %s tells none", async (_what, stubs, opened) => {
+    ["launch fails", LAUNCH_FAILS, 1],
+  ])("a user's go whose %s tells none", async (_what, stubs, launched) => {
     expect((await ticks("user", 1, stubs)).told).toEqual([]);
     expect(calls("new")).toEqual(["prd t"]);
-    expect(openCalls()).toHaveLength(opened);
-  });
-
-  it("a session that ends at once (66) below the wave minimum tells once after its go is spent", async () => {
-    const r = await ticks("coordinator", 1, openFails("66"));
-    expect(r.goLeft).toBe(false);
-    expect(r.told).toHaveLength(1);
-    expect(r.told[0]).toContain("no tab");
+    expect(calls("session")).toHaveLength(launched);
   });
 });

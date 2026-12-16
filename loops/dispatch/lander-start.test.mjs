@@ -51,7 +51,7 @@ function gitOk(/** @type {string[]} */ args) {
  * a machine config with headless slice and side, a live dispatcher and fake `risa` commands.
  * @param {{ headless?: string[], auto?: boolean, row?: { status: number, flags?: string[] },
  *   dispatcher?: boolean, hubUrl?: string, hubDown?: boolean, final?: number[], note?: number,
- *   logged?: boolean, agents?: Record<string, unknown>, putFails?: boolean, record?: Record<string, unknown>, tabs?: boolean }} [o]
+ *   logged?: boolean, agents?: Record<string, unknown>, putFails?: boolean, record?: Record<string, unknown> }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-start-");
@@ -120,10 +120,6 @@ function fixture(o = {}) {
         ? { running: false, why: "no dispatcher is running here (no lock)" }
         : { running: true, why: "the dispatcher runs (pid 1)" },
     sliceSession: () => ({ live: false, headless: false }),
-    tabs: () =>
-      o.tabs === false
-        ? { kind: null, where: "/Applications/iTerm.app, and no tmux on the PATH" }
-        : { kind: "tmux", where: "/Applications/iTerm.app" },
     run: (/** @type {string[]} */ args) => {
       if (args[0] === "backlog" && args[1] === "prd")
         return {
@@ -159,11 +155,6 @@ describe("risa lander start's refusals", () => {
     ["no dispatcher running here", { dispatcher: false }, /dispatcher/],
     ["no hub configured", { hubUrl: "" }, /no hub/],
     ["a down hub", { hubDown: true }, /hub is down/],
-    [
-      "a machine where no terminal tab can open (RISA-2065)",
-      { tabs: false },
-      /no terminal tab can open here/,
-    ],
     ["a slice with neither a live headless session nor a final hand-off", { final: [1] }, /slice 2 /],
     [
       "a wave running here",

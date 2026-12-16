@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
-import { claudeBin, claudeChoiceFor, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
+import { claudeChoiceFor, claudeEnv } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
@@ -129,20 +129,6 @@ export const helperPrompt = (line: string) =>
     ]),
     on: new Set(),
   });
-
-/**
- * The helper's claude: claudeBin, after the Claude config folder it gets for MAIN's
- * repo (host.ts; its role is `helper`). The sessions the dispatcher starts get theirs
- * from session.sh.
- */
-export const helperClaude = (main: string, env: NodeJS.ProcessEnv) => ({
-  claude: claudeBin(env),
-  prefix: claudeEnvPrefix(claudeChoiceFor({ main, role: "helper", env })),
-});
-
-/** The helper's tab command; PREFIX (host.ts claudeEnvPrefix) sets its claude's config folder. */
-export const helperLine = (h: { main: string; claude: string; line: string; prefix?: string }) =>
-  `cd ${sh(h.main)} && ${h.prefix ?? ""}${sh(h.claude)} --model haiku --remote-control ${HELPER_SESSION} ${sh(helperPrompt(h.line))}`;
 
 /** What launchHelper runs commands with: dispatch/run.ts's run (passed in: run.ts imports this file). */
 type Run = (
