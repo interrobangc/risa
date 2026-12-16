@@ -545,7 +545,7 @@ async function newHolder(p: ReturnType<typeof pathsOf>, was: number | null, what
     await new Promise((res) => setTimeout(res, 100));
   }
   console.error(`${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what})`);
-  process.exit(1);
+  return process.exit(1);
 }
 
 /**
