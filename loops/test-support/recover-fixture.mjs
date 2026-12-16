@@ -221,7 +221,7 @@ function build() {
     `#!/usr/bin/env bash
 lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
 echo "risa $*$lk" >> "$FAKE_LOG"; printf '%s\\n' "$PWD $0 $*" > "$FAKE_STATE/dispatch-line"
-if [[ \${@: -1} == dispatch && ! -f $FAKE_STATE/dispatch-fails ]]; then
+if [[ \${@: -1} == --restart && \${@: -2:1} == dispatch && ! -f $FAKE_STATE/dispatch-fails ]]; then
   node -e "setTimeout(() => {}, 60000)" </dev/null >/dev/null 2>&1 &
   echo $! >> "$FAKE_STATE/dispatchers"; echo $! > "$FAKE_DISPATCH_LOCK"
 fi

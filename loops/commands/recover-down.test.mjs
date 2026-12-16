@@ -40,7 +40,7 @@ describe("down and recover", () => {
     calls()
       .split("\n")
       .filter((l) =>
-        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch --restart$)/.test(
           l,
         ),
       )
@@ -251,12 +251,12 @@ describe("down and recover with the dispatcher", () => {
     calls()
       .split("\n")
       .filter((l) =>
-        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch --restart$)/.test(
           l,
         ),
       )
       .map((l) => l.replace(/ \(record\)$/, ""));
-  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch"));
+  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch --restart"));
   // RISA-1171: the reopen runs a whole recover, then waits on the new dispatcher's
   // lock; in a loaded full run it outran the limit Vitest read at the run's start.
   // Its own limit is twice the base, scaled for the load read here.
@@ -331,13 +331,13 @@ describe("down and recover with the dispatcher", () => {
       const out = okRecover([]);
       expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
       expect(out).toMatch(/• the dispatcher \(it was running\)\n {2}running \(pid \d+\)/);
-      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       const e = effects();
-      expect(e.indexOf("risa --no-pin dispatch")).toBeGreaterThan(e.indexOf("test-db up"));
+      expect(e.indexOf("risa --no-pin dispatch --restart")).toBeGreaterThan(e.indexOf("test-db up"));
       // The agent opened only once the new dispatcher held its lock.
       expect(e.at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
       expect(readFileSync(join(state, "dispatch-line"), "utf8").trim()).toBe(
-        `${main} ${join(main, "bin/risa")} --no-pin dispatch`,
+        `${main} ${join(main, "bin/risa")} --no-pin dispatch --restart`,
       );
       const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
       expect(readFileSync(lock(), "utf8").trim()).toBe(started);
