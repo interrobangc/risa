@@ -294,9 +294,9 @@ describe("the dispatcher's home gate", () => {
     expect(filed[0].text).toContain("mac-a");
     expect(filed[0].text).toContain("`pnpm prd home take first`");
     expect(existsSync(join(root, "state/new.calls"))).toBe(false);
-    // Only the kept inbox session opened since (the opener's `<kind> --background`): no start, no backlog.
+    // Only the kept inbox session opened since (the opener's `<kind>`): no start, no backlog.
     expect(opens().startsWith(opened)).toBe(true);
-    expect(opens().slice(opened.length)).toMatch(/^(inbox --background\n)+$/);
+    expect(opens().slice(opened.length)).toMatch(/^(inbox\n)+$/);
   });
 
   it("`home` lists the claims, this machine's marked", () => {

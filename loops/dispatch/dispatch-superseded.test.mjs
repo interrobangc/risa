@@ -187,7 +187,7 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
     // The wrapper's `wait` returns, and the wrapper exits, only once the claude has ended.
     await ended(wrapper, child);
     expect(alive(child)).toBe(false);
-    expect(openCalls()).toEqual([["a", "--background"]]);
+    expect(openCalls()).toEqual([["a"]]);
     // The dead record keeps its own pid: the ended mark is written only for the pid it names.
     expect(JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8")).exit).toBeUndefined();
   });

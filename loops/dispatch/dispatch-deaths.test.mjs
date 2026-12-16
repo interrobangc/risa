@@ -70,10 +70,7 @@ describe("deaths and the reopen ask", () => {
     dying();
     ok();
     ok();
-    expect(openCalls()).toEqual([
-      ["a", "--background"],
-      ["a", "--background"],
-    ]);
+    expect(openCalls()).toEqual([["a"], ["a"]]);
     const out = ok();
     expect(out).toContain("ask prd-a: prd-a died again after 2 reopens");
     expect(out).toContain("filed ask a1");
@@ -199,10 +196,7 @@ describe("deaths and the reopen ask", () => {
     expect(first).toContain("reopen prd-b: prd-b died (reopen 1 of 2)");
     ok();
     expect(ok()).toContain("filed ask a1");
-    expect(openCalls().slice(0, 2)).toEqual([
-      ["b", "--background"],
-      ["b", "--background"],
-    ]);
+    expect(openCalls().slice(0, 2)).toEqual([["b"], ["b"]]);
     expect(askFile("a1")).toMatchObject({ topic: "b" });
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
     expect(dstate().reopens).toEqual({ "prd-b": 2 });

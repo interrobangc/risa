@@ -73,7 +73,7 @@ describe("the keep-alive tick", () => {
 
   it("opens a managed backlog session through the opener, with no record to start from", () => {
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
-    expect(keptOpens()).toEqual([["backlog", "--background"]]);
+    expect(keptOpens()).toEqual([["backlog"]]);
     expect(JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"))).toEqual({
       kind: "backlog",
       managed: true,
@@ -143,7 +143,7 @@ describe("the keep-alive tick", () => {
   it("reopens a dead captain-named backlog session, its record still backlog with its last captain", () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", remote: "Picard" });
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
-    expect(keptOpens()).toEqual([["backlog", "--background"]]);
+    expect(keptOpens()).toEqual([["backlog"]]);
     // The opener draws the next captain against it (sessions/open-session.ts).
     expect(JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"))).toMatchObject({
       kind: "backlog",
@@ -323,7 +323,7 @@ describe("the inbox session's keep-alive", () => {
     const out = ok(["--once"], { ...on, RISA_MAX_PRDS: "1" });
     expect(out).toContain("keep-alive inbox: open (no live inbox session)");
     expect(out).toContain("start a:");
-    expect(inboxOpens()).toEqual([["inbox", "--background"]]);
+    expect(inboxOpens()).toEqual([["inbox"]]);
     expect(JSON.parse(readFileSync(join(sessions, "inbox.json"), "utf8"))).toEqual({
       kind: "inbox",
       managed: true,
@@ -429,7 +429,7 @@ echo "$*" >> "$STUB_STATE/end.calls"
   it("reopens a dead backlog session off the machine config's first repo with nothing waiting", () => {
     deadRecord("backlog", { kind: "backlog" });
     expect(ok(["--once"], env)).toContain("keep-alive backlog: open (no live backlog session)");
-    expect(keptOpens()).toEqual([["backlog", "--background"]]);
+    expect(keptOpens()).toEqual([["backlog"]]);
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (nowS + 31 * 60) * 1000 });
   });
 
