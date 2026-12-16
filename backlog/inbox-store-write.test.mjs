@@ -22,6 +22,7 @@ import {
   add,
   commits,
   fast,
+  makeRemote,
   onRemote,
   quiet,
   remote,
@@ -303,7 +304,7 @@ describe("read and write", () => {
     const a = store();
     a.write(FILE, add("old"), "m");
     rmSync(remote, { recursive: true, force: true });
-    execFileSync("git", ["init", "-q", "--bare", remote]);
+    makeRemote(remote);
     expect(a.read(FILE)).toBeNull();
     const sha = a.write(FILE, add("new"), "m");
     expect(onRemote("rev-list", "--parents", "-1", BRANCH)).toBe(sha);

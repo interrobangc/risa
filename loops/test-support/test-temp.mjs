@@ -8,7 +8,12 @@
 //   this process: removeTemp removes it, else this process's exit does, else (the
 //   process was killed first) the next test process that loads this module does: the
 //   sweep removes each tagged dir whose owner pid is gone.
-// - testTempDir(prefix): one test's dir, removed when that test finishes, pass or fail.
+// - testTempDir(prefix, opts): one test's dir, removed when that test finishes, pass or
+//   fail. Vitest's global onTestFinished names the case that started last, so under
+//   it.concurrent it removed a dir while its own case still read it (RISA-4079). A
+//   concurrent case passes its context's hook as opts.onFinished; without one, the dir
+//   waits until every case running when it was made has ended (its own among them).
+//   Outside a running case it throws.
 // - copyFixture(template, prefix, repos): a tempDir holding a copy of a fixture dir
 //   built once per file, each named repo's .git/config moved to the copy's paths, so a
 //   test starts from a fresh fixture without paying its git commands again (RISA-2560).
@@ -36,7 +41,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { onTestFinished } from "vitest";
+import { TestRunner, onTestFinished } from "vitest";
 
 const TAG = /^.+-rt(\d+)-[A-Za-z0-9]{6}$/;
 const dirs = new Set();
@@ -80,10 +85,48 @@ export function copyFixture(template, prefix, repos = []) {
   return dir;
 }
 
-/** A temp dir for the running test, removed when it finishes, failed or not. */
-export function testTempDir(prefix) {
+/**
+ * The cases of FILE (a task tree) still running their body or hooks: a case's state turns
+ * pass or fail before its finish hooks run, so each of these runs a hook added now.
+ * @param {any} task @returns {any[]}
+ */
+const runningCases = (task) =>
+  task.type === "test"
+    ? task.result?.state === "run"
+      ? [task]
+      : []
+    : (task.tasks ?? []).flatMap(runningCases);
+
+/**
+ * A temp dir for the running test, removed when it finishes, failed or not. A concurrent
+ * case passes its context's onTestFinished as opts.onFinished; without it, the dir is
+ * removed once every case running now has finished (RISA-4079).
+ * @param {string} prefix
+ * @param {{ onFinished?: (fn: () => void) => void }} [opts]
+ */
+export function testTempDir(prefix, opts = {}) {
+  if (opts.onFinished) {
+    const dir = tempDir(prefix);
+    opts.onFinished(() => removeTemp(dir));
+    return dir;
+  }
+  const current = TestRunner.getCurrentTest();
+  const running = current ? runningCases(current.file) : [];
+  if (running.length === 0)
+    throw new Error(
+      `testTempDir("${prefix}") needs a running test to end with; outside one, use tempDir and removeTemp`,
+    );
   const dir = tempDir(prefix);
-  onTestFinished(() => removeTemp(dir));
+  if (running.length === 1) {
+    onTestFinished(() => removeTemp(dir));
+    return dir;
+  }
+  // Vitest's global hook would name the case that started last, not this one.
+  let left = running.length;
+  for (const test of running)
+    test.context.onTestFinished(() => {
+      if (--left === 0) removeTemp(dir);
+    });
   return dir;
 }
 
