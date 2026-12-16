@@ -3,7 +3,9 @@
 // notifications to subscribers, server requests (approvals) answered with a decline, and a clear error when the
 // child exits. Shapes are read from `codex app-server generate-json-schema --experimental` (0.177.4); only the
 // fields Risa uses are typed.
-import type { ChildProcess } from "node:child_process";
+
+/** The parts of a spawned child the client uses (a node ChildProcess with piped stdio). */
+export type CodexChild = any;
 
 export type SandboxPolicy = { type: string; writableRoots?: string[]; networkAccess?: boolean };
 export type UserInput = { type: "text"; text: string; text_elements?: unknown[] };
@@ -89,7 +91,7 @@ export interface CodexRpc {
 const DECLINE = { decision: "decline" };
 
 /** Speaks app-server's protocol over CHILD's stdio and completes the `initialize` handshake before returning. */
-export async function connect(child: ChildProcess, opts: { version?: string } = {}): Promise<CodexRpc> {
+export async function connect(child: CodexChild, opts: { version?: string } = {}): Promise<CodexRpc> {
   const stdin = child.stdin;
   const stdout = child.stdout;
   if (!stdin || !stdout) throw new Error("codex app-server: the child has no stdio pipes");
@@ -139,11 +141,14 @@ export async function connect(child: ChildProcess, opts: { version?: string } = 
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (!line) continue;
+      let msg: unknown;
       try {
-        handle(JSON.parse(line));
+        msg = JSON.parse(line);
       } catch {
-        // A line that isn't JSON (a log line on stdout) is not the protocol's.
+        // fallback: a line that isn't JSON (a log line on stdout) is not the protocol's
+        continue;
       }
+      handle(msg);
     }
   });
   child.on("error", (e: Error) => failAll(new Error(`codex app-server failed: ${e.message}`)));
@@ -174,7 +179,7 @@ export async function connect(child: ChildProcess, opts: { version?: string } = 
       try {
         child.kill("SIGTERM");
       } catch {
-        // already gone
+        // fallback: a child already gone needs no kill
       }
       failAll(new Error("codex app-server closed"));
     },

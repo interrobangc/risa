@@ -26,7 +26,7 @@ export function fakeRecord(file: string): any[] {
   return readFileSync(file, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l));
+    .map((l: string) => JSON.parse(l));
 }
 
 function run() {
@@ -42,7 +42,7 @@ function run() {
       ? readFileSync(scriptFile, "utf8")
           .split("\n")
           .filter(Boolean)
-          .map((l) => JSON.parse(l))
+          .map((l: string) => JSON.parse(l))
       : [];
   const rateLimits = {
     limitId: "codex",
@@ -79,8 +79,8 @@ function run() {
       const msg = JSON.parse(line);
       rec(msg);
       if (typeof msg.method !== "string") continue;
-      const hit = cues().filter((c) => c.on === msg.method);
-      const quit = hit.find((c) => c.exit !== undefined);
+      const hit = cues().filter((c: any) => c.on === msg.method);
+      const quit = hit.find((c: any) => c.exit !== undefined);
       if (quit) process.exit(quit.exit);
       if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
       for (const cue of hit) for (const m of cue.send ?? []) send(m);

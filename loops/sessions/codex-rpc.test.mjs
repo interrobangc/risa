@@ -1,9 +1,8 @@
 // codex-rpc.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { connect } from "./codex-rpc.ts";
 
@@ -16,7 +15,7 @@ function start(cues = []) {
   const record = join(dir, "record.jsonl");
   const script = join(dir, "script.jsonl");
   writeFileSync(script, cues.map((c) => JSON.stringify(c)).join("\n") + "\n");
-  const child = spawn("codex", ["app-server"], {
+  const child = spawnGroup("codex", ["app-server"], {
     stdio: ["pipe", "pipe", "inherit"],
     env: {
       ...process.env,
