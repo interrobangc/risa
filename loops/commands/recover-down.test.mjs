@@ -60,7 +60,7 @@ describe("down and recover", () => {
     put("running", "sample-loop1\n");
     const elsewhere = { RISA_TEST_TEMP: join(root, "elsewhere") };
     const run = (cmd, args = []) =>
-      spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), cmd, ...args], {
+      runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), cmd, ...args], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...elsewhere },

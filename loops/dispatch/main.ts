@@ -612,11 +612,6 @@ async function main() {
     console.error(`${toolCmd.prd}: ${project.why}`);
     process.exit(1);
   }
-  const live = o.dryRun ? null : liveMainRefusal("dispatch", project.main);
-  if (live) {
-    console.error(live);
-    process.exit(1);
-  }
   const p = pathsOf(project.main);
   const log = (lines: string[], now: number) => logEntry(p, lines, now);
 
@@ -713,6 +708,12 @@ async function main() {
     (code ? console.error : console.log)(lines.join("\n"));
     process.exitCode = code;
     return;
+  }
+  // A stop, a restart or a start acts on the live fleet: never from a test (RISA-4205).
+  const live = o.dryRun ? null : liveMainRefusal("dispatch", project.main);
+  if (live) {
+    console.error(live);
+    process.exit(1);
   }
   if (o.stop) {
     const holder = lockHolder(p.lock);
