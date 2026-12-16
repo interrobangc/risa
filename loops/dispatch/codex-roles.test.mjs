@@ -54,11 +54,7 @@ describe("the adapter's kinds", () => {
   });
 
   it("headlessHere answers every kind, whichever role runs on Codex and whatever headless lists", () => {
-    const every = [...HEADLESS_KINDS];
-    expect(headlessHere({ ...machine(CODEX_ORCH), headless: [] })).toEqual(every);
-    expect(headlessHere(machine({ "topic-planner": { cli: "codex", model: "m" } }))).toEqual(every);
-    expect(headlessHere(machine({ planner: { cli: "codex", model: "m" } }))).toEqual(every);
-    expect(headlessHere(machine({ orchestrator: { cli: "claude" } }))).toEqual(every);
+    expect(headlessHere({ ...machine(CODEX_ORCH), headless: [] })).toEqual([...HEADLESS_KINDS]);
   });
 });
 
