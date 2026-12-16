@@ -80,8 +80,9 @@
 # --headless --cli codex (codex-adapter-later): the launch is headless.ts's Codex launch
 # (`headless.ts launch … --cli codex`: a detached `codex exec` through the agent adapter), the
 # args `--model <m>` and the prompt; no --permission-mode, --agents or --settings is added
-# (Codex takes none), and the record gets cli codex. Not with --resume: a Codex session
-# starts afresh. Every other start clears cli.
+# (Codex takes none), and the record gets cli codex. With --resume, the record's Codex
+# session is resumed through the runner (headless.ts): a live one takes the prompt as input,
+# a dead one a new driver resuming its thread. Every other start clears cli.
 #
 # Each start step before claude's exec (lib.sh, the start claim, the permission mode,
 # the session id, the release, the names, the host's claude-session, the record) writes
@@ -334,7 +335,7 @@ role_field="role=$role"
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 case $cli in "" | claude) codex=false ;; codex) codex=true ;; *) die "session.sh: --cli claude|codex, not $cli" ;; esac
-if $codex && { ! $headless || $resume; }; then die "session.sh: --cli codex goes with --headless, never --resume (a Codex session starts afresh)"; fi
+if $codex && ! $headless; then die "session.sh: --cli codex goes with --headless"; fi
 if $headless; then
   case $kind in prd | plan | slice | side | hotfix | backlog | recovery | inbox | tender | coordinator) ;; *) die "session.sh: only plan, prd, slice, side, hotfix, backlog, recovery, inbox, tender and coordinator sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
