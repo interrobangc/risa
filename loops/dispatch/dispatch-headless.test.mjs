@@ -7,7 +7,12 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
-import { headlessKinds, loadMachineConfig, machineProblems } from "../config/machine.ts";
+import {
+  ALL_HEADLESS_KINDS as HEADLESS_KINDS,
+  headlessKinds,
+  loadMachineConfig,
+  machineProblems,
+} from "../config/machine.ts";
 import {
   HERE,
   T0,
@@ -34,10 +39,11 @@ describe("the machine config's headless", () => {
       ]);
   });
 
-  it("headlessKinds: the listed kinds; none without the key or a machine config", () => {
-    expect(headlessKinds(null)).toEqual([]);
-    expect(headlessKinds({ repos: [], path: "/m.json" })).toEqual([]);
-    expect(headlessKinds({ repos: [], path: "/m.json", headless: ["plan"] })).toEqual(["plan"]);
+  it("headlessKinds: every kind, whatever the key lists and without a machine config", () => {
+    const every = [...HEADLESS_KINDS];
+    expect(headlessKinds(null)).toEqual(every);
+    expect(headlessKinds({ repos: [], path: "/m.json" })).toEqual(every);
+    expect(headlessKinds({ repos: [], path: "/m.json", headless: ["plan"] })).toEqual(every);
   });
 });
 
@@ -91,12 +97,12 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     RISA_CLAUDE_BIN: join(root, "claude-log"),
   });
 
-  it("the machine config loads with headless, and without it lists none", () => {
-    expect(headlessKinds(loadMachineConfig({ path: machineWith({ headless: ["plan", "prd"] }) }))).toEqual([
-      "plan",
-      "prd",
-    ]);
-    expect(headlessKinds(loadMachineConfig({ path: machineWith({}) }))).toEqual([]);
+  it("the machine config loads with headless or without it, and lists every kind either way", () => {
+    const every = [...HEADLESS_KINDS];
+    expect(headlessKinds(loadMachineConfig({ path: machineWith({ headless: ["plan", "prd"] }) }))).toEqual(
+      every,
+    );
+    expect(headlessKinds(loadMachineConfig({ path: machineWith({}) }))).toEqual(every);
   });
 
   it("a plan row on a machine listing plan runs the headless line and opens no tab", () => {
@@ -129,13 +135,13 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(line).not.toContain("--headless");
   });
 
-  it("a prd row on that machine opens a tab", () => {
+  it("a prd row on that machine, which lists only plan, runs headless too and opens no tab", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], planOnly());
     expect(out).toMatch(/^\S+Z start a/);
-    expect(calls("session")).toEqual([]);
-    expect(openCalls()).toHaveLength(1);
-    expect(openCalls()[0][openCalls()[0].indexOf("--command") + 1]).not.toContain("--headless");
+    expect(calls("session")).toHaveLength(1);
+    expect(calls("session")[0]).toMatch(/^prd-a .*--headless/);
+    expect(openCalls()).toEqual([]);
   });
 
   describe("the usage kill and the account swap", () => {

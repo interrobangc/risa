@@ -190,10 +190,10 @@ describe("slice builders on Codex", () => {
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
-  it("enabled exits 0 on a machine naming codex for slice without headless, 1 with neither", () => {
+  it("enabled exits 0 on every machine: naming codex for slice, listing headless, or neither", () => {
     expect(launcher(["enabled"]).status).toBe(0);
     expect(launcher(["enabled"], { RISA_MACHINE_CONFIG: machines.headless }).status).toBe(0);
-    expect(launcher(["enabled"], { RISA_MACHINE_CONFIG: machines.none }).status).toBe(1);
+    expect(launcher(["enabled"], { RISA_MACHINE_CONFIG: machines.none }).status).toBe(0);
   });
 
   it("start launches a Codex builder in the slice worktree with the role's model, on the foreground-wait prompt", () => {

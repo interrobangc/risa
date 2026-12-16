@@ -125,10 +125,10 @@ describe("session.sh tender", () => {
     expect(rec("tender-b").kind).toBe("tender");
   });
 
-  it("never runs headless", () => {
-    const r = run(["tender", "--headless", "--", "a prompt"]);
+  it("refuses a kind outside the headless list", () => {
+    const r = run(["tender", "--kind", "bogus", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd, slice, side and hotfix sessions run headless, not tender/);
+    expect(r.stderr).toMatch(/--kind .*\(bogus\)/);
   });
 });
 

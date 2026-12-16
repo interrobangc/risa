@@ -61,15 +61,9 @@ export const codexModelOfKind = (
   return (agent.cli === CODEX ? agent.model : undefined) ?? fallback;
 };
 
-/** The kinds a Codex role runs headless (a Codex session has no tab). */
-const CODEX_HEADLESS = ["slice", "prd", "plan"];
-
-/** The session kinds that run headless on MACHINE: its `headless` list, plus each of `slice`, `prd` and `plan` whose role runs on Codex. */
+/** The session kinds that run headless on MACHINE: every kind (the `headless` list is ignored). */
 export function headlessHere(machine: Machine | null | undefined): string[] {
-  const kinds: string[] = [...headlessKinds(machine as Machine)];
-  for (const kind of CODEX_HEADLESS)
-    if (agentFor(agentRoleOfKind(kind), machine).cli === CODEX) kinds.push(kind);
-  return [...new Set(kinds)];
+  return headlessKinds(machine);
 }
 
 /** What goes before a Codex prompt: the Claude tools the role prompts name, and their stand-ins. */

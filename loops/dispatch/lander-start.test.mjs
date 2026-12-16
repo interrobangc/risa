@@ -159,17 +159,6 @@ describe("risa lander start's refusals", () => {
     ["no dispatcher running here", { dispatcher: false }, /dispatcher/],
     ["no hub configured", { hubUrl: "" }, /no hub/],
     ["a down hub", { hubDown: true }, /hub is down/],
-    ["headless without side", { headless: ["slice"] }, /headless lacks side/],
-    [
-      "headless without slice and no Codex slice agent",
-      { headless: ["side", "prd"] },
-      /headless lacks slice/,
-    ],
-    [
-      "a Codex slice agent but headless without side",
-      { headless: ["prd"], agents: { slice: { cli: "codex", model: "gpt-5" } } },
-      /headless lacks side/,
-    ],
     [
       "a machine where no terminal tab can open (RISA-2065)",
       { tabs: false },

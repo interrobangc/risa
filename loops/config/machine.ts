@@ -482,6 +482,25 @@ export type MachineRepo = {
 };
 export type MachineAccount = { name: string; dir: string };
 export type HeadlessKind = (typeof HEADLESS_KINDS)[number];
+
+/**
+ * Every kind Risa opens, each run headless (session.sh's kinds, and the dispatcher's push helper
+ * under its own kind, `helper`); the one list, which headless.ts reads as its HEADLESS_KINDS. The
+ * `headless` key is ignored.
+ */
+export const ALL_HEADLESS_KINDS = [
+  "backlog",
+  "inbox",
+  "coordinator",
+  "tender",
+  "recovery",
+  "hotfix",
+  "plan",
+  "prd",
+  "slice",
+  "side",
+  "helper",
+] as const;
 export type Machine = {
   repos: MachineRepo[];
   path: string;
@@ -557,9 +576,10 @@ export function accountModeOf(machine: Machine | null): "balanced" | "machine-lo
 export const accountsOf = (machine: Machine | null): MachineAccount[] => machine?.accounts ?? [];
 
 /**
- * The kinds the dispatcher starts headless on this machine (`headless`); none without it.
+ * The kinds the dispatcher starts headless: every kind, whatever the machine says (`headless` is
+ * accepted and ignored).
  */
-export const headlessKinds = (machine: Machine | null | undefined): HeadlessKind[] => machine?.headless ?? [];
+export const headlessKinds = (_machine?: Machine | null): string[] => [...ALL_HEADLESS_KINDS];
 
 /**
  * The machine-wide cap on running orchestrator lanes (`lanes`); null without one: no cap.

@@ -46,13 +46,15 @@ describe("a standing fix topic while the host is hung", () => {
     ]);
   const tickEnv = { RISA_FIXES_MIN: "1", STUB_NEW_MAKE: "1" };
 
-  it("with no probe due, is passed over and its start waits", () => {
+  it("with no probe due, starts headless (every kind runs headless); only a tab fallback waits", () => {
     rows();
     markHung(60_000);
     const out = ok(undefined, tickEnv);
-    expect(out).toContain("fixes-a: waits: iTerm looks hung");
-    expect(out).not.toContain("start fixes-a");
-    expect(calls("new")).not.toContain("prd fixes-a");
+    expect(out).toContain("start fixes-a");
+    expect(out).not.toContain("fixes-a: waits: iTerm looks hung");
+    expect(calls("new")).toContain("prd fixes-a");
+    // The fixture has no prompt.sh: the headless launch fails, and its tab fallback waits.
+    expect(out).toMatch(/prd-fixes-a: headless launch failed .*tab opens wait: iTerm looks hung/);
     expect(openCalls()).toEqual([]);
     expect(marker()).toMatchObject({ hungAt: NOW - 60_000 });
   });

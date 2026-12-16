@@ -115,7 +115,6 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
   /** @type {string} */ let state;
   /** @type {string} */ let claudeHome;
   /** @type {string} */ let listing;
-  /** @type {string} */ let plain;
   /** @type {import("node:child_process").ChildProcess} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let env;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
@@ -161,9 +160,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     chmodSync(stub, 0o755);
     sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
     listing = join(root, "machine-slice.json");
-    plain = join(root, "machine-plain.json");
     writeFileSync(listing, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
-    writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
     env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
@@ -305,18 +302,6 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       expect(again.status, again.out).toBe(3);
       expect(again.stdout).toContain(held);
     }
-  });
-
-  it("on a machine not listing slice, starts nothing and prints as before", () => {
-    const before = bgCalls().length;
-    const r = newSh(["slice", "t", "3"], { RISA_MACHINE_CONFIG: plain });
-    expect(r.status, r.out).toBe(0);
-    expect(existsSync(join(loops, "t-3"))).toBe(true);
-    expect(r.stdout).toContain("Worktree t-3 ready");
-    expect(r.stdout).toContain("spawn its agent on opus");
-    expect(r.out).not.toContain("headless");
-    expect(bgCalls().length).toBe(before);
-    expect(existsSync(join(loops, ".sessions/slice-t-3.json"))).toBe(false);
   });
 
   it("a --bg that fails prints headless launch failed, and commands/new.sh still exits 0", () => {

@@ -92,11 +92,11 @@ describe("settingsFor a slice", () => {
     expect(base.hooks.Stop.some(handoffHook)).toBe(false);
   });
 
-  it("gives a prd neither, and still refuses a backlog", () => {
+  it("gives a prd neither, and still refuses an unknown kind", () => {
     const s = settingsFor("prd", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.ts");
-    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
+    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
   });
 });
 
@@ -402,12 +402,13 @@ describe("commands/new.sh slice --redo", () => {
     expect(existsSync(join(main, ".loops/t-3"))).toBe(true);
   });
 
-  it("off a headless machine, the start after a rerun names opus", () => {
+  it("every machine starts a slice headless: the start after a rerun runs on opus", () => {
     const off = { RISA_MACHINE_CONFIG: plain };
-    expect(newSh(["4"], off).stdout).toContain("spawn its agent on sonnet");
+    const before = bgModels().length;
+    expect(newSh(["4"], off).status).toBe(0);
     const r = newSh(["4", "--redo", "check-failed-twice"], off);
     expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain("spawn its agent on opus");
+    expect(bgModels().slice(before).at(-1)).toBe("opus");
     expect(existsSync(join(main, ".loops/t-4"))).toBe(true);
   });
 
