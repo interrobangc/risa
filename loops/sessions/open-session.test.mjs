@@ -37,6 +37,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -742,7 +743,12 @@ describe("a standing session started headless (RISA-4083)", () => {
           "backlog - sweep",
           "a prompt",
         ],
-        { cwd: main, encoding: "utf8", env: { ...env, RISA_SESSIONS_DIR: join(loops, ".sessions") } },
+        {
+          cwd: main,
+          encoding: "utf8",
+          // A stand-in claude: no claude on PATH (CI), and its --version is never asked.
+          env: { ...env, RISA_CLAUDE_BIN: bgClaudeStub(state), RISA_SESSIONS_DIR: join(loops, ".sessions") },
+        },
       );
       expect(r.status, r.stderr).toBe(0);
       expect(waitFor(() => existsSync(ledger), 20_000)).toBe(true);
