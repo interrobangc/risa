@@ -43,7 +43,7 @@ export function bgCalls(dir: string): { args: string[]; configDir: string | null
   return readFileSync(file, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l));
+    .map((l: string) => JSON.parse(l));
 }
 
 /** The background launches among DIR's calls whose arguments name NAME (a session's --name). */

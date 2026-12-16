@@ -4,11 +4,9 @@
 // open-session.sh. Against a stub claude answering `--bg` and `agents --json` (headless-open.test.mjs
 // has the same stub) and a stub prompt.sh; the rows' pids are real sleeping processes of the test's.
 // All projects, accounts and sessions are fictional.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -24,11 +22,11 @@ import { writeRecord } from "../sessions/sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { HELPER_SESSION } from "./base.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const LOOPS = new URL("..", import.meta.url).pathname;
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
 // The stub claude: records each call; `--bg` lists a row on STUB_PID, `agents` prints it.
@@ -53,19 +51,25 @@ printf '%s\\n' "$*" >> "$STUB_STATE/open.calls"
 `;
 
 let root, tool, project, worktree, state, env, sessions, base, resume, runMod, statePaths;
-/** @type {import("node:child_process").ChildProcess[]} */
+/** @type {any[]} */
 const sleepers = [];
+
+/** git ARGS, failing loudly. */
+const git = (/** @type {string[]} */ args) => {
+  const r = runShort("git", args);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+};
 
 /** A throwaway repo at DIR with the fixture project's config, named NAME. */
 function repo(dir, name) {
   mkdirSync(dir, { recursive: true });
-  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  git(["init", "-q", "-b", "dev", dir]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
     ["commit.gpgsign", "false"],
   ])
-    execFileSync("git", ["-C", dir, "config", k, v]);
+    git(["-C", dir, "config", k, v]);
   const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
@@ -73,7 +77,7 @@ function repo(dir, name) {
 }
 
 const sleeper = () => {
-  const p = spawn("sleep", ["600"], { stdio: "ignore" });
+  const p = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} });
   sleepers.push(p);
   return /** @type {number} */ (p.pid);
 };
@@ -123,7 +127,6 @@ beforeAll(async () => {
     ],
     extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
   });
-  cpSync(join(LOOPS, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(join(tool, "backlog"), { recursive: true });
   copyBacklog(tool, { cli: false });
   writeFileSync(join(tool, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "resume prompt: $*"\n');
@@ -131,9 +134,9 @@ beforeAll(async () => {
   writeFileSync(join(tool, "loops/sessions/open-session.sh"), OPEN_SH);
   chmodSync(join(tool, "loops/sessions/open-session.sh"), 0o755);
   writeFileSync(join(project, ".gitignore"), ".loops/\n");
-  execFileSync("git", ["-C", project, "add", "."]);
-  execFileSync("git", ["-C", project, "commit", "-q", "-m", "chore: init"]);
-  execFileSync("git", ["-C", project, "worktree", "add", "-q", "-b", "plan/T", worktree, "dev"]);
+  git(["-C", project, "add", "."]);
+  git(["-C", project, "commit", "-q", "-m", "chore: init"]);
+  git(["-C", project, "worktree", "add", "-q", "-b", "plan/T", worktree, "dev"]);
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
@@ -167,7 +170,7 @@ beforeAll(async () => {
   statePaths = await import(join(tool, "loops/dispatch/state.ts"));
 }, scaledWait(60_000));
 afterAll(() => {
-  for (const p of sleepers) p.kill();
+  for (const p of sleepers) p.stopGroup();
   removeTemp(root);
 });
 beforeEach(() => {
@@ -188,12 +191,12 @@ describe("the dispatcher's background launches", () => {
     const [call] = bg;
     expect(call.configDir).toBe("/acct/project");
     const args = call.args;
-    expect(args[args.indexOf("--name") + 1]).toBe(base.HELPER_SESSION);
-    expect(args.slice(-5, -1)).toEqual(["--model", "haiku", "--remote-control", base.HELPER_SESSION]);
+    expect(args[args.indexOf("--name") + 1]).toBe(HELPER_SESSION);
+    expect(args.slice(-5, -1)).toEqual(["--model", "haiku", "--remote-control", HELPER_SESSION]);
     expect(args.at(-1)).toContain("fictional push line");
     // Its settings carry the helper kind's env: its own session name.
     const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
-    expect(settings.env.RISA_SESSION_NAME).toBe(base.HELPER_SESSION);
+    expect(settings.env.RISA_SESSION_NAME).toBe(HELPER_SESSION);
     expect(existsSync(join(state, "open.calls"))).toBe(false);
   });
 
@@ -203,7 +206,7 @@ describe("the dispatcher's background launches", () => {
       topic: "T",
       headless: "true",
       // A pid that has exited: the session has stopped.
-      pid: spawnSync("true").pid,
+      pid: runShort("true").pid,
       started: new Date(Date.now() - 3_600_000).toISOString(),
       sessionId: SESSION_ID,
       bgId: "cefb5bdd",
