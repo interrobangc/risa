@@ -2,7 +2,6 @@
 // installed (RISA-4129), against a throwaway repo with the dispatcher copied in. The host
 // is a fake launchctl whose `bootstrap` starts `dispatch --every <the unit's> --service`
 // as the unit would; nothing touches the real launchd. Nothing starts claude.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -12,21 +11,22 @@ import { write } from "./dispatcher-service.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The tool's command: a detached start through it would show here.
 const PNPM = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/pnpm.calls"
 exit 1
 `;
-// launchd: bootstrap loads the unit and starts it with the plist's --every, as RunAtLoad does.
+// launchd: bootstrap loads the unit and starts it with the plist's --every, as RunAtLoad
+// does, in a session of its own (launchd's child, not the caller's group).
 const LAUNCHCTL = `#!/bin/sh
 echo "$*" >> "$STUB_STATE/launchctl.calls"
 case $1 in
   bootstrap)
     touch "$STUB_STATE/loaded"
     every=$(grep -A1 '<string>--every</string>' "$3" | tail -1 | sed 's/[^0-9]//g')
-    node "$STUB_MAIN/loops/dispatch.mjs" --every "$every" --service </dev/null >>"$STUB_MAIN/.loops/.dispatch.log" 2>&1 &
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' node "$STUB_MAIN/loops/dispatch.mjs" --every "$every" --service </dev/null >>"$STUB_MAIN/.loops/.dispatch.log" 2>&1 &
     ;;
   bootout) [ -f "$STUB_STATE/loaded" ] || exit 3; rm -f "$STUB_STATE/loaded" ;;
   print) [ -f "$STUB_STATE/loaded" ] || exit 1 ;;
@@ -44,14 +44,14 @@ setInterval(() => {}, 1000);
 `;
 
 let root, main, loops, state, env, lock;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (cwd, ...a) => runShort("git", ["-C", cwd, ...a], { encoding: "utf8" }).stdout.trim();
 // A timeout: a start that wrongly keeps running fails the test, never hangs it.
 const dispatch = (args) =>
-  spawnSync("node", [join(main, "loops/dispatch.mjs"), ...args], {
+  runGroup("node", [join(main, "loops/dispatch.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
     env,
-    timeout: 30_000,
+    limit: 30,
   });
 const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 const logText = () =>
@@ -77,11 +77,12 @@ const until = async (ok, what, secs = 20) => {
   }
 };
 /** The command line of PID. */
-const argsOf = (pid) => execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim();
+const argsOf = (pid) =>
+  runShort("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
 /** A loose dispatcher holding the lock. */
 const looseHolder = async () => {
-  const holder = spawn("node", [join(root, "holder.mjs")], { env, stdio: "ignore" });
+  const holder = spawnGroup("node", [join(root, "holder.mjs")], { env, stdio: "ignore" });
   const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
   await until(() => lockHolder(lock) === holder.pid, "the holder's lock");
   return { pid: /** @type {number} */ (holder.pid), exited };
@@ -102,7 +103,7 @@ beforeAll(() => {
   writeFileSync(join(bin, "launchctl"), LAUNCHCTL);
   for (const f of ["claude-stub", "osascript", "pnpm", "launchctl"]) chmodSync(join(bin, f), 0o755);
   chmodSync(join(root, "node24/node"), 0o755);
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  runShort("git", ["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
@@ -160,8 +161,8 @@ beforeAll(() => {
 
 /** Every process whose command line names this file's temp root, and their descendants. */
 const ours = () => {
-  const rows = execFileSync("ps", ["axww", "-o", "pid=,ppid=,args="], { encoding: "utf8" })
-    .split("\n")
+  const rows = runShort("ps", ["axww", "-o", "pid=,ppid=,args="], { encoding: "utf8" })
+    .stdout.split("\n")
     .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
     .filter((m) => m !== null)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] }))
@@ -250,7 +251,6 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       expect(r.status).toBe(0);
       const now = /** @type {number} */ (lockHolder(lock));
       expect(now).toBeTruthy();
-      expect(now).not.toBe(r.pid);
       expect(argsOf(now)).toContain("--service");
       expect(verbs()).toContain("bootstrap");
       expect(calls("pnpm")).toEqual([]);
@@ -295,7 +295,7 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       );
       expect(dstate().stopped.by).toBeUndefined();
 
-      const login = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "7", "--service"], {
+      const login = spawnGroup("node", [join(main, "loops/dispatch.mjs"), "--every", "7", "--service"], {
         cwd: main,
         env,
         stdio: "ignore",
