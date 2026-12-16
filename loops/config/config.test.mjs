@@ -26,6 +26,7 @@ import {
   SHAPE,
   configIn,
   configPath,
+  TEST_TOOL_ROOT_KEY,
   configProblems,
   CI_LIST_KEYS,
   DRIFT_SKIP_KEYS,
@@ -43,6 +44,18 @@ import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
+
+/** RUN's value with the tests' guard off (configPath's RISA-4206 refusal), then on again. */
+function withoutGuard(run) {
+  const g = /** @type {Record<symbol, unknown>} */ (globalThis);
+  const was = g[TEST_TOOL_ROOT_KEY];
+  delete g[TEST_TOOL_ROOT_KEY];
+  try {
+    return run();
+  } finally {
+    g[TEST_TOOL_ROOT_KEY] = was;
+  }
+}
 /** The fixture project: today's names, every path it names its own. */
 const FIXTURE_PROJECT = join(HERE, "fixture-project", CONFIG_NAME);
 /** The config these tests read: the fixture project's, never this checkout's. */
@@ -166,7 +179,15 @@ describe("the loader", () => {
   });
 
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
-    expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
+    expect(withoutGuard(() => configPath({}))).toBe(join(ROOT, CONFIG_NAME));
+    expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a test the checkout's own config through an env with no RISA_CONFIG (RISA-4206)", () => {
+    expect(() => configPath({})).toThrow(/a test reached the checkout's own config.*RISA-4206/);
+    expect(() => loadConfig({ env: {} })).toThrow(ConfigError);
+    // Another tool root (a temp copy of loops/) and a named config stand.
+    expect(configPath({}, ROOT, join(ROOT, "no-such-tool"))).toBe(join(ROOT, "no-such-tool", CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
   });
 
@@ -194,7 +215,7 @@ describe("the loader", () => {
       expect(configPath({}, tmp, pkg)).toBe(join(pkg, CONFIG_NAME));
       // Not a package (a checkout): its own, wherever it runs from.
       expect(configPath({}, project, join(tmp, "tool"))).toBe(join(tmp, "tool", CONFIG_NAME));
-      expect(configPath({}, project)).toBe(join(ROOT, CONFIG_NAME));
+      expect(withoutGuard(() => configPath({}, project))).toBe(join(ROOT, CONFIG_NAME));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
