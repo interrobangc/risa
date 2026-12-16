@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
-# Replace an orchestrator's session with a fresh one: the command `prd
-# rotate` opens in a background tab (never run inside the session it ends).
+# Replace a session with a fresh one under the same name: the line `rotate` (sessions/rotate.sh)
+# runs detached, in its own process session, its output in <sessions>/<name>.rotate.log (never
+# run inside the session it ends). Every fresh session is a Claude Code background session
+# (session.sh --headless: `claude --bg`, no tab), reached from Remote Control.
 #
 #   rotate-into.sh prd-<topic> <old pid> [--reason <text>]
 #   rotate-into.sh backlog[-<name>] <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
-#   … [--waiter <pid>] [--headless]
+#   … [--waiter <pid>]
 #
-# --waiter (RISA-2216) is the pid of the `rotate --self` that opened this run and waits on its
+# --waiter (RISA-2216) is the pid of the `rotate --self` that started this run and waits on its
 # start: gone by step 1 (stopped, given up, killed), the run refuses before it marks anything,
-# its reason in the refusal file, and exits 0 so the tab closes; nothing is ended. Without it
-# (plain rotate, the dispatcher's, a hand-run line) nothing is checked.
+# its reason in the refusal file, and exits 0; nothing is ended. Without it (plain rotate, the
+# dispatcher's, a hand-run line) nothing is checked.
 # A backlog session needs its live record at that pid (else nothing is ended).
 # It reopens fresh in the main checkout with the backlog prompt, on the record's
-# model and Remote Control name; --brief leads the prompt and is deleted once
-# read; --no-brief (the dispatcher, when none was written) says so at its top.
+# model and Remote Control name; --brief leads the prompt; --no-brief (the dispatcher,
+# when none was written) says so at its top.
 # With an inbox store (the config's inbox group), --brief is also put to the store
 # (store/brief-home.ts, <folder>/brief-<name>.md) before the prompt is built and dropped
-# (emptied) once it is; a store that fails or takes over 20 s warns once and the
+# (emptied) once the start succeeded; a store that fails or takes over 20 s warns once and the
 # hand-off goes on with the local file. Nothing here reads a brief from the store.
 # A slice's --brief is put the same way before its start and dropped once the start
 # succeeded; a failed start keeps both copies for --restart (sessions/slice-session.ts reads
@@ -29,64 +31,53 @@
 # <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
 # refuses before anything ends: a task never rotates.
 # The main one (backlog) reopens under a new captain's name (captain.ts): the
-# --captain its opener titled the tab with, else one drawn here, unlike the last.
-# The inbox session (its live record at that pid, too) reopens through the release's
-# `bin/risa --no-pin inbox` in its recorded directory, on the inbox's own model
-# (never the record's, which may be an older default), with no brief. The steps are otherwise the same:
+# --captain rotate drew, else one drawn here, unlike the last.
+# The inbox session (its live record at that pid, too) reopens in its recorded directory
+# with the inbox prompt (prompt.sh inbox), on the inbox's own model (machine.ts inbox-model,
+# never the record's, which may be an older default), with no brief. The steps:
 #
-# 1. Marks the record (.loops/.sessions/prd-<topic>.json) rotating, making one
-#    when there is none (a session started before session.sh), so an opener or
+# 1. Marks the record (.loops/.sessions/<name>.json) rotating, making one for an
+#    orchestrator when there is none (a session started before session.sh), so an opener or
 #    recovery that runs while this is cut short starts fresh, never --continue.
 #    A refusal before it ("nothing was ended") is also written to
 #    <sessions dir>/<name>.refused as "<old pid>\t<reason>", which `rotate
-#    --self` waits on (it reads and removes it), since this tab is in the background.
-# 2. Ends the old pid: TERM, then KILL after RISA_ROTATE_WAIT seconds
-#    (default 20), and waits for it to go (and for its session.sh to record the
-#    end, so that write can't land on the new record).
-# 3. Execs session.sh with the same name and the resume prompt (prompt.sh
-#    orchestrator <topic> --resume), plus --auto when the record or the plan's
-#    _Status_ says run-through, and --managed when the record is the
-#    dispatcher's, and the record's --model when it has one: always a fresh
-#    session, never --continue. session.sh clears rotating as it starts.
+#    --self` waits on (it reads and removes it), since this runs detached.
+# 2. Ends the old pid: a background session's record (headless, at that pid: its pid the
+#    record's, or the one the daemon moved it to) through `headless.ts stop <name>` (claude
+#    stop <bgId> under the record's config folder; it writes ended), else TERM; then a wait
+#    of up to RISA_ROTATE_WAIT seconds (default 20) for it to go, KILL after it, and, for a
+#    record session.sh wrote in the foreground, for that session.sh to record the end, so
+#    that write can't land on the new record.
+# 3. Starts the fresh session headless (`session.sh <name> --headless`) in its folder: an
+#    orchestrator with the resume prompt (prompt.sh orchestrator <topic> --resume), plus --auto
+#    when the record or the plan's _Status_ says run-through, --managed when the record is the
+#    dispatcher's, and the record's model (none, opus): always fresh, never --continue.
+#    session.sh clears rotating as it starts. The brief (a backlog session's or a planner's)
+#    is deleted, and the store's copy dropped, only once the start succeeded. A start that
+#    fails clears rotating and exits 1, naming it and `open` to start it again, the brief
+#    kept, its path in the line (RISA-4043).
 #
-# A headless orchestrator (RISA-438: its record marked headless, at that pid)
-# rotates into a headless one, with no tab of its own. Step 2 is `headless.ts
-# stop <name>` (claude stop <bgId> under the record's config folder; it writes
-# ended), then a wait of up to RISA_ROTATE_WAIT seconds for the old pid to go
-# (KILL after it). Step 3 runs `session.sh <name> --headless` with the same
-# args instead of exec'ing it, and exits with its code, so this transient tab
-# closes. A headless start that fails falls back to step 3 as above, in this
-# tab, with one line saying why, the old record's headless fields cleared first.
-# --headless (RISA-2298: rotate.sh, when iTerm2 didn't answer the tab's AppleEvent, runs
-# this detached, with no tab) starts a run-through orchestrator or planner headless though
-# its record isn't: steps 1 and 2 as for a tab record, step 3 the headless start, and
-# RISA_START_NOTE puts why in the start log. With no tab to fall back to, a headless start
-# that fails clears rotating and exits 1, naming it. Any other kind is refused.
-# A headless slice (RISA-912: rotate --self from its own session, run detached)
-# needs its live headless record of kind slice at that pid. Step 2 is the
-# headless stop as above; step 3 is `sessions/slice-session.ts start <topic> <n>
-# --continue --rotation [--brief <file>]` in its worktree: a fresh headless session, the
-# brief leading its prompt (deleted once it started). Before step 1 it claims the slice's
-# slot while the old session holds it (RISA-3646), so the successor's --continue prompt waits
-# for no slot. A start that fails clears rotating, gives the claim back and leaves its reason
-# in the refusal file, as a refusal before step 1 does, and keeps the brief: `risa slice
-# <topic> <n> --restart` starts it again.
+# A slice (RISA-912: rotate --self from its own session) needs its live headless record of
+# kind slice at that pid. Step 3 is `sessions/slice-session.ts start <topic> <n> --continue
+# --rotation [--brief <file>]` in its worktree: the brief leading its prompt (deleted once it
+# started). Before step 1 it claims the slice's slot while the old session holds it
+# (RISA-3646), so the successor's --continue prompt waits for no slot. A start that fails
+# clears rotating, gives the claim back and leaves its reason in the refusal file, as a
+# refusal before step 1 does, and keeps the brief: `risa slice <topic> <n> --restart` starts
+# it again.
 # A planner (plan-<topic>, RISA-1395: rotate --self from its own session) needs
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
 # (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
 # the record is the dispatcher's, on the record's model (none: sessions/planner-model.ts's)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
-# under "Brief from the session before" and is deleted once read. A headless one
-# rotates headless, as an orchestrator does.
-# A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates as a
-# headless one, Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
+# under "Brief from the session before".
+# A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates
+# Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
 # `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts codex_model:
-# the machine's `agents` entry, else the record's; neither, no --model: Codex's default, RISA-4044), no Remote Control name (Codex has none) and
-# the prompt rendered with RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
-# Codex has no tab: a start that fails clears rotating and exits 1, naming it. A Codex planner's
-# brief is deleted only once its start succeeded; a failed start keeps it, its path in the
-# failure line (RISA-4043).
+# the machine's `agents` entry, else the record's; neither, no --model: Codex's default,
+# RISA-4044), no Remote Control name (Codex has none) and the prompt rendered with
+# RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -94,19 +85,19 @@ source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--headless]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
 name=${1:-} old=${2:-}
 [[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
 shift 2
 # A refusal before step 1 is also left where `rotate --self` reads it (sessions/rotate.ts refusalFile):
-# its tab is in the background, so no one sees this shell's last line (RISA-1082).
+# it runs detached, so no one sees this shell's last line (RISA-1082).
 refused=$RISA_SESSIONS_DIR/$name.refused
 die() {
   [[ -z $refused ]] || { mkdir -p "$RISA_SESSIONS_DIR" && printf '%s\t%s\n' "$old" "$*" >"$refused"; } 2>/dev/null || true
   echo "$*" >&2
   exit 1
 }
-reason="" brief="" no_brief="" captain="" waiter="" tabless=""
+reason="" brief="" no_brief="" captain="" waiter=""
 while (($#)); do
   case $1 in
     --reason) reason=${2:?--reason <text>}; shift ;;
@@ -114,7 +105,6 @@ while (($#)); do
     --no-brief) no_brief=1 ;;
     --captain) captain=${2:?--captain <C>}; shift ;;
     --waiter) waiter=${2:?--waiter <pid>}; shift ;;
-    --headless) tabless=1 ;;
     *) die "rotate-into: unknown option $1 ($usage)" ;;
   esac
   shift
@@ -142,8 +132,6 @@ elif [[ $name == prd-* ]]; then
   [[ -d $dir ]] || die "rotate-into: no worktree $topic in $loops"
 fi
 
-[[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
-
 sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
 # The record, its live pid, run-through, the brief's check and a planner's model, read in one
@@ -158,7 +146,7 @@ facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
 eval "$facts"
 auto=""
 [[ $rec_auto == true || -n $plan_auto ]] && auto=1
-# A Codex orchestrator or planner: always headless, on Codex, never a tab.
+# A Codex orchestrator or planner: on Codex.
 codex=""
 [[ ($kind == prd || $kind == plan) && $rec_cli == codex ]] && codex=1
 if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
@@ -174,11 +162,10 @@ role=""
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
 [[ $rec_managed == true ]] && managed=1
-# A headless orchestrator's record at that pid: its end is headless.ts stop's, not a signal's.
+# A background session's record at that pid: its end is headless.ts stop's, not a signal's.
 # Its pid is the record's, or the one the daemon moved it to (sessions.ts live resolves it).
 headless=""
-[[ ($kind == prd || $kind == slice || $kind == plan) && $rec_headless == true ]] &&
-  [[ $rec_pid == "$old" || $live_pid == "$old" ]] && headless=1
+[[ $rec_headless == true ]] && [[ $rec_pid == "$old" || $live_pid == "$old" ]] && headless=1
 [[ $kind != slice || -n $headless ]] || die "rotate-into: $name isn't a headless slice at pid $old; nothing was ended"
 # Its session.sh will write ended when the old pid exits (only when the record is its).
 wrapped=""
@@ -210,7 +197,7 @@ if [[ $kind == slice ]]; then
   esac
 fi
 # The rotate --self that asked is gone (RISA-2216): its session carries on, so this run must not
-# end it minutes later. A refusal like the others, but exit 0: this tab has nothing left to do.
+# end it minutes later. A refusal like the others, but exit 0: this run has nothing left to do.
 if [[ -n $waiter ]] && ! alive "$waiter"; then
   why="rotate-into: the rotate --self that asked (pid $waiter) has stopped; nothing was ended"
   release_slot
@@ -221,14 +208,13 @@ fi
 if [[ -n $rec_found ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
 case $kind in
-  prd) what="the resume prompt${tabless:+, headless}" ;;
+  prd) what="the resume prompt" ;;
   inbox) what="the inbox prompt" ;;
-  slice) what="the --continue prompt${brief:+ and the brief}, headless" ;;
-  plan) what="the planning prompt${brief:+ and the brief}${tabless:+, headless}" ;;
+  slice) what="the --continue prompt${brief:+ and the brief}" ;;
+  plan) what="the planning prompt${brief:+ and the brief}" ;;
   *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
-[[ -z $codex || $what == *headless* ]] || what+=", headless"
-echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${codex:+ on Codex}${auto:+ (run-through)}."
+echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${codex:+ on Codex}${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
   node "$bin/sessions/headless.ts" stop "$name" ||
@@ -283,7 +269,7 @@ drop_brief() {
 }
 
 if [[ $kind == slice ]]; then
-  # The launcher starts it in its worktree, headless, with no tab: this one closes either way.
+  # The launcher starts it in its worktree, headless.
   # The store's copy is put first (from the main checkout's config) and kept until the start succeeded.
   stored=""
   [[ -z $brief ]] || ! (cd "$main" && put_brief) || stored=1
@@ -301,12 +287,31 @@ if [[ $kind == slice ]]; then
   refused=$RISA_SESSIONS_DIR/$name.refused
   die "rotate-into: the fresh start of $name failed (${why:-exit $code}); pid $old was stopped: ${prd_cmd} slice $topic $slice_n --restart starts it again"
 fi
+# The brief kept until the start succeeded (RISA-4043): a failed start keeps it for the next open.
+kept_brief="" stored=""
+# start_fresh ARGS… → session.sh ARGS (a headless start) in this folder. Started: the brief and
+# the store's copy go, and this exits 0. Failed: rotating is cleared and this exits 1, naming it.
+start_fresh() {
+  local code=0 out why again=$name
+  [[ $kind != prd ]] || again=$topic
+  out=$("$bin/sessions/session.sh" "$@" 2>&1) || code=$?
+  if ((code == 0)); then
+    [[ -z $kept_brief ]] || rm -f "$kept_brief"
+    [[ -z $stored ]] || drop_brief
+    echo "$name rotated into a fresh headless session${codex:+ on Codex}."
+    exit 0
+  fi
+  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  sessions set "$name" rotating= > /dev/null 2>&1 || true
+  echo "rotate-into: the headless start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open $again starts it fresh${kept_brief:+; its brief is kept at $kept_brief}" >&2
+  exit 1
+}
 if [[ $kind == inbox ]]; then
-  # The launcher (bin/risa --no-pin, the release this script sits in) starts the front door:
-  # inbox checks the bare directory, gives its model, settings and prompt.
-  args=(inbox)
-  [[ -z $rec_dir ]] || args+=(--dir "$rec_dir")
-  exec "$(cd "$bin/.." && pwd)/bin/risa" --no-pin "${args[@]}" ${managed:+--managed}
+  # The inbox's own model (machine.ts inbox-model) and prompt, in its recorded directory.
+  model=$(node "$bin/config/machine.ts" inbox-model) || die "rotate-into: the machine config didn't load; pid $old was ended: ${prd_cmd} inbox starts it fresh"
+  prompt=$("$bin/prompt.sh" inbox)
+  [[ -z $rec_dir ]] || cd "$rec_dir"
+  start_fresh inbox --kind inbox ${managed:+--managed} --headless -- --model "$model" --remote-control "${rec_remote:-inbox}" "$prompt"
 fi
 if [[ $kind == backlog ]]; then
   model=$rec_model remote=$rec_remote
@@ -319,7 +324,6 @@ if [[ $kind == backlog ]]; then
   # With an inbox store, the brief is kept there too until the fresh session has it
   # (store/brief-home.ts: exit 2 is no store, the brief stays local); a store that fails or
   # takes over 20 s costs its copy, never the hand-off.
-  stored=""
   [[ -z $brief ]] || ! put_brief || stored=1
   # The old session is gone, so a brief that went bad now costs the brief, never the session.
   prompt=""
@@ -328,20 +332,18 @@ if [[ $kind == backlog ]]; then
   [[ $role != researcher ]] || pkind=(researcher "${name#backlog-}") no_brief=""
   if [[ -n $brief ]]; then
     if prompt=$("$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
-      rm -f "$brief"
+      kept_brief=$brief
     else
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
       prompt=""
     fi
   fi
   [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" "${pkind[@]}" ${no_brief:+--no-brief})
-  # The prompt is built and the start replaces this shell: the store's copy goes now, as the local file did.
-  [[ -z $stored ]] || drop_brief
   unset RISA_CAPTAIN
   args=()
   [[ -z $model ]] || args+=(--model "$model")
   args+=(--remote-control "${remote:-$name}" "$prompt")
-  exec "$bin/sessions/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
 # A Codex one's: its role's model on Codex, else the record's; none, no --model and Codex's own
@@ -355,7 +357,6 @@ model_args() {
 # A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
-kept_brief=""
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
   # The planner's model is a Claude one: a Codex planner with none takes Codex's default.
@@ -364,9 +365,7 @@ if [[ $kind == plan ]]; then
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
       prompt=$(printf '## Brief from the session before\n\nThe last session wrote this for you.\n\n%s\n\n---\n\n%s' "$text" "$prompt")
-      # Codex's start can fail with no tab to fall back to (RISA-4043): its brief goes only once
-      # the start succeeded. A tab's start replaces this shell, so its brief goes now.
-      if [[ -n $codex ]]; then kept_brief=$brief; else rm -f "$brief"; fi
+      kept_brief=$brief
     else
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
     fi
@@ -384,37 +383,4 @@ else
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi
-if [[ -n $codex ]]; then
-  # Codex: headless, with no tab to fall back to (it has none).
-  code=0
-  out=$("$bin/sessions/session.sh" "$name" "$@" --headless --cli codex ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
-  if ((code == 0)); then
-    [[ -z $kept_brief ]] || rm -f "$kept_brief"
-    echo "$name rotated into a fresh headless session on Codex."
-    exit 0
-  fi
-  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
-  sessions set "$name" rotating= > /dev/null 2>&1 || true
-  echo "rotate-into: the Codex start of $name failed (${why:-exit $code}); pid $old was ended: ${prd_cmd} open ${dir##*/} starts it fresh${kept_brief:+; its brief is kept at $kept_brief}" >&2
-  exit 1
-fi
-if [[ -n $headless || -n $tabless ]]; then
-  # Run, not exec'd: on success this tab closes; on failure the session opens here.
-  code=0 note=""
-  [[ -z $tabless ]] || note="headless: iTerm2 didn't answer the rotation's tab open (AppleEvent timed out, -1712), so it started with no tab (RISA-2298)"
-  out=$(RISA_START_NOTE=$note "$bin/sessions/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
-  if ((code == 0)); then
-    echo "$name rotated into a fresh headless session${tabless:+ (no tab: iTerm2 timed out)}."
-    exit 0
-  fi
-  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
-  if [[ -n $tabless ]]; then
-    # No tab here to open it in: say so, loudly, and leave it for the next open.
-    sessions set "$name" rotating= > /dev/null 2>&1 || true
-    echo "rotate-into: the headless start of $name failed (${why:-exit $code}); pid $old was ended, and no tab can open while iTerm2 doesn't answer: dismiss the iTerm2 dialog, or restart iTerm2, then ${prd_cmd} open ${dir##*/}" >&2
-    exit 1
-  fi
-  echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
-  sessions set "$name" headless= sessionId= launchId= bgId= configDir= settingsFile= > /dev/null
-fi
-exec "$bin/sessions/session.sh" "$name" "$@" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+start_fresh "$name" "$@" --headless ${codex:+--cli codex} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
