@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { finishDecision, landedWithCode, reportKey } from "./finish.ts";
+import { finishDecision, journalFacts, landedWithCode, reportKey } from "./finish.ts";
+import { JournalDown } from "./journal-store.ts";
 import { planLeft, slicesLeft } from "./landed.ts";
 import { liveIn } from "../sessions/sessions.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -193,6 +194,37 @@ describe("finishDecision", () => {
 });
 
 // RISA-1248: the plan's _Status_ named each slice with its title, so no row read as a slice.
+describe("journalFacts", () => {
+  it("names the step of the record for the branch, and the error of a down hub", () => {
+    const store = (list) => ({ list });
+    expect(
+      journalFacts(
+        "prd/t",
+        store(() => [
+          { branch: "prd/x", step: "a" },
+          { branch: "prd/t", step: "merge" },
+        ]),
+      ),
+    ).toEqual({ journal: { branch: "prd/t", step: "merge" } });
+    expect(
+      journalFacts(
+        "prd/t",
+        store(() => []),
+      ),
+    ).toEqual({ journal: null });
+    const down = journalFacts(
+      "prd/t",
+      store(() => {
+        throw new JournalDown("the hub is down");
+      }),
+    );
+    expect(down).toEqual({ journal: null, journalError: "the hub is down" });
+    const d = finishDecision(facts({ ...down, tail: "merged", slicesLeft: [], itemsLeft: [] }));
+    expect(d.kind).toBe("wait");
+    expect(d.waits.join()).toContain("the hub is down");
+  });
+});
+
 describe("slicesLeft", () => {
   const table = (rows) =>
     `# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n${rows}\n\n## Decisions\n\nx\n`;
