@@ -502,7 +502,10 @@ describe("the link step (RISA-1316)", () => {
     git("worktree", "remove", "--force", dir);
   }, 60_000);
 
-  /** A fake launchd host in ROOT: its LaunchAgents folder, a launchctl that does nothing, and what autostart install needs. */
+  /**
+   * A fake launchd host in ROOT: its LaunchAgents folder, a launchctl that does nothing, and what autostart install needs,
+   * with a risa on PATH recording its argv to `calls` (the install starts the dispatcher service: `risa dispatch --restart`, this config's prd command).
+   */
   const launchdHost = () => {
     const id = Math.random().toString(36).slice(2);
     const agents = join(root, `agents-${id}`);
@@ -510,13 +513,19 @@ describe("the link step (RISA-1316)", () => {
     mkdirSync(sbin, { recursive: true });
     writeFileSync(join(sbin, "launchctl"), "#!/bin/sh\ncase $1 in print) exit 1;; esac\nexit 0\n");
     chmodSync(join(sbin, "launchctl"), 0o755);
+    const calls = join(root, `risa-calls-${id}`);
+    writeFileSync(join(sbin, "risa"), `#!/bin/sh\necho "$*" >> '${calls}'\nexit 0\n`);
+    chmodSync(join(sbin, "risa"), 0o755);
     mkdirSync(join(root, `iTerm-${id}.app`), { recursive: true });
     const main = join(root, `job-main-${id}`);
     mkdirSync(join(main, ".loops"), { recursive: true });
     return {
       main,
       file: join(agents, "com.sample-ship.prd-watchdog.plist"),
+      calls,
       env: {
+        PATH: `${sbin}:${join(root, "bin")}:${process.env.PATH}`,
+        RISA_SERVICES_DIR: join(root, `services-${id}`),
         RISA_HOST_AUTOSTART: "launchd",
         RISA_LAUNCH_AGENTS_DIR: agents,
         RISA_LAUNCHCTL: join(sbin, "launchctl"),
@@ -554,6 +563,7 @@ describe("the link step (RISA-1316)", () => {
     expect(text).toContain(`<string>${join(dir, "bin", "risa")}</string>`);
     expect(text).not.toContain(`${old}/`);
     expect(text).toMatch(new RegExp(`<key>WorkingDirectory</key>\\s*<string>${host.main}</string>`));
+    expect(readFileSync(host.calls, "utf8").trim().split("\n")).toEqual(["dispatch --restart"]);
     git("worktree", "remove", "--force", dir);
   }, 60_000);
 
