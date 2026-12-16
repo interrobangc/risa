@@ -1,5 +1,5 @@
 // `pnpm prd rotate --self`, against test-support/rotate-fixture.mjs's throwaway repo and stub claude;
-// the hand-off's outcome in its tab and the inbox session are rotate-self-sessions.test.mjs's.
+// the hand-off's outcome and the inbox session are rotate-self-sessions.test.mjs's.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,13 +9,12 @@ import { runGroup } from "./test-support/test-temp.mjs";
 import {
   ADMIRALS,
   BACKLOG_ALLOWED,
-  SETTINGS,
   finish,
   git,
-  printedLine,
   promptOf,
   rotateSelfLane,
   rotateSelfLanes,
+  settingsOf,
   shown,
   until,
 } from "./test-support/rotate-fixture.mjs";
@@ -32,11 +31,15 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     newArgs,
     record,
     root,
+    rotatedInto,
     run,
     runInto,
     scripts,
     selfSession,
+    start,
+    state,
     stateFile,
+    stubPid,
     wt,
   } = rotateSelfLane();
 
@@ -48,35 +51,37 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
       async () => {
         const old = await selfSession("backlog", { remote: "Archer", wait: 20_000 });
         expect(old.code).toBe("0");
-        const captain = / --captain ([A-Za-z]+)$/m.exec(old.out)?.[1];
+        const out = await rotatedInto("backlog");
+        const line = out.split("\n")[0] ?? "";
+        const captain = / --captain ([A-Za-z]+) --waiter \d+$/.exec(line)?.[1];
         expect(ADMIRALS).toContain(captain);
         expect(captain).not.toBe("Archer");
+        expect(
+          line.startsWith(
+            `rotate-into line: cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --captain ${captain} --waiter `,
+          ),
+        ).toBe(true);
         // The lines name the new captain's session as the phone shows it (RISA-1131).
         const as = `as "${shown("backlog", "backlog", captain)}" on Remote Control`;
         expect(as).toMatch(new RegExp(`${captain} · backlog \\(.+\\)" on`));
         expect(old.out).toContain(
           `Rotating backlog: pid ${old.pid} (the calling session): the fresh session opens ${as}.`,
         );
-        expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
-        // The tab is titled with the captain.
-        expect(old.out).toContain(`to open ${captain} (its command):`);
-        const line = printedLine(old.out);
-        expect(line).toBe(
-          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --captain ${captain}`,
+        expect(old.out).toContain(
+          `this session (pid ${old.pid}) is about to be ended; a fresh headless backlog starts ${as}.`,
         );
-        expect((await runInto(line)).status).toBe(0);
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
-        const atStart = JSON.parse(stateFile("record-at-start"));
-        // The record (backlog.json, read at start) stays backlog; only the display name is the captain's.
-        expect(atStart).toMatchObject({ kind: "backlog", model: "sonnet", remote: captain });
-        expect(atStart.pid).not.toBe(old.pid);
-        expect(atStart).not.toHaveProperty("rotating");
+        const fresh = record("backlog");
+        // The record (backlog.json) stays backlog; only the display name is the captain's.
+        expect(fresh).toMatchObject({ kind: "backlog", model: "sonnet", remote: captain, headless: "true" });
+        expect(fresh.pid).not.toBe(old.pid);
+        expect(fresh).not.toHaveProperty("rotating");
         const args = newArgs();
-        expect(args.slice(0, 9)).toEqual([
-          BACKLOG_ALLOWED,
-          "--settings",
-          SETTINGS,
+        expect(args).toEqual(expect.arrayContaining([BACKLOG_ALLOWED]));
+        expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
+        const at = args.indexOf("--permission-mode");
+        expect(args.slice(at, at + 6)).toEqual([
           "--permission-mode",
           "auto",
           "--model",
@@ -100,7 +105,23 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     });
 
     it("says at the top of the new prompt that no brief came with --no-brief", async () => {
-      const old = await selfSession("backlog");
+      // A live backlog session, as the dispatcher finds one (rotate --self would start its own rotate-into).
+      const s = start(
+        "bash",
+        [
+          scripts("sessions/session.sh"),
+          "backlog",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog",
+          "x",
+        ],
+        { STUB_MODE: "wait", STUB_NAME: "backlog" },
+      );
+      await until(() => existsSync(join(state, "ready")));
+      const old = { s, pid: stubPid() };
       // Both flags: refused before anything ends.
       const both = await runInto(
         `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief /x --no-brief`,
@@ -142,11 +163,11 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
       expect(old.code).toBe("1");
       expect(old.out).toMatch(/can't read the brief/);
       expect(old.out).toContain("nothing was ended");
-      expect(old.out).not.toContain("No terminal tab here");
+      expect(old.out).not.toContain("Started rotate-into");
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
       expect(record("backlog")).not.toHaveProperty("rotating");
 
-      // The tab refuses it too, if the file went bad after rotate's own check.
+      // rotate-into refuses it too, if the file went bad after rotate's own check.
       const r = await runInto(
         `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief ${file}`,
       );
@@ -175,6 +196,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
     main,
     newArgs,
     record,
+    rotatedInto,
     run,
     runInto,
     scripts,
@@ -206,7 +228,12 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
           ],
           { STUB_MODE: mode, STUB_STAY: "1", STUB_NAME: `backlog-${name}`, STUB_ARGS: args },
         );
-        await until(() => existsSync(join(state, "ready")));
+        // Up, or (rotate --self) ended by the rotate-into it started once it returned.
+        let ended = false;
+        void s.done.then(() => (ended = true));
+        await until(
+          () => existsSync(join(state, "ready")) || (ended && existsSync(join(state, "rotate.code"))),
+        );
         return { s, pid: stubPid() };
       };
 
@@ -217,18 +244,16 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         writeFileSync(file, `${text}\n`);
         const old = await roleSession("lab", "researcher", "self", "--brief lab-brief.md");
         expect(stateFile("rotate.code").trim()).toBe("0");
-        const line = printedLine(stateFile("rotate.out"));
+        const line = (await rotatedInto("backlog-lab")).split("\n")[0];
         expect(line).toContain(`--brief ${file}`);
-        expect((await runInto(line, "backlog-lab")).status).toBe(0);
         expect((await old.s.done).code).toBe(143);
-        expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({
-          kind: "backlog",
-          role: "researcher",
-        });
+        expect(record("backlog-lab")).toMatchObject({ kind: "backlog", role: "researcher" });
+        expect(record("backlog-lab").pid).not.toBe(old.pid);
         const args = newArgs();
-        expect(args[0]).toEqual(BACKLOG_ALLOWED);
-        expect(args.slice(5, 8)).toEqual(["--model", "opus", "--remote-control"]);
-        expect(args[8]).toContain("backlog - lab");
+        expect(args).toEqual(expect.arrayContaining([BACKLOG_ALLOWED]));
+        const at = args.indexOf("--model");
+        expect(args.slice(at, at + 3)).toEqual(["--model", "opus", "--remote-control"]);
+        expect(args[at + 3]).toContain("backlog - lab");
         const prompt = promptOf(args);
         expect(prompt.indexOf(text)).toBeGreaterThan(-1);
         expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the researcher "lab"'));
@@ -241,7 +266,8 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         const line = `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog-lab ${old.pid} --reason context --no-brief`;
         expect((await runInto(line, "backlog-lab")).status).toBe(0);
         await old.s.done;
-        expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ role: "researcher" });
+        expect(record("backlog-lab")).toMatchObject({ role: "researcher" });
+        expect(record("backlog-lab").pid).not.toBe(old.pid);
         expect(promptOf(newArgs())).toContain('You are the researcher "lab"');
       });
 
@@ -462,8 +488,9 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
     loops,
     main,
     newArgs,
+    record,
     root,
-    runInto,
+    rotatedInto,
     scripts,
     selfSession,
     start,
@@ -486,19 +513,28 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         expect(old.out).toContain(
           `Rotating plan-w: pid ${old.pid} (the calling session): a new planner of w opens`,
         );
-        const line = printedLine(old.out);
-        expect(line).toBe(`cd ${planDir()} && ${scripts("sessions/rotate-into.sh")} plan-w ${old.pid}`);
-        expect((await runInto(line, "plan-w")).status).toBe(0);
+        const line = (await rotatedInto("plan-w")).split("\n")[0] ?? "";
+        expect(line).toMatch(
+          new RegExp(
+            `^rotate-into line: cd ${planDir()} && ${scripts("sessions/rotate-into.sh")} plan-w ${old.pid} --waiter \\d+$`,
+          ),
+        );
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
-        const atStart = JSON.parse(stateFile("record-at-start"));
-        expect(atStart).toMatchObject({ kind: "plan", topic: "w", model: "sonnet", dir: planDir() });
-        expect(atStart.pid).not.toBe(old.pid);
-        expect(atStart).not.toHaveProperty("rotating");
+        const fresh = record("plan-w");
+        expect(fresh).toMatchObject({
+          kind: "plan",
+          topic: "w",
+          model: "sonnet",
+          dir: planDir(),
+          headless: "true",
+        });
+        expect(fresh.pid).not.toBe(old.pid);
+        expect(fresh).not.toHaveProperty("rotating");
         const args = newArgs();
-        expect(args.slice(0, 8)).toEqual([
-          "--settings",
-          SETTINGS,
+        expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
+        const at = args.indexOf("--permission-mode");
+        expect(args.slice(at, at + 6)).toEqual([
           "--permission-mode",
           "auto",
           "--model",
@@ -538,14 +574,8 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         writeFileSync(file, `${text}\n`);
         const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file}` });
         expect(old.code).toBe("0");
-        // Started, not spawnSync'd (runInto): a stuck rotate-into fails on its bound, not the worker's.
-        const into = start(
-          "bash",
-          ["-c", printedLine(old.out)],
-          { STUB_MODE: "exit", STUB_NAME: "plan-w" },
-          root,
-        );
-        expect((await within("rotate-into", into.done, 20_000)).code).toBe(0);
+        // The rotate-into it started, on its own bound.
+        await rotatedInto("plan-w", 20_000);
         await within("the old session's end", old.s.done);
         const prompt = promptOf(newArgs());
         expect(prompt.startsWith("## Brief from the session before")).toBe(true);
@@ -575,20 +605,27 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
           { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "prd-w" },
           wt,
         );
-        await until(() => existsSync(join(state, "ready")));
+        // Ended by the rotate-into it started, once rotate --self returned.
+        await until(() => existsSync(join(state, "rotate.code")));
         const old = {
           s,
           pid: stubPid(),
           out: stateFile("rotate.out"),
           code: stateFile("rotate.code").trim(),
         };
-        expect(old.code).toBe("0");
+        expect(old.code, old.out).toBe("0");
         expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
         expect(old.out).not.toContain("Remote Control");
-        expect(printedLine(old.out)).toBe(
-          `cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${old.pid}`,
+        // The namer is restored only once the rotate-into it started is done, however it ends.
+        const log = join(loops, ".sessions/prd-w.rotate.log");
+        const out = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+        await until(() => /rotated into a fresh headless session|^rotate-into: /m.test(out()), 30_000);
+        expect(out().split("\n")[0]).toMatch(
+          new RegExp(
+            `^rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${old.pid} --waiter \\d+$`,
+          ),
         );
-        await finish(old);
+        expect((await old.s.done).code).toBe(143);
       } finally {
         writeFileSync(namer, kept);
       }

@@ -20,10 +20,16 @@
 //       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
 //       Nothing loaded at the top loads the namer (session-names.ts; context.ts, which rotate.ts
 //       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
+//   node rotate-facts.ts handoff-wait <name> <pid> <secs>
+//       rotate --self's wait for its hand-off (waitHandoff): exit 0 started, 1 refused (its reason
+//       printed), 2 not seen in SECS. Here, not in rotate.ts, whose imports load the namer: a namer
+//       that fails as it loads never fails a hand-off (RISA-1131).
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeSync } from "node:fs";
+import { readFileSync, rmSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
 export function runThrough(planText: string) {
@@ -81,6 +87,48 @@ export function needsLive(record: Record<string, unknown> | null, old: string, k
     fieldText(record, "headless") === "true" &&
     fieldText(record, "pid") !== old
   );
+}
+
+/** Where rotate-into.sh leaves why it refused NAME's hand-off, for `rotate --self` to read. */
+export const refusalFile = (dir: string, name: string) => join(dir, `${name}.refused`);
+
+/**
+ * Whether the hand-off of the session at PID has started, been refused, or not shown yet.
+ * @param facts
+ *   `refusal`: refusalFile's text, when there is one
+ */
+export function handoffOutcome({
+  record,
+  pid,
+  refusal = null,
+}: {
+  record: SessionRecord | null;
+  pid: number;
+  refusal?: string | null;
+}): { state: "started" | "refused" | "waiting"; why?: string } {
+  if (record?.rotating === true) return { state: "started", why: "marked rotating" };
+  if (record?.pid && record.pid !== pid) return { state: "started", why: `replaced by pid ${record.pid}` };
+  const m = /^(\d+)\t(.*)$/s.exec(refusal ?? "");
+  if (m && Number(m[1]) === pid) return { state: "refused", why: m[2].trim() };
+  return { state: "waiting" };
+}
+
+/** Polls the record and the refusal file every STEP ms for up to SECS: handoffOutcome's last answer. */
+export async function waitHandoff(dir: string, name: string, pid: number, secs: number, step = 200) {
+  const file = refusalFile(dir, name);
+  const end = Date.now() + secs * 1000;
+  for (;;) {
+    let refusal = null;
+    try {
+      refusal = readFileSync(file, "utf8");
+    } catch {
+      // fallback: no refusal file is the usual case: none was left
+    }
+    const out = handoffOutcome({ record: readRecord(dir, name), pid, refusal });
+    if (out.state === "refused") rmSync(file, { force: true });
+    if (out.state !== "waiting" || Date.now() >= end) return out;
+    await new Promise((r) => setTimeout(r, step));
+  }
 }
 
 /** A value single-quoted for a shell's eval. */
@@ -198,7 +246,11 @@ async function shownFact(name: string, project: string) {
 
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
-  if (cmd === "facts" && name && rest.length >= 2) {
+  if (cmd === "handoff-wait" && name) {
+    const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
+    if (out.why) console.log(out.why);
+    process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
+  } else if (cmd === "facts" && name && rest.length >= 2) {
     const [old, kind, ...opts] = rest;
     const opt = (f: string) => {
       const i = opts.indexOf(f);

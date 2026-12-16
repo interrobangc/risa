@@ -85,15 +85,16 @@
 //                                             codes, its why on a `why` line, and a
 //                                             replan that waits on a `waits` line
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
 import { runThrough } from "./open-session.ts";
-import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
-import { defaultDir, readRecord } from "./sessions.ts";
+import { BRIEF_MAX_BYTES, briefProblem, waitHandoff } from "./rotate-facts.ts";
+export { handoffOutcome, refusalFile, waitHandoff } from "./rotate-facts.ts";
+import { defaultDir } from "./sessions.ts";
 import { sliceStates } from "../landing/landed.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
@@ -278,48 +279,6 @@ const cuttableOf = (row: PickRow | undefined) => (row?.waiting ?? 0) - (row?.fea
 export function replanClose(rows: { topic: string; flags?: string[] }[], topic: string) {
   const flags = rows.find((r) => r.topic === topic)?.flags ?? [];
   return flags.includes("replan") && !flags.includes("done") && !flags.includes("hold");
-}
-
-/** Where rotate-into.sh leaves why it refused NAME's hand-off, for `rotate --self` to read. */
-export const refusalFile = (dir: string, name: string) => join(dir, `${name}.refused`);
-
-/**
- * Whether the hand-off of the session at PID has started, been refused, or not shown yet.
- * @param facts
- *   `refusal`: refusalFile's text, when there is one
- */
-export function handoffOutcome({
-  record,
-  pid,
-  refusal = null,
-}: {
-  record: SessionRecord | null;
-  pid: number;
-  refusal?: string | null;
-}): { state: "started" | "refused" | "waiting"; why?: string } {
-  if (record?.rotating === true) return { state: "started", why: "marked rotating" };
-  if (record?.pid && record.pid !== pid) return { state: "started", why: `replaced by pid ${record.pid}` };
-  const m = /^(\d+)\t(.*)$/s.exec(refusal ?? "");
-  if (m && Number(m[1]) === pid) return { state: "refused", why: m[2].trim() };
-  return { state: "waiting" };
-}
-
-/** Polls the record and the refusal file every STEP ms for up to SECS: handoffOutcome's last answer. */
-export async function waitHandoff(dir: string, name: string, pid: number, secs: number, step = 200) {
-  const file = refusalFile(dir, name);
-  const end = Date.now() + secs * 1000;
-  for (;;) {
-    let refusal = null;
-    try {
-      refusal = readFileSync(file, "utf8");
-    } catch {
-      // fallback: no refusal file is the usual case: none was left
-    }
-    const out = handoffOutcome({ record: readRecord(dir, name), pid, refusal });
-    if (out.state === "refused") rmSync(file, { force: true });
-    if (out.state !== "waiting" || Date.now() >= end) return out;
-    await new Promise((r) => setTimeout(r, step));
-  }
 }
 
 /** The ids of TOPIC's items in-progress under its prd/ branch (`backlog list`); throws when unreadable. */

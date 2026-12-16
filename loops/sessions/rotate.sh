@@ -161,7 +161,7 @@ start_into() {
 # handoff LINE NAME PID AS → --self's start, then the truth of it (RISA-1082): rotate-into may
 # still refuse. So wait up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on
 # this session (its first step marks the record rotating, or the record is already replaced:
-# sessions/rotate.ts handoff-wait); none, and this says so, with rotate-into's reason when it
+# sessions/rotate-facts.ts handoff-wait, clear of the namer: RISA-1131); none, and this says so, with rotate-into's reason when it
 # left one, and exits 1. The run log's outcome follows: opened once started, failed when
 # rotate-into doesn't start or no start is seen. AS is shown's phrase for the fresh session,
 # or "".
@@ -170,7 +170,7 @@ handoff() {
   # This script's pid rides along (RISA-2216): stopped or given up before rotate-into's first step,
   # and rotate-into refuses, ending nothing.
   start_into "$line --waiter $$" "$name"
-  why=$(node "$bin/sessions/rotate.ts" handoff-wait "$name" "$pid" "$secs") || rc=$?
+  why=$(node "$bin/sessions/rotate-facts.ts" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
     0)
       # Logged at once: rotate-into is about to end this session, maybe taking this script with it.
