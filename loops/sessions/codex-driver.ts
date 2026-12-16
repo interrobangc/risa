@@ -9,6 +9,13 @@
 // new turn) or starts a turn when idle; `stop` interrupts a running turn, waits for its end up to a grace, closes
 // app-server, removes the socket and exits; `state` answers the state. App-server exiting under it ends it, the
 // state file saying so. Every request it sends has a deadline: one past it fails loudly, never waits forever.
+//
+// Live readings: each `thread/tokenUsage/updated` stores the session's context size (the larger of the last
+// turn's input and cached input tokens) through context.ts writeCodexSize, in the context folder beside
+// RISA_SESSIONS_DIR (the spec's env, else its own), which the context hook reads; each
+// `account/rateLimits/updated`, and one `account/rateLimits/read` once the thread is up, writes the session's
+// usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
+// reading that fails to write is logged; the session goes on.
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -22,14 +29,29 @@ import {
 import { createConnection, createServer } from "node:net";
 import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
+import { snapshotLimits } from "../cost/codex-log.ts";
+import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
-import { connect, type CodexRpc, type SandboxPolicy, type TurnCompletedNotification } from "./codex-rpc.ts";
+import { writeCodexSize } from "./context.ts";
+import {
+  connect,
+  type AccountRateLimitsUpdatedNotification,
+  type CodexRpc,
+  type GetAccountRateLimitsResponse,
+  type RateLimitSnapshot,
+  type SandboxPolicy,
+  type ThreadTokenUsageUpdatedNotification,
+  type TurnCompletedNotification,
+} from "./codex-rpc.ts";
 
 export interface DriverSpec {
-  /** The session's name, for the log. */
+  /** The session's name (its record's): the log, and the session its size and usage readings are under. */
   session: string;
   cwd: string;
-  /** Variables set over the driver's own env for app-server (the session's RISA_SESSION_ID among them). */
+  /**
+   * Variables set over the driver's own env for app-server (the session's RISA_SESSION_ID among them); its
+   * RISA_SESSIONS_DIR, RISA_USAGE_DIR and CODEX_HOME place the live readings too.
+   */
   env?: Record<string, string>;
   /** The model; "" or none leaves Codex its own default. */
   model?: string;
@@ -200,6 +222,33 @@ export async function drive(spec: DriverSpec): Promise<void> {
   );
   child.on("error", (e: Error) => (exitedHow = e.message));
 
+  // The live readings (the header's); none is ever fatal to the session.
+  const env = { ...process.env, ...spec.env };
+  const storeSize = (p: ThreadTokenUsageUpdatedNotification) => {
+    const last = p?.tokenUsage?.last;
+    if (!last || !env.RISA_SESSIONS_DIR) return;
+    const size = Math.max(Number(last.inputTokens) || 0, Number(last.cachedInputTokens) || 0);
+    try {
+      writeCodexSize(env.RISA_SESSIONS_DIR, spec.session, { pid: process.pid, size });
+    } catch (e) {
+      log("size not stored", { error: (e as Error).message });
+    }
+  };
+  const storeLimits = (snapshot: RateLimitSnapshot | null | undefined) => {
+    const dir = usageDirOf(env);
+    if (!dir) return;
+    try {
+      writeCodexReading(dir, {
+        session: spec.session,
+        pid: process.pid,
+        limits: snapshotLimits(snapshot),
+        env,
+      });
+    } catch (e) {
+      log("usage reading not written", { error: (e as Error).message });
+    }
+  };
+
   const sandboxPolicy: SandboxPolicy = {
     type: "workspaceWrite",
     writableRoots: spec.writable,
@@ -309,6 +358,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("turn completed", { turnId: p.turn.id, status: p.turn.status });
       if (p.turn.id === state.turnId) toIdle();
     });
+    rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", storeSize);
+    rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>
+      storeLimits(p?.rateLimits),
+    );
     const threadParams = {
       cwd: spec.cwd,
       model: spec.model || null,
@@ -344,6 +397,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
       session: spec.session,
       threadId: r.thread.id,
     });
+    void req<GetAccountRateLimitsResponse>("account/rateLimits/read", undefined).then(
+      (r) => storeLimits(r?.rateLimitsByLimitId?.codex ?? r?.rateLimits),
+      (e: Error) => log("rate limits not read", { error: e.message }),
+    );
     if (spec.prompt) await serial(() => startTurn(spec.prompt!));
   } catch (e) {
     return finish(1, failed("codex driver start", e));
