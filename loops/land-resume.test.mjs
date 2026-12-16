@@ -334,7 +334,7 @@ describe("landing/land.sh --resume", () => {
       }
       // The inbox store, its marker listing claims, fetched into the clones land reads.
       const store = join(root, "store.git");
-      spawnSync("git", ["init", "-q", "--bare", store]);
+      runGroup("git", ["init", "-q", "--bare", store]);
       const clones = join(root, "clones");
       storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
         [MARKER_FILE],
