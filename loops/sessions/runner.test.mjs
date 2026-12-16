@@ -1,20 +1,18 @@
 // The runner seam (offload-runner-0 slice 1): runner.ts's Claude adapter against a stub claude
-// (RISA_CLAUDE_BIN) that logs each call with the config folder it ran under, and its Codex
-// adapter against a fake codex that prints its first `--json` event and sleeps, with a child,
-// until stopped. The row's pid is a real sleeping process of the test's, so `ps` has a start.
+// (RISA_CLAUDE_BIN) that logs each call with the config folder it ran under. The row's pid is a
+// real sleeping process of the test's, so `ps` has a start. The Codex adapter (the driver's launch
+// and stop) is headless-codex.test.mjs's.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { claudeRunner, codexRunner, runnerFor } from "./runner.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 // The id the stub's fresh `--bg` picks (fictional).
 const CHOSEN = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
-// Codex's session id, as its first `--json` event gives it (fictional).
-const THREAD = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
 
 // The stub claude: one row file a config folder; STUB_AGENTS=fail fails `agents --json`.
 const STUB = `#!/usr/bin/env node
@@ -37,17 +35,7 @@ if (a[0] === "--bg") {
 }
 `;
 
-// The fake codex: its pid and its child's to <state>/codex.json, the first event, then a sleep
-// (killed by stop; gone on its own after two minutes, so nothing outlives a killed test).
-const FAKE_CODEX = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path"), cp = require("child_process");
-const child = cp.spawn("sleep", ["120"], { stdio: "ignore" });
-fs.writeFileSync(path.join(process.env.FAKE_STATE, "codex.json"), JSON.stringify({ pid: process.pid, child: child.pid }));
-console.log(JSON.stringify({ type: "thread.started", thread_id: "${THREAD}" }));
-setTimeout(() => process.exit(0), 120000);
-`;
-
-let root, state, stub, codex, sleeperPid;
+let root, state, stub, sleeperPid;
 let n = 0;
 
 /** A fresh config folder, so no kept read of another test's serves this one. */
@@ -80,9 +68,6 @@ beforeAll(() => {
   stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  codex = join(root, "codex");
-  writeFileSync(codex, FAKE_CODEX);
-  chmodSync(codex, 0o755);
   sleeperPid = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} }).pid;
 });
 
@@ -181,33 +166,5 @@ describe("the Claude adapter", () => {
     expect(claudeRunner.attachLine({ bgId: "d4c3b2a1", configDir: dir })).toBe(
       `CLAUDE_CONFIG_DIR=${dir} ${stub} attach d4c3b2a1`,
     );
-  });
-});
-
-describe("the Codex adapter", () => {
-  const ended = async (pids) => {
-    for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
-    return pids.filter(alive);
-  };
-
-  it("launches to the thread.started id and stops the run's process tree", async () => {
-    const log = join(root, "logs", "slice-T-1.codex.log");
-    const fields = codexRunner.launch({
-      name: "slice-T-1",
-      cmd: codex,
-      args: ["exec", "--json"],
-      cwd: root,
-      env: { ...process.env, FAKE_STATE: state },
-      log,
-      running: alive,
-    });
-    expect(fields).toMatchObject({ sessionId: THREAD, cli: "codex", bgId: "", configDir: "" });
-    const fake = JSON.parse(readFileSync(join(state, "codex.json"), "utf8"));
-    expect(fields.pid).toBe(fake.pid);
-    expect(codexRunner.state({ cli: "codex", pid: fields.pid })).toMatchObject({ state: "live" });
-    expect(codexRunner.stop({ cli: "codex", pid: fields.pid })).toEqual({ ok: true, said: "" });
-    expect(await ended([fake.pid, fake.child])).toEqual([]);
-    expect(codexRunner.attachLine({ cli: "codex", pid: fields.pid })).toBeNull();
-    expect(() => codexRunner.resume({ cli: "codex", sessionId: THREAD }, "again")).toThrow(/never resumes/);
   });
 });

@@ -1,8 +1,9 @@
-// Headless Codex sessions (codex-adapter-later slice 5): session.sh --headless --cli codex
-// through headless.ts's Codex launch, against a fake `codex` first on PATH that records its
-// argv and env, prints the session's first `--json` event and sleeps, with a child, until
-// killed; its stop, its liveness (pid and start alone) and its hooks' heartbeat. And a
-// Claude launch under the same name, against a stub claude, unchanged by it.
+// Headless Codex sessions (offload-codex-app-server-1 slice 3): session.sh --headless --cli codex
+// through headless.ts's Codex launch, which starts the session's driver (codex-driver.ts) on the
+// fake app-server (test-support/fake-codex-app-server.ts) first on PATH as `codex`: the spec beside
+// the log, the record's pid (the driver's) and session id (the thread's), its stop through the
+// driver, its liveness (pid and start alone), a driver naming no thread refused, and its hooks'
+// heartbeat. And a Claude launch under the same name, against a stub claude, unchanged by it.
 import {
   chmodSync,
   copyFileSync,
@@ -16,6 +17,8 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { codexPreface } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -39,23 +42,18 @@ const LOOPS_COPY = {
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const NAME = "slice-T-1";
-// Codex's session id, as its first `--json` event gives it (fictional).
+// Codex's thread id, as the fake app-server's thread/start gives it (fictional).
 const THREAD = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
 // The id the stub claude's `--bg` picks.
 const CHOSEN = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-// The fake codex: its call to <state>/codex.json, the first event, then a child and a sleep
-// (killed by stop; gone on its own after two minutes, so nothing outlives a killed test).
-const FAKE_CODEX = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path"), cp = require("child_process");
-const S = process.env.FAKE_STATE;
-const child = cp.spawn("sleep", ["120"], { stdio: "ignore" });
-const env = {};
-for (const [k, v] of Object.entries(process.env)) if (k.startsWith("RISA_") || k === "TMPDIR") env[k] = v;
-fs.writeFileSync(path.join(S, "codex.json"), JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, child: child.pid, cwd: process.cwd() }));
-if (process.env.FAKE_CODEX !== "silent") console.log(JSON.stringify({ type: "thread.started", thread_id: "${THREAD}" }));
-setTimeout(() => process.exit(0), 120000);
-`;
+// The fake's cue: an interrupted turn ends at once, as app-server's does.
+const INTERRUPTED = {
+  on: "turn/interrupt",
+  send: [
+    { method: "turn/completed", params: { threadId: THREAD, turn: { id: "turn-1", status: "interrupted" } } },
+  ],
+};
 
 // A stub claude for the Claude launch: --bg's row (its pid a sleeper of the test's), stop.
 const STUB_CLAUDE = `#!/usr/bin/env node
@@ -100,10 +98,34 @@ const run = (script, args, extra = {}) =>
 const startCodex = (extra = {}) =>
   run("session.sh", [NAME, "--headless", "--cli", "codex", "--", "--model", "gpt-test", "a prompt"], extra);
 const record = () => JSON.parse(readFileSync(join(sessions, `${NAME}.json`), "utf8"));
-const fake = () => JSON.parse(readFileSync(join(state, "codex.json"), "utf8"));
-const ended = async (pids) => {
-  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
-  return pids.filter(alive);
+const headlessFile = (ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`);
+const spec = () => JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
+// The driver's pid, from its state file.
+const driverPid = () => JSON.parse(readFileSync(headlessFile("state.json"), "utf8")).pid;
+const received = () => fakeRecord(join(state, "record.jsonl"));
+const sent = (method) => received().filter((m) => m.method === method);
+const cue = (lines) =>
+  writeFileSync(join(state, "script.jsonl"), lines.map((c) => JSON.stringify(c)).join("\n") + "\n");
+// Whether any process of the driver's group (it and its app-server) still runs.
+const groupAlive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    // fallback: no such group: every process of it is gone
+    return false;
+  }
+};
+const ended = async (pid) => {
+  for (let i = 0; i < 200 && groupAlive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+  return groupAlive(pid);
+};
+const killGroup = (pid) => {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // fallback: gone already
+  }
 };
 // A liveState daemon read that fails the test: a Codex record never asks Claude Code's daemon.
 const noDaemon = () => {
@@ -122,8 +144,7 @@ beforeAll(() => {
   copyLoops(tool, LOOPS_COPY);
   const bins = join(root, "bin");
   mkdirSync(bins);
-  writeFileSync(join(bins, "codex"), FAKE_CODEX);
-  chmodSync(join(bins, "codex"), 0o755);
+  codexShim(bins);
   writeFileSync(join(root, "claude-stub"), STUB_CLAUDE);
   chmodSync(join(root, "claude-stub"), 0o755);
   const machine = join(root, "machine.json");
@@ -139,6 +160,9 @@ beforeAll(() => {
     RISA_MEMORY_SYNC: "off",
     RISA_HEADLESS_WAIT: "5",
     FAKE_STATE: state,
+    FAKE_CODEX_RECORD: join(state, "record.jsonl"),
+    FAKE_CODEX_SCRIPT: join(state, "script.jsonl"),
+    FAKE_THREAD_ID: THREAD,
     STUB_PID: String(sleeper.pid),
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
@@ -146,112 +170,119 @@ beforeAll(() => {
 }, scaledWait(60_000));
 afterAll(() => {
   sleeper?.stopGroup();
-  if (existsSync(join(state, "codex.json")))
-    for (const pid of [fake().pid, fake().child])
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // gone already
-      }
+  if (existsSync(headlessFile("state.json"))) killGroup(driverPid());
   removeTemp(root);
 });
 beforeEach(async () => {
-  if (existsSync(join(state, "codex.json"))) {
-    const { pid, child } = fake();
-    for (const p of [pid, child])
-      try {
-        process.kill(p, "SIGKILL");
-      } catch {
-        // gone already
-      }
-    await ended([pid, child]);
+  if (existsSync(headlessFile("state.json"))) {
+    const pid = driverPid();
+    killGroup(pid);
+    await ended(pid);
   }
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state);
+  cue([INTERRUPTED]);
   rmSync(join(project, ".loops"), { recursive: true, force: true });
 });
 
 describe("session.sh --headless --cli codex", () => {
-  it("records the run's pid, start, Codex's session id and cli codex, its argv the sandbox, hooks and prompt", () => {
+  it("records the driver's pid, Codex's thread id and cli codex; the spec beside the log carries the launch's env, sandbox, hooks and prompt", () => {
     const r = startCodex();
     expect(r.status, r.stderr).toBe(0);
     const rec = record();
-    const call = fake();
-    expect(rec).toMatchObject({
-      headless: "true",
-      cli: "codex",
-      pid: call.pid,
-      sessionId: THREAD,
-      kind: "slice",
-    });
-    expect(rec.launchId).toBe(call.env.RISA_SESSION_ID);
+    expect(rec).toMatchObject({ headless: "true", cli: "codex", sessionId: THREAD, kind: "slice" });
+    expect(rec.pid).toBe(driverPid());
+    expect(alive(rec.pid)).toBe(true);
     expect(rec.launchId).not.toBe(THREAD);
     expect(Math.abs(Date.parse(rec.started) - Date.now())).toBeLessThan(60_000);
     expect(rec.bgId).toBeUndefined();
 
-    const { argv } = call;
-    const at = (f) => argv[argv.indexOf(f) + 1];
-    expect(argv[0]).toBe("exec");
-    expect(at("-m")).toBe("gpt-test");
-    expect(at("--sandbox")).toBe("workspace-write");
-    expect(at("-C")).toBe(realpathSync(project));
-    expect(argv).toContain("--json");
-    expect(argv).toContain("sandbox_workspace_write.network_access=true");
-    // The records, heartbeats and commits: the main checkout's .loops and .git.
-    const added = argv.filter((_, i) => argv[i - 1] === "--add-dir");
-    expect(added).toEqual(expect.arrayContaining([join(project, ".loops"), join(project, ".git")]));
-    // The slice's own context hook and its hand-off writer, in the hooks the run loads.
-    const hooks = argv.find((a) => a.startsWith("hooks="));
-    expect(hooks).toContain(join(tool, "loops/sessions/slice-context.ts"));
-    expect(hooks).toContain(join(tool, "loops/sessions/slice-handoff.ts"));
-    expect(argv).toContain("--dangerously-bypass-hook-trust");
-    expect(argv.at(-1).endsWith("a prompt")).toBe(true);
-    // No Claude flag reaches Codex.
-    for (const f of ["--permission-mode", "--agents", "--settings", "--bg"]) expect(argv).not.toContain(f);
-
-    // The session env a Claude launch's settings carry.
-    expect(call.env).toMatchObject({
+    // The spec: one file beside the log, the env's RISA_SESSION_ID the record's launchId.
+    const s = spec();
+    expect(s.log).toBe(headlessFile("log"));
+    expect(s.env.RISA_SESSION_ID).toBe(rec.launchId);
+    expect(s.env).toMatchObject({
       RISA_SESSION_NAME: NAME,
       RISA_SESSIONS_DIR: sessions,
       RISA_CONTEXT_HOOK: join(tool, "loops/sessions/slice-context.ts"),
       RISA_SESSION_PID: "",
     });
+
+    // Only app-server ran: never `codex exec` for a long run.
+    const argvs = received()
+      .filter((m) => m.argv)
+      .map((m) => m.argv);
+    expect(argvs.length).toBeGreaterThan(0);
+    for (const argv of argvs) expect(argv[0]).toBe("app-server");
+    const [argv] = argvs;
+    // The slice's own context hook and its hand-off writer, in the hooks app-server loads.
+    const hooks = argv.find((a) => a.startsWith("hooks="));
+    expect(hooks).toContain(join(tool, "loops/sessions/slice-context.ts"));
+    expect(hooks).toContain(join(tool, "loops/sessions/slice-handoff.ts"));
+    expect(argv).toContain("--dangerously-bypass-hook-trust");
+    // No Claude flag reaches Codex.
+    for (const f of ["--permission-mode", "--agents", "--settings", "--bg"]) expect(argv).not.toContain(f);
+
+    // The thread: the model, the project, and the records, heartbeats and commits writable.
+    const [start] = sent("thread/start");
+    expect(start.params).toMatchObject({ model: "gpt-test", cwd: realpathSync(project) });
+    expect(start.params.config["sandbox_workspace_write.writable_roots"]).toEqual(
+      expect.arrayContaining([join(project, ".loops"), join(project, ".git")]),
+    );
+    // The first turn's prompt, led by the Codex preface.
+    const text = sent("turn/start")[0]?.params.input[0].text;
+    expect(text.startsWith(codexPreface())).toBe(true);
+    expect(text.endsWith("a prompt")).toBe(true);
   });
 
-  it("reads live while the run runs; stop ends its process tree and records the end", async () => {
+  it("reads live while the driver runs; stop interrupts the turn, ends the driver and records the end", async () => {
     expect(startCodex().status).toBe(0);
-    const { pid, child } = fake();
+    const { pid } = record();
     expect(liveState(record(), { daemon: noDaemon })).toMatchObject({ state: "live", pid });
 
     const r = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
     expect(r.status, r.stderr).toBe(0);
-    expect(await ended([pid, child])).toEqual([]);
+    expect(sent("turn/interrupt")[0]?.params).toMatchObject({ threadId: THREAD, turnId: "turn-1" });
+    expect(await ended(pid)).toBe(false);
     expect(record().ended).toBeTruthy();
     // Never Claude's stop: Claude Code's daemon has no such session.
     expect(existsSync(join(state, "claude-calls"))).toBe(false);
   });
 
-  it("reads dead once its run is gone, with no end recorded", async () => {
+  it("stops by the signal when the spec can't be read, and says why", async () => {
     expect(startCodex().status).toBe(0);
-    const { pid, child } = fake();
-    process.kill(pid, "SIGKILL");
-    process.kill(child, "SIGKILL");
-    await ended([pid, child]);
+    const { pid } = record();
+    rmSync(headlessFile("spec.json"));
+    const r = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(headlessFile("spec.json"));
+    expect(sent("turn/interrupt")).toEqual([]);
+    expect(await ended(pid)).toBe(false);
+    expect(record().ended).toBeTruthy();
+  });
+
+  it("reads dead once its driver is gone, with no end recorded", async () => {
+    expect(startCodex().status).toBe(0);
+    const { pid } = record();
+    killGroup(pid);
+    await ended(pid);
     expect(liveState(record(), { daemon: noDaemon })).toEqual({ state: "dead" });
   });
 
-  it("fails with no record, its run killed, when Codex names no session", async () => {
-    const r = startCodex({ FAKE_CODEX: "silent", RISA_HEADLESS_WAIT: "2" });
+  it("fails with no record, the driver and its app-server gone, when no thread id comes in time", async () => {
+    cue([{ on: "thread/start", raw: [] }]);
+    const t0 = Date.now();
+    const r = startCodex({ RISA_HEADLESS_WAIT: "2" });
     expect(r.status).not.toBe(0);
+    expect(Date.now() - t0).toBeLessThan(scaledWait(30_000));
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
-    const { pid } = fake();
-    expect(await ended([pid])).toEqual([]);
+    expect(await ended(driverPid())).toBe(false);
   });
 
   it("writes the session's heartbeat from a Codex PostToolUse input under the launch's env", () => {
     expect(startCodex().status).toBe(0);
     const rec = record();
-    const { env: hookEnv } = fake();
+    const hookEnv = spec().env;
     const input = {
       session_id: THREAD,
       hook_event_name: "PostToolUse",

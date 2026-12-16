@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   shown,
   git,
@@ -440,15 +441,24 @@ if (a[0] === "--bg") {
 // RISA-4043: a Codex planner's brief was deleted as it was read, so a Codex start that failed
 // (exit 1) lost it.
 describe("a Codex planner's brief", () => {
-  // A fake codex: its pids to <state> (each file its argv), then Codex's first `--json` event and a sleep; with
-  // FAKE_CODEX_FAIL set, it ends at once with an error, as a failed start does.
-  const FAKE_CODEX = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path");
-if (process.env.FAKE_CODEX_FAIL) { console.error("codex: the start failed"); process.exit(1); }
-fs.writeFileSync(path.join(process.env.FAKE_STATE, String(process.pid)), JSON.stringify(process.argv.slice(2)));
-console.log(JSON.stringify({ type: "thread.started", thread_id: "0199a7c4-0000-7f10-9d2c-" + String(process.pid).padStart(12, "0") }));
-setTimeout(() => process.exit(0), 120000);
-`;
+  // The fake app-server (test-support/fake-codex-app-server.ts) as `codex`, a record file a run
+  // (<state>/codex-<pid>.jsonl). Its cues: an interrupted turn ends at once; under FAIL_CUES it exits
+  // at initialize, as a failed start does.
+  const cueFile = (/** @type {string} */ name, /** @type {object} */ cue) => {
+    const file = join(root, name);
+    writeFileSync(file, JSON.stringify(cue) + "\n");
+    return file;
+  };
+  /** The app-server runs: each its file, argv, pid, driver's pid (ppid) and thread's model. */
+  const runs = () =>
+    readdirSync(fakeState).map((f) => {
+      const got = fakeRecord(join(fakeState, f));
+      return {
+        file: f,
+        ...got.find((m) => m.argv),
+        model: got.find((m) => m.method === "thread/start")?.params.model,
+      };
+    });
   /** @type {string} */ let planDir;
   /** @type {string} */ let fakeState;
   /** @type {Record<string, string>} */ let cxEnv;
@@ -462,8 +472,7 @@ setTimeout(() => process.exit(0), 120000);
     for (const f of settings) copyFileSync(join(here, f), scripts(f));
     const bins = join(root, "brief-codex-bin");
     mkdirSync(bins, { recursive: true });
-    writeFileSync(join(bins, "codex"), FAKE_CODEX);
-    chmodSync(join(bins, "codex"), 0o755);
+    codexShim(bins);
     fakeState = join(root, "brief-codex-state");
     mkdirSync(fakeState, { recursive: true });
     const machine = join(root, "machine-brief-codex.json");
@@ -476,7 +485,16 @@ setTimeout(() => process.exit(0), 120000);
     );
     cxEnv = {
       PATH: `${bins}:${env.PATH}`,
-      FAKE_STATE: fakeState,
+      FAKE_CODEX_RECORD: join(fakeState, "codex-%p.jsonl"),
+      FAKE_CODEX_SCRIPT: cueFile("brief-codex-cues.jsonl", {
+        on: "turn/interrupt",
+        send: [
+          {
+            method: "turn/completed",
+            params: { threadId: "", turn: { id: "turn-1", status: "interrupted" } },
+          },
+        ],
+      }),
       RISA_MACHINE_CONFIG: machine,
       RISA_HEADLESS_WAIT: waitSecs(5),
       RISA_ROTATE_WAIT: waitSecs(5),
@@ -491,13 +509,14 @@ setTimeout(() => process.exit(0), 120000);
     };
   });
   afterEach(() => {
-    for (const f of readdirSync(fakeState)) {
-      try {
-        process.kill(Number(f), "SIGKILL");
-      } catch {
-        // gone already
-      }
-      rmSync(join(fakeState, f), { force: true });
+    for (const one of runs()) {
+      for (const p of [-one.ppid, one.ppid, one.pid])
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // gone already
+        }
+      rmSync(join(fakeState, one.file), { force: true });
     }
   });
   afterAll(() => {
@@ -538,7 +557,7 @@ setTimeout(() => process.exit(0), 120000);
     const r = run(
       "sessions/rotate-into.sh",
       ["plan-w", String(old), "--brief", brief],
-      { ...cxEnv, FAKE_CODEX_FAIL: "1" },
+      { ...cxEnv, FAKE_CODEX_SCRIPT: cueFile("brief-codex-fail.jsonl", { on: "initialize", exit: 1 }) },
       planDir,
     );
     expect(r.status, r.stdout + r.stderr).toBe(1);
@@ -562,8 +581,8 @@ setTimeout(() => process.exit(0), 120000);
       plain = join(root, "machine-codex-plain.json");
       writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
     });
-    /** The argv of the Codex run the rotation of OLD started. */
-    const rotatedArgv = (/** @type {number} */ old) => {
+    /** The app-server run the rotation of OLD started. */
+    const rotatedRun = (/** @type {number} */ old) => {
       const before = new Set(readdirSync(fakeState));
       const r = run(
         "sessions/rotate-into.sh",
@@ -572,24 +591,22 @@ setTimeout(() => process.exit(0), 120000);
         planDir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      const fresh = readdirSync(fakeState).filter((f) => !before.has(f));
+      const fresh = runs().filter((f) => !before.has(f.file));
       expect(fresh).toHaveLength(1);
-      return /** @type {string[]} */ (JSON.parse(readFileSync(join(fakeState, fresh[0] ?? ""), "utf8")));
+      return fresh[0];
     };
 
     it("starts with no model when neither the role nor the record names one", () => {
       const { old } = rotation(null);
       expect(record("plan-w").model ?? "").toBe("");
-      const argv = rotatedArgv(old);
-      expect(argv[0]).toBe("exec");
-      expect(argv).not.toContain("-m");
-      expect(argv).not.toContain("opus");
+      const fresh = rotatedRun(old);
+      expect(fresh.argv[0]).toBe("app-server");
+      expect(fresh.model).toBeNull();
     });
 
     it("passes the record's model when it names one", () => {
       const { old } = rotation("gpt-old");
-      const argv = rotatedArgv(old);
-      expect(argv.slice(argv.indexOf("-m"), argv.indexOf("-m") + 2)).toEqual(["-m", "gpt-old"]);
+      expect(rotatedRun(old).model).toBe("gpt-old");
     });
   });
 });

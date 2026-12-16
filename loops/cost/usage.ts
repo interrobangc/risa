@@ -23,7 +23,7 @@
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: host.ts claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
-//   A Codex run's reading (writeCodexReading, from its log's limits: codex-log.ts limitsOf)
+//   A Codex run's reading (writeCodexReading: its driver's, from app-server's snapshots, codex-log.ts snapshotLimits)
 //   has the same shape under the account `codex:<Codex home>` (codexAccount).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
