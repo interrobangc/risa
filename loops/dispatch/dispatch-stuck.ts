@@ -28,7 +28,10 @@
 //     reopened session's pid is new, so it often has no heartbeat at all: unlike the
 //     others, this one doesn't need one. A busy command under it doesn't hide it; an
 //     open question of its topic does;
-//   - quiet: no heartbeat of its own for the limit (RISA_STUCK_MIN, 30), no
+//   - quiet: no heartbeat of its own for the limit (RISA_STUCK_MIN, 30): its newest
+//     turn stamp (a start, end, stop or turn's start, `busyAt`, as `risa activity` reads
+//     it), never one before the session's own start (RISA-4122: a `claude --bg` session's
+//     earlier record, or none at all, is unknown and files nothing), no
 //     agent of its topic (as above) with a heartbeat inside the limit (a hung slice agent's
 //     old one doesn't count), and nothing running; or
 //   - a watch action unhandled: a slice's pending action in the watch's state.json
@@ -416,7 +419,10 @@ export type StuckEntry = {
   reported?: boolean;
   gated?: string;
 };
-/** `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record */
+/**
+ * `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record;
+ * `startedAt`: its record's `started` (ms), or null: no stamp before it is its own (RISA-4122)
+ */
 export type StuckSession = {
   name: string;
   pid: number;
@@ -428,6 +434,7 @@ export type StuckSession = {
   rotating?: boolean;
   notifiedAt?: number | null;
   reopenedAt?: number | null;
+  startedAt?: number | null;
 };
 export type WatchState = { actions?: Record<string, { action: string; since: string }> } | null;
 export type StuckAction =
@@ -493,6 +500,9 @@ export function stallOf(
       };
   }
   if (!own) return null;
+  // A stamp before the session's own start is an earlier session's, not its (RISA-4122).
+  const started = typeof s.startedAt === "number" ? s.startedAt : null;
+  const ownT = (t: number | null) => (t !== null && started !== null && t < started ? null : t);
   // A slice agent of it with a heartbeat inside the limit: the session waits on it. A
   // headless slice's agent is its own session (`f.slices`: those sessions' records, RISA-1496).
   // `f.sliceActive`: a slice of it at work by the other signs (RISA-2643, RISA-3002).
@@ -508,26 +518,30 @@ export function stallOf(
   // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496).
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
   if (
-    typeof s.notifiedAt === "number" &&
+    ownT(s.notifiedAt ?? null) !== null &&
     !agentRecent &&
     !f.sliceJob &&
     own.stoppedAt &&
     !Object.keys(own.running ?? {}).length &&
-    (turn === null || s.notifiedAt > turn)
+    (turn === null || (s.notifiedAt as number) > turn)
   ) {
-    const since = f.eff(s.notifiedAt) as number;
+    const notifiedAt = s.notifiedAt as number;
+    const since = f.eff(notifiedAt) as number;
     if (f.now - since >= (f.notifiedMs ?? 10 * MIN))
       return {
         kind: "notified",
         since,
-        why: `a notification reached it ${mins(f.now - s.notifiedAt)} ago and it hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
+        why: `a notification reached it ${mins(f.now - notifiedAt)} ago and it hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
       };
   }
   const calls = Object.values<any>(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
   );
   if (f.busy || f.job || f.background || calls.length || f.openAsk) return null;
-  const last = f.eff(latest([own.lastStart, own.lastEnd, own.stoppedAt]));
+  // Its newest turn stamp, `risa activity`'s source (RISA-4122); none of its own: unknown,
+  // never the clock's reset, so no age is invented and nothing is filed on that alone.
+  const ownLast = ownT(latest([own.lastStart, own.lastEnd, own.stoppedAt, own.busyAt]));
+  const last = ownLast === null ? null : f.eff(ownLast);
   // A topic the user holds, with no slice worktree, is idle by their word (RISA-3144).
   if (last !== null && !agentRecent && !f.held && f.now - last >= f.limitMs)
     return {
