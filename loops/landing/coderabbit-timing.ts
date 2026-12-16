@@ -8,11 +8,21 @@
 //   risa coderabbit timing [--pr <n>] [--last <n>]
 //                      one line a PR: number, merged at, CodeRabbit's last at (none),
 //                      before or after the merge and the minutes between
+//   risa coderabbit findings | stats   CodeRabbit's inline findings filed as fix items, and
+//                      the two-week test's counts (coderabbit-findings.ts, RISA-4059)
 //
 // gh's JSON (`gh pr view`/`gh pr list --json number,mergedAt,comments,reviews`) is parsed
 // into lines by timingLines, a pure function; a gh failure exits 1.
 import { gh } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
+import {
+  FINDINGS_USAGE,
+  FindingsExit,
+  findingsCommand,
+  isCodeRabbit,
+  STATS_USAGE,
+  statsCommand,
+} from "./coderabbit-findings.ts";
 
 const USAGE = "usage: risa coderabbit timing [--pr <n>] [--last <n>]";
 /** gh's fields each PR is read with. */
@@ -24,9 +34,6 @@ type Author = { login?: string } | null | undefined;
 type Note = { author?: Author; createdAt?: string; submittedAt?: string; updatedAt?: string };
 /** One PR as gh's --json gives it. */
 export type PrJson = { number: number; mergedAt?: string | null; comments?: Note[]; reviews?: Note[] };
-
-/** CodeRabbit's login, as GitHub's GraphQL (gh) or its REST API gives it. */
-const isCodeRabbit = (a: Author) => a?.login === "coderabbitai" || a?.login === "coderabbitai[bot]";
 
 /** When a review or comment last moved: submitted, else edited, else created. */
 const noteAt = (n: Note) => n.submittedAt || n.updatedAt || n.createdAt || "";
@@ -71,7 +78,9 @@ const count = (flag: string, v: string | undefined) => {
 /** The command: its output lines. */
 export function coderabbit(argv: string[], run = gh): string[] {
   const [verb, ...rest] = argv;
-  if (verb === "--help" || verb === "-h") return [USAGE];
+  if (verb === "--help" || verb === "-h") return [USAGE, FINDINGS_USAGE, STATS_USAGE];
+  if (verb === "findings") return findingsCommand(rest, { run });
+  if (verb === "stats") return statsCommand(rest, { run });
   if (verb !== "timing") throw new TimingExit(USAGE);
   let pr: string | undefined;
   let last: string | undefined;
@@ -95,7 +104,7 @@ if (isMain(import.meta.url)) {
   try {
     for (const line of coderabbit(process.argv.slice(2))) console.log(line);
   } catch (e) {
-    if (!(e instanceof TimingExit || e instanceof SyntaxError)) throw e;
+    if (!(e instanceof TimingExit || e instanceof FindingsExit || e instanceof SyntaxError)) throw e;
     console.error(`coderabbit: ${e.message}`);
     process.exit(1);
   }
