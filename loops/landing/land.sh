@@ -401,7 +401,7 @@ kill_seam() {
 journal() { node "$journal_bin" "$1" --branch "$branch" --root "$loops" "${@:2}"; }
 # journal_failed WHAT ERR → stop the landing: the journal call failed.
 journal_failed() {
-  refuse_cause=journal
+  refuse_cause=fence
   die "land: the landing journal of $branch couldn't $1 (${2:-no error given}): the landing stopped there; once the journal answers, \`${prd_cmd} land --resume $branch\` finishes or undoes what it recorded"
 }
 # journal_step STEP [key=value…] → record STEP as the one about to run.
@@ -754,7 +754,7 @@ code_gated() {
 if [[ -z $resume ]]; then
   has_rc=0
   journal_has || has_rc=$?
-  ((has_rc != 3)) || { refuse_cause=journal; die "land: $branch's landing journal can't be read: nothing landed"; }
+  ((has_rc != 3)) || { refuse_cause=fence; die "land: $branch's landing journal can't be read: nothing landed"; }
   ((has_rc != 0)) || {
     refuse_cause=resume
     die "a landing of $branch was cut off midway (its landing journal holds it): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
