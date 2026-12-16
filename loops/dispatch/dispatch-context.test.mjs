@@ -1,5 +1,7 @@
 // The dispatcher's context follow-up: the pure decision, and the tick acting on
-// it with a stub rotate and the real asks. All sessions and sizes are fictional.
+// it with a stub rotate, a stub rotate-into.sh (started detached: its calls are waited for),
+// a stub claude for the push helper's background start and the real asks. All sessions and
+// sizes are fictional.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -29,6 +31,7 @@ import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
+import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
@@ -444,6 +447,10 @@ const ROTATE_SH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_STATE/rotate.calls"
 [[ ! -e $STUB_STATE/refuse ]] || { echo "rotate: plan has uncommitted changes" >&2; exit 1; }
 `;
+// rotate-into.sh: the tick starts it detached; it records its arguments, one call per line.
+const ROTATE_INTO_SH = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STUB_STATE/rotate-into.calls"
+`;
 
 const T0 = 1_800_000_000;
 let root, main, loops, sessions, asksDir, stubs, clock, env, procs;
@@ -453,6 +460,12 @@ const stateFile = () => join(loops, ".dispatch.json");
 const callsOf = (f) => {
   const file = join(stubs, `${f}.calls`);
   return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+};
+/** rotate-into.sh's calls once N have come (it runs detached), waiting up to 10 s. */
+const rotateIntoCalls = async (n = 1) => {
+  const end = Date.now() + 10_000;
+  while (callsOf("rotate-into").length < n && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  return callsOf("rotate-into");
 };
 const tick = (args = ["--once"], extra = {}) => {
   const r = spawnSync("node", [scripts("dispatch.mjs"), ...args], {
@@ -548,6 +561,7 @@ describe("the tick", () => {
     copyLoops(main);
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
     writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
+    writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(root, "load"), "1 1 1");
@@ -556,7 +570,8 @@ describe("the tick", () => {
       PATH: `${bin}:${process.env.PATH}`,
       // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
       RISA_MAIN: main,
-      RISA_CLAUDE_BIN: "claude-stub",
+      // The stub claude (bg-claude-stub.ts), written into the stubs folder each test.
+      RISA_CLAUDE_BIN: join(stubs, "claude-bg-stub"),
       RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_SESSIONS_DIR: "",
       RISA_ASKS_DIR: "",
@@ -587,6 +602,7 @@ describe("the tick", () => {
     for (const f of [".dispatch.json", ".dispatch.log", ".dispatch.lock"])
       rmSync(join(loops, f), { force: true });
     mkdirSync(stubs, { recursive: true });
+    bgClaudeStub(stubs);
     setClock(T0);
   });
   afterEach(() => {
@@ -625,7 +641,7 @@ describe("the tick", () => {
       defaults: true,
     });
     expect(contextState()["prd-x"].askId).toBe(ask.id);
-    expect(callsOf("open").filter((l) => l.includes("dispatch-push"))).toHaveLength(1);
+    expect(bgLaunches(stubs, "dispatch-push")).toHaveLength(1);
     tick();
     expect(listAsks(asksDir)).toHaveLength(1);
   });
@@ -701,7 +717,6 @@ describe("the tick", () => {
       writeFileSync(brief(), text);
       utimesSync(brief(), secs, secs);
     };
-    const rotationLines = () => callsOf("open").filter((l) => l.includes("rotate-into.sh"));
     const askAndAnswer = () => {
       tick();
       const [ask] = listAsks(asksDir);
@@ -714,37 +729,39 @@ describe("the tick", () => {
       answer(ask.id, CONTEXT_OPTIONS[0]);
     };
 
-    it("rotates with a brief written after the delivery", () => {
+    it("rotates with a brief written after the delivery", async () => {
       const pid = liveBacklog();
       askAndAnswer();
       writeBrief(T0 - 60);
       tick();
       expect(callsOf("rotate")).toEqual([]);
-      expect(rotationLines()).toHaveLength(1);
-      const m = new RegExp(
-        `rotate-into\\.sh backlog ${pid} --reason context --brief ${brief()} --captain ([A-Za-z]+) --title ([A-Za-z]+) --background`,
-      ).exec(rotationLines()[0]);
+      const lines = await rotateIntoCalls();
+      expect(lines).toHaveLength(1);
+      const m = new RegExp(`^backlog ${pid} --reason context --brief ${brief()} --captain ([A-Za-z]+)$`).exec(
+        lines[0],
+      );
       expect(m).not.toBeNull();
-      // The main backlog session comes back as a new captain, its tab titled the same, never the last one.
+      // The main backlog session comes back as a new captain, never the last one.
       expect(ADMIRALS).toContain(m?.[1]);
-      expect(m?.[2]).toBe(m?.[1]);
       expect(m?.[1]).not.toBe("Kirk");
     });
 
-    it("rotates without a brief when the only one is older, and says so", () => {
+    it("rotates without a brief when the only one is older, and says so", async () => {
       const pid = liveBacklog();
       askAndAnswer();
       writeBrief(T0 - 3000);
       tick();
-      expect(rotationLines()[0]).toContain(`rotate-into.sh backlog ${pid} --reason context --no-brief`);
+      expect((await rotateIntoCalls())[0]).toMatch(
+        new RegExp(`^backlog ${pid} --reason context --no-brief( |$)`),
+      );
     });
 
-    it("treats an empty brief as none", () => {
+    it("treats an empty brief as none", async () => {
       liveBacklog();
       askAndAnswer();
       writeBrief(T0 - 60, "  \n");
       tick();
-      expect(rotationLines()[0]).toContain("--no-brief");
+      expect((await rotateIntoCalls())[0]).toContain("--no-brief");
     });
 
     it("holds the rotation while a pnpm backlog command runs under it", () => {
@@ -752,32 +769,30 @@ describe("the tick", () => {
       askAndAnswer();
       for (let i = 0; i < 50; i++) if (tick(["--dry-run"]).includes("waits to rotate")) break;
       expect(tick()).toContain("waits to rotate");
-      expect(rotationLines()).toEqual([]);
+      expect(callsOf("rotate-into")).toEqual([]);
     });
 
-    it("files one report when the rotation can't open", () => {
+    it("files one report when the rotation can't start: its script missing", () => {
       liveBacklog();
       // In process: three child ticks and an answer took the case past its limit under load (RISA-2263).
       tickHere();
       answerAsk(asksDir, listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0], { now: T0 * 1000 });
-      writeFileSync(
-        scripts("sessions/open-session.sh"),
-        `#!/usr/bin/env bash\n[[ "$*" != *rotate-into* ]] || { echo "no tab" >&2; exit 1; }\n`,
-      );
+      rmSync(scripts("sessions/rotate-into.sh"));
       try {
         tickHere();
         tickHere();
       } finally {
-        writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+        writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
       }
       const reports = listAsks(asksDir).filter((a) => a.kind === "report");
       expect(reports).toHaveLength(1);
       expect(reports[0]).toMatchObject({ topic: "backlog" });
-      expect(reports[0].text).toContain("no tab");
+      expect(reports[0].text).toContain("rotate-into.sh is missing");
+      expect(callsOf("rotate-into")).toEqual([]);
     });
   });
 
-  it("rotates a managed inbox session into a fresh one, with no brief", () => {
+  it("rotates a managed inbox session into a fresh one, with no brief", async () => {
     const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
     procs.push(child);
     mkdirSync(sessions, { recursive: true });
@@ -799,11 +814,9 @@ describe("the tick", () => {
     expect(ask).toMatchObject({ topic: "inbox", session: CONTEXT_SESSION });
     answer(ask.id, CONTEXT_OPTIONS[0]);
     tick();
-    const lines = callsOf("open").filter((l) => l.includes("rotate-into.sh"));
+    const lines = await rotateIntoCalls();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(
-      `rotate-into.sh inbox ${child.pid} --reason context --title inbox --background`,
-    );
+    expect(lines[0]).toBe(`inbox ${child.pid} --reason context`);
     expect(callsOf("rotate")).toEqual([]);
   });
 

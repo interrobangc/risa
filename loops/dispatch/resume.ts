@@ -418,13 +418,22 @@ export function resumePrep(
 export function wake(p: ReturnType<typeof pathsOf>, worktree: string, env: NodeJS.ProcessEnv) {
   const bin = launchBin({ main: p.main, env });
   const opts = { cwd: p.main, env: { ...env, RISA_SESSIONS_DIR: p.sessions } };
-  const chose = run("node", [join(bin, "sessions", "open-session.ts"), join(p.loops, worktree), "--carry-on"], opts);
+  const chose = run(
+    "node",
+    [join(bin, "sessions", "open-session.ts"), join(p.loops, worktree), "--carry-on"],
+    opts,
+  );
   if (!chose.ok) return chose;
   let choice: { session?: string; mode?: string; command?: string; headless?: boolean };
   try {
     choice = JSON.parse(chose.out);
   } catch (e) {
-    return { ok: false, code: null, out: "", err: `open-session.ts's choice isn't JSON: ${(e as Error).message}` };
+    return {
+      ok: false,
+      code: null,
+      out: "",
+      err: `open-session.ts's choice isn't JSON: ${(e as Error).message}`,
+    };
   }
   if (choice.headless !== true || !choice.command)
     return {
@@ -435,7 +444,10 @@ export function wake(p: ReturnType<typeof pathsOf>, worktree: string, env: NodeJ
     };
   const r = run("bash", ["-c", choice.command], opts);
   return r.ok
-    ? { ...r, out: `woken in the background (${choice.mode === "resume" ? "resuming its conversation" : "a fresh session"})` }
+    ? {
+        ...r,
+        out: `woken in the background (${choice.mode === "resume" ? "resuming its conversation" : "a fresh session"})`,
+      }
     : r;
 }
 

@@ -495,7 +495,7 @@ describe("the open line", () => {
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed --headless -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 
@@ -510,7 +510,7 @@ describe("the open line", () => {
 
   it("renders a task's prompt from its brief alone: no brief-less fallback", () => {
     const opened = line({ role: "task", model: "sonnet", brief: "/b.md" });
-    expect(opened).toContain("--kind backlog --role task --managed -- --model 'sonnet'");
+    expect(opened).toContain("--kind backlog --role task --managed --headless -- --model 'sonnet'");
     expect(opened).toContain(`prompt="$('/t/loops/prompt.sh' task 'tides' --brief '/b.md')"`);
   });
 

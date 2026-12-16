@@ -19,6 +19,9 @@ import {
   setClock,
   T0,
   deadRecord,
+  deadHeadless,
+  wakeOf,
+  wakes,
   worktree,
   askFile,
   until,
@@ -323,14 +326,18 @@ describe("the drain", () => {
         stalled: { error: "swap", pid: x.pid },
       });
 
-      // The next tick: no wait for main's reset; it reopens with the carry-on prompt.
+      // The next tick: no wait for main's reset; it wakes it with the carry-on prompt. Its record
+      // as a background session leaves it (every session runs in the background), its conversation kept.
+      deadHeadless("prd-x", { configDir: backupDir() });
       setClock(T0 + 16 * 60);
       const next = ok(["--once"], env);
       expect(next).toMatch(/^\S+Z resume prd-x: ended by the account swap/);
       expect(next).toContain(
         "resume: claimed prd-x (ended by the account swap: resumed at once on the current account)",
       );
-      expect(openCalls()).toEqual([["x", "--background", "--carry-on"]]);
+      expect(next).toContain("  prd-x: woken in the background (resuming its conversation)");
+      expect(wakes()).toEqual([wakeOf("prd-x")]);
+      expect(openCalls()).toEqual([]);
     });
     it("a swap leaves an orchestrator whose repo pins the old account's folder alone: no hold, never ended (PR #69's P1)", () => {
       worktree("x", "prd/x");
@@ -382,8 +389,8 @@ describe("the drain", () => {
       reading(10);
       worktree("a", "prd/a");
       worktree("b", "prd/b");
-      deadRecord("prd-a", { kind: "prd", topic: "a" });
-      deadRecord("prd-b", { kind: "prd", topic: "b" });
+      deadHeadless("prd-a");
+      deadHeadless("prd-b");
       stalled("prd-a");
       stalled("prd-b");
       setRows([
@@ -403,7 +410,8 @@ describe("the drain", () => {
       );
       expect(first).toContain("resume: claimed prd-a (stalled on a limit, limited; its reset has passed)");
       expect(first).toContain("resume: prd-b waits (one resume a tick: prd-a first)");
-      expect(openCalls()).toEqual([["a", "--background", "--carry-on"]]);
+      expect(wakes()).toEqual([wakeOf("prd-a")]);
+      expect(openCalls()).toEqual([]);
       expect(calls("new")).toEqual([]);
       expect(dstate().reopens).toEqual({ "prd-a": 2 });
       expect(Object.keys(claimed())).toEqual(["prd-b"]);
@@ -415,10 +423,8 @@ describe("the drain", () => {
       liveSession("prd-a", { kind: "prd", topic: "a" });
       setClock(T0 + 60);
       expect(ok(["--once"], on)).toMatch(/^\S+Z resume prd-b:/);
-      expect(openCalls()).toEqual([
-        ["a", "--background", "--carry-on"],
-        ["b", "--background", "--carry-on"],
-      ]);
+      expect(wakes()).toEqual([wakeOf("prd-a"), wakeOf("prd-b")]);
+      expect(openCalls()).toEqual([]);
       expect(claimed()).toEqual({});
       // prd-b's resume added no count (prd-a's went with its recovery: live for REOPEN_RESET_MS).
       expect(dstate().reopens?.["prd-b"]).toBeUndefined();
@@ -429,23 +435,27 @@ describe("the drain", () => {
       expect(ok(["--once"], on)).toMatch(/^\S+Z start n:/);
     });
 
-    it("waits until the reset, and a tab that never opens keeps the claim", () => {
+    it("waits until the reset, and a wake that doesn't start keeps the claim", () => {
       reading(10);
       worktree("a", "prd/a");
-      deadRecord("prd-a", { kind: "prd", topic: "a" });
+      deadHeadless("prd-a");
       setRows([{ topic: "a", state: "running" }]);
       stalled("prd-a", { resetsAt: new Date((T0 + 600) * 1000).toISOString() });
       const before = ok(["--once"], on);
       expect(before).toMatch(/^\S+Z nothing: usage is limited: stopped on a limit: prd-a/);
-      expect(openCalls()).toEqual([]);
+      expect(wakes()).toEqual([]);
       setClock(T0 + 660);
-      const failed = ok(["--once"], { ...on, STUB_OPEN_FAIL: "--carry-on" });
+      const failed = ok(["--once"], { ...on, STUB_SESSION_FAIL: "1" });
       expect(failed).toMatch(/^\S+Z resume prd-a:/);
-      expect(failed).toMatch(/prd-a: its tab never opened .*a later tick retries/);
+      expect(failed).toContain(
+        "  prd-a: it didn't start (failed (exit 1): headless: prd-a didn't start headless: no row in time); a later tick retries",
+      );
       expect(Object.keys(claimed())).toEqual(["prd-a"]);
       setClock(T0 + 720);
       expect(ok(["--once"], on)).toMatch(/^\S+Z resume prd-a:/);
-      expect(openCalls()).toHaveLength(2);
+      expect(wakes()).toEqual([wakeOf("prd-a"), wakeOf("prd-a")]);
+      expect(claimed()).toEqual({});
+      expect(openCalls()).toEqual([]);
       expect(dstate().reopens ?? {}).toEqual({});
     });
 
@@ -475,15 +485,19 @@ describe("the drain", () => {
         new RegExp(`resume: ended prd-c \\(pid ${idle.pid}, TERM\\): resumed once it has ended`),
       );
       expect(openCalls()).toEqual([]);
+      expect(wakes()).toEqual([]);
       await until(() => gone(idle));
       expect(gone(busy)).toBe(false);
+      // The record a background session leaves once ended, its conversation kept: the wake resumes it.
+      deadHeadless("prd-c");
 
       setClock(T0 + 60);
       const second = ok(["--once"], on);
       expect(second).toMatch(/^\S+Z resume prd-c:/);
       expect(second).toContain("resume: prd-a waits (it runs a pnpm prd command)");
       expect(second).toContain("resume: prd-b waits (it has a landing marker: a landing first)");
-      expect(openCalls()).toEqual([["c", "--background", "--carry-on"]]);
+      expect(wakes()).toEqual([wakeOf("prd-c")]);
+      expect(openCalls()).toEqual([]);
       expect(gone(busy)).toBe(false);
       expect(Object.keys(claimed()).sort()).toEqual(["prd-a", "prd-b"]);
     });
