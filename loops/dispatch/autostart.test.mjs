@@ -265,6 +265,16 @@ esac`,
     expect(r.stdout).toContain(`claude: ${join(tools, "claude")}`);
   });
 
+  it("status fails when only the dispatcher service is missing", () => {
+    const was = readFileSync(dispatcherFile(), "utf8");
+    rmSync(dispatcherFile());
+    const r = run("status");
+    writeFileSync(dispatcherFile(), was);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/autostart: installed \(.*\), loaded/);
+    expect(r.stdout).toMatch(/dispatcher service: not installed/);
+  });
+
   it("status names a tool that doesn't resolve on the job's PATH", () => {
     rmSync(join(tools, "claude"));
     try {
