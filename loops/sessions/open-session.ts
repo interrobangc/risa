@@ -80,8 +80,12 @@
 //   - dead otherwise (rotating, an account swap, no transcript): mode `fresh`,
 //     the fresh command above (it keeps the resume prompt).
 //
-// A Codex record (cli codex, codex-adapter-later-2) is never attached to and never resumed:
-// Codex has neither. Live, it is refused, naming Codex. Dead, mode `fresh`, headless, on
+// A Codex record (cli codex) is never attached to (no Remote Control). With a sessionId, live or
+// dead, mode `resume`: headless.ts's resume sends the prompt to a live driver as input, or replaces
+// a dead one with a driver resuming the thread (a dead record under a rotation cut short or a lander
+// mark starts fresh):
+//   cd <dir> && <this checkout>/loops/sessions/session.sh <session> --headless --cli codex --resume [--auto] [--managed] -- "<prompt>"
+// Without one, live it is refused; dead, mode `fresh`, headless, on
 // Codex with the role's model (sessions/agent-cli.ts codexModelOfKind, else the record's),
 // the prompt rendered for Codex (RISA_AGENT_CLI=codex), the carry-on prompt on top with
 // --carry-on:
@@ -314,14 +318,27 @@ export function chooseCommand({
   const freshOnly = !!record?.rotating || !!record?.lander;
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
   if (isCodex(record)) {
-    // Codex has no attach and no resume: a live run is left to run, a dead one starts afresh.
+    const codexPrompt = `RISA_AGENT_CLI=codex ${prompt}`;
+    // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
+    // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
+    // cut short or a lander mark starts afresh when dead, as for Claude.
+    if (record?.sessionId && (headless?.live || !freshOnly))
+      return {
+        session,
+        kind,
+        topic,
+        auto,
+        managed,
+        mode: "resume" as const,
+        headless: true as const,
+        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --cli codex --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${codexPrompt})"`}`,
+      };
     if (headless?.live)
       throw new Error(
-        `open: ${session} is already live on Codex${record?.pid ? ` (pid ${record.pid})` : ""}, which has no attach: its run carries on headless, and a stopped one restarts fresh`,
+        `open: ${session} is live on Codex${record?.pid ? ` (pid ${record.pid})` : ""} with no thread to send input to`,
       );
     const cmodel = codexModel ?? record?.model;
     if (!cmodel) throw new Error(`open: ${session} is a Codex record with no model to start it on`);
-    const codexPrompt = `RISA_AGENT_CLI=codex ${prompt}`;
     const text = carryOn
       ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${codexPrompt}`
       : codexPrompt;
@@ -601,7 +618,7 @@ function headlessFacts(
 ): HeadlessFacts {
   const live = !!record && isHeadless(record) && recordLive(record);
   const env = claudeEnvOf(kind, main);
-  // A Codex run has no attach line (chooseCommand refuses it live).
+  // A Codex run has no attach line (chooseCommand resumes it instead).
   const attachLine =
     live && !isCodex(record)
       ? execFileSync(
