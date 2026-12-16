@@ -68,7 +68,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { listRecords } from "./land-journal.ts";
+import { type Journal, JournalDown, journalOf } from "./journal-store.ts";
 import {
   blockedOf,
   doneFlags,
@@ -131,6 +131,8 @@ export type FinishFacts = {
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
   journal?: { branch: string; step?: string } | null;
+  /** the journal is on the hub and the hub couldn't be asked: journal stays null, and finish waits */
+  journalError?: string;
   now?: number;
   idleMin?: number;
   /** the report keys already filed */
@@ -210,6 +212,13 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
       topic,
       why: "the PRD registry can't be read",
       waits: [`the PRD registry can't be read (${facts.registryError})`],
+    };
+  if (facts.journalError)
+    return {
+      kind: "wait",
+      topic,
+      why: "the landing journal can't be read",
+      waits: [`the landing journal can't be read, so a landing may be under way (${facts.journalError})`],
     };
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
@@ -396,6 +405,20 @@ function worktreeList(main: string) {
   return out;
 }
 
+/** BRANCH's landing in JOURNAL as facts: the record's step, or on JournalDown the error (journal null). */
+export function journalFacts(
+  branch: string,
+  journal: Journal,
+): { journal: { branch: string; step?: string } | null; journalError?: string } {
+  try {
+    const record = journal.list().find((r) => r.branch === branch);
+    return { journal: record ? { branch, step: record.step } : null };
+  } catch (e) {
+    if (e instanceof JournalDown) return { journal: null, journalError: e.message };
+    throw e;
+  }
+}
+
 /** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
 export function gatherFinish(
   topic: string,
@@ -410,6 +433,8 @@ export function gatherFinish(
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
     live?: Parameters<typeof recordLive>[1];
+    /** the landing journal; default the project's (journalOf) */
+    journal?: Journal;
   },
 ): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
@@ -505,9 +530,7 @@ export function gatherFinish(
       }).filter((p) => !pids.has(p))
     : [];
 
-  const journal = listRecords(env.RISA_LANDING_DIR || join(loops, ".landing")).find(
-    (r) => r.branch === branch,
-  );
+  const journal = journalFacts(branch, opts.journal ?? journalOf({ env, root: loops }));
   const idleMin = Number(env.RISA_FINISH_IDLE_MIN);
 
   return {
@@ -526,7 +549,7 @@ export function gatherFinish(
     ...work,
     sessions,
     unrecorded,
-    journal: journal ? { branch, step: journal.step } : null,
+    ...journal,
     now,
     idleMin: Number.isFinite(idleMin) && env.RISA_FINISH_IDLE_MIN ? idleMin : IDLE_MIN,
     reported,
