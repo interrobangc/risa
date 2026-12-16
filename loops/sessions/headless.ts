@@ -112,6 +112,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
+import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { longRun, outboxFolder } from "./agent-cli.ts";
 import {
   CODEX,
@@ -152,24 +153,8 @@ export { codexSessionId, daemonPid, isHeadless, parseBg, recordFields, rowFor, t
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/**
- * The kinds that run headless: every kind Risa opens (session.sh's kinds, and the dispatcher's
- * push helper under its own kind, `helper`). machine.ts's ALL_KINDS repeats the list (config
- * may not import sessions); a test holds the two equal.
- */
-export const HEADLESS_KINDS = [
-  "backlog",
-  "inbox",
-  "coordinator",
-  "tender",
-  "recovery",
-  "hotfix",
-  "plan",
-  "prd",
-  "slice",
-  "side",
-  "helper",
-] as const;
+/** The kinds that run headless: every kind Risa opens (machine.ts holds the one list). */
+export const HEADLESS_KINDS = ALL_HEADLESS_KINDS;
 
 /**
  * A headless session NAME's settings file (launch): in `.headless/` under DIR, the records'
