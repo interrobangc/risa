@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
-import { ok, openCalls, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { calls, ok, openCalls, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { chooseCommand, orchestratorModelFor } from "../sessions/open-session.ts";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };
@@ -29,13 +29,15 @@ describe("the dispatcher's start of an orchestrator", () => {
     writeFileSync(file, JSON.stringify({ repos: [], sessions: { landerModel: "sonnet" } }));
     return { RISA_MACHINE_CONFIG: file, STUB_NEW_MAKE: "1" };
   };
+  /** The start's session.sh arguments: its background launch, no tab. */
   const startLine = (/** @type {Record<string, any>} */ row) => {
     setRows([{ state: "planned", waiting: 5, ...row }]);
     const out = ok(["--once"], machine());
     expect(out).toMatch(/^\S+Z start crust/);
-    const opened = openCalls();
-    expect(opened).toHaveLength(1);
-    return opened[0][opened[0].indexOf("--command") + 1];
+    expect(openCalls()).toEqual([]);
+    const started = calls("session");
+    expect(started).toHaveLength(1);
+    return started[0];
   };
 
   it("a flagged topic's start line carries the machine's model", () => {
@@ -44,9 +46,18 @@ describe("the dispatcher's start of an orchestrator", () => {
 
   it("an unflagged topic's is today's line, byte for byte", () => {
     const line = startLine(PLAIN);
-    const wrapper = line.match(/&& (\S+session\.sh) /)?.[1] ?? "";
-    const dir = line.match(/^cd (\S+) &&/)?.[1] ?? "";
-    expect(line).toBe(sessionLine({ kind: "prd", topic: "crust", dir, wrapper }));
+    // sessionLine's background line as session.sh gets it: after its folder and wrapper, the
+    // prompt the stub prompt.sh prints (nothing).
+    const head = "cd /d && /w/session.sh ";
+    const full = sessionLine({
+      kind: "prd",
+      topic: "crust",
+      dir: "/d",
+      wrapper: "/w/session.sh",
+      headless: true,
+    });
+    expect(full.startsWith(head)).toBe(true);
+    expect(line).toBe(full.slice(head.length).replace(/"\$\(.*\)"$/, ""));
     expect(line).toContain("-- --model opus --remote-control prd-crust ");
   });
 });

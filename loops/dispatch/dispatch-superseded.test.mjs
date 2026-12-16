@@ -118,23 +118,27 @@ const liveForA = () =>
     ({ record }) => record.topic === "a" && isLive(record, processOf(record.pid ?? 0)),
   );
 
+/** commands/new.sh's stand-in makes the worktree: a start launches in it. */
+const MAKES = { STUB_NEW_MAKE: "1" };
+
 describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
-  it("a start of a topic whose earlier orchestrator is live and idle ends it, records its end, and opens one", async () => {
+  it("a start of a topic whose earlier orchestrator is live and idle ends it, records its end, and starts one", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     const claude = liveRecorded();
     const pid = /** @type {number} */ (claude.pid);
     heartbeat(pid, null);
     expect(liveForA()).toHaveLength(1);
 
-    const out = ok();
+    const out = ok(["--once"], MAKES);
     expect(out).toContain(`prd-a: ended the earlier prd-a (pid ${pid}, TERM): superseded by this launch`);
     await ended(claude);
     const record = JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8"));
     expect(record).toMatchObject({ exit: "superseded", managed: true, topic: "a" });
     expect(record.ended).toBeTruthy();
     expect(calls("new")).toEqual(["prd a"]);
-    expect(openCalls()).toHaveLength(1);
-    // The earlier one no longer counts: the lane holds only the session just opened.
+    expect(calls("session")).toHaveLength(1);
+    expect(openCalls()).toEqual([]);
+    // The earlier one no longer counts: the lane holds only the session just started.
     expect(liveForA()).toHaveLength(0);
   });
 
@@ -144,17 +148,17 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
     const pid = /** @type {number} */ (claude.pid);
     heartbeat(pid, "Bash");
 
-    const out = ok();
+    const out = ok(["--once"], MAKES);
     expect(out).toContain(`prd-a: waits a tick: the earlier prd-a is mid-call (pid ${pid} is running Bash)`);
     expect(alive(pid)).toBe(true);
     expect(calls("new")).toEqual([]);
-    expect(openCalls()).toEqual([]);
+    expect(calls("session")).toEqual([]);
 
     heartbeat(pid, null);
-    expect(ok()).toContain(`ended the earlier prd-a (pid ${pid}, TERM)`);
+    expect(ok(["--once"], MAKES)).toContain(`ended the earlier prd-a (pid ${pid}, TERM)`);
     await ended(claude);
     expect(calls("new")).toEqual(["prd a"]);
-    expect(openCalls()).toHaveLength(1);
+    expect(calls("session")).toHaveLength(1);
   });
 
   it("a reopen ends a live claude under session.sh prd-a that the dead record no longer names", async () => {

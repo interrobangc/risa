@@ -6,7 +6,6 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "../sessions/headless.ts";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
@@ -294,64 +293,4 @@ export function endSession(
   } catch (e) {
     return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
   }
-}
-
-/**
- * `node run.ts --tab -- CMD [ARGS...]`: a tab opener run under the dispatcher's own limit
- * (runLimit, RISA-2142), for the openers outside a tick (rotate.sh). Its output is passed on;
- * one past the limit (a hung osascript: an iTerm dialog) is killed, a line says so, and it
- * exits 124, so the caller gives up rather than wait with the old session alive.
- */
-export function tabCli(args: string[], env = process.env) {
-  const at = args.indexOf("--");
-  if (args[0] !== "--tab" || at < 0 || !args[at + 1]) {
-    console.error("run.ts: usage: run.ts --tab -- <command> [args...]");
-    return 2;
-  }
-  const limit = runLimit(env);
-  const r = run(args[at + 1], args.slice(at + 2), { env, timeout: limit });
-  if (r.out) console.log(r.out);
-  if (r.timedOut) {
-    console.error(
-      `the tab opener hung past ${limit / 1000}s and was killed; no tab opened (dismiss any iTerm dialog or restart iTerm2)`,
-    );
-    return 124;
-  }
-  if (r.err) console.error(r.err);
-  return r.code ?? 1;
-}
-
-/**
- * `node run.ts --tabs-hung <main> <why>`: an opener outside a tick whose tab iTerm2 didn't answer
- * (exit 124: rotate.sh, prd.sh hotfix --open; RISA-2298) marks the host hung in MAIN's
- * `.loops`, posting the one notice (tick-steps.ts markTabsHung, RISA-2142's mark): the
- * dispatcher's tab opens then wait for its probe. Already marked: nothing. Its line goes to
- * stderr; it never fails its caller over the mark (exit 0).
- */
-export async function tabsHungCli(args: string[], env = process.env) {
-  const [main, why] = args;
-  if (!main || !why) {
-    console.error("run.ts: usage: run.ts --tabs-hung <main> <why>");
-    return 2;
-  }
-  try {
-    // Loaded here, not at the top: tick-steps.ts imports this file.
-    const [{ markTabsHung }, { pathsOf: paths }] = await Promise.all([
-      import("./tick-steps.ts"),
-      import("./state.ts"),
-    ]);
-    markTabsHung(paths(main, env), { now: Date.now(), why, session: env.RISA_SESSION || "risa" }, (l) =>
-      console.error(l),
-    );
-  } catch (e) {
-    console.error(`tabs: couldn't mark iTerm hung (${e instanceof Error ? e.message : String(e)})`);
-  }
-  return 0;
-}
-
-if (isMain(import.meta.url)) {
-  const args = process.argv.slice(2);
-  // Not a top-level await: tick-steps.ts imports this module, which must finish first.
-  if (args[0] === "--tabs-hung") void tabsHungCli(args.slice(1)).then((c) => (process.exitCode = c));
-  else process.exit(tabCli(args));
 }

@@ -583,7 +583,6 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const tick = keepAliveDecision({
       kinds: ["tender"],
       sessions: [],
-      processes: [],
       keep,
       now: now + 5_000,
     });
@@ -605,7 +604,6 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const after = keepAliveDecision({
       kinds: ["tender"],
       sessions: [],
-      processes: [],
       keep,
       now: now + 5_000,
     });

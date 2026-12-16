@@ -15,7 +15,6 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAsk, dismissAsk } from "../asks/asks.ts";
-import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.ts";
 import { KEEP_OPTIONS } from "./keep-alive.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
@@ -33,6 +32,7 @@ import {
   calls,
   setClock as setClockSecs,
   openCalls,
+  helperStarts,
   ok,
   dstate,
   setRows,
@@ -96,12 +96,12 @@ describe("the keep-alive tick", () => {
     expect(calls("new")).toEqual(["prd a"]);
   });
 
-  it("a kept session whose tab never opens records no quick death, and opens on a later tick", () => {
+  it("a kept session whose launch fails records no quick death, and opens on a later tick", () => {
     openedAtT0();
     const before = dstate().keepAlive.backlog;
     setClock(T0 + 180);
     const out = ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
-    expect(out).toContain("  backlog: its tab never opened, not counted as a death");
+    expect(out).toContain("  backlog: its launch failed, not counted as a death");
     expect(dstate().keepAlive.backlog).toEqual(before);
     // A first open that fails leaves no entry at all: a later tick opens as from none (the first test).
     rmSync(join(loops, ".dispatch.json"));
@@ -140,23 +140,6 @@ describe("the keep-alive tick", () => {
     }
   });
 
-  it("opens this project's backlog session with only another project's live (RISA-1230)", () => {
-    // The fixture project is named "fixture"; the live one is another project's.
-    writeFileSync(
-      join(root, "processes"),
-      `${CLAUDE} --remote-control Adm Morrow · backlog (risa) You are\n`,
-    );
-    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
-    expect(keptOpens()).toEqual([["backlog", "--background"]]);
-    writeFileSync(
-      join(root, "processes"),
-      `${CLAUDE} --remote-control Adm Morrow · backlog (fixture) You are\n`,
-    );
-    rmSync(join(loops, ".dispatch.json"));
-    rmSync(join(sessions, "backlog.json"));
-    expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
-  });
-
   it("reopens a dead captain-named backlog session, its record still backlog with its last captain", () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", remote: "Picard" });
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
@@ -185,7 +168,7 @@ describe("the keep-alive tick", () => {
     expect(keptOpens()).toHaveLength(1);
     const { id } = dstate().keepAlive.backlog.asked;
     expect(askFile(id)).toMatchObject({ session: "dispatch-keep", defaults: false });
-    expect(openCalls().some((c) => c[3] === HELPER_SESSION)).toBe(true);
+    expect(helperStarts()).toHaveLength(1);
   });
 
   // Where the test above leaves it (three quick deaths, its question open), written directly:
@@ -371,16 +354,6 @@ describe("the inbox session's keep-alive", () => {
     expect(ok(["--once"], on)).toContain("keep-alive inbox: ask");
     expect(inboxOpens()).toHaveLength(1);
     expect(askFile(dstate().keepAlive.inbox.asked.id).text).toContain("The inbox session died 3 times");
-  });
-
-  it("counts a --remote-control inbox process as live", () => {
-    trust();
-    writeFileSync(
-      join(root, "processes"),
-      `${backlogLive}${CLAUDE} --model opus --remote-control inbox You are\n`,
-    );
-    ok(["--once"], on);
-    expect(inboxOpens()).toEqual([]);
   });
 });
 

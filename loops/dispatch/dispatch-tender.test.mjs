@@ -42,22 +42,16 @@ describe("keptKinds", () => {
 
 describe("keepAliveDecision for the tender", () => {
   const tender = (/** @type {Record<string, any>} */ facts = {}) =>
-    keepAliveDecision({ kinds: keptKinds({}), processes: [], now: NOW, ...facts }).find(
-      (d) => d.kind === "tender",
-    );
+    keepAliveDecision({ kinds: keptKinds({}), now: NOW, ...facts }).find((d) => d.kind === "tender");
 
   it("opens it with no live tender record", () => {
     expect(tender()).toEqual({ kind: "tender", action: "open", why: "no live tender session", deaths: 0 });
   });
 
-  it("does nothing with a live one, by its record or its Remote Control process", () => {
+  it("does nothing with a live one, by its record", () => {
     expect(tender({ sessions: [{ name: "tender", live: true }] })).toMatchObject({
       action: "none",
       why: "live",
-    });
-    expect(tender({ processes: ["claude --model sonnet --remote-control tender You are"] })).toMatchObject({
-      action: "none",
-      why: "live, opened by hand",
     });
   });
 
@@ -69,7 +63,7 @@ describe("keepAliveDecision for the tender", () => {
   });
 
   it("is no kind at all under RISA_TENDER=off", () => {
-    const ds = keepAliveDecision({ kinds: keptKinds({ RISA_TENDER: "off" }), processes: [], now: NOW });
+    const ds = keepAliveDecision({ kinds: keptKinds({ RISA_TENDER: "off" }), now: NOW });
     expect(ds.map((d) => d.kind)).toEqual(KEPT_KINDS);
   });
 });

@@ -2,12 +2,13 @@
 // hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
 // the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (commands/cli.ts) stubbed to send a hotfix
 // to the stubbed opener, so no tab opens.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SHARE_WHY, pick } from "./dispatch-pick.ts";
 import {
   calls,
+  git,
   env as fixtureEnv,
   logText,
   loops,
@@ -299,12 +300,19 @@ if (r.status !== 0) {
     expect(ok(["--wave-go", URGENT_TOPIC, "--by", "user", "--why", "a big one"])).toContain(
       "fixes-urgent: one wave for a lone urgent item, not a hotfix, on the user's go (a big one)",
     );
-    expect(ok(undefined, extra)).toContain("start fixes-urgent: 1 waiting fixes, urgent: goes first");
+    // commands/new.sh's stand-in makes the worktree the start launches in.
+    expect(ok(undefined, { ...extra, STUB_NEW_MAKE: "1" })).toContain(
+      "start fixes-urgent: 1 waiting fixes, urgent: goes first",
+    );
     expect(calls("new")).toEqual([`prd ${URGENT_TOPIC}`]);
+    expect(calls("session")).toHaveLength(1);
     expect(logText()).toContain(
       "fixes-urgent: one urgent item, a wave and not a hotfix on the user's go (a big one); the go is spent",
     );
     expect(existsSync(join(loops, ".wave-go", `${URGENT_TOPIC}.json`))).toBe(false);
+    // The wave ends: its worktree and record go, so the next lone item finds no wave running.
+    git(main, "worktree", "remove", "--force", join(loops, URGENT_TOPIC));
+    rmSync(join(loops, ".sessions", `prd-${URGENT_TOPIC}.json`), { force: true });
     setItems([triaged("RISA-6")]);
     expect(ok(undefined, extra)).toContain("hotfix fixes-urgent: one urgent item waiting (RISA-6)");
     expect(calls("prd")).toContain("hotfix urgent-6 --item RISA-6 --by agent --open");

@@ -1,12 +1,10 @@
 // The tick's sub-steps (moved from loops/dispatch.mjs): the move's notices and a down hub,
 // the hub outage check and the asks queue, the steps a full tick and the outage tick share,
 // the outage tick, and the number knob.
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
-import { createNotice } from "../asks/notices.ts";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.ts";
 import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
@@ -17,7 +15,6 @@ import { onHub as backlogOnHub } from "../../backlog/backlog-home.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
-import type { DispatchState } from "./state.ts";
 import { headlessNames, nowOf, run } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
@@ -853,167 +850,3 @@ export const knob = (v: string | undefined, dflt: number) => {
   const n = Number(v);
   return v && n >= 0 ? n : dflt;
 };
-
-// ---- a hung tab host (RISA-2142) ----------------------------------------------------
-
-/** Consecutive ticks with a timed-out tab open that mark the host hung. */
-export const TAB_HUNG_AFTER = 2;
-/** How often, while hung, one tab open goes through as the probe. */
-export const TAB_PROBE_EVERY_MS = 10 * 60_000;
-/** What the user does about it, in the notice and each held open's line. */
-export const TAB_FIX = "dismiss the iTerm dialog or restart iTerm2";
-
-/** An opener's result, as run() gives it; `held`: tabHold held it, nothing ran. */
-export type TabResult = {
-  ok: boolean;
-  code: number | null;
-  out: string;
-  err: string;
-  timedOut?: boolean;
-  held?: boolean;
-};
-
-/** The hung marker (`.loops/.tabs-hung`), or null: none, or unreadable (removing it clears). */
-function readHung(file: string): { hungAt: number; probedAt?: number } | null {
-  try {
-    const h = JSON.parse(readFileSync(file, "utf8"));
-    return typeof h?.hungAt === "number" ? h : null;
-  } catch (e) {
-    // fallback: no marker, not hung
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`tick-steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
-    return null;
-  }
-}
-
-/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.ts TAB_HUNG, open-session.sh). */
-const TAB_HUNG_CODE = 124;
-
-/**
- * Marks the tab host hung (P.tabsHung) and posts the one notice naming the fix, WHY leading
- * it: the tick's streak, or an opener outside a tick whose tab iTerm2 didn't answer
- * (run.ts --tabs-hung, RISA-2298). Already marked: nothing (false), so the notice goes once.
- */
-export function markTabsHung(
-  p: Pick<ReturnType<typeof import("./state.ts").pathsOf>, "tabsHung" | "notices">,
-  { now, why, session = DISPATCH_SESSION }: { now: number; why: string; session?: string },
-  out: (l: string) => void,
-): boolean {
-  const mark = `${JSON.stringify({ hungAt: now })}\n`;
-  try {
-    // Exclusive: two openers timing out at once post one notice.
-    writeFileSync(p.tabsHung, mark, { flag: "wx" });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST" || readHung(p.tabsHung)) return false;
-    writeFileSync(p.tabsHung, mark);
-  }
-  const text = `iTerm looks hung: ${why}. ${TAB_FIX}; tab opens wait for a probe (or rm .loops/.tabs-hung)`;
-  try {
-    createNotice(p.notices, { text, session, minutes: 24 * 60, now });
-    out(`tabs: marked hung; told the user (${TAB_FIX})`);
-  } catch (e) {
-    out(`tabs: marked hung; its notice failed (${e instanceof Error ? e.message : String(e)})`);
-  }
-  return true;
-}
-
-/**
- * One tick's watch on its tab opens (RISA-2142): an opener that times out (a hung osascript, an
- * iTerm dialog) on TAB_HUNG_AFTER ticks running, across any sessions, marks the host hung
- * (P.tabsHung) and posts one notice naming the fix. While hung, `held()` holds every tab open
- * but one probe each TAB_PROBE_EVERY_MS; a probe that opens a tab clears it, as does the user
- * removing the marker. `saw` takes each open's result; `finish` writes the tick's outcome.
- */
-export function tabHold(
-  p: Pick<ReturnType<typeof import("./state.ts").pathsOf>, "state" | "tabsHung" | "notices">,
-  { now, dryRun = false }: { now: number; dryRun?: boolean },
-) {
-  const hung = readHung(p.tabsHung);
-  const streak = readState(p.state).tabTimeouts ?? 0;
-  const probeDue = !!hung && now - (hung.probedAt ?? hung.hungAt) >= TAB_PROBE_EVERY_MS;
-  let probing = false;
-  let timed = false;
-  let opened = false;
-  let finished = false;
-  const since = hung ? new Date(hung.hungAt).toISOString() : "";
-  return {
-    hung: !!hung,
-    /** Why a tab open would wait now, or null; takes nothing (held() takes the probe). */
-    peek(): string | null {
-      return !hung || (probeDue && !probing)
-        ? null
-        : `tab opens wait: iTerm looks hung since ${since} (${TAB_FIX}); one probe opens every ${TAB_PROBE_EVERY_MS / 60_000} minutes`;
-    },
-    /** Why this tab open waits, or null: it runs (no hang, or it is this tick's probe). */
-    held(): string | null {
-      const why = this.peek();
-      if (hung && !why) probing = true;
-      return why;
-    },
-    saw(r: TabResult) {
-      if (r.held) return;
-      if (r.ok) opened = true;
-      else if (r.timedOut || r.code === TAB_HUNG_CODE) timed = true;
-    },
-    /** The tick's outcome, written once (a second call does nothing). */
-    finish(out: (l: string) => void) {
-      if (dryRun || finished) return;
-      finished = true;
-      const write = (fn: (s: DispatchState) => void) => updateState(p.state, fn);
-      if (hung) {
-        if (opened) {
-          rmSync(p.tabsHung, { force: true });
-          write((s) => void delete s.tabTimeouts);
-          out("tabs: a tab opened; the hung mark is cleared and tab opens go on");
-        } else if (probing) {
-          writeFileSync(p.tabsHung, `${JSON.stringify({ ...hung, probedAt: now })}\n`);
-          out(`tabs: the probe opened no tab; still hung (${TAB_FIX})`);
-        }
-        return;
-      }
-      // A streak at the mark with no marker: the user removed it; counting starts again.
-      const before = streak >= TAB_HUNG_AFTER ? 0 : streak;
-      const next = opened ? 0 : timed ? before + 1 : before;
-      if (next !== streak) write((s) => void (next ? (s.tabTimeouts = next) : delete s.tabTimeouts));
-      if (next < TAB_HUNG_AFTER) return;
-      markTabsHung(p, { now, why: `tab opens timed out on ${next} ticks running` }, out);
-    },
-  };
-}
-
-/**
- * While the tab host is hung (RISA-2142): CHOICE's start of a standing fix topic whose session
- * would need a tab is passed over, so the next startable row is picked (PICK on FACTS with the
- * passed-over rows held). NEEDS_TAB says whether a start opens a tab (false: headless here).
- */
-export function passOverFixes(
-  choice: DispatchPick,
-  facts: { rows: { topic: string; state: string; flags?: string[] }[] } & Record<string, any>,
-  { pick, needsTab, why }: { pick: (f: any) => DispatchPick; needsTab: () => boolean; why: string },
-): DispatchPick {
-  const passed: string[] = [];
-  let c = choice;
-  const standing = (topic: string) =>
-    (facts.rows.find((r) => r.topic === topic)?.flags ?? []).includes("standing");
-  while (
-    c.action === "start" &&
-    c.topic &&
-    standing(c.topic) &&
-    needsTab() &&
-    passed.length < facts.rows.length
-  ) {
-    passed.push(c.topic);
-    c = pick({
-      ...facts,
-      rows: facts.rows.map((r) => (passed.includes(r.topic) ? { ...r, state: "hold" } : r)),
-    });
-  }
-  if (!passed.length) return choice;
-  return {
-    ...c,
-    reasons: [
-      ...passed.map((topic) => ({ topic, why: `waits: ${why}` })),
-      ...c.reasons.filter((r) => !passed.includes(r.topic as string)),
-    ],
-  };
-}
