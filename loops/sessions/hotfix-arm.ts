@@ -253,6 +253,18 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     if (r.status !== 0) throw new Exit(r.status ?? 127);
     return r.out;
   };
+  // One session per hotfix (RISA-4135): an open while the hotfix's session is live or still
+  // starting refuses before anything is made, filed, reserved or claimed (the dispatcher's open and
+  // the coordinator's met on one urgent item). The start itself passes `--alone start`, so two
+  // opens racing past this read still start one session (session.sh's claim).
+  if (open) {
+    const live = sessions(["live", session]);
+    const starting = live.status === 0 ? live : sessions(["pending", session]);
+    if (starting.status === 0)
+      die(
+        `hotfix: ${session} already has a ${live.status === 0 ? "live" : "starting"} session (pid ${starting.out}): nothing started (one session per hotfix)`,
+      );
+  }
 
   // --item (RISA-1683): the item read before the worktree; a done one, or one a hotfix with a
   // live worktree claimed, refuses. Its title and notes are the brief when none is given, and a
@@ -437,6 +449,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     "--topic",
     name,
     ...headless,
+    "--alone",
+    "start",
     "--",
     "--model",
     model,
