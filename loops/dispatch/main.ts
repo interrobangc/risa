@@ -18,10 +18,9 @@
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
-//                                           command (its current release) in a background tab, keeping
-//                                           its --every and keep-alive state; none running: starts one;
-//                                           no terminal tab (iTerm2, else tmux): refuses
-//                                           before stopping anything
+//                                           command (its current release) as a detached process (no
+//                                           terminal; its output in .loops/.dispatch.log), keeping
+//                                           its --every and keep-alive state; none running: starts one
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
@@ -91,8 +90,8 @@
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (one hour), on a tick that does nothing else (and isn't
-// paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
-// tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
+// paused), it runs `tidy --yes`. It needs no terminal: every session it opens is a
+// background one.
 //
 // Each tick first takes the drain decision (drain-core.ts) from the usage readings
 // (usage.ts, .loops/.usage/), at the lines read from the machine config each tick (its
@@ -645,7 +644,7 @@ async function main() {
     // A detached process of its own (a node process: it needs no terminal), its output in the
     // dispatcher's log.
     try {
-      const out = openSync(join(p.main, ".loops", ".dispatch.log"), "a");
+      const out = openSync(p.log, "a");
       const child = spawn("bash", ["-c", line], {
         cwd: p.main,
         detached: true,

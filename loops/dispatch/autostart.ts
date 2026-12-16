@@ -8,8 +8,7 @@
 //   node autostart.ts install --main DIR   write the host's files and load them (a
 //       job already loaded is unloaded first, so a second install changes nothing
 //       but the PATH it found); it runs once now (launchd's RunAtLoad, systemd's
-//       start --no-block), so a macOS Automation prompt for iTerm2 shows while
-//       you're here; on systemd it names `loginctl enable-linger $USER`, which keeps
+//       start --no-block); on systemd it names `loginctl enable-linger $USER`, which keeps
 //       the timer running after logout
 //   node autostart.ts remove --main DIR    unload it and delete its files
 //   node autostart.ts status --main DIR    installed and loaded, each tool the
