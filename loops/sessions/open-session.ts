@@ -322,7 +322,7 @@ export function chooseCommand({
     // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
     // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
     // cut short or a lander mark starts afresh when dead, as for Claude.
-    if (record.sessionId && (headless?.live || !freshOnly))
+    if (record?.sessionId && (headless?.live || !freshOnly))
       return {
         session,
         kind,

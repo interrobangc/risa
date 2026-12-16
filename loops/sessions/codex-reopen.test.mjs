@@ -6,12 +6,11 @@
 // (test-support/fake-codex-app-server.ts) first on PATH as `codex`, under the session's driver. A
 // Claude record reopens and rotates as before.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carryOnPrompt, chooseCommand } from "./open-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive } from "../test-support/test-temp.mjs";
+import { alive, runShort } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   env,
@@ -258,7 +257,7 @@ describe("a Codex planner's rotation and reopen", () => {
     const choice = run("sessions/open-session.ts", [planDir, "--carry-on"], cxEnv);
     expect(choice.status, choice.stderr).toBe(0);
     const c = JSON.parse(choice.stdout);
-    const r = spawnSync("bash", ["-c", c.command], {
+    const r = runShort("bash", ["-c", c.command], {
       cwd: planDir,
       env: { ...process.env, ...cxEnv },
       encoding: "utf8",
