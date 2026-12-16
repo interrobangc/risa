@@ -4,6 +4,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.25.0
+
+### Changes a project may need to act on
+
+- **Every session runs in the background (breaking):** Every Claude session now runs as a background session (`claude --bg`) with bgIsolation none, and the iTerm2/tmux tab path is gone. `risa open` starts or attaches in the background, and requests, starts, hotfix, side agents, recovery, rotation and the release restart launch only in the background. A project calls `open-session.sh` with `<name> [--carry-on]` only. A project pinned to an earlier release can't open background interactive sessions until it takes this release. The machine config's headless list is accepted and ignored, so a project can remove it. (RISA-4083)
+- **`--tab` and `--tabs-hung` removed from `run.ts`:** The hung-tab probe and its marker are gone along with both flags, so a project stops passing them. (RISA-4083)
+- **`risa coderabbit findings`:** New command that files CodeRabbit's inline comments as fix items, and `stats` counts them. It skips thread replies and takes the last PRs by merge time. It takes `gh` from its entry instead of adding a landing-to-config import. A project runs `risa coderabbit findings` to file them. (RISA-4059)
+
+### Other changes
+
+- **Dispatcher and keep-alive without tabs:** The dispatcher, its restart and the lander start need no terminal. `tick.ts` launches every kind in the background with no tab fallback. The keep-alive and reopen open through the opener, and the push helper goes through `launchHelper`. `helperLine` is removed. The keep-alive reads a kind's live state by its record, never by `--remote-control` in a process's args. A racing start's exit 3 counts as opened. (RISA-4083, RISA-4101)
+- **Failed background starts:** A failed Claude background start counts toward MAX_REOPENS and asks past it. A failed background start keeps the rotation's brief, and the dead handoff-wait in `rotate.ts` is removed. (RISA-4112, RISA-4108, RISA-4083)
+- **Parked topics aren't restarted:** The dispatcher's landed guard reads triaged items as `rm` does, so a parked topic isn't started again. (RISA-4080, RISA-4081)
+- **One runner seam:** `runner.ts` holds every spawn of `claude --bg`, `--bg --resume`, stop and `agents --json`, the attach line, and today's Codex exec launch and process-tree stop, behind `runnerFor(record | cli)`. `headless.ts` keeps the policy and calls it, and reads `machine.ts`'s one kind list instead of a copy. `daemonPid` in `sessions.ts` reads state through the runner. The machinery docs name the seam. (RISA-4083)
+
 ## v0.24.1
 
 ### Other changes
