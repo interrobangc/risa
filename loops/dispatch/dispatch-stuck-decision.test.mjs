@@ -226,6 +226,23 @@ describe("the stuck decision", () => {
     expect(asks({ ...facts, heartbeats: [own(), far] }).map((a) => a.session)).toEqual(["prd-x", "prd-y"]);
   });
 
+  it("reads a --bg session's activity, never an age before its start (RISA-4122)", () => {
+    // Its turn began 2m ago (busyAt, as `risa activity` reads it): no stall, its last tool call old or not.
+    const working = own({ lastStart: ago(6000), lastEnd: ago(6000), stoppedAt: ago(6000), busyAt: ago(2) });
+    expect(decide({ heartbeats: [working], clockFrom: NOW - 6164 * 60_000 })).toEqual([]);
+    // Started 12m ago, with no stamp of its own (none at all, or an earlier session's): unknown, nothing filed.
+    const started = { sessions: [sess({ startedAt: NOW - 12 * 60_000 })], clockFrom: NOW - 6164 * 60_000 };
+    expect(
+      decide({ ...started, heartbeats: [own({ lastStart: null, lastEnd: null, stoppedAt: null })] }),
+    ).toEqual([]);
+    expect(decide({ ...started, heartbeats: [own({ lastEnd: ago(6000), stoppedAt: ago(6000) })] })).toEqual(
+      [],
+    );
+    // Idle past the limit by its own stamps since its start: still asked.
+    const [a] = asks({ sessions: [sess({ startedAt: NOW - 90 * 60_000 })] });
+    expect(a.text).toMatch(/no tool call for 40m/);
+  });
+
   it("each answer does what it says", () => {
     expect(stuckAnswer(STUCK_OPTIONS[0])).toBe("rotate");
     expect(stuckAnswer("1")).toBe("rotate");

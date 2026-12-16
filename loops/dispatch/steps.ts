@@ -395,6 +395,10 @@ export function stuckStep(
     notifiedAt: null as number | null,
     // Reopened on its conversation, and when (RISA-1303).
     reopenedAt: reopenedAtOf(r.record),
+    // No stamp before its own start is its own (RISA-4122).
+    startedAt: Number.isNaN(Date.parse(String(r.record.started ?? "")))
+      ? null
+      : Date.parse(String(r.record.started)),
   }));
   const watched = sessions.filter(stuckWatched);
   const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
