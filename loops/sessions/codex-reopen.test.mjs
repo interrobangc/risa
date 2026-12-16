@@ -1,24 +1,16 @@
 // Codex orchestrators and planners restart, reopen and rotate afresh (codex-adapter-later-2
 // slice 7): open-session.ts chooseCommand never attaches to or resumes a Codex record, and
 // rotate-into.sh rotates a Codex planner into a fresh `session.sh --headless --cli codex` run.
-// The rotation runs against rotate-fixture.mjs's throwaway repo with a fake `codex` first on
-// PATH (it records its argv and sleeps, with a child, until stopped). A Claude record reopens
-// and rotates as before.
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// The rotation runs against rotate-fixture.mjs's throwaway repo with the fake app-server
+// (test-support/fake-codex-app-server.ts) first on PATH as `codex`, under the session's driver. A
+// Claude record reopens and rotates as before.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carryOnPrompt, chooseCommand } from "./open-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive } from "../test-support/test-temp.mjs";
+import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   env,
   git,
@@ -98,17 +90,13 @@ describe("chooseCommand on a Codex record", () => {
   });
 });
 
-// The fake codex: its call to <state>/codex.json, Codex's first `--json` event, then a child and
-// a sleep (ended by the headless stop; gone on its own after two minutes).
-const FAKE_CODEX = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path"), cp = require("child_process");
-const child = cp.spawn("sleep", ["120"], { stdio: "ignore" });
-const env = {};
-for (const [k, v] of Object.entries(process.env)) if (k.startsWith("RISA_")) env[k] = v;
-fs.writeFileSync(path.join(process.env.FAKE_STATE, "codex-" + process.pid + ".json"), JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, child: child.pid }));
-console.log(JSON.stringify({ type: "thread.started", thread_id: "0199a7c4-0000-7f10-9d2c-" + String(process.pid).padStart(12, "0") }));
-setTimeout(() => process.exit(0), 120000);
-`;
+// The fake's cue: an interrupted turn ends at once, as app-server's does.
+const INTERRUPTED = {
+  on: "turn/interrupt",
+  send: [
+    { method: "turn/completed", params: { threadId: "", turn: { id: "turn-1", status: "interrupted" } } },
+  ],
+};
 
 describe("a Codex planner's rotation and reopen", () => {
   useRotateRepo();
@@ -125,8 +113,9 @@ describe("a Codex planner's rotation and reopen", () => {
     for (const f of settings) copyFileSync(join(here, f), scripts(f));
     const bins = join(root, "codex-bin");
     mkdirSync(bins, { recursive: true });
-    writeFileSync(join(bins, "codex"), FAKE_CODEX);
-    chmodSync(join(bins, "codex"), 0o755);
+    codexShim(bins);
+    const cues = join(root, "codex-cues.jsonl");
+    writeFileSync(cues, JSON.stringify(INTERRUPTED) + "\n");
     fakeState = join(root, "codex-state");
     mkdirSync(fakeState, { recursive: true });
     const machine = join(root, "machine-codex.json");
@@ -142,7 +131,8 @@ describe("a Codex planner's rotation and reopen", () => {
     );
     cxEnv = {
       PATH: `${bins}:${env.PATH}`,
-      FAKE_STATE: fakeState,
+      FAKE_CODEX_RECORD: join(fakeState, "codex-%p.jsonl"),
+      FAKE_CODEX_SCRIPT: cues,
       RISA_MACHINE_CONFIG: machine,
       RISA_HEADLESS_WAIT: waitSecs(5),
       RISA_ROTATE_WAIT: waitSecs(5),
@@ -157,9 +147,8 @@ describe("a Codex planner's rotation and reopen", () => {
     };
   });
   afterEach(() => {
-    for (const f of existsSync(fakeState) ? readdirSync(fakeState) : []) {
-      const call = JSON.parse(readFileSync(join(fakeState, f), "utf8"));
-      for (const p of [call.pid, call.child])
+    for (const call of existsSync(fakeState) ? calls() : []) {
+      for (const p of [-call.pid, call.pid, call.app])
         try {
           process.kill(p, "SIGKILL");
         } catch {
@@ -170,11 +159,22 @@ describe("a Codex planner's rotation and reopen", () => {
     mkdirSync(fakeState, { recursive: true });
   });
 
-  /** The fake codex's calls, oldest first. */
+  /** The app-server runs, oldest first: each its driver's pid, its own (app), argv, model and first turn's text. */
   const calls = () =>
     readdirSync(fakeState)
-      .map((f) => JSON.parse(readFileSync(join(fakeState, f), "utf8")))
-      .sort((a, b) => a.pid - b.pid);
+      .map((f) => {
+        const got = fakeRecord(join(fakeState, f));
+        const head = got.find((m) => m.argv);
+        return {
+          pid: head.ppid,
+          app: head.pid,
+          argv: head.argv,
+          model: got.find((m) => m.method === "thread/start")?.params.model,
+          prompt: got.find((m) => m.method === "turn/start")?.params.input[0].text,
+          at: statSync(join(fakeState, f)).birthtimeMs,
+        };
+      })
+      .sort((a, b) => a.at - b.at);
   const ended = async (/** @type {number[]} */ pids) => {
     for (let i = 0; i < 200 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
     return pids.filter(alive);
@@ -221,17 +221,16 @@ describe("a Codex planner's rotation and reopen", () => {
     const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("on Codex");
-    expect(await ended([first.pid, first.child])).toEqual([]);
+    expect(await ended([first.pid, first.app])).toEqual([]);
     const rec = record("plan-w");
     expect(rec).toMatchObject({ cli: "codex", headless: "true", kind: "plan", topic: "w", auto: true });
     expect(rec.pid).not.toBe(old);
     expect(rec).not.toHaveProperty("rotating");
     const next = calls().find((c) => c.pid === rec.pid);
     expect(next).toBeTruthy();
-    const { argv } = next;
-    expect(argv[0]).toBe("exec");
-    expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-plan");
-    const prompt = argv.at(-1);
+    const { argv, model, prompt } = next;
+    expect(argv[0]).toBe("app-server");
+    expect(model).toBe("gpt-plan");
     expect(prompt).toContain("## Brief from the session before");
     expect(prompt).toContain("Slice 3's rows are half cut");
     expect(prompt).toContain("**You run on Codex.**");

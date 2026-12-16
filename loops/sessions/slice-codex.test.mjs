@@ -1,8 +1,8 @@
 // A slice builder on Codex (codex-adapter-later slice 6): slice-session.ts start, restart and
-// enabled on a machine config whose `agents.slice` names codex, against a fake `codex` first on
-// PATH (records its argv and env, prints Codex's first `--json` event, sleeps until killed); the
-// Stop command its hooks hold writes the hand-off for the slice's session id only; and a machine
-// with no `slice` entry starts Claude as before (a stub claude).
+// enabled on a machine config whose `agents.slice` names codex, against the fake app-server
+// (test-support/fake-codex-app-server.ts) first on PATH as `codex`, each run recording to its own
+// file and naming the next thread; the Stop command its hooks hold writes the hand-off for the
+// slice's session id only; and a machine with no `slice` entry starts Claude as before (a stub claude).
 import {
   chmodSync,
   existsSync,
@@ -16,6 +16,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -32,21 +33,25 @@ const SLICE_ROOTS = [
   "prompts/slice-fields.ts",
   "store/brief-home.ts",
 ].map((f) => `loops/${f}`);
-// Codex's session id for its first run, then for the restarted one (fictional).
+// Codex's thread id for its first run, then for the restarted one (fictional).
 const THREADS = ["0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d", "0199a7c5-3c4f-7a21-8e3d-6f7a8b9c0d1e"];
 
-// The fake codex: records its call, prints the next thread id, and sleeps (a child too).
-const FAKE_CODEX = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path"), cp = require("child_process");
-const S = process.env.FAKE_STATE;
-const child = cp.spawn("sleep", ["120"], { stdio: "ignore" });
-const env = {};
-for (const [k, v] of Object.entries(process.env)) if (k.startsWith("RISA_")) env[k] = v;
-const n = fs.readdirSync(S).filter((f) => f.startsWith("codex-")).length;
-fs.writeFileSync(path.join(S, "codex-" + n + ".json"), JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, child: child.pid, cwd: process.cwd() }));
-console.log(JSON.stringify({ type: "thread.started", thread_id: JSON.parse(process.env.FAKE_THREADS)[n] }));
-setTimeout(() => process.exit(0), 120000);
+// The `codex` on PATH: the fake app-server, run N recording to <state>/run-N.jsonl and naming THREADS[N].
+const codexWrapper = (fake) => `#!/bin/sh
+n=$(ls "$FAKE_STATE" | grep -c '^run-')
+export FAKE_CODEX_RECORD="$FAKE_STATE/run-$n.jsonl"
+: > "$FAKE_CODEX_RECORD"
+eval "export FAKE_THREAD_ID=\\$FAKE_THREAD_$n"
+exec ${JSON.stringify(fake)} "$@"
 `;
+
+// The fake's cue: an interrupted turn ends at once, as app-server's does.
+const INTERRUPTED = {
+  on: "turn/interrupt",
+  send: [
+    { method: "turn/completed", params: { threadId: "", turn: { id: "turn-1", status: "interrupted" } } },
+  ],
+};
 
 const STUB_CLAUDE = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
@@ -83,20 +88,30 @@ describe("slice builders on Codex", () => {
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
   };
+  // Each app-server run: its argv, its thread's start and its first turn's text.
   const codexCalls = () =>
     readdirSync(state)
-      .filter((f) => f.startsWith("codex-"))
+      .filter((f) => f.startsWith("run-"))
       .sort()
-      .map((f) => JSON.parse(readFileSync(join(state, f), "utf8")));
+      .map((f) => {
+        const got = fakeRecord(join(state, f));
+        return {
+          argv: got.find((m) => m.argv)?.argv,
+          thread: got.find((m) => m.method === "thread/start")?.params,
+          text: got.find((m) => m.method === "turn/start")?.params.input[0].text,
+        };
+      });
   const record = () => JSON.parse(readFileSync(join(loops, ".sessions/slice-t-2.json"), "utf8"));
+  const spec = () =>
+    JSON.parse(readFileSync(join(loops, ".sessions/.headless/slice-t-2.codex.spec.json"), "utf8"));
+  const drivers = new Set();
   const clean = () => {
-    for (const c of codexCalls())
-      for (const p of [c.pid, c.child])
-        try {
-          process.kill(p, "SIGKILL");
-        } catch {
-          // gone already
-        }
+    for (const pid of drivers)
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // fallback: gone already
+      }
   };
 
   beforeAll(() => {
@@ -106,11 +121,14 @@ describe("slice builders on Codex", () => {
     state = join(root, "state");
     const bin = join(root, "bin");
     const nvm = join(root, "nvm");
-    for (const d of [bin, nvm, state]) mkdirSync(d);
+    const fakeBin = join(root, "fake");
+    for (const d of [bin, nvm, state, fakeBin]) mkdirSync(d);
+    const cues = join(root, "cues.jsonl");
+    writeFileSync(cues, JSON.stringify(INTERRUPTED) + "\n");
     for (const [f, text] of [
       ["pnpm", "#!/usr/bin/env bash\nexit 0\n"],
       ["lsof", "#!/usr/bin/env bash\nexit 1\n"],
-      ["codex", FAKE_CODEX],
+      ["codex", codexWrapper(codexShim(fakeBin))],
       ["claude-stub", STUB_CLAUDE],
     ]) {
       writeFileSync(join(bin, f), text);
@@ -145,7 +163,9 @@ describe("slice builders on Codex", () => {
       RISA_HEADLESS_WAIT: "5",
       RISA_TMP_ROOT: join(root, "tmp"),
       FAKE_STATE: state,
-      FAKE_THREADS: JSON.stringify(THREADS),
+      FAKE_CODEX_SCRIPT: cues,
+      FAKE_THREAD_0: THREADS[0],
+      FAKE_THREAD_1: THREADS[1],
       STUB_PID: String(sleeper.pid),
     };
     for (const k of [
@@ -197,12 +217,11 @@ describe("slice builders on Codex", () => {
     const r = launcher(["start", "t", "2"]);
     expect(r.status, r.out).toBe(0);
     const [call] = codexCalls();
-    const at = (f) => call.argv[call.argv.indexOf(f) + 1];
-    expect(call.argv[0]).toBe("exec");
-    expect(at("-m")).toBe("gpt-test");
-    expect(at("-C")).toBe(worktree);
-    expect(call.argv.at(-1)).toContain("PROMPT slice t 2 HEADLESS=no");
+    expect(call.argv[0]).toBe("app-server");
+    expect(call.thread).toMatchObject({ model: "gpt-test", cwd: worktree });
+    expect(call.text).toContain("PROMPT slice t 2 HEADLESS=no");
     expect(record()).toMatchObject({ kind: "slice", cli: "codex", sessionId: THREADS[0], headless: "true" });
+    drivers.add(record().pid);
     expect(existsSync(join(state, "claude-calls"))).toBe(false);
   });
 
@@ -216,7 +235,7 @@ describe("slice builders on Codex", () => {
     const stop = (sessionId) =>
       runShort("sh", ["-c", commands[0]], {
         cwd: worktree,
-        env: { ...process.env, ...call.env },
+        env: { ...process.env, ...spec().env },
         input: JSON.stringify({
           session_id: sessionId,
           hook_event_name: "Stop",
@@ -233,16 +252,16 @@ describe("slice builders on Codex", () => {
   });
 
   it("restart stops the builder and starts a fresh one with the continue prompt", async () => {
-    const [first] = codexCalls();
+    const first = record().pid;
     const r = launcher(["restart", "t", "2"]);
     expect(r.status, r.out).toBe(0);
-    for (let i = 0; i < 100 && (alive(first.pid) || alive(first.child)); i++)
-      await new Promise((res) => setTimeout(res, 50));
-    expect(alive(first.pid)).toBe(false);
+    drivers.add(record().pid);
+    for (let i = 0; i < 100 && alive(first); i++) await new Promise((res) => setTimeout(res, 50));
+    expect(alive(first)).toBe(false);
     const calls = codexCalls();
     expect(calls).toHaveLength(2);
-    expect(calls[1].argv.at(-1)).toContain("PROMPT slice t 2 --continue HEADLESS=no");
-    expect(calls[1].argv[calls[1].argv.indexOf("-m") + 1]).toBe("gpt-test");
+    expect(calls[1].text).toContain("PROMPT slice t 2 --continue HEADLESS=no");
+    expect(calls[1].thread.model).toBe("gpt-test");
     expect(record().sessionId).toBe(THREADS[1]);
     // The hand-off the first run wrote stays for the continuing one.
     expect(existsSync(handoffPath(main, "t", 2))).toBe(true);
