@@ -1,6 +1,7 @@
-// Codex orchestrators and planners restart, reopen and rotate afresh (codex-adapter-later-2
-// slice 7): open-session.ts chooseCommand never attaches to or resumes a Codex record, and
-// rotate-into.sh rotates a Codex planner into a fresh `session.sh --headless --cli codex` run.
+// Codex orchestrators and planners reopen and rotate (offload-codex-app-server-1 slice 6):
+// open-session.ts chooseCommand resumes a Codex record with a thread (live: input to its driver; dead:
+// a driver resuming the thread) and starts one without fresh; rotate-into.sh rotates a Codex planner
+// into a fresh `session.sh --headless --cli codex` run, a new thread.
 // The rotation runs against rotate-fixture.mjs's throwaway repo with the fake app-server
 // (test-support/fake-codex-app-server.ts) first on PATH as `codex`, under the session's driver. A
 // Claude record reopens and rotates as before.
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carryOnPrompt, chooseCommand } from "./open-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive } from "../test-support/test-temp.mjs";
+import { alive, runShort } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   env,
@@ -43,41 +44,58 @@ const codexRecord = {
 const dead = { live: false, configDir: "/acct", transcript: true };
 
 describe("chooseCommand on a Codex record", () => {
-  it("starts a dead one fresh, headless, on Codex with the role's model and the resume prompt", () => {
+  it("resumes a dead one through the runner, headless, with the resume prompt", () => {
     const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, codexModel: "gpt-role" });
+    expect(c).toMatchObject({ mode: "resume", headless: true, session: "prd-t" });
+    expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex --resume -- "$(`);
+    expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
+    expect(c.command).not.toContain("--model");
+    expect(c.command).not.toContain("--remote-control");
+  });
+
+  it("with --carry-on, resumes with the carry-on prompt alone; a planner's too", () => {
+    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    expect(c.mode).toBe("resume");
+    expect(c.command).toContain(carryOnPrompt("prd", "t").slice(0, 30));
+    expect(c.command).not.toContain("loops/prompt.sh");
+    const p = chooseCommand({ ...plan, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    expect(p.command).toContain(`${WRAPPER} plan-t --headless --cli codex --resume -- `);
+  });
+
+  it("resumes a live one too, its prompt going to the driver as input", () => {
+    const c = chooseCommand({
+      ...prd,
+      record: { ...codexRecord, pid: 4242 },
+      headless: { live: true, configDir: null, transcript: false },
+      carryOn: true,
+    });
+    expect(c).toMatchObject({ mode: "resume", headless: true });
+    expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex --resume -- `);
+  });
+
+  it("starts a dead one with no thread fresh, on the role's model, else the record's", () => {
+    const { sessionId: _s, ...noThread } = codexRecord;
+    const c = chooseCommand({ ...prd, record: noThread, headless: dead, codexModel: "gpt-role" });
     expect(c).toMatchObject({ mode: "fresh", headless: true, session: "prd-t" });
-    expect(c.fallback).toBeUndefined();
     expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex -- --model gpt-role "$(`);
     expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
-    expect(c.command).not.toContain("--headless --resume");
-    expect(c.command).not.toContain("--continue");
-    expect(c.command).not.toContain("--remote-control");
-    expect(c.command).not.toContain(carryOnPrompt("prd", "t").slice(0, 30));
-    // No role model given: the record's.
-    expect(chooseCommand({ ...prd, record: codexRecord, headless: dead }).command).toContain(
+    expect(c.command).not.toContain("--resume --");
+    expect(chooseCommand({ ...prd, record: noThread, headless: dead }).command).toContain(
       "--cli codex -- --model gpt-old ",
     );
   });
 
-  it("with --carry-on, leads the fresh prompt with the carry-on prompt; a planner's too", () => {
-    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
-    expect(c.mode).toBe("fresh");
-    expect(c.command).toContain(carryOnPrompt("prd", "t").slice(0, 30));
-    expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
-    const p = chooseCommand({ ...plan, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
-    expect(p.command).toContain(`${WRAPPER} plan-t --headless --cli codex -- --model m `);
-    expect(p.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh plan t");
-    expect(p.fallback).toBeUndefined();
-  });
-
-  it("refuses a live one, naming Codex, with no attach line", () => {
+  it("starts fresh a dead one whose rotation was cut short, and refuses a live one with no thread", () => {
+    const { sessionId: _s, ...noThread } = codexRecord;
+    const cut = chooseCommand({ ...prd, record: { ...codexRecord, rotating: true }, headless: dead });
+    expect(cut.mode).toBe("fresh");
     expect(() =>
       chooseCommand({
         ...prd,
-        record: { ...codexRecord, pid: 4242 },
+        record: { ...noThread, pid: 4242 },
         headless: { live: true, configDir: null, transcript: false },
       }),
-    ).toThrow(/prd-t is already live on Codex \(pid 4242\), which has no attach/);
+    ).toThrow(/prd-t is live on Codex \(pid 4242\) with no thread/);
   });
 
   it("leaves a Claude headless record as it was: resumed, with no fallback, never on Codex", () => {
@@ -211,10 +229,6 @@ describe("a Codex planner's rotation and reopen", () => {
     const old = codexPlanner();
     const [first] = calls();
     expect(first.pid).toBe(old);
-    // Live: the opener refuses it, naming Codex, and attaches to nothing.
-    const open = run("sessions/open-session.ts", [planDir], cxEnv);
-    expect(open.status).toBe(1);
-    expect(open.stderr).toMatch(/plan-w is already live on Codex/);
 
     const brief = join(root, "brief-plan-w.md");
     writeFileSync(brief, "Slice 3's rows are half cut: finish them.\n");
@@ -236,15 +250,51 @@ describe("a Codex planner's rotation and reopen", () => {
     expect(prompt).toContain("**You run on Codex.**");
     expect(prompt).toContain('You are the planning agent for "w".');
     expect(existsSync(brief)).toBe(false);
+  });
 
-    // Stopped, the opener starts it fresh on Codex, never resumed.
-    expect(run("sessions/headless.ts", ["stop", "plan-w"], cxEnv).status).toBe(0);
-    const choice = run("sessions/open-session.ts", [planDir], cxEnv);
+  /** The opener's choice for plan-w, its command run as the dispatcher runs it (with --carry-on). */
+  const reopen = () => {
+    const choice = run("sessions/open-session.ts", [planDir, "--carry-on"], cxEnv);
     expect(choice.status, choice.stderr).toBe(0);
     const c = JSON.parse(choice.stdout);
-    expect(c).toMatchObject({ mode: "fresh", headless: true });
-    expect(c.fallback).toBeUndefined();
-    expect(c.command).toContain("plan-w --auto --headless --cli codex -- --model gpt-plan ");
+    const r = runShort("bash", ["-c", c.command], {
+      cwd: planDir,
+      env: { ...process.env, ...cxEnv },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    return c;
+  };
+  const received = (/** @type {string} */ method) =>
+    readdirSync(fakeState).flatMap((f) => fakeRecord(join(fakeState, f)).filter((m) => m.method === method));
+
+  it("reopens a dead one into a driver resuming its thread with the carry-on prompt as a turn", async () => {
+    const old = codexPlanner();
+    const thread = record("plan-w").sessionId;
+    expect(run("sessions/headless.ts", ["stop", "plan-w"], cxEnv).status).toBe(0);
+    expect(await ended([old])).toEqual([]);
+
+    const c = reopen();
+    expect(c.mode).toBe("resume");
+    const rec = record("plan-w");
+    expect(rec.pid).not.toBe(old);
+    expect(rec.sessionId).toBe(thread);
+    const [res] = received("thread/resume");
+    expect(res?.params.threadId).toBe(thread);
+    const turns = received("turn/start").map((m) => m.params.input[0].text);
+    expect(turns.at(-1)).toBe(carryOnPrompt("plan", "w"));
+  });
+
+  it("reopens a live one by sending the carry-on prompt to its driver, nothing new started", () => {
+    const pid = codexPlanner();
+    reopen();
+    expect(record("plan-w").pid).toBe(pid);
+    expect(received("thread/resume")).toEqual([]);
+    const sentTexts = [...received("turn/start"), ...received("turn/steer")].map(
+      (m) => m.params.input[0].text,
+    );
+    expect(sentTexts).toContain(carryOnPrompt("plan", "w"));
+    expect(calls()).toHaveLength(1);
   });
 
   it("rotates a Claude orchestrator as before: a tab session with its Remote Control name, no Codex run", async () => {

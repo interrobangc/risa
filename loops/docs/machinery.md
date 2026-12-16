@@ -31,6 +31,8 @@ Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release
 
 **Starts:** all background (`claude --bg`, no isolation) through `runner.ts` (`runnerFor`); `claude -p` one-shots stay out. A start writing no record counts toward `MAX_REOPENS`.
 
+**Codex:** `runner.ts` → `codex-driver.ts` on `codex app-server`; `headless.ts resume` steers a live one, else `thread/resume`; reopen resumes, rotate is fresh; idle: mail poll 5 s (`mailPollMs`), wakes on mail or `RISA_CODEX_WAKE_MS` (15 min).
+
 **`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
 
 ### Allowed commands
