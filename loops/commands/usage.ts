@@ -557,6 +557,10 @@ export function usage(n: Names): string {
     landings append <name> --text <line> [--project <name>]   land's append of one line
     coderabbit timing [--pr <n>] [--last <n>]   per PR (or the last n merged, 10 by default): merged at,
                               CodeRabbit's last review or comment (none), before or after the merge, minutes
+    coderabbit findings [--pr <n>] [--last <n>] [--file]   CodeRabbit's inline comments on merged PRs (the last
+                              5 by default) not yet filed; --file files each as a fixes-bug-later bug
+    coderabbit stats [--since <date>]   since the date (14 days ago): PRs merged, with a CodeRabbit review,
+                              findings filed, fixed and dismissed
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
                               stale) and its findings; --again asks Codex again, --reply answers a thread
@@ -601,7 +605,7 @@ export function summaries(n: Names): Record<string, string> {
     research: "notes in the inbox store's research folder: list, show, edit, append",
     types: "link .risa-types to the pinned release's console types (--check)",
     landings: "landing reports in the inbox store: list, show, write, append",
-    coderabbit: "when CodeRabbit last spoke on merged PRs, before or after the merge",
+    coderabbit: "CodeRabbit on merged PRs: its timing, its findings filed as fix items, their counts",
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
     machine: "the machine config, every URL's password masked",
