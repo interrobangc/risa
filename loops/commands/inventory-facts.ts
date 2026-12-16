@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
 import type { Facts, LockFacts } from "./inventory.ts";
-import { listRecords } from "../landing/land-journal.ts";
+import { type Journal, JournalDown, journalOf } from "../landing/journal-store.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 
@@ -162,10 +162,13 @@ export function collectFacts({
   main,
   env = process.env,
   now = Date.now(),
+  journal,
 }: {
   main: string;
   env?: NodeJS.ProcessEnv;
   now?: number;
+  /** the landing journal (the tests'); default the project's, through the store */
+  journal?: Pick<Journal, "list">;
 }): Facts {
   const trunk = env.TRUNK || "dev";
   const loops = join(main, ".loops");
@@ -332,17 +335,26 @@ export function collectFacts({
     }
 
   // Landings cut off midway (landing/land-journal.ts): one record each.
-  const landings = listRecords(env.RISA_LANDING_DIR || join(loops, ".landing")).map((r) => ({
-    branch: String(r.branch ?? ""),
-    path: String(r.path ?? ""),
-    step: String(r.step ?? ""),
-    at: String(r.at ?? ""),
-    file: r.file,
-  }));
+  // A hub that can't be asked is no "no landings": the facts say so (landingsError).
+  let landings: Facts["landings"] = [];
+  let landingsError: string | undefined;
+  try {
+    landings = (journal ?? journalOf({ env, root: loops })).list().map((r) => ({
+      branch: String(r.branch ?? ""),
+      path: String(r.path ?? ""),
+      step: String(r.step ?? ""),
+      at: String(r.at ?? ""),
+      file: r.file ?? `hub:${String(r.branch ?? "")}`,
+    }));
+  } catch (e) {
+    if (!(e instanceof JournalDown)) throw e;
+    landingsError = e.message;
+  }
 
   const min = Number(env.RISA_MIN_FREE_GB);
   return {
     landings,
+    ...(landingsError ? { landingsError } : {}),
     worktrees,
     locks,
     dispatcher,
