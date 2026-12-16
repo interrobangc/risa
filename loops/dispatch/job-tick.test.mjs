@@ -447,9 +447,10 @@ describe("risa job --at and tick", () => {
         join(fake, "session.sh"),
         'echo $$ > "$FAKE_PIDS/$1.wrapper"; "$FAKE_CLAUDE" & echo $! > "$FAKE_PIDS/$1"; wait\n',
       );
-      // A fake opener still waiting: on TERM it revokes its launcher, then lingers.
+      // A fake session.sh start still waiting: on TERM it revokes its launcher, then lingers.
+      mkdirSync(join(fake, "opener"), { recursive: true });
       writeFileSync(
-        join(fake, "open-session.sh"),
+        join(fake, "opener", "session.sh"),
         `trap 'mv "$1" "$1.revoked"; sleep 4; exit 143' TERM\nsleep 60 & wait $!\n`,
       );
       env = {
@@ -540,8 +541,11 @@ describe("risa job --at and tick", () => {
       writeFileSync(launcher, "exit 0\n");
       // The opener leads its managed group, as a job's opener does.
       const opener = Number(
-        spawnGroup("bash", [join(fake, "open-session.sh"), launcher], { env, stdio: "ignore", limit: 60 })
-          .pid,
+        spawnGroup("bash", [join(fake, "opener", "session.sh"), launcher], {
+          env,
+          stdio: "ignore",
+          limit: 60,
+        }).pid,
       );
       await waitUntil(() => processOf(opener));
       const { id } = await lostAgent("none", opener);

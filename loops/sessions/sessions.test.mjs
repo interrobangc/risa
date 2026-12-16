@@ -1271,35 +1271,16 @@ describe.concurrent("sessions start through the wrapper", () => {
     return { RISA_MACHINE_CONFIG: machine };
   };
 
-  it("pnpm prd hotfix without --open prints the wrapped command; --open with no tty opens a background tab", async (context) => {
+  it("pnpm prd hotfix without --open prints the wrapped command", async (context) => {
     const c = await setup(context);
-    const { loops, state, scripts, run } = c;
+    const { loops, scripts, run } = c;
     const mode = hotfixTrim(c);
     const printed = await run("commands/cli.ts", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
     // No machine config, auto: commands/arms-hotfix.test.mjs's printed starts.
-    // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
-    const opener = scripts("sessions/open-session.sh");
-    writeFileSync(
-      opener,
-      `#!/usr/bin/env bash\nmkdir -p "$STUB_STATE"\nprintf '%s\\n' "$@" > "$STUB_STATE/opened"\n`,
-    );
-    chmodSync(opener, 0o755);
-    try {
-      expect(
-        (await run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], mode)).status,
-      ).toBe(0);
-    } finally {
-      rmSync(opener);
-    }
-    const opened = readFileSync(join(state, "opened"), "utf8").split("\n");
-    expect(opened[0]).toBe("--command");
-    expect(opened[1]).toContain(
-      " hotfix-trim --kind hotfix --topic trim -- --model sonnet --permission-mode acceptEdits --remote-control hotfix-trim ",
-    );
-    expect(opened.slice(2, 5)).toEqual(["--title", "hotfix-trim", "--background"]);
+    // --open with no tty is a background launch (no tab): sessions/hotfix-arm.test.mjs.
   });
 
   it("pnpm prd hotfix --open records the session it runs in place", async (context) => {
