@@ -337,7 +337,7 @@ import {
   undeliveredIds,
   updateState,
 } from "./state.ts";
-import { endHook, loadHome, nowOf, refreshHome, run, setOnEnd } from "./run.ts";
+import { endHook, loadHome, nowOf, refreshHome, setOnEnd } from "./run.ts";
 import { worktreesOf } from "./facts.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";

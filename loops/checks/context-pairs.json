@@ -39,7 +39,7 @@
     "dispatch -> asks": 28,
     "dispatch -> checks": 5,
     "dispatch -> commands": 7,
-    "dispatch -> config": 64,
+    "dispatch -> config": 62,
     "dispatch -> cost": 10,
     "dispatch -> fleet": 19,
     "dispatch -> landing": 25,
