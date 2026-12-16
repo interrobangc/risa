@@ -4,7 +4,8 @@
 // slice starts);
 // RISA_LOAD_GATE=off is never busy, and a load that can't be read isn't
 // busy either. A check (check-run.sh, inside its lease) waits while it's busy, for
-// at most RISA_LOAD_WAIT seconds (load_gate_wait in lib.sh); a slice worktree's
+// at most RISA_LOAD_WAIT seconds (load_gate_wait in lib.sh), a quick or slice
+// check at most its own expected seconds (check_gate, RISA-4087); a slice worktree's
 // creation (commands/new.sh) only names a busy load, unless RISA_SLICE_LOAD_WAIT
 // sets it a wait, at most one RISA_LOAD_TREND window (RISA-4052); `start` only warns; the
 // dispatcher starts nothing new; `status` prints it.
