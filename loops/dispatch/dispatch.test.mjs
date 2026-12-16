@@ -26,7 +26,6 @@ import {
   loops,
   sessions,
   asks,
-  scripts,
   calls,
   openCalls,
   dispatch,
@@ -100,18 +99,15 @@ describe("the pure parts", () => {
 });
 
 describe("one tick per action", () => {
-  it("start: makes the PRD worktree, writes a managed record, opens a run-through orchestrator in the background", () => {
+  it("start: makes the PRD worktree, writes a managed record, starts a run-through orchestrator in the background", () => {
     setRows([{ topic: "a", state: "planned" }]);
-    expect(result().pick).toMatchObject({ action: "start", topic: "a" });
+    expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
     expect(calls("new")).toEqual(["prd a"]);
-    const [open] = openCalls();
-    expect(open).toEqual([
-      "--command",
-      `cd ${join(loops, "a")} && ${scripts("sessions/session.sh")} prd-a --auto --managed -- --model opus --remote-control prd-a "$(${scripts("prompt.sh")} orchestrator a --auto)"`,
-      "--title",
-      "prd-a",
-      "--background",
+    // session.sh's arguments (the prompt stub prints nothing); no tab.
+    expect(calls("session")).toEqual([
+      "prd-a --auto --managed --headless -- --model opus --remote-control prd-a ",
     ]);
+    expect(openCalls()).toEqual([]);
     expect(JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8"))).toMatchObject({
       kind: "prd",
       topic: "a",
@@ -123,19 +119,17 @@ describe("one tick per action", () => {
 
   it("plan: makes the plan worktree and opens a managed, run-through planner with no item ids", () => {
     setRows([{ topic: "p", state: "to-write", waiting: 4 }]);
-    expect(result().pick).toMatchObject({ action: "plan", topic: "p" });
+    expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "plan", topic: "p" });
     expect(calls("new")).toEqual(["plan p"]);
-    const [open] = openCalls();
-    expect(open[1]).toBe(
-      `cd ${join(loops, "plan-p")} && ${scripts("sessions/session.sh")} plan-p --auto --managed -- --model opus --remote-control plan-p "$(${scripts("prompt.sh")} plan p --auto)"`,
-    );
-    expect(open[1]).not.toMatch(/B-\d/);
+    const [start] = calls("session");
+    expect(start).toBe("plan-p --auto --managed --headless -- --model opus --remote-control plan-p ");
+    expect(start).not.toMatch(/B-\d/);
   });
 
   it("plan: a design-fable row's planner opens on Fable", () => {
     setRows([{ topic: "pd", state: "to-write", waiting: 1, flags: ["design-fable", "design"] }]);
-    ok();
-    expect(openCalls()[0][1]).toContain('--model fable --remote-control plan-pd "$(');
+    ok(["--once"], { STUB_NEW_MAKE: "1" });
+    expect(calls("session")[0]).toContain("--model fable --remote-control plan-pd ");
   });
 
   it("the PRD cap defaults to four, and RISA_MAX_PRDS overrides it", () => {
@@ -178,33 +172,34 @@ describe("one tick per action", () => {
     expect(calls("rm")).toEqual([]);
   });
 
-  it("a start whose tab never opens leaves no record, no worktree and no count, and starts on a later tick (B-468)", () => {
+  it("a start whose launch fails leaves no record, no worktree and no count, and starts on a later tick (B-468)", () => {
     setRows([{ topic: "a", state: "planned" }]);
-    ok(["--once"], { STUB_NEW_MAKE: "1", STUB_OPEN_FAIL: "prd-a" });
+    ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
     expect(dstate().reopens ?? {}).toEqual({});
-    // One line for the failed open, after the commands/new.sh line.
+    // One line for the failed launch, after the commands/new.sh line.
     expect(
       logText()
         .split("\n")
         .filter((l) => l.includes("prd-a")),
     ).toHaveLength(1);
-    // The opener works again: the next tick starts it afresh, no reopen.
+    // The launch works again: the next tick starts it afresh, no reopen.
     git(main, "branch", "-q", "-D", "prd/a");
     expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
     expect(calls("new")).toEqual(["prd a", "prd a"]);
-    expect(openCalls().at(-1)?.slice(2)).toEqual(["--title", "prd-a", "--background"]);
+    expect(calls("session")).toHaveLength(2);
+    expect(calls("session").at(-1)).toMatch(/^prd-a --auto --managed --headless -- /);
     expect(dstate().reopens ?? {}).toEqual({});
   });
 
-  it("a planner whose tab never opens doesn't hold the planner slot", () => {
+  it("a planner whose launch fails doesn't hold the planner slot", () => {
     setRows([
       { topic: "p", state: "to-write", waiting: 2 },
       { topic: "q", state: "to-write", waiting: 2 },
     ]);
-    ok(["--once"], { STUB_NEW_MAKE: "1", STUB_OPEN_FAIL: "plan-p" });
+    ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
     expect(calls("rm")).toEqual(["plan-p --no-registry"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     // No planner runs: another may be planned (here p again, by row order), none is reopened.
@@ -423,7 +418,10 @@ describe("the load gate and the rules through a tick", () => {
     ok(["--wave-go", "fixes-a", "none"]);
     expect(existsSync(goFile)).toBe(false);
     ok(["--wave-go", "fixes-a", "--by", "user", "--why", "ship it"]);
-    expect(result()).toMatchObject({ pick: { action: "start", topic: "fixes-a" }, caps: { fixesMin: 3 } });
+    expect(result(["--once"], { STUB_NEW_MAKE: "1" })).toMatchObject({
+      pick: { action: "start", topic: "fixes-a" },
+      caps: { fixesMin: 3 },
+    });
     expect(existsSync(goFile)).toBe(false);
     expect(calls("new")).toEqual(["prd fixes-a"]);
   });

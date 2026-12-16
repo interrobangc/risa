@@ -17,6 +17,7 @@ import {
   scripts,
   calls,
   openCalls,
+  helperStarts,
   ok,
   dstate,
   logText,
@@ -79,14 +80,21 @@ describe("deaths and the reopen ask", () => {
     const ask = askFile("a1");
     expect(ask).toMatchObject({ kind: "question", topic: "a", session: "dispatch" });
     expect(ask.options).toEqual(REOPEN_OPTIONS);
-    const helper = openCalls()[2];
-    expect(helper.slice(2)).toEqual(["--title", HELPER_SESSION, "--background"]);
-    expect(helper[1]).toContain(`${env.RISA_CLAUDE_BIN} --model haiku --remote-control dispatch-push`);
-    expect(helper[1]).toContain("a: prd-a (a) died again after 2 reopens");
+    // The helper starts in the background (the stub claude's --bg launch), not through the opener.
+    expect(openCalls()).toHaveLength(2);
+    const [helper] = helperStarts();
+    expect(helper.slice(helper.indexOf("--model"), -1)).toEqual([
+      "--model",
+      "haiku",
+      "--remote-control",
+      HELPER_SESSION,
+    ]);
+    expect(helper.at(-1)).toContain("a: prd-a (a) died again after 2 reopens");
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
     // While it's open: no fourth reopen and no second ask.
     expect(ok()).toContain("a: its orchestrator died after 2 reopens; waits on ask a1");
-    expect(openCalls()).toHaveLength(3);
+    expect(openCalls()).toHaveLength(2);
+    expect(helperStarts()).toHaveLength(1);
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
   });
 
@@ -110,14 +118,15 @@ describe("deaths and the reopen ask", () => {
     expect(held).toContain('ask a2 answered "hold the topic": a flagged hold');
     expect(calls("backlog")).toEqual(["prd set a flags+=hold"]);
     expect(held).toContain("a: on hold; its orchestrator isn't live (not reopened)");
-    // Two reopens and the helper's tab for a2.
-    expect(openCalls()).toHaveLength(3);
+    // Two reopens, and the helper's background start for a2.
+    expect(openCalls()).toHaveLength(2);
+    expect(helperStarts()).toHaveLength(1);
     expect(ok()).not.toContain("filed ask");
   });
 
   it("a helper that can't start changes nothing", () => {
     reopenedTwice();
-    const out = ok(["--once"], { STUB_OPEN_FAIL: HELPER_SESSION });
+    const out = ok(["--once"], { STUB_BG_FAIL: HELPER_SESSION });
     expect(out).toContain("filed ask a1");
     expect(out).toContain(`${HELPER_SESSION} didn't start (ignored)`);
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });

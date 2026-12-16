@@ -383,7 +383,7 @@ describe("the placement in the tick away from home", () => {
     expect(storeClaims()).toEqual([]);
   };
 
-  it("claims the offer, fast-forwards the trunk, makes the worktree and opens prd-gamma on the headroom account", async () => {
+  it("claims the offer, fast-forwards the trunk, makes the worktree and starts prd-gamma on the headroom account", async () => {
     // origin's trunk a commit ahead: the placement fast-forwards it first.
     const other = join(root, "other");
     execFileSync("git", ["clone", "-q", origin, other]);
@@ -401,7 +401,8 @@ describe("the placement in the tick away from home", () => {
     expect(git(fixtureMain, ["rev-parse", "dev"])).toBe(git(fixtureMain, ["rev-parse", "origin/dev"]));
     expect(calls("new")).toEqual([`prd ${TOPIC}`]);
     expect(existsSync(join(fixtureLoops, TOPIC))).toBe(true);
-    expect(openCalls().at(-1)?.slice(2)).toEqual(["--title", `prd-${TOPIC}`, "--background"]);
+    expect(calls("session").at(-1)).toMatch(new RegExp(`^prd-${TOPIC} --auto --managed --headless -- `));
+    expect(openCalls()).toEqual([]);
     const record = JSON.parse(readFileSync(join(fixtureLoops, ".sessions", `prd-${TOPIC}.json`), "utf8"));
     expect(record).toMatchObject({ kind: "prd", topic: TOPIC, managed: true, account: "lantern" });
     expect(r.lines.some((/** @type {string} */ l) => l.includes(`prd-${TOPIC}: on account lantern`))).toBe(
