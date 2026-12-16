@@ -1,9 +1,9 @@
 // The first message of a reopened orchestrator or planner (RISA-1303): on
 // 2026-11-30, after a terminal restart, three orchestrators reopened with a bare
 // --continue sat at a stale "background command didn't finish" notification for 25
-// minutes. Every continued prd or plan session now gets a first message: the
-// carry-on prompt with --carry-on, else the reopen line. A fresh session, a hotfix
-// and a live headless attach are as before.
+// minutes. Every session is now a background one (RISA-4083): a resumed prd or plan
+// session gets the carry-on prompt with --carry-on, else its resume prompt; a hotfix its
+// own prompt. A fresh session and a live headless attach are as before.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,6 @@ const choose = (/** @type {any} */ over = {}) =>
   chooseCommand({
     dir: "/w/.loops/t",
     branch: "prd/t",
-    conversation: true,
     runThrough: false,
     record: { managed: true, ended: "2026-11-30T00:00:00Z" },
     wrapper: WRAP,
@@ -44,32 +43,7 @@ describe("the reopen line", () => {
   });
 });
 
-describe("a continued prd or plan session gets a first message", () => {
-  it("a dead tab prd session with a record continues with the reopen line", () => {
-    expect(choose()).toMatchObject({
-      mode: "continue",
-      command: `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
-    });
-    // No record, or no managed flag: the same line.
-    expect(choose({ record: null }).command).toBe(
-      `${W} -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
-    );
-  });
-
-  it("a continued planner gets its own reopen line", () => {
-    const c = choose({ dir: "/w/.loops/plan-u", branch: "plan/u" });
-    expect(c.mode).toBe("continue");
-    expect(c.command).toBe(
-      `cd /w/.loops/plan-u && ${WRAP} plan-u --managed -- --model opus --permission-mode auto --continue --remote-control plan-u ${q(carryOnPrompt("plan", "u", { usageLimit: false }))}`,
-    );
-  });
-
-  it("--carry-on still gives the carry-on prompt", () => {
-    expect(choose({ carryOn: true }).command).toBe(
-      `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t"))}`,
-    );
-  });
-
+describe("a resumed prd or plan session gets a first message", () => {
   it("a dead headless one resumes with a prompt: the resume prompt, or the carry-on prompt with --carry-on", () => {
     const record = { headless: "true", sessionId: "s-1", configDir: "/acct", managed: true };
     const dead = { live: false, configDir: "/acct", transcript: true };
@@ -86,27 +60,26 @@ describe("a continued prd or plan session gets a first message", () => {
 
 describe("unchanged", () => {
   it("a fresh session keeps its resume prompt, with or without --carry-on", () => {
-    const fresh = `${W} --managed -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`;
-    expect(choose({ conversation: false }).command).toBe(fresh);
-    expect(choose({ conversation: false, carryOn: true }).command).toBe(fresh);
+    const fresh = `${W} --managed --headless -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`;
+    expect(choose().command).toBe(fresh);
+    expect(choose({ carryOn: true }).command).toBe(fresh);
     expect(choose({ record: { managed: true, rotating: true } })).toMatchObject({
       mode: "fresh",
       command: fresh,
     });
   });
 
-  it("a hotfix continues or resumes with no first message", () => {
+  it("a hotfix resumes with its own prompt, never the carry-on prompt", () => {
     const hot = (/** @type {any} */ over) =>
       choose({ dir: "/w/hotfix-x", branch: "hotfix/x", record: { model: "sonnet" }, ...over }).command;
-    expect(hot({})).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --continue --remote-control hotfix-x`,
-    );
-    expect(hot({ carryOn: true })).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --continue --remote-control hotfix-x`,
-    );
-    expect(hot({ record: { model: "sonnet", session: "abc" } })).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --resume abc --remote-control hotfix-x`,
-    );
+    const fresh = `cd /w/hotfix-x && ${WRAP} hotfix-x --headless -- --model sonnet --permission-mode auto --remote-control hotfix-x "$(/o/loops/prompt.sh hotfix x)"`;
+    expect(hot({})).toBe(fresh);
+    expect(hot({ carryOn: true })).toBe(fresh);
+    const record = { model: "sonnet", headless: "true", sessionId: "s-2", configDir: "/acct" };
+    const dead = { live: false, configDir: "/acct", transcript: true };
+    const resumed = `cd /w/hotfix-x && ${WRAP} hotfix-x --headless --resume -- "$(/o/loops/prompt.sh hotfix x)"`;
+    expect(hot({ record, headless: dead })).toBe(resumed);
+    expect(hot({ record, headless: dead, carryOn: true })).toBe(resumed);
   });
 
   it("a live headless session is attached to, with nothing sent", () => {
@@ -120,7 +93,7 @@ describe("unchanged", () => {
 });
 
 describe("chooseFor on a real worktree", () => {
-  it("reopens a dead prd session that has a record and a saved conversation with --continue and the reopen line", () => {
+  it("starts a dead tab-era prd session fresh in the background, a saved conversation or not, with its resume prompt", () => {
     const root = testTempDir("open-carry-");
     const main = join(root, "repo");
     const git = (/** @type {string[]} */ ...a) =>
@@ -140,13 +113,11 @@ describe("chooseFor on a real worktree", () => {
     writeFileSync(join(projects, projectFolder(dir), "0b5e-session.jsonl"), '{"type":"user"}\n');
 
     const c = chooseFor(dir, projects, sessions);
-    expect(c.mode).toBe("continue");
+    expect(c.mode).toBe("fresh");
+    expect(c.headless).toBe(true);
     expect(c.command).toMatch(
-      / prd-t --managed -- --model opus --permission-mode auto --continue --remote-control prd-t '/,
+      / prd-t --managed --headless -- --model opus --permission-mode auto --remote-control prd-t "\$\(.*prompt\.sh orchestrator t --resume\)"$/,
     );
-    expect(c.command.endsWith(q(carryOnPrompt("prd", "t", { usageLimit: false })))).toBe(true);
-    expect(
-      chooseFor(dir, projects, sessions, { carryOn: true }).command.endsWith(q(carryOnPrompt("prd", "t"))),
-    ).toBe(true);
+    expect(chooseFor(dir, projects, sessions, { carryOn: true }).command).toBe(c.command);
   });
 });

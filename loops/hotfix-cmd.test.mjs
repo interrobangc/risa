@@ -2,17 +2,14 @@
 // the command's own words (list, help, rm, show, status) or fails the worktree name
 // rule is refused before commands/new.sh runs: exit 1, the rule printed, no worktree. --item
 // reads the item through the backlog command: its title is the brief when none is
-// given; once the session opens (open-session.sh, stubbed) the item is in progress
+// given; once the session starts (session.sh --headless, stubbed) the item is in progress
 // with a note naming the hotfix and its starter; a failed open claims nothing. A done
 // item refuses, and so does one a hotfix whose worktree still lives claimed; once that
 // worktree is gone, another hotfix re-takes it. From the check to the claim the item is
 // reserved (RISA-1735): a start whose reservation names a live pid refuses another, a
 // dead one's is taken over under a lock (RISA-1742), and any end lets it go. A given brief starts with the item's
 // id (RISA-1736). A rerun with no --item restores its recorded item through the same
-// checks (RISA-2187). A tab iTerm2 doesn't answer (the opener's 124, RISA-2298): an agent's
-// or the coordinator's hotfix starts headless, the host marked hung; the user's stops,
-// naming -1712 and the fix, starting nothing; a tab that still opens late (its start claim shows
-// within the wait, RISA-1959) is the start for both, and nothing starts beside it. An --open by
+// checks (RISA-2187). An --open by
 // anyone but the user with no fix text and no item refuses, making nothing (RISA-2195). A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
@@ -33,7 +30,6 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { processOf } from "./sessions/sessions.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
@@ -48,26 +44,17 @@ loops=$(cd "$(dirname "$0")/../.." && pwd)/.loops
 mkdir -p "$loops/hotfix-$2"
 echo "$*" >> "$loops/new.log"
 `;
-// open-session.sh: its --command line in a file; OPEN_FAILS=<code> fails the open with it
-// (124: iTerm2 didn't answer). LATE_CLAIM: a start claim (sessions.ts pending) the tab's wrapper
-// writes half a second after the open fails, as a tab iTerm2 opened late would (RISA-1959).
-const OPEN_SH = `#!/usr/bin/env bash
-[[ -z \${LATE_CLAIM:-} ]] || { s=$(sed -n 's/.*--session \\([^ ]*\\).*/\\1/p' <<<"$*"); (sleep 0.5; printf '%s' "$LATE_CLAIM" > "$RISA_SESSIONS_DIR/$s.pending") </dev/null >/dev/null 2>&1 & }
-[[ -n \${OPEN_FAILS:-} ]] && { echo "no tab" >&2; exit "$OPEN_FAILS"; }
-printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
-`;
-
-// session.sh, prompt.sh and dispatch/run.ts: each call's args (and session.sh's start note) in a log.
+// session.sh, prompt.sh: session.sh's start note and args in a log; SESSION_FAILS=<code> fails the
+// start with it; open.log holds the last start's arguments, each shell-quoted.
 const SESSION_SH = `#!/usr/bin/env bash
-printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/../.." && pwd)/.loops/session.log"
+[[ -n \${SESSION_FAILS:-} ]] && { echo "no start" >&2; exit "$SESSION_FAILS"; }
+loops=$(cd "$(dirname "$0")/../.." && pwd)/.loops
+printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$loops/session.log"
+printf '%q ' "$@" > "$loops/open.log"
 `;
 const PROMPT_SH = `#!/usr/bin/env bash
 echo "prompt $*"
 `;
-const RUN_TS = `const fs = process.getBuiltinModule("node:fs"), path = process.getBuiltinModule("node:path");
-fs.appendFileSync(path.join(path.dirname(process.argv[1]), "../../.loops/run.log"), process.argv.slice(2).join(" ") + "\\n");
-`;
-
 describe("the front door's hotfix: the name check and --item", () => {
   let main, loops, env;
   const prd = (...args) => {
@@ -118,10 +105,8 @@ describe("the front door's hotfix: the name check and --item", () => {
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });
     for (const [f, text] of [
       ["commands/new.sh", NEW_SH],
-      ["sessions/open-session.sh", OPEN_SH],
       ["sessions/session.sh", SESSION_SH],
       ["prompt.sh", PROMPT_SH],
-      ["dispatch/run.ts", RUN_TS],
     ]) {
       writeFileSync(join(main, "loops", f), text);
       chmodSync(join(main, "loops", f), 0o755);
@@ -152,9 +137,7 @@ describe("the front door's hotfix: the name check and --item", () => {
       RISA_MACHINE_CONFIG: "",
       RISA_OPEN_HERE: "",
       BACKLOG_BY: "",
-      OPEN_FAILS: "",
-      LATE_CLAIM: "",
-      RISA_HOTFIX_TAB_LATE_WAIT: "1",
+      SESSION_FAILS: "",
     };
   });
 
@@ -174,7 +157,8 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("x", "--item", "B-1", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(0);
     expect(existsSync(join(loops, "hotfix-x"))).toBe(true);
-    expect(opened()).toContain(` hotfix x ${quoted("B-1: Widget export drops the last row")})"`);
+    expect(opened()).toContain(quoted("prompt hotfix x B-1: Widget export drops the last row"));
+    expect(opened()).toContain("--headless");
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);
     expect(text).toContain("Hotfix hotfix-x opened by agent");
@@ -195,11 +179,11 @@ describe("the front door's hotfix: the name check and --item", () => {
   });
 
   it("a failed open claims nothing", () => {
-    env.OPEN_FAILS = "1";
+    env.SESSION_FAILS = "1";
     const r = prd("w", "--item", "B-3", "--by", "agent", "--open");
-    env.OPEN_FAILS = "";
+    env.SESSION_FAILS = "";
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("hotfix-w's session didn't open; B-3 is left as it was");
+    expect(r.out).toContain("hotfix-w's session didn't start (no start); B-3 is left as it was");
     const text = show("B-3");
     expect(text).toMatch(/^ {2}status: triaged$/m);
     expect(text).not.toContain("Hotfix hotfix-w");
@@ -234,7 +218,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     expect(existsSync(join(loops, ".hotfix-items/B-3.takeover"))).toBe(true);
     const r = prd("v", "--item", "B-3", "--by", "agent", "--open", "Keep the draft on blur");
     expect(r.status, r.out).toBe(0);
-    expect(opened()).toContain(` hotfix v ${quoted("B-3: Keep the draft on blur")})"`);
+    expect(opened()).toContain(quoted("prompt hotfix v B-3: Keep the draft on blur"));
     expect(show("B-3")).toContain("Hotfix hotfix-v opened by agent");
     expect(reserved("B-3")).toBe(false);
     expect(existsSync(join(loops, ".hotfix-items/B-3.takeover"))).toBe(false);
@@ -245,7 +229,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("y", "--item", "B-1", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(0);
     expect(opened()).toMatch(
-      / hotfix y \$'B-1: Widget export drops the last row\\n\\nIts notes:\\n- .*Hotfix hotfix-x opened by agent/,
+      /\$'prompt hotfix y B-1: Widget export drops the last row\\n\\nIts notes:\\n- .*Hotfix hotfix-x opened by agent/,
     );
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);
@@ -253,9 +237,9 @@ describe("the front door's hotfix: the name check and --item", () => {
   });
 
   it("a retry restoring an item another hotfix has since claimed refuses, naming it, and claims nothing (RISA-2187)", () => {
-    env.OPEN_FAILS = "1";
+    env.SESSION_FAILS = "1";
     expect(prd("a", "--item", "B-4", "--by", "agent", "--open").status).toBe(1);
-    env.OPEN_FAILS = "";
+    env.SESSION_FAILS = "";
     expect(prd("b", "--item", "B-4", "--by", "agent", "--open").status).toBe(0);
     const r = prd("a", "--open");
     expect(r.status, r.out).toBe(1);
@@ -265,68 +249,17 @@ describe("the front door's hotfix: the name check and --item", () => {
   });
 
   it("a retry restoring an unclaimed item, or one it holds, resumes (RISA-2187)", () => {
-    env.OPEN_FAILS = "1";
+    env.SESSION_FAILS = "1";
     expect(prd("c", "--item", "B-5", "--by", "agent", "--open").status).toBe(1);
-    env.OPEN_FAILS = "";
+    env.SESSION_FAILS = "";
     const r = prd("c", "--open", "Stop the flicker");
     expect(r.status, r.out).toBe(0);
-    expect(opened()).toContain(` hotfix c ${quoted("B-5: Stop the flicker")})"`);
+    expect(opened()).toContain(quoted("prompt hotfix c B-5: Stop the flicker"));
     expect(show("B-5")).toContain("Hotfix hotfix-c opened by agent");
     const again = prd("c", "--open");
     expect(again.status, again.out).toBe(0);
     expect(show("B-5").match(/Hotfix hotfix-c opened by/g)).toHaveLength(1);
   });
-
-  it("a tab iTerm2 doesn't answer: the coordinator's hotfix starts headless, saying so, and claims its item (RISA-2298)", () => {
-    env.OPEN_FAILS = "124";
-    const r = prd("h", "--item", "B-6", "--by", "coordinator", "--open");
-    env.OPEN_FAILS = "";
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("started it headless instead");
-    const [note, args] = readFileSync(join(loops, "session.log"), "utf8").trim().split("|");
-    expect(args).toMatch(/^hotfix-h --kind hotfix --topic h --headless -- /);
-    expect(note).toMatch(/-1712\b/);
-    expect(readFileSync(join(loops, "run.log"), "utf8")).toMatch(/^--tabs-hung /);
-    expect(show("B-6")).toContain("Hotfix hotfix-h opened by coordinator");
-  });
-
-  it("a tab iTerm2 doesn't answer: the user's hotfix stops, naming -1712 and the fix, and starts nothing (RISA-2298)", () => {
-    rmSync(join(loops, "session.log"), { force: true });
-    env.OPEN_FAILS = "124";
-    const r = prd("u", "--item", "B-7", "--by", "user", "--open");
-    env.OPEN_FAILS = "";
-    expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/-1712\b/);
-    expect(r.out).toContain("dismiss the iTerm2 dialog, or restart iTerm2");
-    expect(existsSync(join(loops, "session.log"))).toBe(false);
-    expect(show("B-7")).toMatch(/^ {2}status: triaged$/m);
-  });
-  it.each([
-    ["agent", "B-8", "la"],
-    ["user", "B-9", "lu"],
-  ])(
-    "a tab iTerm2 opens late: the %s's hotfix starts nothing beside it and claims its item (RISA-1959)",
-    (by, id, name) => {
-      rmSync(join(loops, "session.log"), { force: true });
-      mkdirSync(env.RISA_SESSIONS_DIR, { recursive: true });
-      const started = new Date(
-        /** @type {any} */ (processOf(process.pid, Date.now())).startedMs,
-      ).toISOString();
-      env.OPEN_FAILS = "124";
-      env.LATE_CLAIM = JSON.stringify({ pid: process.pid, started });
-      env.RISA_HOTFIX_TAB_LATE_WAIT = "10";
-      const r = prd(name, "--item", id, "--by", by, "--open");
-      env.OPEN_FAILS = "";
-      env.LATE_CLAIM = "";
-      env.RISA_HOTFIX_TAB_LATE_WAIT = "1";
-      rmSync(join(env.RISA_SESSIONS_DIR, `hotfix-${name}.pending`), { force: true });
-      expect(r.status, r.out).toBe(0);
-      expect(existsSync(join(loops, "session.log"))).toBe(false);
-      const text = show(id);
-      expect(text).toMatch(/^ {2}status: in-progress$/m);
-      expect(text).toContain(`Hotfix hotfix-${name} opened by ${by}`);
-    },
-  );
 
   describe("an --open with no fix text and no item (RISA-2195)", () => {
     const backlogText = () => readFileSync(join(main, "plans/backlog.md"), "utf8");

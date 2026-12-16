@@ -1,6 +1,6 @@
 // Agent jobs (RISA-1202): side work that needs an agent, run as a side session
-// (`side-<job id>`, kind `side`) in a terminal tab with Remote Control (RISA-1926: the user
-// sees and can steer it), under a job's runner, so a hand-off doesn't cut it off and the
+// (`side-<job id>`, kind `side`) as a background session with Remote Control (RISA-1926: the user
+// sees and can steer it; RISA-4083: no tab), under a job's runner, so a hand-off doesn't cut it off and the
 // next session under the same owner re-attaches with `risa job wait`. `job.ts` owns the
 // records; this module reads and writes them through its reader and writer.
 //
@@ -8,9 +8,8 @@
 //       writes a record of kind `agent` (session side-<id>, model: --model, else the
 //       role's (ROLE_MODELS: planner, skeptic and review opus; --planner implies
 //       planner), else DEFAULT_MODEL, sonnet; the prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
-//       starts its runner as `start` does; prints the id. Refused, one line, where no
-//       terminal tab can open (host.ts canOpenTabs: iTerm2, else tmux). The machine
-//       config's `headless` has no say: a `side` there is ignored. `--role` (one of
+//       starts its runner as `start` does; prints the id. The machine
+//       config's `headless` has no say: every kind is a background session. `--role` (one of
 //       machine.ts AGENT_ROLES; `--planner` implies `planner`) goes on the record: the
 //       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
 //       agentFor), the entry's model winning over --model; with no entry, or no role,
@@ -21,18 +20,16 @@
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
 //   node job-agent.ts codex-run <id>
-//       what the tab runs (under `session.sh --plain`) for a role that isn't on Claude, which
+//       what the session runs (under `session.sh --plain`) for a role that isn't on Claude, which
 //       has no Stop hook: the CLI's one-shot on the job's prompt as this step's child, in a
 //       process group of its own, then the same result file from the last message it left, or
 //       a failed result (codexRun, codexResult). A TERM, HUP or INT ends the child first.
 //   node job-agent-prompt.ts prompt <jobs dir> <id>
-//       (its own module) prints job ID's prompt with its addendum: the tab's command line
-//       reads it so, never carrying the prompt itself.
+//       (its own module) prints job ID's prompt with its addendum: the runner reads it so.
 //
-// The runner, for an agent job (superviseAgent): `open-session.sh --command <tabLine>
-// --title side-<id> --session side-<id> --background` in the job's cwd, which opens the
-// tab and waits for the session's record to go live; the tab runs `session.sh side-<id>
-// --kind side -- --model <m> --remote-control <outside name> "<prompt + addendum>"` (the
+// The runner, for an agent job (superviseAgent): `session.sh side-<id> --kind side --headless
+// -- --model <m> --remote-control <outside name> "<prompt + addendum>"` in the job's cwd (sessionStart),
+// which starts the background session and returns once its record is live (the
 // outside name: the job's label, cleaned by outsideName, else side-<id>; RISA-2206) with
 // RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the record's
@@ -158,9 +155,6 @@ export const ROLE_MODELS: Readonly<Record<string, string>> = Object.freeze({
   skeptic: "opus",
   review: "opus",
 });
-/** The refusal where no terminal tab can open. @param where host.ts tabsHost's */
-export const noTabLine = (where: string) =>
-  `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -204,24 +198,18 @@ export function outsideName(label: string | undefined, session: string) {
   return one ? one.slice(0, OUTSIDE_NAME_MAX).trimEnd() : session;
 }
 
-/** S quoted for sh. */
-const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
-
 /**
- * The command line a side session's tab runs: from the job's cwd, session.sh with the
- * job's environment, the prompt read from the record (`job-agent-prompt.ts prompt`, with
- * ts-hook.mjs preloaded when LOOPS is under node_modules, as bin/risa does). A tab
- * starts from the terminal's environment, not the caller's, so the caller's
- * RISA_MACHINE_CONFIG goes along when it is set, an empty one too (machineConfig
- * undefined: unset, left out). The session goes by its label to the outside
- * (outsideName); session.sh's name stays SESSION. ROLE's `agents` entry in MACHINE gives
- * the CLI and model (agentFor): on Claude its model, when it names one, else MODEL; on
- * another CLI the line is session.sh's plain mode on `codex-run`, which reads the rest
- * from the record. Pure.
+ * How a side session starts (RISA-4083): the arguments of `bash` (session.sh, from the job's
+ * cwd) and the variables the job's environment adds. On Claude it is session.sh's `--headless`
+ * start (a Claude Code background session with Remote Control, named by its label to the outside:
+ * outsideName; session.sh's name stays SESSION) given PROMPT; the caller's RISA_MACHINE_CONFIG
+ * goes along when it is set, an empty one too (machineConfig undefined: unset, left out). ROLE's
+ * `agents` entry in MACHINE gives the CLI and model (agentFor): on Claude its model, when it
+ * names one, else MODEL; on another CLI it is session.sh's plain mode on `codex-run`, which reads
+ * the rest from the record. Pure.
  */
-export function tabLine({
+export function sessionStart({
   loops,
-  cwd,
   id,
   session,
   label,
@@ -232,9 +220,9 @@ export function tabLine({
   machineConfig,
   role,
   machine,
+  prompt,
 }: {
   loops: string;
-  cwd: string;
   id: string;
   session: string;
   label?: string;
@@ -245,7 +233,8 @@ export function tabLine({
   machineConfig?: string;
   role?: string;
   machine?: import("../config/machine.ts").Machine | null;
-}) {
+  prompt: string;
+}): { args: string[]; vars: Record<string, string> } {
   const vars: Record<string, string> = {
     RISA_JOB_ID: id,
     RISA_JOBS_DIR: jobs,
@@ -253,39 +242,41 @@ export function tabLine({
     RISA_CLAUDE_CONFIG_DIR: configDir,
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
-  const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
-  const start = [
-    `cd ${sq(cwd)} &&`,
-    "env",
-    ...env,
-    "bash",
-    sq(join(loops, "sessions", "session.sh")),
-    sq(session),
-    "--kind side",
-  ];
+  const start = [join(loops, "sessions", "session.sh"), session, "--kind", "side"];
   const agent = role ? agentCliMod().agentFor(role, machine) : null;
   if (agent && agent.cli !== hostMod().CLAUDE)
-    return [
+    return {
+      args: [...start, "--plain", "--", "node", join(loops, "dispatch", "job-agent.ts"), "codex-run", id],
+      vars,
+    };
+  return {
+    args: [
       ...start,
-      "--plain -- node",
-      sq(join(loops, "dispatch", "job-agent.ts")),
-      "codex-run",
-      sq(id),
-    ].join(" ");
-  // Node strips no types under node_modules, and this node starts before session.sh adds
-  // the hook to the tab's environment.
-  const hook = loops.includes("/node_modules/")
-    ? ` --import ${sq(join(loops, "commands", "ts-hook.mjs"))}`
-    : "";
-  const script = sq(join(loops, "dispatch", "job-agent-prompt.ts"));
-  const prompt = `"$(node${hook} ${script} prompt ${sq(jobs)} ${sq(id)})"`;
-  return [
-    ...start,
-    "--",
-    `--model ${sq(agent?.model ?? model)}`,
-    `--remote-control ${sq(outsideName(label, session))}`,
-    prompt,
-  ].join(" ");
+      "--headless",
+      "--",
+      "--model",
+      agent?.model ?? model,
+      "--remote-control",
+      outsideName(label, session),
+      prompt,
+    ],
+    vars,
+  };
+}
+
+/**
+ * Job ID's prompt with its addendum, read from the record by job-agent-prompt.ts's verb (a
+ * module apart: it imports this one). With ts-hook.mjs preloaded when LOOPS is under
+ * node_modules, as bin/risa does: node strips no types there.
+ */
+function promptOf(loops: string, jobs: string, id: string, cwd: string): string {
+  const hook = loops.includes("/node_modules/") ? ["--import", join(loops, "commands", "ts-hook.mjs")] : [];
+  const r = spawnSync("node", [...hook, join(loops, "dispatch", "job-agent-prompt.ts"), "prompt", jobs, id], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`no prompt for job ${id}: ${String(r.stderr ?? "").trim()}`);
+  return r.stdout ?? "";
 }
 
 /** A new agent record, before its runner starts. */
@@ -500,7 +491,7 @@ export function stopSide(
 
 /**
  * A lost agent job's agent stopped (its runner gone): the job's opener group (`pid`)
- * TERMed first while it lives and runs open-session.sh (its trap revokes an unrun
+ * TERMed first while it lives and runs session.sh (its trap revokes an unrun
  * launcher), given OPENER_EXIT_MS, then the side session through `stopSide`. Returns the
  * lines of what it stopped and whether the opener group is gone.
  */
@@ -512,7 +503,7 @@ export function stopLostAgent(
   const pid = Number(job?.pid) || 0;
   if (pid > 1 && groupLive(pid)) {
     const args = sessionsMod().processTable().get(pid)?.args ?? "";
-    if (/(^|\/)open-session\.sh(\s|$)/.test(args)) {
+    if (/(^|\/)session\.sh(\s|$)/.test(args)) {
       signal(-pid, "SIGTERM");
       stopped.push(`stopped ${job.session}'s opener (pid ${pid})`);
       waitFor(() => !groupLive(pid), OPENER_EXIT_MS);
@@ -614,8 +605,6 @@ export function startAgent(args: string[], env: Record<string, string | undefine
         `a planner job on this machine's planner CLI can't commit or land from a worktree: start it from the main checkout (${main})`,
       );
   }
-  const tabs = hostMod().tabsHost(env);
-  if (!tabs.kind) throw new JobRefusal(noTabLine(tabs.where));
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const id = newId(callerIdName(env, cwd), new Date());
@@ -719,39 +708,34 @@ export function superviseAgent(record: JobRecord, env: Record<string, string | u
       launching = false;
       return fail(`job: ${record.session} didn't start: ${e instanceof Error ? e.message : String(e)}`);
     }
-  const line = tabLine({
-    loops: join(HERE, ".."),
+  let started;
+  try {
+    const loops = join(HERE, "..");
+    started = sessionStart({
+      loops,
+      id,
+      session: record.session,
+      label: record.label,
+      model: record.model || DEFAULT_MODEL,
+      jobs: dir,
+      sessions,
+      configDir,
+      machineConfig: env.RISA_MACHINE_CONFIG,
+      role: record.role,
+      machine,
+      prompt: promptOf(loops, dir, id, cwd),
+    });
+  } catch (e) {
+    launching = false;
+    return fail(`job: ${record.session} didn't start: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const { RISA_MACHINE_CONFIG: _callerMachine, ...rest } = env;
+  const launcher = spawn("bash", started.args, {
     cwd,
-    id,
-    session: record.session,
-    label: record.label,
-    model: record.model || DEFAULT_MODEL,
-    jobs: dir,
-    sessions,
-    configDir,
-    machineConfig: env.RISA_MACHINE_CONFIG,
-    role: record.role,
-    machine,
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...rest, ...started.vars },
   });
-  const launcher = spawn(
-    "bash",
-    [
-      join(HERE, "..", "sessions", "open-session.sh"),
-      "--command",
-      line,
-      "--title",
-      record.session,
-      "--session",
-      record.session,
-      "--background",
-    ],
-    {
-      cwd,
-      detached: true,
-      stdio: ["ignore", log, log],
-      env: { ...env, RISA_JOB_ID: id, RISA_JOBS_DIR: dir, RISA_SESSIONS_DIR: sessions },
-    },
-  );
   writeRecord(dir, { ...readRecord(dir, id), pid: launcher.pid ?? null });
   launcher.on("error", (e: Error) => {
     launching = false;
@@ -780,8 +764,7 @@ export function superviseAgent(record: JobRecord, env: Record<string, string | u
     // A codex-run that failed at once (no such CLI, a refused flag) ends before the opener
     // sees it up, its result saying why.
     if (code !== 0 && result()) return;
-    if (code !== 0)
-      return fail(`job: ${record.session} didn't open in a tab (open-session.sh exited ${code})`);
+    if (code !== 0) return fail(`job: ${record.session} didn't start (session.sh exited ${code})`);
     const opened = Date.now();
     const graceMs = Number(env.RISA_JOB_START_GRACE_MS);
     const grace =
