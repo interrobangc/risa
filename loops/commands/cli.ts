@@ -247,7 +247,7 @@ if (route.notices && !listsOnly(word, rest)) {
     if (node)
       spawnSync(node, [join(LOOPS_DIR, "asks", "notice.ts"), "gate", "--self", self], {
         cwd: h.dir,
-        env: defined({ ...env, RISA_NOTICES_DIR: process.env.RISA_NOTICES_DIR || `${h.loops}/.notices` }),
+        env: defined({ ...env, RISA_NOTICES_DIR: env.RISA_NOTICES_DIR || `${h.loops}/.notices` }),
         stdio: ["ignore", 2, "ignore"],
       });
   } catch {
