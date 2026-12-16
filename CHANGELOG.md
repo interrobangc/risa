@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.26.2
+
 ### Changes a project may need to act on
 
 - **Foreign `RISA_*_DIR` values give way to this project's:** any `RISA_*_DIR` of the form `<owner>/.loops/.<name>` whose owner is another configured project now takes this repo's `.loops/.<name>`, where before only `RISA_SESSIONS_DIR` was repointed. This fixes a caretook orchestrator started with tribble's `RISA_LANDING_DIR`, where `land` and `land --resume` read and wrote journals in tribble. A followed pin runs without each such variable, and the front door's notices folder reads the corrected env. A project does nothing. (RISA-4213)
