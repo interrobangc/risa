@@ -359,6 +359,10 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       join(main, "loops/commands/cli.ts"),
     );
     expect(failed.status).not.toBe(0);
+    // The failure is the stub's refused `--bg`, named in the start's own error (RISA-4107).
+    expect(failed.stderr).toMatch(
+      /hotfix-export's session didn't start \(headless: .*stub: --bg refused for hotfix-export\)/,
+    );
     expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "triaged" });
     const r = hotfix("export", "--by", "coordinator", "--open");
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);

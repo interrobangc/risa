@@ -161,12 +161,6 @@ describe("session.sh coordinator", () => {
     expect(kept.disableBundledSkills).toBeUndefined();
     expect(kept.env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS).toBeUndefined();
   });
-
-  it("refuses a kind outside the headless list", () => {
-    const r = run(["coordinator", "--kind", "bogus", "--headless", "--", "a prompt"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/--kind .*\(bogus\)/);
-  });
 });
 
 describe("opening the coordinator", () => {

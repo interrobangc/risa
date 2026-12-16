@@ -19,8 +19,9 @@
 // flags its row draft and stamps the draft's start (a reopen keeps the stamp; a standing
 // row is left as it is); a store topic's planner is detached at the trunk with no plan
 // branch, a repo topic's on plan/<topic>, and rm.sh removes a detached one, refusing
-// over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
-// and fake pnpm, lsof and nvm (test-support/new-sh-fixture.ts).
+// over an unsaved plan edit (RISA-1280). A new slice whose prompt builds launches its
+// headless session on the stub claude, never the real one (RISA-4095). A throwaway repo with
+// the stub stack hook and fake pnpm, lsof, nvm and claude (test-support/new-sh-fixture.ts).
 // Tests ./new.sh
 import { spawnSync } from "node:child_process";
 import {
@@ -35,7 +36,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
+import {
+  buildablePrompt,
+  claudeCalls,
+  claudeLaunches,
+  git,
+  makeRepo,
+  newShEnv,
+  runNewSh,
+} from "../test-support/new-sh-fixture.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -434,6 +443,8 @@ ${data(text)}`,
         RISA_SLICE_WAIT: "0",
         RISA_MACHINE_CONFIG: machine,
         RISA_SLICE_QUEUE: join(root, "queue-4052"),
+        // The stub claude refuses these launches, as a failed start: its claim goes back.
+        STUB_BG_FAIL: "slice-lw-",
       };
       try {
         for (const n of [1, 2]) {
@@ -444,8 +455,8 @@ ${data(text)}`,
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
-          // Neither waits for a slot: every slice starts headless now, and here its launch fails (the
-          // fixture has no prompts), which gives its claim back. The budget's hold on a headless
+          // Neither waits for a slot: every slice starts headless now, and here its launch fails
+          // (the fixture has no prompts; were they there, the stub refuses it), which gives its claim back. The budget's hold on a headless
           // start is slice-session.test.mjs's "a start held by a full slice budget".
           expect(r.out).not.toMatch(/for a slot/);
         }
@@ -543,6 +554,31 @@ ${data(text)}`,
     const r = start({});
     expect(r.status, r.out).toBe(0);
     expect(branch("slice/g/1")).not.toBe("");
+  });
+
+  // RISA-4095: every slice starts headless; the fixture's claude is the stub (new-sh-fixture.ts),
+  // so a start whose prompt builds launches the stub, never the real claude --bg.
+  it("launches a new slice's headless session on the stub claude once its prompt builds (RISA-4095)", () => {
+    git(main, "branch", "prd/hb", "dev");
+    const restore = buildablePrompt(main);
+    const before = claudeCalls(root).length;
+    try {
+      const r = newSlice("hb", 1);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("started headless: slice-hb-1");
+      const calls = claudeCalls(root).slice(before);
+      expect(
+        calls.filter((c) => c.args[0] === "--bg"),
+        JSON.stringify(calls),
+      ).toHaveLength(1);
+      const [{ args }] = claudeLaunches(root, "slice-hb-1");
+      expect(args[args.indexOf("--model") + 1]).toBe("opus");
+      expect(args.some((a) => a.includes("slice prompt for hb-1"))).toBe(true);
+    } finally {
+      restore();
+      // Its record names the stub's always-live pid: it goes, so no later start counts it.
+      rmSync(join(loops, ".sessions/slice-hb-1.json"), { force: true });
+    }
   });
 
   describe("a topic flagged replan (RISA-998)", () => {

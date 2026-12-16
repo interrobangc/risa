@@ -1,10 +1,19 @@
 // new-sh-fixture.ts: commands/new.sh's tests' shared fixture (commands/new*.test.mjs,
-// RISA-3714): throwaway repos on dev with the stub stack hook, the env with fake pnpm, lsof
-// and nvm, and new.sh run in a repo.
+// RISA-3714): throwaway repos on dev with the stub stack hook, the env with fake pnpm, lsof,
+// nvm and claude, and new.sh run in a repo.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bgCalls, bgClaudeStub, bgLaunches } from "./bg-claude-stub.ts";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
@@ -19,8 +28,10 @@ export const git = (cwd: string, ...a: string[]): string =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 /**
- * new.sh's env under ROOT: fake pnpm, lsof and nvm (in ROOT/bin and ROOT/nvm), the stack
- * state, leases and usage in ROOT, no disk, load or usage gate; EXTRA last.
+ * new.sh's env under ROOT: fake pnpm, lsof and nvm (in ROOT/bin and ROOT/nvm), the stub claude
+ * (bg-claude-stub.ts, ROOT/bin/claude, RISA_CLAUDE_BIN and the PATH's both: a slice's headless
+ * start never reaches the real claude, RISA-4095), the stack state, leases and usage in ROOT,
+ * no disk, load or usage gate; EXTRA last.
  */
 export function newShEnv(root: string, extra: Env = {}): Env {
   const fakes = join(root, "bin");
@@ -30,6 +41,8 @@ export function newShEnv(root: string, extra: Env = {}): Env {
   writeFileSync(join(fakes, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
   writeFileSync(join(fakes, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
   for (const f of ["pnpm", "lsof"]) chmodSync(join(fakes, f), 0o755);
+  const claude = join(fakes, "claude");
+  renameSync(bgClaudeStub(fakes), claude);
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   return {
     ...process.env,
@@ -47,6 +60,7 @@ export function newShEnv(root: string, extra: Env = {}): Env {
     RISA_USAGE_DRAIN: "",
     RISA_USAGE_STOP: "",
     RISA_USAGE_STALE_MIN: "",
+    RISA_CLAUDE_BIN: claude,
     ...extra,
   };
 }
@@ -98,6 +112,26 @@ export function makeRepo(
   writeFileSync(join(dir, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
   writeFileSync(join(dir, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
   return cfg;
+}
+
+/** The stub claude's calls under ROOT (newShEnv's), oldest first: bg-claude-stub.ts bgCalls. */
+export const claudeCalls = (root: string) => bgCalls(join(root, "bin"));
+
+/** The stub claude's background launches under ROOT of the session named NAME. */
+export const claudeLaunches = (root: string, name: string) => bgLaunches(join(root, "bin"), name);
+
+/**
+ * Lets a headless slice start in tool repo REPO build its prompt (RISA-4095): a stub
+ * loops/prompt.sh printing `slice prompt for <topic>-<n>`, and session.sh's settings files,
+ * which makeRepo's flat copy leaves out. Returns the undo, putting prompt.sh back.
+ */
+export function buildablePrompt(repo: string): () => void {
+  const promptSh = join(repo, "loops/prompt.sh");
+  const saved = readFileSync(promptSh, "utf8");
+  writeFileSync(promptSh, '#!/usr/bin/env bash\necho "slice prompt for $2-$3"\n');
+  for (const f of ["context-settings.json", "inbox-settings.json"])
+    copyFileSync(join(LOOPS, f), join(repo, "loops", f));
+  return () => writeFileSync(promptSh, saved);
 }
 
 /** REPO's SCRIPT (commands/new.sh unless named; a .ts one under node, else bash) run there with ARGS under ENV. */

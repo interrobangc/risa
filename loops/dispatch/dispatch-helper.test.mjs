@@ -1,8 +1,8 @@
 // The dispatcher's background launches (offload-runner-0): base.ts's launchHelper starts the push
 // helper as a Claude Code background session of its own kind, and resume.ts's wake brings a
 // stopped headless session back after a usage limit with `--bg --resume`, neither through
-// open-session.sh. Against a stub claude answering `--bg` and `agents --json` (headless-open.test.mjs
-// has the same stub) and a stub prompt.sh; the rows' pids are real sleeping processes of the test's.
+// open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
+// row's pid is a real sleeping process of the test's.
 // All projects, accounts and sessions are fictional.
 import {
   chmodSync,
@@ -19,6 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { carryOnPrompt, projectFolder } from "../sessions/open-session.ts";
 import { writeRecord } from "../sessions/sessions.ts";
+import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -29,22 +30,6 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
-// The stub claude: records each call; `--bg` lists a row on STUB_PID, `agents` prints it.
-const STUB = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path");
-const S = process.env.STUB_STATE, a = process.argv.slice(2);
-fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
-const rowFile = path.join(S, "row.json");
-const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
-if (a[0] === "--bg") {
-  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
-  console.log("backgrounded · " + id + " · " + name);
-  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
-    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
-} else if (a[0] === "agents") {
-  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
-}
-`;
 // Any open-session.sh call is recorded: none may come.
 const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_STATE/open.calls"
@@ -81,13 +66,7 @@ const sleeper = () => {
   sleepers.push(p);
   return /** @type {number} */ (p.pid);
 };
-const calls = () =>
-  existsSync(join(state, "calls"))
-    ? readFileSync(join(state, "calls"), "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
-    : [];
+const calls = () => bgCalls(state);
 /** Runs F with ENV as the process's, in the project. */
 const inProject = (f) => {
   const saved = { ...process.env };
@@ -137,9 +116,6 @@ beforeAll(async () => {
   git(["-C", project, "add", "."]);
   git(["-C", project, "commit", "-q", "-m", "chore: init"]);
   git(["-C", project, "worktree", "add", "-q", "-b", "plan/T", worktree, "dev"]);
-  const stub = join(root, "claude-stub");
-  writeFileSync(stub, STUB);
-  chmodSync(stub, 0o755);
   mkdirSync(join(projects, projectFolder(worktree)), { recursive: true });
   writeFileSync(join(projects, projectFolder(worktree), `${SESSION_ID}.jsonl`), '{"type":"user"}\n');
   const machine = join(root, "machine.json");
@@ -156,7 +132,8 @@ beforeAll(async () => {
     ...process.env,
     TRUNK: "dev",
     RISA_MACHINE_CONFIG: machine,
-    RISA_CLAUDE_BIN: stub,
+    // The stub is written afresh into STATE before each test (beforeEach); its path stays the same.
+    RISA_CLAUDE_BIN: join(state, "claude-bg-stub"),
     RISA_CLAUDE_PROJECTS: projects,
     STUB_STATE: state,
     STUB_PID: String(sleeper()),
@@ -176,6 +153,7 @@ afterAll(() => {
 beforeEach(() => {
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state);
+  bgClaudeStub(state);
   rmSync(sessions, { recursive: true, force: true });
 });
 
