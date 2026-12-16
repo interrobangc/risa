@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.25.0
+
 ### Changes a project may need to act on
 
 - **Every session runs in the background (breaking):** Every Claude session now runs as a background session (`claude --bg`) with bgIsolation none, and the iTerm2/tmux tab path is gone. `risa open` starts or attaches in the background, and requests, starts, hotfix, side agents, recovery, rotation and the release restart launch only in the background. A project calls `open-session.sh` with `<name> [--carry-on]` only. A project pinned to an earlier release can't open background interactive sessions until it takes this release. The machine config's headless list is accepted and ignored, so a project can remove it. (RISA-4083)
