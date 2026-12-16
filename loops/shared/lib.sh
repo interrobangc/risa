@@ -380,6 +380,21 @@ env_get() { [[ -f $1 ]] && grep "^$2=" "$1" | tail -1 | cut -d= -f2- | tr -d '"'
 
 die() { echo "$*" >&2; exit 1; }
 
+# refuse_live_under_test WHAT → stops WHAT (down, recover) under a test run (VITEST, or the
+# test home RISA_TEST_HOME a child env built from scratch carries) when $main is a real
+# checkout: one outside the run's temp folder (RISA_TEST_TEMP, else TMPDIR, else /tmp). A
+# fixture's repo is always in it; the live fleet never is, so a test that strays onto it
+# fails loudly instead of stopping live sessions (RISA-4205, as session.sh's RISA-2310).
+refuse_live_under_test() {
+  [[ -n ${VITEST:-}${RISA_TEST_HOME:-} ]] || return 0
+  local m t
+  m=$(cd -P "${main:-$PWD}" 2> /dev/null && pwd -P) || m=${main:-$PWD}
+  t=$(cd -P "${RISA_TEST_TEMP:-${TMPDIR:-/tmp}}" 2> /dev/null && pwd -P) || t=${RISA_TEST_TEMP:-${TMPDIR:-/tmp}}
+  t=${t%/}
+  [[ $m == "$t"/* ]] && return 0
+  die "$1: refusing to act on $m under a test: it is a real checkout, outside the test run's temp folder $t; a test runs it in a fixture repo there (RISA-4205)"
+}
+
 # fmt_secs N → 1m05s.
 fmt_secs() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
 

@@ -315,6 +315,7 @@ import {
   OWN_ROOT,
   followsLink,
   linkedRoot,
+  liveMainRefusal,
   mainCheckout,
   sh,
   staleness,
@@ -708,6 +709,13 @@ async function main() {
     process.exitCode = code;
     return;
   }
+  // A stop, a restart or a start acts on the live fleet: never from a test (RISA-4205).
+  // A dry run's skip only when it acts on nothing: --dry-run beside --stop or --restart still does.
+  const live = o.dryRun && !o.stop && !o.restart ? null : liveMainRefusal("dispatch", project.main);
+  if (live) {
+    console.error(live);
+    process.exit(1);
+  }
   if (o.stop) {
     const holder = lockHolder(p.lock);
     if (!holder) {
@@ -816,8 +824,9 @@ async function main() {
     const req = readState(p.state).stopRequest;
     const by = req?.pid === process.pid ? req!.by : "";
     // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
-    // tick recovers it (RISA-3416); a deliberate stop keeps none and drops one an earlier
-    // stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
+    // tick recovers it (RISA-3416), and so does a --restart's, so a successor that never
+    // starts is reopened (RISA-4204); any other deliberate stop keeps none and drops one an
+    // earlier stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
     const intent = o.once ? null : signalIntent(sig, by, nowOf());
     if (!o.once)
       try {
