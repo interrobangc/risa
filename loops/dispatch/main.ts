@@ -816,8 +816,9 @@ async function main() {
     const req = readState(p.state).stopRequest;
     const by = req?.pid === process.pid ? req!.by : "";
     // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
-    // tick recovers it (RISA-3416); a deliberate stop keeps none and drops one an earlier
-    // stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
+    // tick recovers it (RISA-3416), and so does a --restart's, so a successor that never
+    // starts is reopened (RISA-4204); any other deliberate stop keeps none and drops one an
+    // earlier stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
     const intent = o.once ? null : signalIntent(sig, by, nowOf());
     if (!o.once)
       try {

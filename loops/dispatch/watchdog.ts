@@ -16,7 +16,8 @@
 //   - a down record older than the last boot (down, then a restart);
 //   - the dispatcher's lock with its pid gone, or its kept intent to reopen (recover's, a
 //     stuck one's below, or one a dispatcher keeps when a signal with no stop request ends
-//     it: signalIntent, RISA-3416; the recover's line names its why);
+//     it, or a `dispatch --restart`'s stop does, so a successor that never starts is
+//     reopened: signalIntent, RISA-3416, RISA-4204; the recover's line names its why);
 //   - the dispatcher's lock with its pid alive but its last tick (.dispatch.json
 //     lastTickAt) older than the stale limit (dispatch/dispatch-tick.ts, RISA_DISPATCH_STALE):
 //     stuck (RISA-1461). Its recover first keeps the intent to reopen, then stops the
@@ -207,10 +208,15 @@ export function decide(f: WatchdogFacts): Decision {
 /**
  * The intent to reopen a dispatcher ended by signal SIG keeps (RISA-3416): with no stop request
  * (BY empty: no `dispatch --stop`, `--restart` or `down`), nothing deliberate sent it, so the
- * watchdog's next tick recovers it; a deliberate stop keeps none (null), and so does SIGINT:
+ * watchdog's next tick recovers it. A `--restart` keeps one too (RISA-4204): it wants a
+ * successor, so one that never takes the lock (the restarter gone between its stop and its
+ * start) is reopened, and a successor that does start leaves the dispatcher live, where a kept
+ * intent is ignored and dropped. Any other deliberate stop keeps none (null), and so does SIGINT:
  * a Ctrl-C in the dispatcher's own terminal is a person stopping it. Pure.
  */
 export function signalIntent(sig: string, by: string, now: number) {
+  if (by === "--restart")
+    return { at: stamp(now), why: `stopped by --restart: its successor never took the lock` };
   return by || sig === "SIGINT"
     ? null
     : { at: stamp(now), why: `the dispatcher took ${sig} with no stop request` };
