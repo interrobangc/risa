@@ -41,6 +41,7 @@ export {
   readState,
   runLoop,
   storedCap,
+  stopText,
   takeLock,
   undeliveredIds,
   updateState,
