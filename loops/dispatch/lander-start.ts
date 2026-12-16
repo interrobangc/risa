@@ -13,10 +13,9 @@
 //
 // Effects come from DEPS (loops/dispatch/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
-// ({ running, why }), `tabs()` (host.ts tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
+// ({ running, why }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tabsHost } from "../config/host.ts";
 import { headlessHere } from "../sessions/agent-cli.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
@@ -50,7 +49,6 @@ export type StartFacts = {
   dispatcher: { running: boolean; why: string };
   hub: { ok: boolean; why?: string };
   machine: { headless: string[] } | { error: string };
-  tabs: { kind: string | null; where: string };
   slices: SliceFact[];
   current: Record<string, any> | null;
   here: string;
@@ -74,19 +72,6 @@ export function startProblems(f: StartFacts): string[] {
   if (!f.hub.ok) out.push(`${f.hub.why}: the lander needs the hub`);
   const m = f.machine;
   if ("error" in m) out.push(`the machine config can't be read (${m.error})`);
-  else {
-    const lacking = ["slice", "side"].filter((k) => !m.headless.includes(k));
-    if (lacking.length)
-      out.push(
-        `the machine config's headless lacks ${lacking.join(" and ")}: add ${lacking.map((k) => `"${k}"`).join(" and ")} to headless`,
-      );
-  }
-  // Wakes and review agents start through `risa job agent`, which opens a terminal tab: a
-  // machine with none can't wake or review, so the wave would stand (RISA-2065).
-  if (!f.tabs.kind)
-    out.push(
-      `no terminal tab can open here for the lander's wakes and review agents (iTerm2, else tmux; ${f.tabs.where}): run the lander where one can, or the wave by hand`,
-    );
   const idle = f.slices.filter((s) => !s.live && !s.final).map((s) => s.n);
   if (idle.length)
     out.push(
@@ -253,7 +238,6 @@ async function start(argv: string[], deps: any) {
     dispatcher: deps.dispatcher ? deps.dispatcher() : dispatcherRunning(deps.env, deps.now()),
     hub,
     machine: machineFact(deps),
-    tabs: deps.tabs ? deps.tabs() : tabsHost(deps.env),
     slices: a.slices.map((s) => {
       const ss = sliceSession(deps, topic, s.n);
       return { n: s.n, live: ss.live && ss.headless, final: finalHandoff(deps, topic, s.n) };

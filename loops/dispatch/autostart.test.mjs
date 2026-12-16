@@ -168,7 +168,7 @@ esac`,
     expect(pathOf(text)).toBe(`${join(root, "node24")}:${tools}:/usr/bin:/bin:/usr/sbin:/sbin`);
     expect(text).toContain(`<string>${join(HERE, "..", "bin", "risa")}</string>`);
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
-    expect(r.stdout).toMatch(/allow the macOS Automation prompt for iTerm2/);
+    expect(r.stdout).not.toMatch(/Automation/);
     expect(r.stdout).not.toMatch(/enable-linger/);
     if (existsSync("/usr/bin/plutil"))
       expect(spawnSync("/usr/bin/plutil", ["-lint", "-s", file()]).status).toBe(0);

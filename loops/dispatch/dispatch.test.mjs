@@ -28,7 +28,6 @@ import {
   asks,
   calls,
   openCalls,
-  dispatch,
   ok,
   dstate,
   logText,
@@ -307,12 +306,10 @@ describe("one tick per action", () => {
     expect(reasons.find((x) => x.topic === "k")).not.toHaveProperty("held");
   });
 
-  it("refuses to run with no terminal tab, naming iTerm2 and tmux", () => {
+  it("runs with no terminal tab: no refusal, the start goes ahead (RISA-4083)", () => {
     setRows([{ topic: "a", state: "planned" }]);
-    const r = dispatch(["--once"], { RISA_ITERM_APP: join(root, "nowhere") });
-    expect(r.status).toBe(1);
-    expect(r.stdout).toBe("");
-    expect(calls("new")).toEqual([]);
+    ok(["--once"], { RISA_ITERM_APP: join(root, "nowhere") });
+    expect(calls("new")).toEqual(["prd a"]);
   });
 
   it("a commands/new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", () => {
