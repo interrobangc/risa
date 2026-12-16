@@ -37,6 +37,9 @@ export const CODEX_HOOK_EVENTS = [
   "UserPromptSubmit",
 ] as const;
 
+/** The flag that makes Codex run hooks from a source it hasn't recorded as trusted (`-c hooks=` among them). */
+export const HOOK_TRUST_BYPASS = "--dangerously-bypass-hook-trust";
+
 /** Seconds a hook may take, as Claude's settings give it. */
 const TIMEOUT = 10;
 
@@ -78,5 +81,5 @@ function toml(v: unknown): string {
  */
 export function codexHooks({ hook, stop = [] }: { hook: string; stop?: string[] }): { args: string[] } {
   const hooks = codexHooksTable({ hook, stop });
-  return { args: ["-c", `hooks=${toml(hooks)}`, "--dangerously-bypass-hook-trust"] };
+  return { args: ["-c", `hooks=${toml(hooks)}`, HOOK_TRUST_BYPASS] };
 }
