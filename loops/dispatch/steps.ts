@@ -1,7 +1,8 @@
 // The dispatcher's steps (moved from loops/dispatch.mjs): the context follow-up, the push
 // of a headless session's question, the stuck orchestrator, the keep-alive's answers and
 // the session requests, the untrusted inbox's report, and the job tick.
-import { readFileSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.ts";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
@@ -47,7 +48,7 @@ import { processOf, processTable, readPending, readRecords, recordLive } from ".
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../asks/message.ts";
-import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, helperClaude, helperLine, launchBin, sh } from "./base.ts";
+import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, launchBin, launchHelper, sh } from "./base.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
@@ -58,6 +59,36 @@ import type { ProcessTable, gather } from "./facts.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 type GatherRecord = ReturnType<typeof gather>["records"][number];
+
+/**
+ * SCRIPT ARGS under bash, detached (offload-runner-0): its own process group, outliving the
+ * tick, its output appended to LOG. A rotation ends the session it replaces and waits for its
+ * end, longer than a tick's run may take, and needs no terminal. Ok once started; a missing
+ * script or a log that can't be opened fails, said in err; a start that fails later is written
+ * to LOG.
+ */
+export function detach(
+  script: string,
+  args: string[],
+  { cwd, env, log }: { cwd: string; env: NodeJS.ProcessEnv; log: string },
+) {
+  const failed = (err: string) => ({ ok: false, code: null, out: "", err });
+  if (!existsSync(script)) return failed(`${script} is missing`);
+  let fd: number;
+  try {
+    fd = openSync(log, "a");
+  } catch (e) {
+    return failed(`couldn't open ${log}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    const child = spawn("bash", [script, ...args], { cwd, env, detached: true, stdio: ["ignore", fd, fd] });
+    child.on("error", (e: Error) => appendFileSync(log, `bash ${script} didn't start: ${e.message}\n`));
+    child.unref();
+    return { ok: true, code: 0, out: `started (pid ${child.pid ?? "?"}, its output in ${log})`, err: "" };
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Gathers the context facts and applies the decision. Returns whether it did anything. */
 export function contextStep(
@@ -204,24 +235,14 @@ export function contextStep(
         out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
-      const helper = run(
-        "bash",
-        [
-          join(HERE, "sessions", "open-session.sh"),
-          "--command",
-          helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-          "--title",
-          HELPER_SESSION,
-          "--background",
-        ],
-        { cwd: p.main },
-      );
+      const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
     } else if (a.type === "rotate" || a.type === "rotate-backlog" || a.type === "rotate-inbox") {
-      // A backlog or inbox session: `rotate --self` finds its caller by ancestry, so the tick opens its line.
+      // A backlog or inbox session: `rotate --self` finds its caller by ancestry, so the tick
+      // starts its rotate-into.sh, detached: it ends the session, then starts the fresh one.
       const brief =
-        a.type === "rotate-backlog" ? (a.brief ? ` --brief ${sh(briefFile(a.session))}` : " --no-brief") : "";
-      // The main backlog session comes back as a new captain: its tab title and Remote Control name.
+        a.type === "rotate-backlog" ? (a.brief ? ["--brief", briefFile(a.session)] : ["--no-brief"]) : [];
+      // The main backlog session comes back as a new captain: its Remote Control name.
       const captain =
         a.type === "rotate-backlog" && a.session === CAPTAIN_SESSION ? nextCaptain(p.sessions) : null;
       const bin = launchBin({ main: p.main, env });
@@ -230,18 +251,17 @@ export function contextStep(
           ? run("bash", [releaseScript(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
               cwd: p.main,
             })
-          : run(
-              "bash",
+          : detach(
+              releaseScript(bin, "rotate-into.sh"),
               [
-                releaseScript(bin, "open-session.sh"),
-                "--command",
-                `cd ${sh(p.main)} && ${sh(releaseScript(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
-                  (captain ? ` --captain ${captain}` : ""),
-                "--title",
-                captain ?? a.session,
-                "--background",
+                a.session,
+                String(a.pid),
+                "--reason",
+                "context",
+                ...brief,
+                ...(captain ? ["--captain", captain] : []),
               ],
-              { cwd: p.main },
+              { cwd: p.main, env, log: join(p.loops, ".rotate-into.log") },
             );
       // The rotation may have ended the session, even one refused part way: later steps read ps again.
       g.processes.stale();
@@ -329,18 +349,7 @@ export function pushStep(
     out(`push: would push ${ask.id} for ${who}: ${line}`);
     return false;
   }
-  const helper = run(
-    "bash",
-    [
-      releaseScript(launchBin({ main: p.main, env }), "open-session.sh"),
-      "--command",
-      helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
-      "--title",
-      HELPER_SESSION,
-      "--background",
-    ],
-    { cwd: p.main },
-  );
+  const helper = launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
   if (!helper.ok) {
     const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
     out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
@@ -562,18 +571,7 @@ export function stuckStep(
         out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
-      const helper = run(
-        "bash",
-        [
-          join(HERE, "sessions", "open-session.sh"),
-          "--command",
-          helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-          "--title",
-          HELPER_SESSION,
-          "--background",
-        ],
-        { cwd: p.main },
-      );
+      const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
     } else if (a.type === "rotate" || a.type === "close") {
       // A close: plain rotate, whose standing close removes the idle topic (commands/rm.sh) and ends it.
@@ -702,8 +700,8 @@ export const resultOf = (r: { ok: boolean; code: number | null; out: string; err
 /**
  * Opens a hotfix of the dispatcher's own (a lone urgent item's, RISA-1659; a pin bump's,
  * RISA-3587): `hotfix <name> [--item <id>] --by <who> --open [<brief>]` through the front door of
- * the release at BIN (launchBin's loops folder). With no terminal it makes the worktree, opens its
- * session through open-session.sh --background (a start's open path) and claims or files its item.
+ * the release at BIN (launchBin's loops folder). It makes the worktree, starts its session in the
+ * background (a start's open path) and claims or files its item.
  * A failed one changes nothing here, so a later tick retries, and is told to the coordinator's
  * mailbox once per KEY (RISA-2257). WHAT names the work in the lines. Returns whether it opened.
  */
@@ -958,23 +956,9 @@ export function requestStep(
       out(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }
-    // The session's name is the opener's start target: its start check and one retry
-    // apply, and its refusal (no start, or an end at once) refuses the request. No
-    // claim wait: a start claim counts as started here.
-    const r = run(
-      "bash",
-      [
-        releaseScript(bin, "open-session.sh"),
-        "--command",
-        line,
-        "--title",
-        request.session,
-        "--session",
-        request.session,
-        "--background",
-      ],
-      { cwd: p.main },
-    );
+    // The line is the session's background launch (session.sh --headless): it exits once the
+    // session is listed, and its refusal (no start) refuses the request.
+    const r = run("bash", ["-c", line], { cwd: p.main, env });
     opened = r.ok;
     // The opener's last line says why: it dies on stderr.
     const last = (t: string) =>

@@ -106,7 +106,7 @@ The prompt of the one-shot helper that pushes a notice (base.ts's `helperPrompt`
 notice, quoted.
 
 {{fragment helper}}
-You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: call the PushNotification tool once with this text: {{line}}. Then run `{{prd}} end` in Bash (it ends this session and closes its tab).
+You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: call the PushNotification tool once with this text: {{line}}. Then run `{{prd}} end` in Bash (it ends this session).
 {{/fragment}}
 
 The addendum on a side job's prompt (job-agent-prompt.ts's `agentPrompt`): `result_line` is the
