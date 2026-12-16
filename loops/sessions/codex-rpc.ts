@@ -4,8 +4,22 @@
 // child exits. Shapes are read from `codex app-server generate-json-schema --experimental` (0.177.4); only the
 // fields Risa uses are typed.
 
-/** The parts of a spawned child the client uses (a node ChildProcess with piped stdio). */
-export type CodexChild = any;
+type Listener = (...args: any[]) => void;
+
+/** The parts of a spawned `codex app-server` the client uses: a node ChildProcess with piped stdin and stdout. */
+export interface CodexChild {
+  stdin: {
+    write(chunk: string): unknown;
+    on(event: string, fn: Listener): unknown;
+    destroyed: boolean;
+    writable: boolean;
+  } | null;
+  stdout: { setEncoding(enc: string): unknown; on(event: string, fn: Listener): unknown } | null;
+  on(event: string, fn: Listener): unknown;
+  kill(signal?: string): unknown;
+  exitCode: number | null;
+  signalCode: string | null;
+}
 
 export type SandboxPolicy = { type: string; writableRoots?: string[]; networkAccess?: boolean };
 export type UserInput = { type: "text"; text: string; text_elements?: unknown[] };
@@ -88,7 +102,15 @@ export interface CodexRpc {
   readonly exited: Promise<void>;
 }
 
-const DECLINE = { decision: "decline" };
+/** The decline each approval kind takes (v2 items, v1 reviews, MCP elicitations); any other server request gets
+ * an error reply, so app-server never waits on one. */
+const DECLINES: Record<string, object> = {
+  "item/commandExecution/requestApproval": { decision: "decline" },
+  "item/fileChange/requestApproval": { decision: "decline" },
+  execCommandApproval: { decision: "denied" },
+  applyPatchApproval: { decision: "denied" },
+  "mcpServer/elicitation/request": { action: "decline" },
+};
 
 /** Speaks app-server's protocol over CHILD's stdio and completes the `initialize` handshake before returning. */
 export async function connect(child: CodexChild, opts: { version?: string } = {}): Promise<CodexRpc> {
@@ -110,16 +132,22 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
     if (!ended) ended = err;
     for (const p of pending.values()) p.reject(err);
     pending.clear();
-    resolveExited();
   };
-  stdin.on("error", () => {});
+  stdin.on("error", () => {
+    // fallback: a write to a child that has gone surfaces as its exit, which rejects what is pending
+  });
 
   const handle = (msg: any) => {
     if (msg === null || typeof msg !== "object") return;
     const hasId = msg.id !== undefined && msg.id !== null;
     if (hasId && typeof msg.method === "string") {
       // A server request (an approval): declined.
-      write({ id: msg.id, result: DECLINE });
+      const decline = DECLINES[msg.method];
+      write(
+        decline
+          ? { id: msg.id, result: decline }
+          : { id: msg.id, error: { code: -32601, message: `risa declines ${msg.method}` } },
+      );
     } else if (hasId) {
       const p = pending.get(msg.id);
       if (!p) return;
@@ -151,11 +179,32 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       handle(msg);
     }
   });
-  child.on("error", (e: Error) => failAll(new Error(`codex app-server failed: ${e.message}`)));
+  // Replies written just before the exit can still sit in the pipe: pending requests fail once stdout has ended
+  // (or a short grace has passed, should a grandchild hold it open).
+  let stdoutEnded = false;
+  let onStdoutEnd: (() => void) | null = null;
+  stdout.on("end", () => {
+    stdoutEnded = true;
+    onStdoutEnd?.();
+  });
+  const exitedWith = (err: Error) => {
+    const fail = () => {
+      failAll(err);
+      resolveExited();
+    };
+    if (stdoutEnded) return fail();
+    const timer = setTimeout(fail, 500);
+    onStdoutEnd = () => {
+      clearTimeout(timer);
+      fail();
+    };
+  };
+  child.on("error", (e: Error) => exitedWith(new Error(`codex app-server failed: ${e.message}`)));
   child.on("exit", (code: number | null, signal: string | null) =>
-    failAll(new Error(`codex app-server exited (${signal ? `signal ${signal}` : `code ${code}`})`)),
+    exitedWith(new Error(`codex app-server exited (${signal ? `signal ${signal}` : `code ${code}`})`)),
   );
-  if (child.exitCode !== null || child.signalCode !== null) failAll(new Error("codex app-server exited"));
+  if (child.exitCode !== null || child.signalCode !== null)
+    exitedWith(new Error(`codex app-server exited (code ${child.exitCode ?? child.signalCode})`));
 
   const rpc: CodexRpc = {
     request(method, params) {

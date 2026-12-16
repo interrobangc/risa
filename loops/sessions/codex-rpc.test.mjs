@@ -58,6 +58,8 @@ describe("codex-rpc", () => {
       send: [
         { method: "turn/completed", params: { threadId: "t", turn: { id: "turn-1", status: "completed" } } },
         { id: 900, method: "item/commandExecution/requestApproval", params: { command: "ls" } },
+        { id: 901, method: "execCommandApproval", params: { command: ["ls"] } },
+        { id: 902, method: "item/tool/call", params: { tool: "x" } },
       ],
     };
     const { child, record } = start([cue]);
@@ -65,10 +67,13 @@ describe("codex-rpc", () => {
     const seen = [];
     rpc.on("turn/completed", (p) => seen.push(p));
     await rpc.request("turn/start", { threadId: "t", input: [] });
-    await wait(() => seen.length === 1 && fakeRecord(record).some((m) => m.id === 900));
+    const reply = (id) => fakeRecord(record).find((m) => m.id === id && !m.method);
+    await wait(() => seen.length === 1 && [900, 901, 902].every(reply));
     rpc.close();
     expect(seen[0].turn.id).toBe("turn-1");
-    expect(fakeRecord(record).find((m) => m.id === 900).result.decision).toBe("decline");
+    expect(reply(900).result.decision).toBe("decline");
+    expect(reply(901).result.decision).toBe("denied");
+    expect(reply(902).error.message).toMatch(/declines item\/tool\/call/);
   });
 
   it("rejects a pending request, naming the exit, when the app-server exits", async () => {
