@@ -215,7 +215,7 @@ describe("the drain", () => {
     await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "");
     const child = Number(readFileSync(pidFile, "utf8").trim());
     try {
-      journalOf({ root: loops, env: {} }).step("prd/y", "merge", { pid: String(child) });
+      journalOf({ root: loops, env: {}, hub: false }).step("prd/y", "merge", { pid: String(child) });
       const out = ok(["--once"], on);
       expect(out).toContain(
         "usage limited: prd-y left running (it runs a landing: ended once that finishes)",

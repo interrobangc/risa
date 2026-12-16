@@ -3,13 +3,14 @@
 // .landing folder itself.
 //
 //   journalOf({ config, store, env, root, hub, call, retry }) → { hub, step, note, get, drop, list }
-//     HUB true and the project's store serving claims from the hub (queueLive's test, without
-//     its file seam: land-queue-wait.ts servedFromHub): the hub ops journal.step, journal.drop and journal.list
-//     (store/hub-ops.ts), the project the config's store name, the machine thisMachine (the one
-//     the landing queue's entries carry). Otherwise (the default until every reader goes
-//     through here) today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
+//     The project's store serving claims from the hub (queueLive's test, without its file
+//     seam: land-queue-wait.ts servedFromHub; CONFIG default the one RISA_CONFIG names): the
+//     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
+//     config's store name, the machine thisMachine (the one the landing queue's entries
+//     carry). Otherwise today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
 //     checkout's .loops), one <branch with / as ->.json each (land-journal.ts loadRecord,
-//     recordStep, noteRecord, listRecords).
+//     recordStep, noteRecord, listRecords). HUB false (the tests') takes the folder whatever
+//     the store. A config or store that can't be read throws JournalDown: no guess at which.
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
 //   note(branch, fields)         merges FIELDS, the step left as it is; returns the record
 //   get(branch)                  the record, or null; one there that can't be read throws
@@ -67,7 +68,7 @@ export function journalOf({
   store,
   env = process.env,
   root,
-  hub = false,
+  hub = true,
   call,
   retry,
 }: {
@@ -76,16 +77,28 @@ export function journalOf({
   env?: NodeJS.ProcessEnv;
   /** the main checkout's .loops, the folder's parent when RISA_LANDING_DIR is unset */
   root?: string;
-  /** use the hub when the store serves claims from it (until slice 7, no caller does) */
+  /** false: the folder whatever the store (the tests'); default the hub when the store serves claims from it */
   hub?: boolean;
   /** the hub call (the tests'); default the machine's hub */
   call?: HubCall;
   retry?: RetryOpts;
 } = {}): Journal {
   if (hub) {
-    const cfg = config ?? loadConfig({ env }).config;
-    if (servedFromHub({ config: cfg, store, env }))
-      return hubJournal({ project: storeNameOf(cfg), machine: thisMachine(env), call, env, retry });
+    let cfg: Record<string, any>;
+    let onHub: boolean;
+    try {
+      cfg = config ?? loadConfig({ env }).config;
+      onHub = servedFromHub({ config: cfg, store, env });
+    } catch (e) {
+      // Which journal is the project's can't be told: never the folder's "no landing".
+      throw new JournalDown(
+        `the landing journal's place can't be told: the config or its store can't be read (${
+          e instanceof Error ? e.message : String(e)
+        })`,
+        { cause: e },
+      );
+    }
+    if (onHub) return hubJournal({ project: storeNameOf(cfg), machine: thisMachine(env), call, env, retry });
   }
   return folderJournal(env.RISA_LANDING_DIR || (root ? join(root, ".landing") : ""));
 }
