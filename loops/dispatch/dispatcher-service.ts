@@ -6,24 +6,9 @@
 // (RunAtLoad; enable --now), so loading is the caller's choice (`reload`).
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { sharedNames } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
-import {
-  TOOLS,
-  execWord,
-  jobPath,
-  nodeBin,
-  risaBin,
-  unitText,
-  unitWord,
-  which,
-  xml,
-  type Kind,
-} from "./autostart.ts";
-
-/** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the unit runs. */
-const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
+import { HERE, execWord, risaBin, unitText, unitWord, watchdogJobPath, xml, type Kind } from "./autostart.ts";
 
 /** The dispatcher's job (launchd's label, systemd's unit name). */
 export const label = (): string => sharedNames().dispatcherLabel;
@@ -101,17 +86,6 @@ WantedBy=default.target
 const host = (env: NodeJS.ProcessEnv) => serviceHost(env);
 const file = (env: NodeJS.ProcessEnv) => host(env).fileOf(label(), true);
 
-/** The PATH the watchdog's job gets, from ENV's PATH. */
-function jobPathFor(env: NodeJS.ProcessEnv): string {
-  const node = nodeBin(env);
-  if (!node) throw new Error("dispatcher service: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
-  const found = TOOLS(env).map((t) => which(t, env.PATH ?? ""));
-  return jobPath(
-    dirname(node),
-    found.map((p) => (p ? dirname(p) : null)),
-  );
-}
-
 /** Write the unit's file (tmp, then rename); { changed } is false when the text was the same. Never loads. */
 export function write(
   main: string,
@@ -119,7 +93,7 @@ export function write(
   env: NodeJS.ProcessEnv = process.env,
 ): { changed: boolean; file: string } {
   const f = file(env);
-  const text = render(host(env).kind, { main, path: jobPathFor(env), every });
+  const text = render(host(env).kind, { main, path: watchdogJobPath(env).path, every });
   if (existsSync(f) && readFileSync(f, "utf8") === text) return { changed: false, file: f };
   mkdirSync(dirname(f), { recursive: true });
   writeFileSync(`${f}.tmp`, text);
