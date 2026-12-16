@@ -8,6 +8,7 @@
 import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../shared/is-main.mjs";
 
 /** Writes a `codex` shim into BIN that runs this fake with node; its path. */
 export function codexShim(bin: string): string {
@@ -89,4 +90,4 @@ function run() {
   process.stdin.on("end", () => process.exit(0));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) run();
+if (isMain(import.meta.url)) run();
