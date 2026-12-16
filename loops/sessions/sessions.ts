@@ -92,7 +92,7 @@
 // to a `.loops/.sessions` outside the OS temp dir is refused (B-871): a test
 // that forgets to name its own records' folder, and inherits the session's (the
 // real one, which session.sh exports), fails instead of overwriting live records.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -105,11 +105,18 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { CODEX, claudeBin, claudeEnv, claudeName as hostClaudeName } from "../config/host.ts";
+import { CODEX, claudeName as hostClaudeName } from "../config/host.ts";
+import { choiceOf, defaultHome, processTable, rowFor, runnerFor } from "./runner.ts";
+
+import type { AgentRow, ProcTable, Want } from "./runner.ts";
+
+// runner.ts's, kept on this path for their importers (offload-runner-0).
+export { choiceOf, defaultHome, processTable, rowFor };
+export type { AgentRow, Want };
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -160,8 +167,6 @@ export type SessionRecord = {
 };
 
 /** ps -A's rows by pid: each process's parent and command line. */
-type ProcTable = Map<number, { ppid: number; args: string }>;
-
 /** A process's start, as ps gives it. */
 type Proc = { startedMs: number };
 
@@ -384,20 +389,6 @@ export function cwdOf(pid: number): string | null {
   }
 }
 
-/** ps -A's pid, ppid and command lines. */
-export function processTable(): ProcTable {
-  const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const table: ProcTable = new Map();
-  for (const line of out.split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (m) table.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] as string });
-  }
-  return table;
-}
-
 export type ProcessState =
   { state: "running"; proc: Proc } | { state: "gone" } | { state: "unknown"; cause: string };
 
@@ -454,49 +445,12 @@ export function processOf(pid: number, now = Date.now()): Proc | null {
   return p.state === "running" ? p.proc : null;
 }
 
-// Claude Code's daemon (RISA-3329): headless.ts runs its other commands; the row read
-// lives here so liveState needs no import of headless.ts (which imports this file).
-
-export type AgentRow = {
-  pid?: number;
-  id?: string;
-  sessionId?: string;
-  name?: string;
-  kind?: string;
-  startedAt?: number;
-  status?: string | null;
-  state?: string;
-  cwd?: string;
-};
-
-export type Want = { bgId?: string | null; sessionId?: string; name?: string };
-
-/** The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure. */
-export function rowFor(rows: unknown, { bgId, sessionId, name }: Want): AgentRow | null {
-  if (!Array.isArray(rows)) return null;
-  const bg = (rows as AgentRow[]).filter((r) => r && typeof r === "object" && r.kind === "background");
-  if (bgId) {
-    const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
-    if (byBg) return byBg;
-  }
-  if (sessionId) {
-    const byId = bg.find((r) => r.sessionId === sessionId);
-    if (byId) return byId;
-  }
-  if (name) return bg.find((r) => r.name === name) ?? null;
-  return null;
-}
+// Claude Code's daemon (RISA-3329): runner.ts runs its commands and keeps its rows a pass;
+// daemonPid here is liveState's read of them (headless.ts imports this file, not the reverse).
 
 /** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */
 export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
   record?.headless === true || record?.headless === "true";
-
-/** Claude Code's default config folder. */
-export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
-
-/** The host layer's choice for a recorded config folder: the default unsets the variable. */
-export const choiceOf = (dir: string | undefined) =>
-  !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
 
 /**
  * Where Claude Code's daemon runs RECORD's background session now (RISA-3321): the daemon
@@ -505,35 +459,23 @@ export const choiceOf = (dir: string | undefined) =>
  * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
  * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
  * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default
- * agentsCached, whose one call per config folder serves a whole pass over the records.
+ * the runner's (runner.ts rows), whose one call per config folder serves a whole pass over the
+ * records, each fresh read's rows of a gone pid made pidless (runningRows).
  * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
  * (RISA-3341).
  */
 export function daemonPid(
   record: Record<string, any> | null | undefined,
   {
-    rows = agentsCached,
+    rows,
     since,
   }: { rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown; since?: number } = {},
 ): DaemonState {
   if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
-  let list;
-  try {
-    list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since, passOf.get(record));
-  } catch (e) {
-    return { state: "unknown", cause: `claude agents failed: ${(e as Error)?.message ?? e}` };
-  }
-  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
-  return row && Number.isInteger(row.pid) && (row.pid as number) > 0
-    ? { state: "live", pid: row.pid as number }
-    : { state: "gone" };
+  const s = runnerFor(record).state(record, { since, pass: passOf.get(record), rows, filter: runningRows });
+  return s.state === "live" ? { state: "live", pid: s.pid } : s;
 }
 
-/** How long one `agents --json` read serves later records of the same config folder, whatever pass they are of. */
-const ROWS_TTL_MS = 2000;
-/** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
-const PASS_TTL_MS = 60_000;
-const rowsRead = new Map<string, { at: number; rows?: unknown; error?: unknown }>();
 /** When readRecords read each record it gave: the start of that record's pass. */
 const passOf = new WeakMap<object, number>();
 
@@ -546,28 +488,6 @@ export const freshSince = (record: object | null | undefined): number =>
   (record && passOf.get(record)) ?? Date.now();
 
 /**
- * agentsStrict with pidless every row whose pid was gone when the read returned, its result (rows
- * or failure) kept per config folder: ROWS_TTL_MS, or PASS_TTL_MS for a record of the pass it was
- * made in (PASS, its start). A read made before SINCE is not used.
- */
-function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
-  const key = env.CLAUDE_CONFIG_DIR ?? "";
-  let hit: { at: number; rows?: unknown; error?: unknown } | undefined = rowsRead.get(key);
-  const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
-  if (!hit || Date.now() - hit.at > ttl || (since !== undefined && hit.at < since)) {
-    hit = { at: Date.now() };
-    try {
-      hit.rows = runningRows(agentsStrict(env));
-    } catch (e) {
-      hit.error = e;
-    }
-    rowsRead.set(key, hit);
-  }
-  if (hit.error) throw hit.error;
-  return hit.rows;
-}
-
-/**
  * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
  * record of the pass ask again, while a pid that goes after the read still does. As given when ps fails.
  */
@@ -578,25 +498,6 @@ function runningRows(rows: unknown): unknown {
   return rows.map((r: AgentRow | null | undefined) =>
     r?.pid && !procs.has(r.pid) ? { ...r, pid: undefined } : r,
   );
-}
-
-/** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
-function agentsStrict(env: NodeJS.ProcessEnv): unknown {
-  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 15_000,
-  });
-  if (r.error) throw r.error;
-  if (r.status !== 0)
-    throw new Error(
-      `${r.stderr ?? ""}`
-        .split("\n")
-        .find((l: string) => l.trim())
-        ?.trim() || `exit ${r.status}`,
-    );
-  return JSON.parse(r.stdout);
 }
 
 export type LiveState =
