@@ -17,7 +17,6 @@
 // test home, never the machine's, naming the fixture's identity as CI's does (RISA-2478). A test that wants another config, a
 // machine config, its own store or its own main sets its own.
 import { fileURLToPath } from "node:url";
-import { TEST_TOOL_ROOT_KEY } from "../config/config.ts";
 import { hermeticEnv } from "./test-env.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -31,7 +30,8 @@ const env = hermeticEnv(process.env, {
 for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
 Object.assign(process.env, env);
 // The checkout the tests run from, in this process only (no child inherits it): configPath
-// refuses its own config to a call whose env has no RISA_CONFIG (RISA-4206).
-/** @type {Record<symbol, unknown>} */ (globalThis)[TEST_TOOL_ROOT_KEY] = fileURLToPath(
+// refuses its own config to a call whose env has no RISA_CONFIG (RISA-4206); the key is
+// config.ts TEST_TOOL_ROOT_KEY, named by its registry name (no import across contexts).
+/** @type {Record<symbol, unknown>} */ (globalThis)[Symbol.for("risa.testToolRoot")] = fileURLToPath(
   new URL("../..", import.meta.url),
 );
