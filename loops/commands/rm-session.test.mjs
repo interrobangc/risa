@@ -43,6 +43,9 @@ echo "rm $?" >> "$STUB_STATE/log"
 | --- | ----- | ----- | --------- | ------------- |
 | \`ins\` | — | — | — | landed |
 | \`inl\` | — | — | — | landed, an item left |
+| \`int\` | — | — | — | landed, a triaged follow-up left |
+| \`inw\` | — | — | — | a slice left, a triaged follow-up |
+| \`inf\` | — | — | — | landed, its stack down fails |
 
 ## Items
 
@@ -50,6 +53,16 @@ echo "rm $?" >> "$STUB_STATE/log"
 
 - status: inbox
 - prd: inl
+
+### B-4 · bug · A triaged find
+
+- status: triaged
+- prd: int
+
+### B-5 · bug · Another triaged find
+
+- status: triaged
+- prd: inw
 `;
   /** prd/<topic>, merged into dev, with the store's plan files beside its plan, excluded from git. */
   const landed = (topic) => {
@@ -59,7 +72,7 @@ echo "rm $?" >> "$STUB_STATE/log"
     return dir;
   };
   /** Its session (session.sh prd-<topic>) running rm from inside; the stub's log and rm's output. */
-  const rmFromInside = (topic, args = "") => {
+  const rmFromInside = (topic, args = "", extra = {}) => {
     const bin = testTempDir("rm-self-");
     const stub = join(bin, "claude-stub");
     writeFileSync(stub, SELF_STUB);
@@ -74,6 +87,7 @@ echo "rm $?" >> "$STUB_STATE/log"
         RM_SH: join(main, "loops/commands/rm.sh"),
         RM_NAME: topic,
         RM_ARGS: args,
+        ...extra,
       },
     });
     const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
@@ -86,6 +100,9 @@ echo "rm $?" >> "$STUB_STATE/log"
       "plans/backlog.md": REG,
       "plans/ins-plan.md": plan(MERGED),
       "plans/inl-plan.md": plan(MERGED),
+      "plans/int-plan.md": plan(MERGED),
+      "plans/inw-plan.md": plan(`${MERGED}\n| 3 | 2 | not started | |`),
+      "plans/inf-plan.md": plan(MERGED),
     }))
       writeFileSync(join(main, f), text);
     git(main, "add", "-A");
@@ -95,16 +112,53 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(exclude, "plans/ins-*.md\nplans/inl-*.md\n");
+    writeFileSync(exclude, ["ins", "inl", "int", "inw", "inf"].map((t) => `plans/${t}-*.md\n`).join(""));
   }, scaledWait(60_000));
+
+  /** The stub stack hook's calls (config-fixture.mjs), each " (record)" while MARK was there. */
+  const stackCalls = () => {
+    const f = join(env.SAMPLE_STACK_STATE, "calls");
+    return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : [];
+  };
 
   it("removes a landed topic's worktree and marks its row done before ending the session", () => {
     const dir = landed("ins");
-    const r = rmFromInside("ins");
+    // RISA-4081: its stack comes down while the worktree is still there (the mark is in it).
+    const r = rmFromInside("ins", "", { SAMPLE_STACK_MARK: join(dir, "plans/ins-prd.md") });
     expect(r.stderr).toBe("");
     expect(existsSync(dir)).toBe(false);
     expect(flagsOf("ins")).toContain("done");
     expect(r.log).toContain("ended");
+    expect(stackCalls()).toContain("stack down ins (record)");
+  });
+
+  // RISA-4081: a stack down that fails stops rm non-zero, the worktree and the session kept.
+  it("a failing stack down fails rm, removing nothing and leaving the session up", () => {
+    const dir = landed("inf");
+    const r = rmFromInside("inf", "", { SAMPLE_STACK_FAIL: "down:inf" });
+    expect(r.log).toMatch(/^rm [1-9]/m);
+    expect(r.log).not.toContain("ended");
+    expect(existsSync(dir)).toBe(true);
+    expect(stackCalls()).toContain("stack down inf");
+  });
+
+  // RISA-4080: a finished topic whose only items left are triaged follow-ups parks from inside as
+  // from the main checkout; a refusal there left the worktree for the dispatcher to reopen.
+  it("with only a triaged item left, parks the topic: removed, nothing marked done, the session ended", () => {
+    const dir = landed("int");
+    const r = rmFromInside("int");
+    expect(r.log).toContain("ended");
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("int")).not.toContain("done");
+  });
+
+  it("with a slice left, still refuses from inside, removing nothing", () => {
+    const dir = landed("inw");
+    const r = rmFromInside("inw");
+    expect(r.log).toMatch(/^rm [1-9]/m);
+    expect(r.log).not.toContain("ended");
+    expect(existsSync(dir)).toBe(true);
+    expect(flagsOf("inw")).not.toContain("done");
   });
 
   it("with an item not landed, --force refuses non-zero naming the row, removing nothing and leaving the session up", () => {
