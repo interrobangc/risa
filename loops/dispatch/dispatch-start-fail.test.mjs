@@ -112,6 +112,27 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     expect(r.goLeft).toBe(true);
   });
 
+  // RISA-4112: a Claude start that writes no record counts as a Codex one's does, so the row asks
+  // at the limit instead of making and removing its worktree every tick.
+  it("a Claude launch that keeps failing is retried MAX_REOPENS times, then waits on an ask", async () => {
+    const { MAX_REOPENS } = await import(scripts("dispatch/dispatch-pick.ts"));
+    setRows([{ topic: "t", state: "planned" }]);
+    for (let i = 1; i <= MAX_REOPENS; i++) {
+      expect((await tickOnce(LAUNCH_FAILS)).action).toBe("start");
+      expect(calls("session")).toHaveLength(i);
+      // The fixture's rm.sh leaves the branch a failed start made; the next start makes it again.
+      runShort("git", ["-C", fixtureMain, "branch", "-D", "prd/t"]);
+    }
+    const dstate = () => JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8"));
+    expect(dstate().reopens["prd-t"]).toBe(MAX_REOPENS);
+    expect(dstate().codexFailed["prd-t"]).toBeTruthy();
+    expect((await tickOnce(LAUNCH_FAILS)).action).toBe("ask");
+    // While the ask is open the row waits on it: nothing is made or launched again.
+    expect((await tickOnce(LAUNCH_FAILS)).action).not.toBe("start");
+    expect(calls("new")).toHaveLength(MAX_REOPENS);
+    expect(calls("session")).toHaveLength(MAX_REOPENS);
+  });
+
   it.each([
     ["commands/new.sh fails", NEW_FAILS, 0],
     ["launch fails", LAUNCH_FAILS, 1],
