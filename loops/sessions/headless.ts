@@ -96,7 +96,11 @@
 //       printed, else that sessionId; prints the new pid and started, the row's
 //       sessionId and bgId (the record's when the row has none) and the record's
 //       launchId, configDir, settingsFile, kept. Exit 1 as above, and for a live
-//       record or one that isn't headless.
+//       record or one that isn't headless. A Codex record (cli codex), live or dead: the
+//       runner's resume (runner.ts): a live driver takes the prompt as input (it steers the
+//       running turn or starts one), and the record's pid and started are printed as they are;
+//       a dead one is replaced by a driver from the kept spec resuming the record's sessionId,
+//       its new pid and started printed.
 //   node headless.ts stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
@@ -428,11 +432,21 @@ function resume(name: string, rest: string[]) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
-  if (isCodex(record)) throw new Refusal(`${name} is a Codex session: it starts afresh, never resumes`);
-  // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
-  const now = liveState(record);
-  if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
-  const fields = runnerFor(record).resume(record, rest[0] as string, name);
+  let fields;
+  if (isCodex(record)) {
+    // Live or dead, the runner's: a live driver takes the prompt as input (pid and started as
+    // they are), a dead one is replaced by a driver resuming the thread from the kept spec.
+    fields = runnerFor(record).resume(
+      { ...record, codexSpec: codexSpecFile(defaultDir(), name) },
+      rest[0] as string,
+      name,
+    );
+  } else {
+    // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
+    const now = liveState(record);
+    if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
+    fields = runnerFor(record).resume(record, rest[0] as string, name);
+  }
   return {
     pid: fields.pid,
     started: fields.started,

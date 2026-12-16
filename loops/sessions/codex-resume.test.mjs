@@ -1,0 +1,209 @@
+// Resuming a headless Codex session (offload-codex-app-server-1 slice 5): session.sh --headless --cli
+// codex --resume through headless.ts to the Codex runner's resume, against the fake app-server
+// (test-support/fake-codex-app-server.ts) first on PATH as `codex`. A live driver takes the prompt as
+// input (turn/start on an idle thread, turn/steer mid-turn), the record's pid and started untouched;
+// a dead one is replaced by a driver from the kept spec that resumes the record's thread.
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const LOOPS_COPY = {
+  roots: [
+    "loops/config/config.ts",
+    "loops/sessions/sessions.ts",
+    "loops/sessions/headless.ts",
+    "loops/config/host.ts",
+    "loops/shared/is-main.mjs",
+    "loops/sessions/captain.ts",
+    "loops/prompts/flavor-line.ts",
+    "loops/sessions/session-names.ts",
+    "loops/config/machine.ts",
+  ],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+};
+const NAME = "slice-T-1";
+// Codex's thread id, as the fake app-server's thread/start gives it (fictional).
+const THREAD = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
+
+// The fake's cue: every turn ends as soon as it starts, so the thread goes idle.
+const TURN_ENDS = {
+  on: "turn/start",
+  send: [
+    { method: "turn/completed", params: { threadId: THREAD, turn: { id: "turn-1", status: "completed" } } },
+  ],
+};
+
+let root, tool, project, state, sessions, env;
+
+/** A throwaway repo at DIR with the fixture project's config, named NAME. */
+function repo(dir, name) {
+  mkdirSync(dir, { recursive: true });
+  runShort("git", ["init", "-q", "-b", "dev", dir]);
+  const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
+  for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
+    if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
+}
+
+const session = (args) =>
+  runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env,
+  });
+const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
+const resume = (prompt) => session(["--resume", "--", prompt]);
+const record = () => JSON.parse(readFileSync(join(sessions, `${NAME}.json`), "utf8"));
+const headlessFile = (ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`);
+const driverState = () => JSON.parse(readFileSync(headlessFile("state.json"), "utf8"));
+const sent = (method) => fakeRecord(join(state, "record.jsonl")).filter((m) => m.method === method);
+const cue = (lines) =>
+  writeFileSync(join(state, "script.jsonl"), lines.map((c) => JSON.stringify(c)).join("\n") + "\n");
+const groupAlive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    // fallback: no such group: every process of it is gone
+    return false;
+  }
+};
+const ended = async (pid) => {
+  for (let i = 0; i < 200 && groupAlive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+  return groupAlive(pid);
+};
+const killGroup = (pid) => {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // fallback: gone already
+  }
+};
+/** Waits for the driver's state file to say STATUS. */
+const until = async (status) => {
+  for (let i = 0; i < 200 && driverState().status !== status; i++)
+    await new Promise((r) => setTimeout(r, 50));
+  return driverState().status;
+};
+
+beforeAll(() => {
+  root = realpathSync(tempDir("codex-resume-"));
+  tool = join(root, "tool");
+  project = join(root, "project");
+  state = join(root, "state");
+  sessions = join(project, ".loops/.sessions");
+  repo(tool, "tool");
+  repo(project, "project");
+  mkdirSync(join(tool, "loops"));
+  copyLoops(tool, LOOPS_COPY);
+  const bins = join(root, "bin");
+  mkdirSync(bins);
+  codexShim(bins);
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
+  env = {
+    ...process.env,
+    PATH: `${bins}:${process.env.PATH}`,
+    HOME: join(root, "home"),
+    RISA_TMP_ROOT: join(root, "tmp"),
+    RISA_MACHINE_CONFIG: machine,
+    RISA_CLAUDE_BIN: join(root, "no-claude"),
+    RISA_MEMORY_SYNC: "off",
+    RISA_HEADLESS_WAIT: "5",
+    FAKE_CODEX_RECORD: join(state, "record.jsonl"),
+    FAKE_CODEX_SCRIPT: join(state, "script.jsonl"),
+    FAKE_THREAD_ID: THREAD,
+  };
+  for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
+    delete env[k];
+}, scaledWait(60_000));
+afterAll(() => {
+  if (existsSync(headlessFile("state.json"))) killGroup(driverState().pid);
+  removeTemp(root);
+});
+beforeEach(async () => {
+  if (existsSync(headlessFile("state.json"))) {
+    const { pid } = driverState();
+    killGroup(pid);
+    await ended(pid);
+  }
+  rmSync(state, { recursive: true, force: true });
+  mkdirSync(state);
+  rmSync(join(project, ".loops"), { recursive: true, force: true });
+});
+
+describe("session.sh --headless --cli codex --resume", () => {
+  it("starts a turn on a live idle thread, the record's pid and started untouched", async () => {
+    cue([TURN_ENDS]);
+    expect(launch().status).toBe(0);
+    const before = record();
+    expect(await until("idle")).toBe("idle");
+
+    const r = resume("mail is waiting");
+    expect(r.status, r.stderr).toBe(0);
+    const starts = sent("turn/start");
+    expect(starts).toHaveLength(2);
+    expect(starts[1].params).toMatchObject({ threadId: THREAD });
+    expect(starts[1].params.input[0].text).toBe("mail is waiting");
+    expect(sent("turn/steer")).toEqual([]);
+    const after = record();
+    expect(after.pid).toBe(before.pid);
+    expect(after.started).toBe(before.started);
+    expect(after.sessionId).toBe(THREAD);
+    // The one driver still runs: nothing was replaced.
+    expect(sent("thread/resume")).toEqual([]);
+    expect(alive(before.pid)).toBe(true);
+  });
+
+  it("steers a running turn", async () => {
+    expect(launch().status).toBe(0);
+    const before = record();
+    expect(await until("running")).toBe("running");
+
+    const r = resume("one more thing");
+    expect(r.status, r.stderr).toBe(0);
+    const [steer] = sent("turn/steer");
+    expect(steer?.params).toMatchObject({ threadId: THREAD, expectedTurnId: "turn-1" });
+    expect(steer.params.input[0].text).toBe("one more thing");
+    expect(sent("turn/start")).toHaveLength(1);
+    expect(record()).toMatchObject({ pid: before.pid, started: before.started });
+  });
+
+  it("replaces a dead driver with one resuming the record's thread under the same launch id, the new pid recorded", async () => {
+    expect(launch().status).toBe(0);
+    const before = record();
+    killGroup(before.pid);
+    expect(await ended(before.pid)).toBe(false);
+
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    const after = record();
+    expect(after.pid).not.toBe(before.pid);
+    expect(after.pid).toBe(driverState().pid);
+    expect(alive(after.pid)).toBe(true);
+    expect(after).toMatchObject({ sessionId: THREAD, launchId: before.launchId, cli: "codex" });
+    // The thread resumed, never a new one: the launch's one thread/start is the only one.
+    expect(sent("thread/resume").map((m) => m.params.threadId)).toEqual([THREAD]);
+    expect(sent("thread/start")).toHaveLength(1);
+    expect(sent("turn/start").at(-1).params.input[0].text).toBe("carry on");
+    // The kept spec: the heartbeat's and hooks' id unchanged.
+    const spec = JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
+    expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
+    expect(spec.threadId).toBe(THREAD);
+  });
+});
