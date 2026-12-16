@@ -13,7 +13,9 @@
 //     (the caller's DriverSpec, the only copy) and waits for the driver's state file to name the
 //     thread; the record's pid is the driver's, its sessionId the thread's. Stop asks the driver
 //     on its control socket (interrupt the turn, then exit), and signals its process tree only
-//     past a grace or with no socket. It never resumes and has nothing to attach to.
+//     past a grace or with no socket. Resume gives a live driver the prompt as input (a steer, or a
+//     turn on an idle thread), and replaces a dead one with a driver from the same spec resuming
+//     the record's thread. It has nothing to attach to.
 //
 // The policy (settings files, records, refusals of a live or a non-headless record) stays in
 // headless.ts, which calls this; sessions.ts's liveness reads `state` and `rows` here. This
@@ -54,8 +56,10 @@ export type RunnerRecord = {
   bgId?: string;
   sessionId?: string;
   configDir?: string;
-  /** A Codex session's spec file (headless.ts gives it a stop; never a record's field). */
+  /** A Codex session's spec file (headless.ts gives it a stop and a resume; never a record's field). */
   codexSpec?: string;
+  /** Whether a Codex session is live (headless.ts gives a resume its liveState's answer; never a record's field). */
+  codexLive?: boolean;
   [key: string]: unknown;
 };
 
@@ -461,21 +465,98 @@ export function codexFiles(dir: string, name: string, launchId: string) {
 }
 
 /**
- * Asks the driver on SOCKET to stop (it interrupts the turn, then exits): null when it said ok,
- * else what failed. Synchronous: one node child runs driverRequest.
+ * Sends REQ to the driver on SOCKET and waits up to MS for its answer: `error` null when it said
+ * ok, else what failed. Synchronous: one node child runs driverRequest.
  */
-function askDriverStop(socket: string): string | null {
+function askDriver(
+  socket: string,
+  req: { op: "input"; text: string } | { op: "stop" },
+  ms: number,
+): { error: string | null } {
   const code = `import(${JSON.stringify(pathToFileURL(DRIVER).href)})
-  .then((m) => m.driverRequest(${JSON.stringify(socket)}, { op: "stop" }, ${STOP_ANSWER_MS}))
-  .then((r) => { if (!r?.ok) { console.error(r?.error ?? "the driver refused the stop"); process.exit(1); } },
+  .then((m) => m.driverRequest(${JSON.stringify(socket)}, ${JSON.stringify(req)}, ${ms}))
+  .then((r) => { if (!r?.ok) { console.error(r?.error ?? "the driver refused the ${req.op}"); process.exit(1); } },
     (e) => { console.error(e?.message ?? String(e)); process.exit(1); });`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],
-    timeout: STOP_ANSWER_MS + 5_000,
+    timeout: ms + 5_000,
   });
-  if (r.error) return r.error.message;
-  return r.status === 0 ? null : firstLine(r.stderr ?? "") || `exit ${r.status}`;
+  if (r.error) return { error: r.error.message };
+  return { error: r.status === 0 ? null : firstLine(r.stderr ?? "") || `exit ${r.status}` };
+}
+
+/** Whether PID runs and isn't a zombie (`ps -o stat=`): a driver this process started and lost stays one. */
+function running(pid: number): boolean {
+  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return r.status === 0 && !!r.stdout.trim() && !r.stdout.trim().startsWith("Z");
+}
+
+/**
+ * SPEC written to SPECFILE, the driver started from it detached in its own process group (its
+ * output appended to the spec's log), until its state file names the thread. A driver that names
+ * none in RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
+ */
+function startDriver(
+  name: string,
+  spec: DriverSpec,
+  specFile: string,
+  env: NodeJS.ProcessEnv,
+  isRunning: (pid: number) => boolean,
+): Launched & { cli: string } {
+  mkdirSync(dirname(specFile), { recursive: true });
+  mkdirSync(dirname(spec.log), { recursive: true });
+  writeFileSync(specFile, `${JSON.stringify(spec, null, 2)}\n`);
+  // No state of a former driver.
+  rmSync(spec.state, { force: true });
+  const fd = openSync(spec.log, "a");
+  let pid: number | undefined;
+  try {
+    const child = spawn(process.execPath, [DRIVER, specFile], {
+      cwd: spec.cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", fd, fd],
+    });
+    child.on("error", () => {}); // no pid, said below
+    child.unref();
+    pid = child.pid;
+  } finally {
+    closeSync(fd);
+  }
+  if (!pid) throw new Refusal(`${name} didn't start headless: the codex driver didn't start`);
+  // A driver that names no thread is stopped, its failure to stop said (no record will find it).
+  const stopped = () => {
+    const left = stopCodexRun(pid as number);
+    return left ? `; stopping it failed: ${left}` : "; stopped";
+  };
+  const deadline = waitDeadline();
+  for (;;) {
+    const s = readDriverState(spec.state);
+    if (s?.status === "ended")
+      throw new Refusal(`${name} didn't start headless: codex ended: ${s.error ?? "no error"}${stopped()}`);
+    if (s?.threadId && (s.status === "idle" || s.status === "running")) {
+      const startedMs = startOf(pid);
+      if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
+      return {
+        pid,
+        started: new Date(startedMs).toISOString(),
+        sessionId: s.threadId,
+        cli: CODEX,
+        // A Claude record's, cleared: none of them is a Codex session's.
+        bgId: "",
+        configDir: "",
+      };
+    }
+    if (!isRunning(pid))
+      throw new Refusal(`${name} didn't start headless: the codex driver ended with no thread${stopped()}`);
+    if (Date.now() >= deadline)
+      throw new Refusal(`${name} didn't start headless: no thread from codex in time${stopped()}`);
+    sleep(100);
+  }
 }
 
 /** Codex sessions: one detached driver a session (codex-driver.ts), no daemon. */
@@ -488,60 +569,46 @@ export const codexRunner: Runner = {
    */
   launch(launch) {
     const { name, spec, specFile, env, running } = launch as CodexLaunch;
-    mkdirSync(dirname(specFile), { recursive: true });
     mkdirSync(dirname(spec.log), { recursive: true });
-    writeFileSync(specFile, `${JSON.stringify(spec, null, 2)}\n`);
-    // A fresh log and no state of a former driver; the driver appends to the log itself.
+    // A fresh log; the driver appends to it itself.
     writeFileSync(spec.log, "");
-    rmSync(spec.state, { force: true });
-    const fd = openSync(spec.log, "a");
-    let pid: number | undefined;
-    try {
-      const child = spawn(process.execPath, [DRIVER, specFile], {
-        cwd: spec.cwd,
-        env,
-        detached: true,
-        stdio: ["ignore", fd, fd],
-      });
-      child.on("error", () => {}); // no pid, said below
-      child.unref();
-      pid = child.pid;
-    } finally {
-      closeSync(fd);
-    }
-    if (!pid) throw new Refusal(`${name} didn't start headless: the codex driver didn't start`);
-    // A driver that names no thread is stopped, its failure to stop said (no record will find it).
-    const stopped = () => {
-      const left = stopCodexRun(pid as number);
-      return left ? `; stopping it failed: ${left}` : "; stopped";
-    };
-    const deadline = waitDeadline();
-    for (;;) {
-      const s = readDriverState(spec.state);
-      if (s?.status === "ended")
-        throw new Refusal(`${name} didn't start headless: codex ended: ${s.error ?? "no error"}${stopped()}`);
-      if (s?.threadId && (s.status === "idle" || s.status === "running")) {
-        const startedMs = startOf(pid);
-        if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
-        return {
-          pid,
-          started: new Date(startedMs).toISOString(),
-          sessionId: s.threadId,
-          cli: CODEX,
-          // A Claude record's, cleared: none of them is a Codex session's.
-          bgId: "",
-          configDir: "",
-        };
-      }
-      if (!running(pid))
-        throw new Refusal(`${name} didn't start headless: the codex driver ended with no thread${stopped()}`);
-      if (Date.now() >= deadline)
-        throw new Refusal(`${name} didn't start headless: no thread from codex in time${stopped()}`);
-      sleep(100);
-    }
+    return startDriver(name, spec, specFile, env, running);
   },
-  resume(record, _prompt, name = String(record.sessionId)) {
-    throw new Refusal(`${name} is a Codex session: it starts afresh, never resumes`);
+  /**
+   * A live driver (the record's `codexLive`) gets PROMPT as `input` on its socket (it steers a running turn or
+   * starts one on an idle thread) and the record's pid, started and sessionId come back as they
+   * are. A dead one is replaced: the spec (the record's `codexSpec`) rewritten with only the thread
+   * to resume (the record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the
+   * record's launchId) kept, and a new driver started from it as `launch` does, the log appended to.
+   */
+  resume(record, prompt, name = String(record.sessionId)) {
+    if (!record.sessionId) throw new Refusal(`${name} has no Codex thread to resume`);
+    if (typeof record.codexSpec !== "string") throw new Refusal(`${name}: no Codex spec file named`);
+    let spec: DriverSpec;
+    try {
+      spec = JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec;
+    } catch (e) {
+      throw new Refusal(`${name}: its spec ${record.codexSpec} can't be read: ${(e as Error)?.message ?? e}`);
+    }
+    const pid = record.pid;
+    // Live by the caller's liveState (pid and its start against the record's), never by the pid alone:
+    // a dead driver's pid taken by another process is replaced, not sent input.
+    if (record.codexLive && pid) {
+      // Two requests at most (a refused steer, then a turn), each under the driver's deadline.
+      const ms = 2 * (spec.requestMs ?? 60_000) + 5_000;
+      const r = askDriver(spec.socket, { op: "input", text: prompt }, ms);
+      if (r.error !== null)
+        throw new Refusal(`${name}'s codex driver (pid ${pid}) took no input: ${r.error}`);
+      return {
+        pid,
+        started: String(record.started ?? ""),
+        sessionId: record.sessionId,
+        bgId: "",
+        configDir: "",
+      };
+    }
+    const next: DriverSpec = { ...spec, threadId: record.sessionId, prompt };
+    return startDriver(name, next, record.codexSpec, { ...process.env, ...(spec.env ?? {}) }, running);
   },
   /**
    * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit
@@ -560,7 +627,7 @@ export const codexRunner: Runner = {
       }
       if (!socket) return `its spec ${record.codexSpec} names no socket`;
       if (!existsSync(socket)) return `no socket at ${socket}`;
-      const refused = askDriverStop(socket);
+      const refused = askDriver(socket, { op: "stop" }, STOP_ANSWER_MS).error;
       if (refused) return refused;
       const until = Date.now() + STOP_EXIT_MS;
       while (startOf(pid) !== null && Date.now() < until) sleep(100);
