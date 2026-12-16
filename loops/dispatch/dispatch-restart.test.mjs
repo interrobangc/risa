@@ -230,17 +230,8 @@ describe("dispatch --restart (RISA-1009)", () => {
         `Restarted the dispatcher: pid ${holder.pid} -> ${now}, code ${s.code.hash} (every 7s, keep-alive kept).`,
       );
       expect(s.keepAlive).toEqual({ inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } });
-      // One tab, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
-      const opens = calls("open").map((l) => l.split("\x1f").filter(Boolean));
-      expect(opens).toEqual([
-        [
-          "--command",
-          `cd ${main} && pnpm prd dispatch --every 7 --restarted ${holder.pid}`,
-          "--title",
-          "dispatch",
-          "--background",
-        ],
-      ]);
+      // Detached, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
+      expect(calls("open")).toEqual([]);
       expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
       // --restart returns once the state names the new pid; its start line follows (RISA-1101).
       const started = `restarted (was pid ${holder.pid}; pid ${now}`;
@@ -263,26 +254,28 @@ describe("dispatch --restart (RISA-1009)", () => {
   );
 
   it(
-    "with no tab to open it refuses and leaves the running one running (RISA-1012)",
+    "on a machine with no tab backend it stops the running one and starts a detached one, no refusal",
     async () => {
       const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
+      const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
       const end = Date.now() + 10_000;
       while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
       expect(lockHolder(lock)).toBe(holder.pid);
 
-      const headless = { ...env, RISA_ITERM_APP: join(root, "no-iTerm.app") };
+      const noTabs = { ...env, RISA_ITERM_APP: join(root, "no-iTerm.app") };
       const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], {
         cwd: main,
         encoding: "utf8",
-        env: headless,
+        env: noTabs,
       });
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("--restart needs a terminal tab (iTerm2, else tmux)");
-      expect(r.stderr).toContain(`the running one (pid ${holder.pid}) was left running`);
-      expect(alive(/** @type {number} */ (holder.pid))).toBe(true);
-      expect(lockHolder(lock)).toBe(holder.pid);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(await exited).toBe(0);
+      const now = lockHolder(lock);
+      expect(now).toBeTruthy();
+      expect(now).not.toBe(holder.pid);
       expect(calls("open")).toEqual([]);
-      expect(calls("pnpm")).toEqual([]);
+      expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
     },
     scaledWait(60_000),
   );

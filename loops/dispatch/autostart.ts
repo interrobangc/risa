@@ -64,7 +64,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
-import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.ts";
+import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -440,8 +440,6 @@ function install(main: string, env: NodeJS.ProcessEnv = process.env) {
   console.log(
     `${unchanged ? "Reloaded" : "Installed"} ${w.files.join(" and ")}: the watchdog runs at login and every ${INTERVAL_SECS / 60} minutes, from ${main}.`,
   );
-  if (w.kind === "launchd" && tabsHost(env).kind === "iterm")
-    console.log("It runs once now: allow the macOS Automation prompt for iTerm2 if one shows.");
   if (w.kind === "systemd")
     console.log(
       "The timer stops when you log out: loginctl enable-linger $USER keeps it running after logout (and starts it at boot).",

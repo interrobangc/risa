@@ -283,10 +283,12 @@
 // it becomes this tick's start past the home gate (the worktree, the record, the session); a
 // failure after the claim, the start case's included, drops it (dropIn). A dry run prints
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -304,7 +306,6 @@ import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.ts";
-import { canOpenTabs, tabsHost } from "../config/host.ts";
 import { pinWarningAt } from "../landing/pin.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
@@ -632,14 +633,6 @@ async function main() {
   }
   if (o.restart) {
     const was = lockHolder(p.lock);
-    // No tab to open (neither iTerm2 nor tmux): refuse before stopping anything. A detached one
-    // would end at the start's own check below, so either way none would run.
-    if (!canOpenTabs()) {
-      console.error(
-        `${toolCmd.prd}: --restart needs a terminal tab (iTerm2, else tmux) for the new dispatcher, as dispatch does to open sessions, and none can open here (${tabsHost().where}); ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
-      );
-      process.exit(1);
-    }
     const every = o.everySet ? o.every : (was && everyOf(was, readState(p.state))) || 60;
     if (was && !(await stopHolder(p, was, "--restart"))) {
       console.error(
@@ -649,17 +642,19 @@ async function main() {
     }
     // Through the tool's command, so the new one runs the release it points to now.
     const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
-    const r = run(
-      "bash",
-      [join(HERE, "sessions", "open-session.sh"), "--command", line, "--title", "dispatch", "--background"],
-      {
+    // A detached process of its own (a node process: it needs no terminal), its output in the
+    // dispatcher's log.
+    try {
+      const out = openSync(join(p.main, ".loops", ".dispatch.log"), "a");
+      const child = spawn("bash", ["-c", line], {
         cwd: p.main,
-      },
-    );
-    if (!r.ok) {
-      console.error(
-        `${toolCmd.prd}: couldn't open the dispatcher's tab: ${(r.err || r.out).split("\n").pop()}`,
-      );
+        detached: true,
+        stdio: ["ignore", out, out],
+      });
+      child.unref();
+      closeSync(out);
+    } catch (e) {
+      console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
       process.exit(1);
     }
     const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
@@ -673,7 +668,7 @@ async function main() {
     }
     if (!now) {
       console.error(
-        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (its tab opened)`,
+        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (it was started)`,
       );
       process.exit(1);
       return;
@@ -691,12 +686,6 @@ async function main() {
     return;
   }
 
-  if (!canOpenTabs()) {
-    console.error(
-      `${toolCmd.prd}: dispatch needs a terminal tab (iTerm2, else tmux) to open sessions, and none can open here (${tabsHost().where}); --dry-run shows what it would do`,
-    );
-    process.exit(1);
-  }
   const lock = takeLock(p.lock);
   if (!lock.ok) {
     console.error(`${toolCmd.prd}: a dispatcher is already running (pid ${lock.pid}); --stop ends it`);
