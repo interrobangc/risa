@@ -39,6 +39,7 @@ while (($#)); do
   shift
 done
 
+refuse_live_under_test down
 record=$loops/.down.json
 mkdir -p "$loops"
 if ((stay)); then

@@ -315,6 +315,7 @@ import {
   OWN_ROOT,
   followsLink,
   linkedRoot,
+  liveMainRefusal,
   mainCheckout,
   sh,
   staleness,
@@ -609,6 +610,11 @@ async function main() {
   const project = projectMain();
   if (project.main === null) {
     console.error(`${toolCmd.prd}: ${project.why}`);
+    process.exit(1);
+  }
+  const live = o.dryRun ? null : liveMainRefusal("dispatch", project.main);
+  if (live) {
+    console.error(live);
     process.exit(1);
   }
   const p = pathsOf(project.main);

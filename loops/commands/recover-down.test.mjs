@@ -14,6 +14,7 @@ import {
   calls,
   put,
   drop,
+  root,
   endDispatchers,
   main,
   loops,
@@ -54,6 +55,25 @@ describe("down and recover", () => {
     if (r.status !== 0) throw new Error(`down failed:\n${r.stdout}\n${r.stderr}`);
     return r.stdout;
   };
+  it("under a test, down and recover refuse a checkout outside the run's temp folder (RISA-4205)", () => {
+    // The fixture repo stands in for the live fleet: the run's temp folder named elsewhere.
+    put("running", "sample-loop1\n");
+    const elsewhere = { RISA_TEST_TEMP: join(root, "elsewhere") };
+    const run = (cmd, args = []) =>
+      spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), cmd, ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...elsewhere },
+      });
+    for (const r of [run("down"), run("recover", ["--no-agent"])]) {
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/refusing to act on \S+ under a test: it is a real checkout.*RISA-4205/);
+    }
+    expect(effects()).toEqual([]);
+    expect(existsSync(record())).toBe(false);
+    put("running", "");
+  });
+
   it("down writes the record first, then stops servers, stacks and the test Postgres", () => {
     // Up: t (prd), t-1 (merged) and t-2 (active) stacks, t's and t-2's servers, the test Postgres.
     put("running", "sample-loop1\nsample-loop2\nsample-loop3\n");

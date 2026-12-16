@@ -69,6 +69,7 @@ import { probeAllowed, readDrain } from "./drain-core.ts";
 import type { Drain } from "./drain-core.ts";
 import type { Notice } from "../cost/usage-notice.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
+import { liveMainRefusal } from "./base.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
 const MIN_MS = 60_000;
@@ -518,6 +519,11 @@ async function main() {
       .split("\n")[0]
       .replace(/^worktree /, "");
   const env = process.env;
+  const live = dry ? null : liveMainRefusal("watchdog", mainDir, env);
+  if (live) {
+    console.error(live);
+    process.exit(1);
+  }
   const p = pathsOf(mainDir, env);
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.

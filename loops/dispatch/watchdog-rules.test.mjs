@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { liveMainRefusal } from "./base.ts";
 import { drainDecision, probeAllowed } from "./drain-core.ts";
 import {
   backoffMs,
@@ -328,5 +329,22 @@ describe("limitedOf", () => {
         expect(limitedOf(d)).toEqual({ limited: d.state === "limited" && !probeAllowed(d), why: d.why });
         expect(limitedOf(d).limited).toBe(d.state === "limited");
       }
+  });
+});
+
+describe("liveMainRefusal (RISA-4205)", () => {
+  const tmp = tempDir("live-main-");
+  const fixture = join(tmp, "repo");
+  const live = join(tmp, "..", "live-checkout");
+  it("under a test, refuses a main outside the run's temp folder and passes one inside it", () => {
+    for (const env of [{ VITEST: "true" }, { RISA_TEST_HOME: "/h" }]) {
+      expect(liveMainRefusal("dispatch", live, env, tmp)).toMatch(
+        /^dispatch: refusing to act on .*live-checkout under a test: it is a real checkout.*RISA-4205/,
+      );
+      expect(liveMainRefusal("dispatch", fixture, env, tmp)).toBeNull();
+    }
+  });
+  it("outside a test refuses nothing", () => {
+    expect(liveMainRefusal("watchdog", live, {}, tmp)).toBeNull();
   });
 });

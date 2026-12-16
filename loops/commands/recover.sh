@@ -90,6 +90,7 @@ while (($#)); do
 done
 [[ -z $at || $at =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]] || die "recover: --at takes a 24-hour time, HH:MM (got $at)"
 ((dry == 0)) || [[ -z $at && $wait == 0 ]] || die "recover: --dry-run doesn't wait; drop --at and --wait"
+((dry == 1)) || refuse_live_under_test recover
 
 inventory() { node "$bin/inventory-facts.ts" --main "$main" "$@"; }
 
