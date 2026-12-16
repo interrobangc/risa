@@ -105,6 +105,20 @@ describe("decide", () => {
     expect(signalIntent("SIGHUP", "", NOW)).not.toBeNull();
   });
 
+  it("reopens a dispatcher a --restart stopped when its successor never started (RISA-4204)", () => {
+    const kept = signalIntent("SIGTERM", "--restart", NOW);
+    expect(kept).not.toBeNull();
+    const down = decide(
+      facts({ dispatcher: { lock: "none", pid: null, paused: null }, intent: true, intentWhy: kept.why }),
+    );
+    expect(down.action).toBe("recover");
+    expect(down.reason).toContain("--restart");
+    expect(decide(facts({ intent: true, intentWhy: kept.why }))).toMatchObject({
+      action: "nothing",
+      healthy: true,
+    });
+  });
+
   it("a deliberate stop drops an intent an earlier stray signal kept (RISA-3416)", () => {
     const main = tempDir("watchdog-intent-");
     mkdirSync(join(main, ".loops"), { recursive: true });
