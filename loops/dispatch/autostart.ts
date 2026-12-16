@@ -1,9 +1,13 @@
 #!/usr/bin/env node
-// autostart install|remove|status: the one per-user job that runs the
+// autostart install|remove|status: the per-user jobs. The first runs the
 // watchdog (`watchdog`, dispatch/watchdog.ts) at login and every five minutes, from the
 // main checkout: a LaunchAgent on launchd (a Mac), or a systemd user service and
-// timer on systemd (Linux). Nothing else installs it: only the user's own
-// `autostart install`.
+// timer on systemd (Linux). The second is the dispatcher's own service unit
+// (dispatcher-service.ts, RISA-4129), written, loaded, removed and reported beside it:
+// install replaces a loose dispatcher through `dispatch --restart`, but never restarts
+// one the unit already runs (a relink reruns install on every release); remove stops the
+// unit's dispatcher on purpose, then restarts it loose. Nothing else installs them: only
+// the user's own `autostart install`.
 //
 //   node autostart.ts install --main DIR   write the host's files and load them (a
 //       job already loaded is unloaded first, so a second install changes nothing
@@ -63,6 +67,8 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
+import * as dispatcherService from "./dispatcher-service.ts";
+import { lockHolder, pathsOf, readState, stopHolder } from "./state.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -431,6 +437,49 @@ export function watchdogJobPath(env: NodeJS.ProcessEnv = process.env): { path: s
   return { path, missing: found.filter(([, p]) => !p).map(([t]) => t) };
 }
 
+/** `dispatch --restart` in MAIN (slice 2's path: stops a loose dispatcher, starts the unit, or one loose when there is none). */
+function restartDispatcher(main: string, env: NodeJS.ProcessEnv) {
+  const r = spawnSync("/bin/sh", ["-c", `${toolCmd.prd} dispatch --restart`], {
+    cwd: main,
+    env,
+    stdio: "inherit",
+  });
+  if (r.status !== 0)
+    throw new Error(`autostart: ${toolCmd.prd} dispatch --restart failed (${r.status ?? r.error?.message})`);
+}
+
+/**
+ * The dispatcher service's part of install: write its unit, then restart only when a loose
+ * dispatcher holds the lock or the unit isn't loaded and a dispatcher is wanted. A loaded unit
+ * whose pid holds the lock (or with no holder) is left alone, its file changed or not.
+ */
+function installService(main: string, env: NodeJS.ProcessEnv) {
+  const every = dispatcherService.unitEvery(env);
+  const { changed, file } = dispatcherService.write(main, every ? { every } : {}, env);
+  const p = pathsOf(main, env);
+  const holder = lockHolder(p.lock);
+  const on = dispatcherService.loaded(env);
+  const unitPid = on ? dispatcherService.pid(env) : null;
+  const what = `${changed ? "Installed" : "Kept"} ${file}`;
+  if (on && (holder === null || holder === unitPid)) {
+    console.log(
+      `${what}: the dispatcher service is loaded; ${changed ? "the new file takes effect at the next dispatch --restart or login" : "nothing to restart"}.`,
+    );
+    return;
+  }
+  if (!on && holder === null && readState(p.state).stopped?.by === "--stop") {
+    dispatcherService.reload(env);
+    console.log(
+      `${what}: loaded; the dispatcher stays down, stopped by --stop (${toolCmd.prd} dispatch --restart starts it).`,
+    );
+    return;
+  }
+  console.log(
+    `${what}: ${holder === null ? "starting" : "replacing the loose dispatcher with"} the dispatcher service.`,
+  );
+  restartDispatcher(main, env);
+}
+
 function install(main: string, env: NodeJS.ProcessEnv = process.env) {
   const w = where(env);
   const { path, missing } = watchdogJobPath(env);
@@ -459,9 +508,10 @@ function install(main: string, env: NodeJS.ProcessEnv = process.env) {
   console.log(
     `${toolCmd.prd} down --stay keeps everything down; ${toolCmd.prd} autostart remove uninstalls it.`,
   );
+  installService(main, env);
 }
 
-function remove(env: NodeJS.ProcessEnv = process.env) {
+async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
   const w = where(env);
   const was = w.loaded(LABEL);
   if (was) w.unload(LABEL);
@@ -478,6 +528,21 @@ function remove(env: NodeJS.ProcessEnv = process.env) {
       : `No watchdog ${w.what} ${w.kind === "launchd" ? "was" : "were"} installed.`,
   );
   if (!forgot.ok) console.log(`  ${forgot.out}`);
+  await removeService(main, env);
+}
+
+/** The dispatcher service's part of remove: stop its dispatcher on purpose first, remove the unit, then start a loose one. */
+async function removeService(main: string, env: NodeJS.ProcessEnv) {
+  const p = pathsOf(main, env);
+  const holder = lockHolder(p.lock);
+  const running = holder !== null && dispatcherService.loaded(env) && dispatcherService.pid(env) === holder;
+  if (running && !(await stopHolder(p, holder, "autostart remove")))
+    throw new Error(
+      `autostart: sent TERM to the dispatcher (pid ${holder}); it hasn't exited, so its service stays`,
+    );
+  const had = dispatcherService.remove(env);
+  console.log(had ? "Removed the dispatcher service." : "No dispatcher service was installed.");
+  if (running) restartDispatcher(main, env);
 }
 
 const readObject = (p: string) => {
@@ -493,6 +558,15 @@ const readObject = (p: string) => {
 };
 
 async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  const watchdog = await watchdogStatus(main, env);
+  const lines = dispatcherService.statusLines(env);
+  for (const l of lines) console.log(l);
+  const service = dispatcherService.installed(env) && dispatcherService.loaded(env);
+  if (!service) console.log(`  not running as a service: ${toolCmd.prd} autostart install`);
+  return watchdog && service;
+}
+
+async function watchdogStatus(main: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   const w = where(env);
   let ok = true;
   const files = w.files.join(", ");
@@ -567,7 +641,7 @@ export async function main(): Promise<void> {
   }
   if (!mainDir) throw new Error(`autostart: --main DIR (${toolCmd.prd} autostart passes it)`);
   if (cmd === "install") install(mainDir);
-  else if (cmd === "remove") remove();
+  else if (cmd === "remove") await remove(mainDir);
   else if (cmd === "status") process.exit((await status(mainDir)) ? 0 : 1);
   else {
     console.error(`usage: ${toolCmd.prd} autostart install|remove|status`);
