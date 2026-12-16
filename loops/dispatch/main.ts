@@ -710,7 +710,8 @@ async function main() {
     return;
   }
   // A stop, a restart or a start acts on the live fleet: never from a test (RISA-4205).
-  const live = o.dryRun ? null : liveMainRefusal("dispatch", project.main);
+  // A dry run's skip only when it acts on nothing: --dry-run beside --stop or --restart still does.
+  const live = o.dryRun && !o.stop && !o.restart ? null : liveMainRefusal("dispatch", project.main);
   if (live) {
     console.error(live);
     process.exit(1);
