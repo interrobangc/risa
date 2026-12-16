@@ -74,7 +74,7 @@ describe("the tender's keep-alive tick", () => {
 
   it("opens `open-session.sh tender` once, as a managed tender record", () => {
     expect(ok(["--once"], on)).toContain("keep-alive tender: open (no live tender session)");
-    expect(tenderOpens()).toEqual([["tender", "--background"]]);
+    expect(tenderOpens()).toEqual([["tender"]]);
     ok(["--once"], on);
     expect(tenderOpens()).toHaveLength(1);
   });

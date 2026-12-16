@@ -262,7 +262,7 @@ describe("the tick away from home", () => {
     const r = await tickOnce();
     expect(r.action).toBe("reopen");
     expect(r.laneCare).toBe(true);
-    expect(openCalls()).toEqual([["alpha", "--background"]]);
+    expect(openCalls()).toEqual([["alpha"]]);
     expect(JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8")).reopens).toEqual({
       "prd-alpha": 1,
     });

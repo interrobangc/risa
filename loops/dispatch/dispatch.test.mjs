@@ -227,7 +227,7 @@ describe("one tick per action", () => {
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
     expect(result().pick).toMatchObject({ action: "reopen", session: "prd-a" });
-    expect(openCalls()).toEqual([["a", "--background"]]);
+    expect(openCalls()).toEqual([["a"]]);
     expect(dstate().reopens).toEqual({ "prd-a": 1 });
   });
 
@@ -243,7 +243,7 @@ describe("one tick per action", () => {
     const old = new Date(Date.now() - ROTATING_GRACE_MS - 60_000);
     utimesSync(join(sessions, "prd-a.json"), old, old);
     expect(result().pick).toMatchObject({ action: "reopen", session: "prd-a" });
-    expect(openCalls()).toEqual([["a", "--background"]]);
+    expect(openCalls()).toEqual([["a"]]);
   });
 
   it("leaves a worktree opened by hand alone, and logs why", () => {
