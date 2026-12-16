@@ -76,7 +76,6 @@ beforeAll(() => {
   writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
   writeFileSync(join(bin, "pnpm"), PNPM);
   for (const f of ["claude-stub", "osascript", "pnpm"]) chmodSync(join(bin, f), 0o755);
-  mkdirSync(join(root, "iTerm.app"));
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
@@ -101,7 +100,6 @@ beforeAll(() => {
     PATH: `${bin}:${process.env.PATH}`,
     RISA_MAIN: main,
     RISA_CLAUDE_BIN: join(bin, "claude-stub"),
-    RISA_ITERM_APP: join(root, "iTerm.app"),
     RISA_SESSIONS_DIR: "",
     RISA_ASKS_DIR: "",
     RISA_ASK_NOTIFY: "",
@@ -196,7 +194,7 @@ afterEach(() => endOurs(), scaledWait(25_000));
 
 describe("dispatch --restart (RISA-1009)", () => {
   it(
-    "ends the running one and starts one new one detached, keeping its --every and keep-alive",
+    "ends the running one and starts one new one detached, keeping its --every and keep-alive (no tab backend: none is needed)",
     async () => {
       // A user's "stop keeping it alive" for the inbox: a plain start would clear it.
       writeFileSync(
@@ -240,32 +238,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect(again.stdout).toContain(`pid ${now} -> ${third}`);
       expect(dstate().code).toMatchObject({ pid: third, every: 7 });
       expect(dstate().keepAlive.inbox).toEqual({ stopped: true });
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "on a machine with no tab backend it stops the running one and starts a detached one, no refusal",
-    async () => {
-      const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
-      const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
-      const end = Date.now() + 10_000;
-      while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-      expect(lockHolder(lock)).toBe(holder.pid);
-
-      const noTabs = { ...env, RISA_ITERM_APP: join(root, "no-iTerm.app") };
-      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], {
-        cwd: main,
-        encoding: "utf8",
-        env: noTabs,
-      });
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      expect(await exited).toBe(0);
-      const now = lockHolder(lock);
-      expect(now).toBeTruthy();
-      expect(now).not.toBe(holder.pid);
-      expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
     },
     scaledWait(60_000),
   );
