@@ -26,7 +26,7 @@
 // watchdog from DIR, installing a missing pin (RISA-1538), so the job follows a pin bump
 // or a ship and a relink to a newer release moves nothing, with no reinstall. It has a PATH of
 // Node 24's folder first, then the folders of docker, gh, git, claude, the host's
-// tab tool (hostTools: osascript or tmux) and pnpm as this shell finds them, then
+// host tools (hostTools: osascript) and pnpm as this shell finds them, then
 // the system's. It keeps its child processes when it exits (launchd's
 // AbandonProcessGroup, systemd's KillMode=process: dev servers, tabs) and logs to
 // DIR/.loops/.watchdog.log. On launchd it loads only in a login (Aqua) session; on

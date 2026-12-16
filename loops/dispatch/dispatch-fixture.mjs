@@ -58,7 +58,7 @@ echo "removed $1"
 const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
 if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit \${STUB_OPEN_EXIT:-1}; fi
-echo "Opened in a new background iTerm2 tab."
+echo "Reopened in the background."
 `;
 // session.sh: records its arguments. A background launch (--headless: a start, or a wake's
 // --headless --resume, resume.ts wake) starts unless STUB_SESSION_FAIL, failing as headless.ts
@@ -300,7 +300,6 @@ export function useDispatchRepo() {
       chmodSync(join(bin, f), 0o755);
       execFileSync(join(bin, f));
     }
-    mkdirSync(join(root, "iTerm.app"));
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
@@ -340,7 +339,6 @@ export function useDispatchRepo() {
       RISA_MAIN: main,
       PATH: `${bin}:${process.env.PATH}`,
       RISA_CLAUDE_BIN: join(bin, CLAUDE),
-      RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_SESSIONS_DIR: "",
       RISA_ASKS_DIR: "",
       RISA_ASK_NOTIFY: "",

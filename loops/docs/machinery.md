@@ -29,7 +29,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_
 
 Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
-**Starts:** a tab runs a launcher (`.launch` → `.ran`); live 60 s in 3 min, 1 retry. Background sessions: `runner.ts` (`runnerFor`).
+**Starts:** every session is a background one: `runner.ts` (`runnerFor`).
 
 **`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
 

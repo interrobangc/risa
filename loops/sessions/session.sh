@@ -98,7 +98,7 @@
 # version, else `node -v` when they never ran): the machine's Node is its own config to
 # fix, never switched here.
 # RISA_START_NOTE, when set, is that log's second line (why the caller started it so:
-# headless in place of a tab iTerm2 didn't open, RISA-2298), and not passed on.
+# headless after a failed start, RISA-2298), and not passed on.
 #
 # Memory: with an inbox store, `backlog memory sync --when start` runs before every launch
 # (tab or headless) and `--when end` after a tab session ends, in the session's config
@@ -161,8 +161,8 @@ start_step() {
 }
 start_name=${1:-}
 start_line "begun (pid $$)"
-# Why the caller started it this way (RISA_START_NOTE: a headless start in place of a tab
-# iTerm2 didn't open, RISA-2298), in the trace before any step.
+# Why the caller started it this way (RISA_START_NOTE: a headless start after a failed
+# one, RISA-2298), in the trace before any step.
 [[ -z ${RISA_START_NOTE:-} ]] || start_line "$RISA_START_NOTE"
 unset RISA_START_NOTE
 

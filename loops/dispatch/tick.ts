@@ -1000,7 +1000,7 @@ function tickOnce(
           [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
         };
       });
-      const r = run("bash", [releaseScript(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
+      const r = run("bash", [releaseScript(bin, "open-session.sh"), d.kind], { cwd: p.main });
       // A launch that failed is no quick death: the entry goes back as it was.
       if (!r.ok)
         updateState(p.state, (s) => {
@@ -1313,13 +1313,9 @@ function tickOnce(
       if (planned) writeRecord(p.sessions, session, { lander: "opened", managed: true });
       // Every kind comes back in the background (open-session.sh): a dead background record
       // resumes its conversation, any other starts fresh.
-      const r = run(
-        "bash",
-        [releaseScript(bin, "open-session.sh"), choice.worktree as string, "--background"],
-        {
-          cwd: p.main,
-        },
-      );
+      const r = run("bash", [releaseScript(bin, "open-session.sh"), choice.worktree as string], {
+        cwd: p.main,
+      });
       // Counted only once it launched: one that never did is retried uncounted. A planner's
       // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok && !planned)
