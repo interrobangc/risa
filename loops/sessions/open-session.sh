@@ -52,7 +52,8 @@
 # `headless reopen failed (<its line>); opened in a tab`, the record's headless
 # fields (headless, sessionId, launchId, bgId, configDir, settingsFile) cleared first.
 # A choice with no fallback (a Codex session's) exits 1 naming that line instead, its
-# record untouched and no tab opened (RISA-4042).
+# record untouched and no tab opened (RISA-4042). A launch's session.sh exiting 3
+# (--alone: another start of the name won the race, RISA-2123) counts as opened.
 #
 # A tab opened for a named session (or --command with --session; not an attach to a
 # live headless one) is checked (RISA-1470) and runs a launcher (RISA-2177, RISA-2178):
@@ -146,6 +147,12 @@ else
     if ((rc == 0)); then
       if [[ $mode == resume ]]; then how="resuming its conversation"; else how="a fresh session with the resume prompt"; fi
       echo "Reopened $session headless ($how)."
+      exit 0
+    fi
+    # session.sh --alone's exit 3 (RISA-2123): another start of this name won the race
+    # since the choice's checks, so it is live or starting; that counts as opened.
+    if ((rc == 3)); then
+      echo "Opened $session: another start of it was already live or starting, so this one started nothing."
       exit 0
     fi
     failed=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)

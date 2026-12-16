@@ -38,7 +38,7 @@ import {
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const WRAPPER = "/o/loops/sessions/session.sh";
-const prd = { dir: "/w/.loops/t", branch: "prd/t", conversation: true, runThrough: false, wrapper: WRAPPER };
+const prd = { dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper: WRAPPER };
 const plan = { ...prd, dir: "/w/.loops/plan-t", branch: "plan/t" };
 // A dead Codex record whose facts would let a Claude one resume: Codex still starts fresh.
 const codexRecord = {
@@ -88,11 +88,11 @@ describe("chooseCommand on a Codex record", () => {
     ).toThrow(/prd-t is already live on Codex \(pid 4242\), which has no attach/);
   });
 
-  it("leaves a Claude headless record as it was: resumed, with its tab fallback, never on Codex", () => {
+  it("leaves a Claude headless record as it was: resumed, with no fallback, never on Codex", () => {
     const { cli: _cli, ...claude } = codexRecord;
     const c = chooseCommand({ ...prd, record: claude, headless: dead });
     expect(c.mode).toBe("resume");
-    expect(c.fallback).toContain("--remote-control prd-t");
+    expect(c).not.toHaveProperty("fallback");
     expect(c.command).not.toContain("--cli codex");
     expect(c.command).not.toContain("RISA_AGENT_CLI");
   });

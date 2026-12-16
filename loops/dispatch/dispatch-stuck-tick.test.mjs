@@ -5,7 +5,6 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import {
@@ -15,7 +14,7 @@ import {
   state,
   scripts,
   calls,
-  openCalls,
+  helperStarts,
   ok,
   dstate,
   setClock,
@@ -107,7 +106,7 @@ describe("the stuck tick", () => {
     const [a] = stuckAsks();
     expect(a).toMatchObject({ kind: "question", topic: "x", options: STUCK_OPTIONS, defaults: false });
     expect(a.text).toContain("prd-x looks stuck");
-    expect(openCalls().filter((c) => c.includes(HELPER_SESSION))).toHaveLength(1);
+    expect(helperStarts()).toHaveLength(1);
     expect(dstate().stuck.sessions["prd-x"]).toMatchObject({ pid, askId: a.id });
     // Never defaults, however long it waits, and isn't asked again.
     setClock(T0 + 24 * 3600);

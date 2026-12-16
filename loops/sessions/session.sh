@@ -613,16 +613,6 @@ if [[ -n $remote ]]; then
   set -- "${out[@]}"
 fi
 
-# The main backlog session's display name carries its admiral (captain.ts, given
-# as its --remote-control): the tab's title too, which Claude Code is told not to
-# retitle. A session it starts doesn't inherit that.
-if [[ -n ${RISA_CAPTAIN_TITLE:-} ]]; then unset RISA_CAPTAIN_TITLE CLAUDE_CODE_DISABLE_TERMINAL_TITLE; fi
-if [[ $name == backlog && $kind == backlog && -n $remote && $remote != backlog ]]; then
-  export RISA_CAPTAIN_TITLE=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1
-  # The tab's title by escape (OSC 0) when this is a terminal (RISA_TAB_TITLE=always: tests).
-  if [[ -t 1 || ${RISA_TAB_TITLE:-} == always ]]; then printf '\033]0;%s\007' "$display"; fi
-fi
-
 # A brief left from before never leads a later prompt: whoever uses one has
 # already read it into this session's args (rotate-into.sh).
 [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rm -f "$loops/.briefs/$name.md"
@@ -775,6 +765,19 @@ else
 fi
 start_step tmp
 
+# A standing session's start runs the standing sweep (cost/cost-standing.ts, RISA-1546):
+# the last sessions' tagged transcripts into the hub's cost rows. In the background,
+# in this session's own process group (no setsid or nohup), from the main checkout,
+# its output to the session's log (<sessions>/<name>.log); it never stops the session.
+case $kind in
+  backlog | inbox | coordinator | tender)
+    sweep_main=${main:-$(pwd -P)}
+    mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null || true
+    (cd "$sweep_main" && RISA_MAIN=$sweep_main exec node "$bin/cost/cost.ts" ledger --standing) \
+      < /dev/null >> "$RISA_SESSIONS_DIR/$name.log" 2>&1 &
+    ;;
+esac
+
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
   if $resume; then
@@ -796,19 +799,6 @@ if $headless; then
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
 fi
-
-# A standing session's start runs the standing sweep (cost/cost-standing.ts, RISA-1546):
-# the last sessions' tagged transcripts into the hub's cost rows. In the background,
-# in this session's own process group (no setsid or nohup), from the main checkout,
-# its output to the session's log (<sessions>/<name>.log); it never stops the session.
-case $kind in
-  backlog | inbox | coordinator | tender)
-    sweep_main=${main:-$(pwd -P)}
-    mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null || true
-    (cd "$sweep_main" && RISA_MAIN=$sweep_main exec node "$bin/cost/cost.ts" ledger --standing) \
-      < /dev/null >> "$RISA_SESSIONS_DIR/$name.log" 2>&1 &
-    ;;
-esac
 
 # The child records its own pid, then becomes claude, so the recorded pid is
 # the session's. In the foreground, so claude keeps the terminal and its input.

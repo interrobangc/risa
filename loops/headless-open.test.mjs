@@ -46,7 +46,6 @@ describe("chooseCommand for a headless record", () => {
     chooseCommand({
       dir: "/w/.loops/plan-T",
       branch: "plan/T",
-      conversation: true,
       runThrough: false,
       wrapper: WRAP,
       record,
@@ -69,9 +68,7 @@ describe("chooseCommand for a headless record", () => {
       `cd /w/.loops/plan-T && ${WRAP} plan-T --headless --resume --managed -- ${PROMPT}`,
     );
     expect(c.command).not.toMatch(/--model|--settings|--remote-control|--continue/);
-    expect(c.fallback).toBe(
-      `cd /w/.loops/plan-T && ${WRAP} plan-T --managed -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`,
-    );
+    expect(c).not.toHaveProperty("fallback");
   });
 
   it("gives a resume the carry-on prompt with --carry-on", () => {
@@ -93,24 +90,22 @@ describe("chooseCommand for a headless record", () => {
       expect(c.mode).toBe("fresh");
       expect(c.headless).toBe(true);
       expect(c.command).toBe(fresh);
-      expect(c.fallback).toBe(
-        `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`,
-      );
+      expect(c).not.toHaveProperty("fallback");
     }
   });
 
-  it("chooses for a tab record as before", () => {
+  it("starts a tab-era record fresh in the background (RISA-4083)", () => {
     const tab = { model: "opus" };
     expect(choose({ record: tab, headless: undefined })).toEqual({
       session: "plan-T",
       kind: "plan",
       topic: "T",
-      mode: "continue",
+      mode: "fresh",
       auto: false,
       managed: false,
-      command: `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --permission-mode auto --continue --remote-control plan-T '${carryOnPrompt("plan", "T", { usageLimit: false })}'`,
+      headless: true,
+      command: `cd /w/.loops/plan-T && ${WRAP} plan-T --headless -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`,
     });
-    expect(choose({ record: tab, conversation: false, headless: undefined }).mode).toBe("fresh");
   });
 });
 
@@ -333,22 +328,14 @@ describe("open-session.sh on a headless record", () => {
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });
 
-  it("opens today's tab command when the headless launch fails, and says why", () => {
+  it("fails naming why when the background launch fails, opening no tab (RISA-4083)", () => {
     headlessRecord(null);
     const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(
-      /headless reopen failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\); opened in a tab/,
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(
+      /headless reopen of plan-T failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\); it has no tab to fall back to/,
     );
-    expect(r.stdout).toMatch(/Opened plan-T in a new iTerm2 tab \(a fresh session with the resume prompt\)/);
-    // The tab's session is no headless one: the record's headless fields are gone.
-    const rec = record();
-    for (const k of ["headless", "sessionId", "bgId", "configDir", "settingsFile"])
-      expect(rec[k]).toBeUndefined();
-    const line = readFileSync(join(state, "osascript-args"), "utf8").split("\n")[1];
-    expect(line).toBe(
-      `cd ${worktree} && exec ${join(tool, "loops/sessions/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
-    );
+    expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });
 });
 

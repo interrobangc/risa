@@ -40,12 +40,31 @@ const ROOTS = [
   "sessions/captain.ts",
   "config/machine.ts",
   "sessions/session-names.ts",
+  "sessions/headless.ts",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 echo run >> "$STUB_STATE/runs"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
+`;
+
+// The background launch's stub claude (RISA-4083): `--bg` counts a run in $STUB_STATE/runs and
+// lists a row for the daemon, its pid $STUB_PID (a live process of the test's); `agents --json`
+// gives the rows.
+const BG_STUB = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const S = process.env.STUB_STATE, a = process.argv.slice(2), rowFile = path.join(S, "row.json");
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  fs.appendFileSync(path.join(S, "runs"), "run\\n");
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
+    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
+}
 `;
 
 let root, project, state, env;
@@ -135,7 +154,7 @@ describe("session.sh tender", () => {
 describe("opening the tender", () => {
   const wrapper = join("/o", "session.sh");
   const line = (/** @type {string} */ model, managed = " --managed") =>
-    `cd /m && ${wrapper} tender --kind tender${managed} --alone start -- --model ${model} --permission-mode auto --remote-control tender "$(/o/prompt.sh tender)"`;
+    `cd /m && ${wrapper} tender --kind tender${managed} --alone start --headless -- --model ${model} --permission-mode auto --remote-control tender "$(/o/prompt.sh tender)"`;
 
   it("opens fresh in the main checkout as tender on sonnet, whatever its record says", () => {
     const record = { kind: "tender", managed: true, model: "opus", remote: "elsewhere" };
@@ -146,6 +165,7 @@ describe("opening the tender", () => {
       mode: "fresh",
       auto: false,
       managed: true,
+      headless: true,
       command: line("sonnet"),
     });
   });
@@ -164,15 +184,21 @@ describe("opening the tender", () => {
     mkdirSync(sessions);
     writeRecord(sessions, "tender", { kind: "tender", managed: true });
     const choice = chooseMainFor("tender", "/m", sessions);
-    expect(choice).toMatchObject({ session: "tender", kind: "tender", mode: "fresh", managed: true });
+    expect(choice).toMatchObject({
+      session: "tender",
+      kind: "tender",
+      mode: "fresh",
+      managed: true,
+      headless: true,
+    });
     expect(choice.command).toMatch(
-      /^cd \/m && \S+\/session\.sh tender --kind tender --managed --alone start -- --model \S+ --permission-mode auto --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
+      /^cd \/m && \S+\/session\.sh tender --kind tender --managed --alone start --headless -- --model \S+ --permission-mode auto --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
     );
   });
 });
 
 describe("a second tender start (RISA-2123)", () => {
-  /** The opener's line for the tender, run as its tab would. */
+  /** The opener's line for the tender, run as open-session.sh runs a background launch. */
   const start = () => {
     const { command } = chooseMainCommand({
       name: "tender",
@@ -181,7 +207,15 @@ describe("a second tender start (RISA-2123)", () => {
       record: { kind: "tender", managed: true },
       env: {},
     });
-    return runGroup("bash", ["-c", command], { cwd: project, encoding: "utf8", env });
+    const bg = join(root, "claude-bg-stub");
+    writeFileSync(bg, BG_STUB);
+    chmodSync(bg, 0o755);
+    rmSync(join(state, "row.json"), { force: true });
+    return runGroup("bash", ["-c", command], {
+      cwd: project,
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: bg, STUB_PID: String(process.pid), RISA_HEADLESS_WAIT: "5" },
+    });
   };
   const runs = () =>
     existsSync(join(state, "runs"))

@@ -84,8 +84,8 @@ const idOf = (a: string, prefix: string): boolean =>
 /**
  * plan: the arm's steps in its order. With no topic, the backlog session in the main checkout
  * under a new captain's name; with one, the work switch, the items, the planner's worktree,
- * then the session start here (--open with a terminal), open-session's background tab (--open
- * without one; 67 is still starting) or the printed start line.
+ * then the session start here (--open with a terminal), its background launch (--open
+ * without one) or the printed start line.
  */
 const plan: Command = (_word, args, h, start) => {
   const env = handedOn(h);
@@ -136,30 +136,22 @@ const plan: Command = (_word, args, h, start) => {
   const session = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   if (open) {
-    if (env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
-      // No terminal (a tool call, RISA-1421): as hotfix --open (RISA-1418), claude here
-      // would run one turn inline and exit, so open a background tab instead.
-      // RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
-      const q = shellWord;
-      let line = `cd ${q(dir)} && ${q(session)} plan-${topic} --kind plan --topic ${q(topic)} --`;
-      line += ` --model ${q(model)} --remote-control plan-${topic}`;
-      line += ` "$(${q(promptSh)} plan ${q(topic)}`;
-      for (const a of items) line += ` ${q(a)}`;
-      line += `)"`;
-      // Its start checked (the session's name), and a claim given 45s to settle: the
-      // opener's worst case fits a tool call's 2 minutes; 67 (still starting) is a start.
-      const opener = join(LOOPS_DIR, "sessions", "open-session.sh");
-      const name = `plan-${topic}`;
-      const openArgs = ["--command", line, "--title", name, "--background", "--session", name];
-      const rc = shown(opener, [...openArgs, "--claim-wait", "45"], h.dir, env);
-      if (rc === 67) {
-        put(1, `${name}: still starting: confirm ${name} in risa status\n`);
-        return 0;
-      }
-      return rc;
-    }
+    // No terminal (a tool call, RISA-1421): claude here would run one turn inline and exit, so
+    // the session starts in the background (--headless). RISA_OPEN_HERE=1 keeps it here anyway
+    // (the tests' in-place path).
+    const background = env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY);
     const prompt = child(promptSh, ["plan", topic, ...items], dir, { ...env, PWD: dir }).out;
-    const sessionArgs = [`plan-${topic}`, "--kind", "plan", "--topic", topic, "--", "--model", model];
+    const sessionArgs = [
+      `plan-${topic}`,
+      "--kind",
+      "plan",
+      "--topic",
+      topic,
+      ...(background ? ["--headless"] : []),
+      "--",
+      "--model",
+      model,
+    ];
     return startIn(
       start,
       dir,
@@ -223,6 +215,7 @@ const inbox: Command = (_word, args, h, start) => {
   let model = inboxModel.out;
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;
   let managed: string[] = [];
+  let headless: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? "";
     const next = args[i + 1] ?? "";
@@ -238,7 +231,8 @@ const inbox: Command = (_word, args, h, start) => {
       dir = next;
       i++;
     } else if (a === "--managed") managed = ["--managed"];
-    else return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed)`);
+    else if (a === "--headless") headless = ["--headless"];
+    else return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless)`);
   }
   let fresh = false;
   const at = resolve(h.dir, dir);
@@ -274,7 +268,7 @@ const inbox: Command = (_word, args, h, start) => {
   const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env);
   if (prompted.status !== 0) return prompted.status ?? 127;
   const prompt = prompted.out;
-  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, "--", "--model", model];
+  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, ...headless, "--", "--model", model];
   return startIn(start, dir, "sessions/session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
     ...env,
     RISA_MAIN: h.main,
