@@ -416,7 +416,7 @@ function tickOnce(
     const wtSessions = new Set(
       facts.worktrees.map((w) => (w.detached ? w.name : w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2"))),
     );
-    // A failed Codex start's count has no worktree (its start undid it): it stays (RISA-4035).
+    // A failed start's count (Claude's or Codex's) has no worktree (its start undid it): it stays (RISA-4035).
     const stale = Object.keys(facts.reopens).filter((name) => {
       if (facts.codexFailed?.[name] !== undefined) return false;
       const r = records.find((x) => x.name === name);
@@ -1243,7 +1243,7 @@ function tickOnce(
       const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model, agent };
       const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
       if (bg.ok) {
-        // A start after failed Codex starts clears their count (RISA-4035), before this one's.
+        // A start after failed starts clears their count (RISA-4035), before this one's.
         if (facts.codexFailed?.[session] !== undefined)
           updateState(p.state, (s) => {
             delete s.codexFailed?.[session];
@@ -1255,27 +1255,22 @@ function tickOnce(
         break;
       }
       const why = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
-      let clears: string;
-      if (agent.cli === "codex") {
-        // A failed Codex launch counts as the death check's deaths do (RISA-4035): a prd
-        // session's reopens, a planner's restarts; at MAX_REOPENS the pick asks to start it
-        // once more or hold the topic.
-        const st = updateState(p.state, (s) => {
-          s.codexFailed = { ...s.codexFailed, [session]: why };
-          if (kind === "plan") countRestart(s, topic);
-          else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
-        });
-        const count = (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
-        out(
-          `  ${session}: its Codex launch failed (${why}), so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
-        );
-        clears = `the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}`;
-      } else {
-        // A Claude launch that failed: not a death. The worktree made for it goes, so it holds
-        // no slot and a later tick starts again.
-        out(`  ${session}: ${neverOpened(bg)}${fresh ? undo(false) : ""}${unplace()}`);
-        clears = "the dispatcher retries each tick";
-      }
+      // A failed launch, Claude's (no record in time, an untrusted folder; RISA-4112) or Codex's,
+      // counts as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
+      // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic, so no
+      // tick makes and removes its worktree again.
+      const st = updateState(p.state, (s) => {
+        s.codexFailed = { ...s.codexFailed, [session]: why };
+        if (kind === "plan") countRestart(s, topic);
+        else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
+      });
+      const count = (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
+      const failed =
+        agent.cli === "codex" ? `its Codex launch failed (${why})` : `its launch failed (${result(bg)})`;
+      out(
+        `  ${session}: ${failed}, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
+      );
+      const clears = `the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}`;
       // A start that never ran closed nothing: no parking on it, and its go stays.
       if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
       if (go) writeGo(p.waveGo, topic, go);
