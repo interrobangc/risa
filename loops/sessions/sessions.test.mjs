@@ -1246,35 +1246,20 @@ describe.concurrent("sessions start through the wrapper", () => {
   // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
   // allow flag moved it). Two starts, not six or three: the second's captain differs from the
   // first's, and each start is a node and a session.sh run of seconds under load (RISA-3644).
-  it("each start of the main backlog session is a new captain, its tab titled the same", async (context) => {
+  it("each start of the main backlog session is a new captain", async (context) => {
     const { state, record, run } = await setup(context);
     let last = null;
     for (let i = 0; i < 2; i++) {
-      const r = await run("commands/cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
+      const r = await run("commands/cli.ts", ["plan"]);
       expect(r.status).toBe(0);
       const captain = record("backlog").remote;
       expect(ADMIRALS).toContain(captain);
       expect(captain).not.toBe(last);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
-      expect(r.stdout).toContain(`\x1b]0;${shown("backlog", "backlog", captain)}\x07`);
       expect(record("backlog")).toMatchObject({ kind: "backlog", remote: captain });
       last = captain;
     }
-  });
-
-  it("titles no other session's tab: a backlog-<name> one keeps its name", async (context) => {
-    const { record, run } = await setup(context);
-    const r = await run(
-      "sessions/session.sh",
-      ["backlog-notes", "--", "--remote-control", "backlog - notes", "x"],
-      {
-        RISA_TAB_TITLE: "always",
-      },
-    );
-    expect(r.status).toBe(0);
-    expect(r.stdout).not.toContain("\x1b]0;");
-    expect(record("backlog-notes")).toMatchObject({ kind: "backlog", remote: "backlog - notes" });
   });
 
   // The hotfix worktree and the machine config's permission mode, as open-session.mjs gives its

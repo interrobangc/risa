@@ -268,7 +268,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       title: "Pike",
       mode: "fresh",
       managed: true,
-      command: `cd /m && ${wrapper} backlog --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
+      command: `cd /m && ${wrapper} backlog --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
     });
   });
 
@@ -285,7 +285,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       expect(c.title).not.toBe("Riker");
       expect(c.session).toBe("backlog");
       expect(c.command).toContain(
-        `${wrapper} backlog --kind backlog -- --model opus --permission-mode auto --remote-control ${c.title} `,
+        `${wrapper} backlog --kind backlog --headless -- --model opus --permission-mode auto --remote-control ${c.title} `,
       );
       seen.add(c.title);
     }
@@ -309,7 +309,7 @@ describe("backlog, recovery and hotfix sessions", () => {
         record: { kind: "backlog", model: "sonnet", managed: true, remote: "backlog - x" },
       }).command,
     ).toBe(
-      `cd /m && ${wrapper} backlog-x --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
+      `cd /m && ${wrapper} backlog-x --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
     );
   });
 
@@ -317,7 +317,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(
       chooseMainCommand({ name: "recover", main: "/m", wrapper, record: { kind: "recovery" } }).command,
     ).toBe(
-      `cd /m && ${wrapper} recover --kind recovery -- --permission-mode auto --remote-control recover "$(/o/prompt.sh recover)"`,
+      `cd /m && ${wrapper} recover --kind recovery --headless -- --permission-mode auto --remote-control recover "$(/o/prompt.sh recover)"`,
     );
   });
 
@@ -374,13 +374,13 @@ describe("backlog, recovery and hotfix sessions", () => {
       kind: "inbox",
       mode: "fresh",
       managed: true,
-      command: `cd /m && ${prd} inbox --dir /h/.risa/inbox --managed`,
+      command: `cd /m && ${prd} inbox --dir /h/.risa/inbox --managed --headless`,
     });
     // No directory or model recorded: the default directory; by hand stays by hand.
     expect(
       chooseMainCommand({ name: "inbox", main: "/m", wrapper, record: { kind: "inbox" }, inboxDir: "/d" })
         .command,
-    ).toBe(`cd /m && ${prd} inbox --dir /d`);
+    ).toBe(`cd /m && ${prd} inbox --dir /d --headless`);
   });
 
   it("the inbox directory is the record's, else RISA_INBOX_DIR, else ~/.risa/inbox", () => {
@@ -416,25 +416,6 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(inboxUntrusted(dir, opts)).toBeNull();
   });
 
-  it("a hotfix whose record carries its conversation's id resumes that one by id (RISA-1186)", () => {
-    const base = { dir: "/w/hotfix-t", branch: "hotfix/t", conversation: true, runThrough: false, wrapper };
-    const record = { model: "sonnet", session: "0b5c2e1a-6f3d-4a7e-9c21-5d8e7f6a1b20" };
-    const resumed = chooseCommand({ ...base, record });
-    expect(resumed.mode).toBe("continue");
-    expect(resumed.command).toBe(
-      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --permission-mode auto --resume ${record.session} --remote-control hotfix-t`,
-    );
-    // No saved conversation, or a rotation cut short: fresh, as before.
-    const prompt = `--remote-control hotfix-t "$(/o/prompt.sh hotfix t)"`;
-    expect(chooseCommand({ ...base, conversation: false, record }).command).toContain(
-      `--model sonnet --permission-mode auto ${prompt}`,
-    );
-    expect(chooseCommand({ ...base, record: { ...record, rotating: true } }).mode).toBe("fresh");
-    // A prd or plan session keeps --continue, recorded id or not.
-    const prd = { dir: "/w/.loops/t", branch: "prd/t", conversation: true, runThrough: false, wrapper };
-    expect(chooseCommand({ ...prd, record }).command).toContain("--continue --remote-control prd-t");
-  });
-
   it("pnpm prd open reopens a recorded backlog session fresh, even with conversations in the main checkout", () => {
     const folder = join(projects, projectFolder(main));
     mkdirSync(folder, { recursive: true });
@@ -448,21 +429,6 @@ describe("backlog, recovery and hotfix sessions", () => {
       `--model sonnet --permission-mode auto --remote-control ${captain} "$(RISA_CAPTAIN=${captain} ${join(main, "loops/prompt.sh")} backlog)"`,
     );
     expect(out).not.toContain("--continue");
-  });
-
-  it("pnpm prd open continues a hotfix in its worktree", () => {
-    saveConversation("hotfix-trim");
-    const record = { kind: "hotfix", model: "sonnet", ended: "2026-01-01T00:00:00Z" };
-    writeRecord("hotfix-trim", record);
-    const { command } = choose("hotfix-trim");
-    expect(command).toContain(`cd ${join(loops, "hotfix-trim")} && `);
-    expect(command).toContain(
-      "--model sonnet --permission-mode auto --continue --remote-control hotfix-trim",
-    );
-    writeRecord("hotfix-trim", { ...record, session: "7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b" });
-    expect(choose("hotfix-trim").command).toContain(
-      "--model sonnet --permission-mode auto --resume 7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b --remote-control hotfix-trim",
-    );
   });
 
   it("refuses a live backlog or hotfix session, and a name with no worktree or record", () => {
@@ -515,35 +481,21 @@ describe("backlog, recovery and hotfix sessions", () => {
     writeRecord("prd-auto", { ...record, ended: new Date().toISOString(), exit: 0 });
     saveConversation("auto");
     const after = choose("auto");
-    expect(after.mode).toBe("continue");
-    expect(after.command).toContain("--continue --remote-control prd-auto");
+    expect(after.mode).toBe("fresh");
+    expect(after.command).toContain("--headless -- --model");
+    expect(after.command).toContain("--remote-control prd-auto");
   });
 });
 
 describe("choosing the command", () => {
-  it("names the permission mode, auto by default, else the one given, opened, continued or headless (RISA-1391)", () => {
+  it("names the permission mode, auto by default, else the one given, fresh or headless (RISA-1391)", () => {
     const prd = { dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper: SESSION_SH };
-    expect(chooseCommand({ ...prd, conversation: false }).command).toContain(
-      "-- --model opus --permission-mode auto --remote-control prd-t",
+    expect(chooseCommand(prd).command).toContain(
+      "--headless -- --model opus --permission-mode auto --remote-control prd-t",
     );
-    expect(chooseCommand({ ...prd, conversation: true }).command).toContain(
-      "-- --model opus --permission-mode auto --continue --remote-control prd-t",
+    expect(chooseCommand({ ...prd, permissionMode: "manual" }).command).toContain(
+      "--permission-mode manual --",
     );
-    for (const conversation of [false, true])
-      expect(chooseCommand({ ...prd, conversation, permissionMode: "manual" }).command).toContain(
-        "--permission-mode manual --",
-      );
-    const headless = chooseCommand({
-      ...prd,
-      conversation: false,
-      permissionMode: "acceptEdits",
-      record: { headless: "true" },
-      headless: { live: false, configDir: null, transcript: false },
-    });
-    expect(headless.command).toContain(
-      "--headless -- --model opus --permission-mode acceptEdits --remote-control",
-    );
-    expect(headless.fallback).toContain("--permission-mode acceptEdits --remote-control");
     const main = { name: "backlog-x", main: "/m", wrapper: SESSION_SH, record: { kind: "backlog" } };
     expect(chooseMainCommand(main).command).toContain("--model opus --permission-mode auto --remote-control");
     expect(chooseMainCommand({ ...main, permissionMode: "plan" }).command).toContain(
@@ -551,53 +503,62 @@ describe("choosing the command", () => {
     );
   });
 
-  it("continues a saved conversation, keeping the Remote Control name", () => {
-    expect(
-      chooseCommand({
-        dir: "/w/.loops/t",
-        branch: "prd/t",
-        conversation: true,
-        runThrough: true,
-        wrapper: SESSION_SH,
-      }),
-    ).toEqual({
-      session: "prd-t",
-      kind: "prd",
-      topic: "t",
-      mode: "continue",
-      auto: true,
-      managed: false,
-      command: `${W} --auto -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
-    });
+  it("every kind's command is the background launch, with no tab command or fallback (RISA-4083)", () => {
+    const wrapper = SESSION_SH;
+    for (const kind of ["backlog", "inbox", "coordinator", "tender", "recovery"]) {
+      const choice = chooseMainCommand({ name: kind, main: "/m", wrapper, record: { kind }, env: {} });
+      expect(choice.command, kind).toContain(" --headless");
+      expect(choice, kind).not.toHaveProperty("fallback");
+    }
+    for (const branch of ["prd/t", "plan/t", "hotfix/t"]) {
+      const choice = chooseCommand({ dir: "/w/.loops/t", branch, runThrough: false, wrapper });
+      expect(choice.command, branch).toContain(" --headless -- ");
+      expect(choice.headless, branch).toBe(true);
+      expect(choice, branch).not.toHaveProperty("fallback");
+    }
   });
 
-  it("starts, continues and rotates an orchestrator on its recorded model, else opus (RISA-1109)", () => {
-    const choose = (conversation, record) =>
+  it("a live background session is attached to, a dead one with its transcript resumed, else started fresh", () => {
+    const prd = { dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper: SESSION_SH };
+    const record = { headless: "true", sessionId: "s-1", configDir: "/c" };
+    expect(
       chooseCommand({
-        dir: "/w/.loops/t",
-        branch: "prd/t",
-        conversation,
-        runThrough: false,
+        ...prd,
         record,
-        wrapper: SESSION_SH,
-      }).command;
-    expect(choose(false, null)).toBe(
-      `${W} -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+        headless: { live: true, configDir: "/c", transcript: true, attachLine: "claude attach x" },
+      }),
+    ).toMatchObject({ mode: "attach", command: "claude attach x" });
+    const resumed = chooseCommand({
+      ...prd,
+      record,
+      carryOn: true,
+      headless: { live: false, configDir: "/c", transcript: true },
+    });
+    expect(resumed.mode).toBe("resume");
+    expect(resumed.command).toContain(`${W} --headless --resume -- `);
+    expect(
+      chooseCommand({
+        ...prd,
+        record: { ...record, rotating: true },
+        headless: { live: false, configDir: "/c", transcript: true },
+      }).mode,
+    ).toBe("fresh");
+    expect(
+      chooseCommand({ ...prd, record, headless: { live: false, configDir: "/other", transcript: true } })
+        .mode,
+    ).toBe("fresh");
+  });
+
+  it("starts an orchestrator on its recorded model, else opus (RISA-1109)", () => {
+    const choose = (record) =>
+      chooseCommand({ dir: "/w/.loops/t", branch: "prd/t", runThrough: false, record, wrapper: SESSION_SH })
+        .command;
+    expect(choose(null)).toBe(
+      `${W} --headless -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
-    expect(choose(true, {})).toBe(
-      `${W} -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
-    );
-    expect(choose(true, { rotating: true })).toBe(
-      `${W} -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
-    );
-    expect(choose(false, { model: "fable" })).toBe(
-      `${W} -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
-    );
-    expect(choose(true, { model: "fable" })).toBe(
-      `${W} -- --model fable --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
-    );
-    expect(choose(true, { model: "fable", rotating: true })).toBe(
-      `${W} -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+    expect(choose({ rotating: true })).toBe(choose(null));
+    expect(choose({ model: "fable" })).toBe(
+      `${W} --headless -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
   });
 
@@ -615,49 +576,37 @@ describe("choosing the command", () => {
 
   it("carries a record's run-through over to the new session", () => {
     const choose = (record) =>
-      chooseCommand({
-        dir: "/w/.loops/t",
-        branch: "prd/t",
-        conversation: false,
-        runThrough: false,
-        record,
-        wrapper: SESSION_SH,
-      });
+      chooseCommand({ dir: "/w/.loops/t", branch: "prd/t", runThrough: false, record, wrapper: SESSION_SH });
     expect(choose({ auto: true })).toMatchObject({
       auto: true,
-      command: `${W} --auto -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      command: `${W} --auto --headless -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     });
     expect(choose({ auto: false }).auto).toBe(false);
     expect(choose(null).auto).toBe(false);
   });
 
-  it("carries a record's managed over, continued or fresh, and reopens a run-through planner with --auto", () => {
-    const choose = (branch, conversation, record) =>
+  it("carries a record's managed over, and reopens a run-through planner with --auto", () => {
+    const choose = (branch, record) =>
       chooseCommand({
         dir: `/w/.loops/${branch.replace("/", "-").replace(/^prd-/, "")}`,
         branch,
-        conversation,
         runThrough: false,
         record,
         wrapper: SESSION_SH,
       });
-    expect(choose("prd/t", true, { managed: true })).toMatchObject({
-      managed: true,
-      command: `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
-    });
-    expect(choose("prd/t", false, { managed: true, auto: true }).command).toBe(
-      `${W} --auto --managed -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+    expect(choose("prd/t", { managed: true, auto: true }).command).toBe(
+      `${W} --auto --managed --headless -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     );
-    expect(choose("prd/t", false, { auto: true }).managed).toBe(false);
-    expect(choose("plan/u", false, { managed: true, auto: true })).toMatchObject({
+    expect(choose("prd/t", { auto: true }).managed).toBe(false);
+    expect(choose("plan/u", { managed: true, auto: true })).toMatchObject({
       managed: true,
-      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u --auto --managed -- --model opus --permission-mode auto --remote-control plan-u "$(/o/loops/prompt.sh plan u --auto)"`,
+      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u --auto --managed --headless -- --model opus --permission-mode auto --remote-control plan-u "$(/o/loops/prompt.sh plan u --auto)"`,
     });
   });
 
   it("names an absolute session.sh outside the worktree, the opener's own by default", () => {
     const dir = "/w/.loops/old";
-    const { command } = chooseCommand({ dir, branch: "prd/old", conversation: true, runThrough: false });
+    const { command } = chooseCommand({ dir, branch: "prd/old", runThrough: false });
     const wrapper = /&& (\S+\/session\.sh) prd-old/.exec(command)?.[1];
     expect(wrapper).toBe(fileURLToPath(new URL("./session.sh", import.meta.url)));
     expect(wrapper.startsWith("/")).toBe(true);
@@ -665,7 +614,6 @@ describe("choosing the command", () => {
     const quoted = chooseCommand({
       dir,
       branch: "prd/old",
-      conversation: true,
       runThrough: false,
       wrapper: "/my repo/loops/sessions/session.sh",
     });
@@ -677,7 +625,6 @@ describe("choosing the command", () => {
       chooseCommand({
         dir: "/w/.loops/t-1",
         branch: "slice/t/1",
-        conversation: false,
         runThrough: false,
         wrapper: SESSION_SH,
       }),
@@ -700,76 +647,6 @@ describe("choosing the command", () => {
 });
 
 describe("pnpm prd open", () => {
-  it("opens a fresh resume session in a new iTerm2 tab when there's no saved conversation", () => {
-    const out = ok(["auto"]);
-    expect(out).toMatch(/Opened prd-auto in a new iTerm2 tab \(a fresh session with the resume prompt\)/);
-    expect(tabCommand()).toBe(
-      tabLine(
-        "auto",
-        "prd-auto --auto",
-        `--model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
-      ),
-    );
-    const script = tabScript();
-    expect(script).toMatch(/tell application "iTerm2"/);
-    expect(script).toMatch(/if not quiet then activate/);
-    expect(script).toMatch(/set newTab to \(create tab with default profile\)/);
-    expect(script).toMatch(/tell newSession[\s\S]*write text cmd/);
-    expect(script).not.toMatch(/current session of current window/);
-    expect(tabArgs().slice(0, 4)).toEqual(["-", tabCommand(), "prd-auto", "0"]);
-  });
-
-  // One background open for the two cases that read it: the script is the same each time.
-  let background;
-  const openBackground = () => {
-    background ??= { out: ok(["auto", "--background"]), args: tabArgs(), script: tabScript() };
-    return background;
-  };
-
-  it("opens in the background: no activate, the earlier tab reselected, the command written to the new tab", () => {
-    const { out, args, script } = openBackground();
-    expect(out).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
-    expect(args[3]).toBe("1");
-    // The only activate is behind the quiet flag the background sets.
-    expect(script.match(/activate/g)).toEqual(["activate"]);
-    expect(script).toMatch(/if not quiet then activate/);
-    expect(script).toMatch(/set previousTab to current tab of theWindow/);
-    expect(script).toMatch(/tell previousTab to select/);
-    expect(script).toMatch(/set newSession to current session of newTab/);
-    expect(script).toMatch(/tell newSession\s+set name to tabTitle\s+write text cmd/);
-    // "title" is a session property in iTerm2: a variable of that name breaks "set name"
-    expect(script).not.toMatch(/set title to/);
-  });
-
-  it("falls back when iTerm2 has no current window: the first window, else a new one (B-468)", () => {
-    const { script } = openBackground();
-    // current window is missing value when iTerm2 is hidden, minimised or has no key window.
-    expect(script).toMatch(
-      /try\s+set theWindow to current window\s+on error m number n\s+if n is -1712 then error m number n\s+end try/,
-    );
-    expect(script).toMatch(
-      /if theWindow is missing value then\s+try\s+set theWindow to first window\s+on error m number n\s+if n is -1712 then error m number n\s+end try\s+end if/,
-    );
-    // Each try passes a timed-out event on (RISA-2298): a hung iTerm2 is never taken as no window.
-    // Its tab is addressed only once a window is in hand, and never fails the open.
-    const inWindow = script.slice(script.indexOf("if theWindow is not missing value then"));
-    expect(script.indexOf("if theWindow is not missing value then")).toBeLessThan(
-      script.indexOf("current tab of theWindow"),
-    );
-    expect(inWindow).toMatch(
-      /try\s+set previousTab to current tab of theWindow\s+on error m number n\s+if n is -1712 then error m number n\s+end try/,
-    );
-    expect(script).toMatch(
-      /if quiet and previousTab is not missing value then\s+try\s+tell previousTab to select/,
-    );
-    // No usable window, or no tab made in it: a new window, and the command goes to its session.
-    expect(script).toMatch(
-      /if newSession is missing value then\s+set newWindow to \(create window with default profile\)\s+set newSession to current session of newWindow\s+end if\s+tell newSession/,
-    );
-    expect(script).not.toMatch(/current (tab|session) of current window/);
-    expect(script).not.toMatch(/count of windows/);
-  });
-
   it("opens any command line in a tab with --command, exec'd so the tab closes with it", () => {
     ok(["--command", "cd /x && loops/sessions/rotate-into.sh prd-t 42", "--title", "prd-t", "--background"]);
     expect(tabArgs().slice(1, 4)).toEqual([
@@ -782,14 +659,13 @@ describe("pnpm prd open", () => {
 
   it("reads the session's record: run-through carried over, a rotation reopened fresh", () => {
     writeRecord("prd-asks", { pid: 1, auto: true, ended: "2026-11-21T00:00:00Z" });
-    ok(["asks"]);
-    expect(tabCommand()).toBe(
-      tabLine(
-        "asks",
-        "prd-asks --auto",
-        `--model opus --permission-mode auto --remote-control prd-asks "$(${join(main, "loops/prompt.sh")} orchestrator asks --resume --auto)"`,
-      ),
+    const asks = choose("asks");
+    expect(asks).toMatchObject({ auto: true, mode: "fresh" });
+    expect(asks.command).toContain(`cd ${join(loops, "asks")} && `);
+    expect(asks.command).toContain(
+      ` prd-asks --auto --headless -- --model opus --permission-mode auto --remote-control prd-asks "$(`,
     );
+    expect(asks.command).toContain("prompt.sh orchestrator asks --resume --auto)");
     saveConversation("plan-v");
     writeRecord("plan-v", { pid: 1, rotating: true });
     expect(choose("plan-v").mode).toBe("fresh");
@@ -797,29 +673,15 @@ describe("pnpm prd open", () => {
 
   it("reopens a managed planner in a detached plan-<topic> checkout, its topic read from the folder", () => {
     writeRecord("plan-w", { pid: 1, auto: true, managed: true, ended: "2026-11-21T00:00:00Z" });
-    ok(["plan-w"]);
-    expect(tabCommand()).toBe(
-      tabLine(
-        "plan-w",
-        "plan-w --auto --managed",
-        `--model opus --permission-mode auto --remote-control plan-w "$(${join(main, "loops/prompt.sh")} plan w --auto)"`,
-      ),
+    const { command } = choose("plan-w");
+    expect(command).toContain(`cd ${join(loops, "plan-w")} && `);
+    expect(command).toContain(
+      " plan-w --auto --managed --headless -- --model opus --permission-mode auto --remote-control plan-w",
     );
+    expect(command).toContain("prompt.sh plan w --auto)");
   });
 
-  it("--carry-on reaches the opener's choice: the saved conversation continues with the carry-on prompt", () => {
-    writeRecord("plan-v", { pid: 1, auto: true, managed: true, ended: "2026-11-21T00:00:00Z" });
-    saveConversation("plan-v");
-    ok(["plan-v", "--carry-on"]);
-    expect(tabCommand()).toContain(
-      "--continue --remote-control plan-v 'This session stopped on a usage limit",
-    );
-    expect(choose("plan-v").command).toMatch(
-      /--continue --remote-control plan-v 'This session was reopened after it stopped/,
-    );
-  });
-
-  it("reopens a design-fable row's planner on Fable, fresh or continued, and any other on opus", () => {
+  it("reopens a design-fable row's planner on Fable, and any other on opus", () => {
     mkdirSync(join(main, "plans"), { recursive: true });
     const table = (flags) =>
       `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`v\` | ${flags} | — | — | — |\n`;
@@ -828,30 +690,13 @@ describe("pnpm prd open", () => {
       expect(choose("plan-v").command).toContain(
         '--model fable --permission-mode auto --remote-control plan-v "$(',
       );
-      saveConversation("plan-v");
-      expect(choose("plan-v").command).toContain(
-        "--model fable --permission-mode auto --continue --remote-control plan-v",
-      );
       writeFileSync(join(main, "plans/backlog.md"), table("—"));
       expect(choose("plan-v").command).toContain(
-        "--model opus --permission-mode auto --continue --remote-control plan-v",
+        "--model opus --permission-mode auto --remote-control plan-v",
       );
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
     }
-  });
-
-  it("continues the saved conversation when there is one, under the same name", () => {
-    saveConversation("asks");
-    const out = ok(["asks"]);
-    expect(out).toMatch(/continuing its saved conversation/);
-    expect(tabCommand()).toBe(
-      tabLine(
-        "asks",
-        "prd-asks",
-        `--model opus --permission-mode auto --continue --remote-control prd-asks ${reopenLine("prd", "asks")}`,
-      ),
-    );
   });
 
   it("ignores a projects folder with no transcript in it", () => {
@@ -859,27 +704,11 @@ describe("pnpm prd open", () => {
     expect(choose("plan-v").mode).toBe("fresh");
   });
 
-  it("prints the command without iTerm2, and with --print", () => {
-    const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
-    expect(out).toMatch(/^No terminal tab here.*iTerm2.*tmux/m);
-    expect(out).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/sessions/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
-    );
-    saveConversation("auto");
-    expect(ok(["auto", "--print"])).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/sessions/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --continue --remote-control prd-auto`,
-    );
-    expect(calls()).not.toMatch(/osascript/);
-  });
-
-  it("gives an opened and a continued session the machine config's permission mode (RISA-1391)", () => {
+  it("gives a session the machine config's permission mode (RISA-1391)", () => {
     const machine = join(root, "machine-permission.json");
     writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
-    ok(["asks"], { RISA_MACHINE_CONFIG: machine });
-    expect(tabCommand()).toContain("--model opus --permission-mode acceptEdits --remote-control prd-asks");
-    saveConversation("asks");
     expect(choose("asks", { machine }).command).toContain(
-      "--model opus --permission-mode acceptEdits --continue --remote-control prd-asks",
+      "--model opus --permission-mode acceptEdits --remote-control prd-asks",
     );
   });
 
@@ -944,6 +773,47 @@ describe("pnpm prd open", () => {
   });
 });
 
+describe("a standing session started headless (RISA-4083)", () => {
+  it("runs the standing cost sweep before its background launch", () => {
+    const ledger = join(state, "ledger-args");
+    const headless = join(main, "loops/sessions/headless.ts");
+    const costDir = join(main, "loops/cost");
+    const cost = join(costDir, "cost.ts");
+    const kept = readFileSync(headless, "utf8");
+    mkdirSync(costDir, { recursive: true });
+    // A background launcher that prints a row and exits, and a cost.ts that notes its arguments.
+    writeFileSync(headless, 'console.log("bgId=bg-1");\n');
+    writeFileSync(
+      cost,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(ledger)}, process.argv.slice(2).join(" "));\n`,
+    );
+    rmSync(ledger, { force: true });
+    try {
+      const r = spawnSync(
+        "bash",
+        [
+          join(main, "loops/sessions/session.sh"),
+          "backlog-sweep",
+          "--kind",
+          "backlog",
+          "--headless",
+          "--",
+          "--remote-control",
+          "backlog - sweep",
+          "a prompt",
+        ],
+        { cwd: main, encoding: "utf8", env: { ...env, RISA_SESSIONS_DIR: join(loops, ".sessions") } },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(waitFor(() => existsSync(ledger), 20_000)).toBe(true);
+      expect(readFileSync(ledger, "utf8")).toBe("ledger --standing");
+    } finally {
+      writeFileSync(headless, kept);
+      rmSync(costDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("reading the chooser's answer (RISA-3499)", () => {
   // A node on PATH that logs each -e start and, with $FAKE_CHOICE set, answers for open-session.ts.
   const shimmed = (choice) => {
@@ -968,7 +838,7 @@ exec '${process.execPath}' "$@"
   const choice = { session: "prd-auto", mode: "fresh", command };
 
   it("starts node once to read it", () => {
-    ok(["auto"], shimmed());
+    ok(["auto"], shimmed(choice));
     expect(calls().match(/^node -e$/gm)).toHaveLength(1);
   });
 
@@ -1001,40 +871,6 @@ exec '${process.execPath}' "$@"
 
 describe("the opened session's start (RISA-1470)", () => {
   const sessions = () => join(loops, ".sessions");
-
-  it("a tab that starts nothing is opened once more, then the opener fails naming the tab", () => {
-    const r = open(["auto", "--background"], { RISA_OPEN_START_WAIT: "1" });
-    expect(r.status).toBe(65);
-    expect(calls().match(/^osascript /gm)).toHaveLength(2);
-    expect(r.stderr).toMatch(
-      /the tab titled prd-auto opened, but prd-auto didn't start within 1s; opening it once more/,
-    );
-    expect(r.stderr).toMatch(/the tab titled prd-auto opened \(twice\), but no session started/);
-    expect(r.stdout).not.toMatch(/Opened/);
-  });
-
-  it("a tab whose session.sh is still starting (its start claim) gets no second tab, and a reopen meanwhile is refused (RISA-1961)", () => {
-    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
-    try {
-      // The claim never becomes a session (the wrapper only sleeps): a wait for its start
-      // would end in a failure after 20s, so exit 0 is the open taking the claim at once.
-      const r = open(["auto", "--background"], {
-        RISA_OPEN_START_WAIT: "20",
-        FAKE_CLAIMS: "prd-auto",
-        FAKE_CLAIM_PID: String(wrapper.pid),
-        FAKE_SESSIONS: sessions(),
-      });
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
-      expect(calls().match(/^osascript /gm)).toHaveLength(1);
-      expect(() => choose("auto")).toThrow(
-        /open: prd-auto is already starting \(its session\.sh, pid \d+, hasn't started claude yet\)/,
-      );
-    } finally {
-      wrapper.stopGroup();
-      rmSync(join(sessions(), "prd-auto.pending"), { force: true });
-    }
-  });
 
   it("a coordinator open whose tab's session.sh exits 3, a first start live by then, counts as opened: one tab, no second claude (RISA-2123)", () => {
     writeRecord("coordinator", { kind: "coordinator", managed: true });
@@ -1197,13 +1033,11 @@ exec sleep 60
     }
   });
 
-  it("a --command line with no --session, and --print, never wait", () => {
+  it("a --command line with no --session never waits", () => {
     const cmd = open(["--command", "echo hi", "--title", "x"], { RISA_OPEN_START_WAIT: "20" });
     expect(cmd.status, cmd.stderr).toBe(0);
     expect(cmd.stdout).toMatch(/Opened x in a new iTerm2 tab/);
     expect(tabCommand()).toBe("exec echo hi");
-    const printed = open(["auto", "--print"], { RISA_OPEN_START_WAIT: "20" });
-    expect(printed.status, printed.stderr).toBe(0);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
     expect(open(["auto", "--session", "x"]).stderr).toMatch(/--session goes with --command/);
   });
