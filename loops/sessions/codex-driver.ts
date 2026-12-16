@@ -34,6 +34,17 @@ import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
 import {
+  SOCKET_PATH_MAX,
+  readDriverState,
+  type DriverSpec,
+  type DriverState,
+  type DriverStatus,
+} from "./codex-driver-files.ts";
+
+// The spec, the state file and the socket's limit live in codex-driver-files.ts, which the runner reads
+// without loading the driver; importers of this module keep them.
+export { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState, type DriverStatus };
+import {
   connect,
   type AccountRateLimitsUpdatedNotification,
   type CodexRpc,
@@ -44,48 +55,7 @@ import {
   type TurnCompletedNotification,
 } from "./codex-rpc.ts";
 
-export interface DriverSpec {
-  /** The session's name (its record's): the log, and the session its size and usage readings are under. */
-  session: string;
-  cwd: string;
-  /**
-   * Variables set over the driver's own env for app-server (the session's RISA_SESSION_ID among them); its
-   * RISA_SESSIONS_DIR, RISA_USAGE_DIR and CODEX_HOME place the live readings too.
-   */
-  env?: Record<string, string>;
-  /** The model; "" or none leaves Codex its own default. */
-  model?: string;
-  /** The first turn's text; none leaves the thread idle. */
-  prompt?: string;
-  /** Risa's hooks (codexHooks's args). */
-  hookArgs: string[];
-  /** Every folder the thread may write beside CWD (the outbox among them). */
-  writable: string[];
-  log: string;
-  state: string;
-  socket: string;
-  /** A thread to resume (`thread/resume`) in place of a new one. */
-  threadId?: string;
-  /** Each request's deadline, ms (default 60 s). */
-  requestMs?: number;
-  /** How long a stop waits for the interrupted turn to end, ms (default 10 s). */
-  stopGraceMs?: number;
-}
-
-export type DriverStatus = "starting" | "running" | "idle" | "ended";
-export interface DriverState {
-  pid: number;
-  threadId: string | null;
-  turnId: string | null;
-  status: DriverStatus;
-  /** Why the driver ended, or the last request that failed. */
-  error?: string;
-}
-
 export type DriverRequest = { op: "input"; text: string } | { op: "stop" } | { op: "state" };
-
-/** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */
-export const SOCKET_PATH_MAX = 103;
 
 /** The parts of a control connection the driver uses. */
 type Conn = {
@@ -96,17 +66,6 @@ type Conn = {
 
 /** A request that got no reply by its deadline. */
 class Deadline extends Error {}
-
-/** The state file FILE holds, or null when there is none yet (save writes it whole, by rename). */
-export function readDriverState(file: string): DriverState | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as DriverState;
-  } catch (e) {
-    // fallback: no state file yet (a driver starting or never run); anything else is raised
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
-}
 
 /** Sends REQ to the driver listening on SOCKET; its answer. Rejects past MS or when nothing listens. */
 export function driverRequest(socket: string, req: DriverRequest, ms = 10_000): Promise<any> {
