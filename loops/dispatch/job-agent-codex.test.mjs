@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { isFailedResult, isResult, parseAgentArgs, resultPath, tabLine } from "./job-agent.ts";
+import { isFailedResult, isResult, parseAgentArgs, resultPath, sessionStart } from "./job-agent.ts";
 import * as reviewSeam from "./lander-review.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -39,47 +39,58 @@ fi
 exit "\${FAKE_EXIT:-0}"
 `;
 
-describe("tabLine by role", () => {
+describe("sessionStart by role", () => {
   const o = {
     loops: "/t/loops",
-    cwd: "/p",
     id: ID,
     session: "side-j-1",
     model: "opus",
     jobs: "/p/jobs",
     sessions: "/p/sessions",
     configDir: "/c",
+    prompt: "go",
   };
   const roleOf = (/** @type {string[]} */ opts) => parseAgentArgs([...opts, "--", "Do it."]).role;
+  const flags = (/** @type {{ args: string[] }} */ start) => start.args.slice(1);
 
-  it("is the Claude line of a job with no role while the machine names no agent", () => {
+  it("is the Claude start of a job with no role while the machine names no agent", () => {
     for (const role of [roleOf(["--role", "review"]), roleOf(["--planner", "card"])]) {
       expect(role).toBeTruthy();
       for (const machine of [null, { repos: [] }]) {
-        const line = tabLine({ ...o, role, machine });
-        expect(line).toBe(tabLine(o));
-        expect(line).toContain("session.sh' 'side-j-1' --kind side -- --model 'opus' --remote-control ");
+        const start = sessionStart({ ...o, role, machine });
+        expect(start).toEqual(sessionStart(o));
+        expect(flags(start).slice(0, 6)).toEqual([
+          "side-j-1",
+          "--kind",
+          "side",
+          "--headless",
+          "--",
+          "--model",
+        ]);
+        expect(start.args[start.args.indexOf("--model") + 1]).toBe("opus");
       }
     }
   });
 
   it("runs codex-run in session.sh's plain mode for the role on Codex, and for that role only", () => {
-    const plain =
-      "session.sh' 'side-j-1' --kind side --plain -- node '/t/loops/dispatch/job-agent.ts' codex-run 'j-1'";
+    const plain = ["--plain", "--", "node", "/t/loops/dispatch/job-agent.ts", "codex-run", "j-1"];
     const machine = { repos: [], agents: { review: CODEX } };
     const card = roleOf(["--planner", "card"]);
-    const review = tabLine({ ...o, role: roleOf(["--role", "review"]), machine });
-    expect(review.endsWith(plain)).toBe(true);
-    expect(review).toContain("RISA_JOBS_DIR='/p/jobs' ");
-    expect(tabLine({ ...o, role: card, machine })).toBe(tabLine(o));
+    const review = sessionStart({ ...o, role: roleOf(["--role", "review"]), machine });
+    expect(review.args.slice(-plain.length)).toEqual(plain);
+    expect(review.vars.RISA_JOBS_DIR).toBe("/p/jobs");
+    expect(sessionStart({ ...o, role: card, machine })).toEqual(sessionStart(o));
     expect(
-      tabLine({ ...o, role: card, machine: { repos: [], agents: { planner: CODEX } } }).endsWith(plain),
-    ).toBe(true);
+      sessionStart({ ...o, role: card, machine: { repos: [], agents: { planner: CODEX } } }).args.slice(
+        -plain.length,
+      ),
+    ).toEqual(plain);
   });
 
   it("takes the model the machine names for a role on Claude", () => {
     const machine = { repos: [], agents: { review: { cli: "claude", model: "fable" } } };
-    expect(tabLine({ ...o, role: "review", machine })).toContain("--kind side -- --model 'fable' ");
+    const { args } = sessionStart({ ...o, role: "review", machine });
+    expect(args[args.indexOf("--model") + 1]).toBe("fable");
   });
 });
 
@@ -201,14 +212,8 @@ describe("codex-run", () => {
     const { main, tree } = repo(s.root);
     const claude = join(s.root, "claude.json");
     writeFileSync(claude, JSON.stringify({ repos: [] }));
-    // A tmux that opens nothing: a started job's runner ends by itself, failed.
-    const tmux = join(s.root, "bin", "tmux");
-    writeFileSync(tmux, "#!/bin/sh\nexit 1\n");
-    chmodSync(tmux, 0o755);
     const env = {
       ...s.env,
-      RISA_HOST_TABS: "tmux",
-      RISA_TMUX: tmux,
       RISA_SESSIONS_DIR: join(s.root, "sessions"),
       RISA_SIGNAL: "off",
     };
@@ -226,13 +231,14 @@ describe("codex-run", () => {
     expect(refused.out).toBe("");
     expect(refused.err).toMatch(/from a worktree: start it from the main checkout/);
     expect(refused.err).toContain(main);
+    // A started job's runner ends by itself here (no session to start), failed.
     for (const [cwd, extra] of /** @type {const} */ ([
       [main, {}],
       [tree, { RISA_MACHINE_CONFIG: claude }],
     ])) {
       const started = job(plan, cwd, extra);
       expect(started.status, started.err).toBe(0);
-      expect(job(["wait", started.out], cwd, extra).out).toMatch(/didn't open in a tab/);
+      expect(job(["wait", started.out], cwd, extra).out).toMatch(/Job failed|didn't start/);
     }
   });
 

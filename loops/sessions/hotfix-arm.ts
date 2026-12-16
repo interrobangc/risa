@@ -4,8 +4,8 @@
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
 // return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
 // (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
-// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.ts, the dispatcher's
-// --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
+// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.ts, prompt.sh
+// and session.sh run as children, as the arm ran them.
 //
 // loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
 // backlog, the reservations and the sessions records) to what the bash arm did.
@@ -164,8 +164,7 @@ function release(res: Reservation): void {
  * hotfix: the arm's steps in its order. The name and options; with an item (--item, or the one
  * a rerun's record names) its reservation, its read and its checks; the worktree; who started it
  * and, for an agent with no item, the urgent item filed; the permission mode; then the session
- * start here (--open with a terminal), open-session's background tab (--open without one; 67 is
- * still starting, 124 a hung iTerm2 and a headless start) or the printed start line. The item is
+ * start in the background (--open) or the printed start line. The item is
  * claimed once its session opens; the reservation goes on every return and refusal but the session's start,
  * which claims first.
  */
@@ -449,80 +448,22 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const q = shellWord;
   const leftAsItWas = item ? `; ${itemId} is left as it was` : "";
   if (open) {
-    if (env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
-      // No terminal (a tool call, RISA-1418): claude here would run one turn inline and exit.
-      // Open a background tab instead, as `open --background` does. RISA_OPEN_HERE=1 keeps the
-      // session here anyway (the tests' in-place path).
-      let line = `cd ${q(dir)} && ${q(wrapper)} ${session} --kind hotfix --topic ${q(name)} --`;
-      line += ` --model ${q(model)} --permission-mode ${q(pmode)} --remote-control ${session}`;
-      line += ` "$(${q(promptSh)} hotfix ${q(name)}${fix ? ` ${q(fix)}` : ""})"`;
-      // 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
-      const openArgs = ["--command", line, "--title", session, "--background", "--session", session];
-      const rc = shown(
-        join(LOOPS_DIR, "sessions", "open-session.sh"),
-        [...openArgs, "--claim-wait", "45"],
-        h.dir,
-        env,
-      );
-      if (rc === 124) {
-        // iTerm2 didn't answer the tab's AppleEvent (-1712, a dialog open in it; RISA-2298): the
-        // host marked hung (RISA-2142's mark, its one notice). A hotfix the user started needs them
-        // at its tab, so it stops, naming the fix; any other starts headless, saying so.
-        const who = starter();
-        const hung = [
-          join(LOOPS_DIR, "dispatch/run.ts"),
-          "--tabs-hung",
-          h.main,
-          `${session}'s tab open timed out`,
-        ];
-        shown("node", hung, h.dir, env);
-        // A timed-out AppleEvent may still open the tab (RISA-1959): a start claim or a live record
-        // within RISA_HOTFIX_TAB_LATE_WAIT seconds (default 10) is that tab, so nothing else starts.
-        const lateSecs = Number(env.RISA_HOTFIX_TAB_LATE_WAIT ?? "10") || 0;
-        const nap = new Int32Array(new SharedArrayBuffer(4));
-        for (const end = Date.now() + lateSecs * 1000; ; Atomics.wait(nap, 0, 0, 200)) {
-          if (sessions(["pending", session]).status === 0 || sessions(["live", session]).status === 0) {
-            put(
-              1,
-              `${session}: iTerm2 didn't answer its tab open in time (-1712), but the tab opened late: confirm ${session} in risa status.\n`,
-            );
-            claim();
-            return 0;
-          }
-          if (Date.now() >= end) break;
-        }
-        if (who === "user")
-          die(
-            `hotfix: iTerm2 didn't answer ${session}'s tab open (AppleEvent timed out, -1712), and a hotfix started --by user needs you at its tab, so nothing started${leftAsItWas}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun`,
-          );
-        const note = `headless: iTerm2 didn't answer the tab open (AppleEvent timed out, -1712), so ${session} (by ${who || "agent"}) started with no tab (RISA-2298)`;
-        const headless = merged(wrapper, [...sessionArgs(["--headless"]), prompt()], dir, {
-          ...inDir,
-          RISA_START_NOTE: note,
-        });
-        if (headless.status !== 0) {
-          const last =
-            headless.out
-              .split("\n")
-              .filter((l) => !/^\s*$/.test(l))
-              .pop() ?? "";
-          die(
-            `hotfix: iTerm2 didn't answer ${session}'s tab open (-1712), and its headless start failed too (${last}); nothing started${leftAsItWas}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun`,
-          );
-        }
-        const log = `${env.RISA_SESSIONS_DIR || `${h.loops}/.sessions`}/${session}.log`;
-        put(
-          1,
-          `${session}: iTerm2 didn't answer its tab open (AppleEvent timed out, -1712): started it headless instead, with no tab (the start log says so: ${log}).\n`,
-        );
-        claim();
-        return 0;
-      }
-      if (rc !== 0 && rc !== 67)
+    if (env.RISA_OPEN_HERE !== "1") {
+      // Every session kind starts in the background (RISA-4083): a Claude Code background session
+      // reached from Remote Control, no tab opened. RISA_OPEN_HERE=1 keeps the session here anyway
+      // (the tests' in-place path).
+      const started = merged(wrapper, [...sessionArgs(["--headless"]), prompt()], dir, inDir);
+      if (started.status !== 0) {
+        const last =
+          started.out
+            .split("\n")
+            .filter((l) => !/^\s*$/.test(l))
+            .pop() ?? "";
         die(
-          `hotfix: ${session}'s session didn't open${leftAsItWas}${filed ? " (filed for it: its next start takes it)" : ""}`,
+          `hotfix: ${session}'s session didn't start (${last})${leftAsItWas}${filed ? " (filed for it: its next start takes it)" : ""}`,
         );
-      if (rc !== 0) put(1, `${session}: still starting: confirm ${session} in risa status\n`);
+      }
+      if (started.out) put(1, `${started.out}\n`);
       claim();
       return 0;
     }

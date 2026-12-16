@@ -1,6 +1,8 @@
-// hotfix --open's start (hotfix-arm.ts through open-session.sh's launcher, RISA-3909): against a
-// throwaway repo with the scripts copied in, a fake osascript that runs the tab's line in the
-// background as a tab's fresh shell would, and a stand-in claude. Nothing opens a real tab.
+// hotfix --open's start (hotfix-arm.ts through session.sh --headless, RISA-4083): against a
+// throwaway repo with the scripts copied in and a stand-in claude answering `--bg`, `agents --json`
+// and `stop`. Every hotfix, the user's and an agent's, starts as a background session: no tab is
+// opened (no osascript is there to call).
+import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,54 +16,41 @@ import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-// Counts its tabs and runs each one's line in the background, in a group of its own (its pid
-// in $FAKE_STATE/tab-pids), its output in $FAKE_STATE/tab.log. With $FAKE_FRESH the line runs
-// without RISA_SESSIONS_DIR, as an iTerm2 tab's new shell does: it inherits none of the opener's.
-const FAKE_OSASCRIPT = `#!/usr/bin/env bash
-echo "osascript $*" >> "$FAKE_LOG"
-cat > /dev/null
-n=$(( $(cat "$FAKE_STATE/tab-count" 2>/dev/null || echo 0) + 1 ))
-echo "$n" > "$FAKE_STATE/tab-count"
-fresh=()
-[[ -z \${FAKE_FRESH:-} ]] || fresh=(-u RISA_SESSIONS_DIR)
-set -m
-env \${fresh[@]+"\${fresh[@]}"} bash -c '( for ((i = 0; i < 90; i++)); do kill -0 "$FAKE_TEST_PID" 2>/dev/null || break; sleep 1; done
-  kill -KILL -- -$$ ) </dev/null >/dev/null 2>&1 &
-  exec bash -c "$1"' tab "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
-echo $! >> "$FAKE_STATE/tab-pids"
-set +m
+// The stand-in claude: logs each call to $FAKE_LOG; `--bg` lists a row for $STUB_PID, as the spike saw.
+const STUB = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const S = process.env.STUB_STATE, a = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_LOG, "claude " + a.join(" ") + "\\n");
+const rowFile = path.join(S, "row.json");
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  console.log("Starting background service…");
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
+    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
+} else if (a[0] === "stop") {
+  fs.rmSync(rowFile, { force: true });
+}
 `;
 
-let root, main, loops, log, state, env;
+let root, main, loops, log, state, env, sleeper;
 const git = (cwd, ...a) => {
   const r = runGroup("git", ["-C", cwd, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed: ${r.stderr}`);
 };
 const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-const killTabs = () => {
-  const f = join(state, "tab-pids");
-  if (!existsSync(f)) return;
-  for (const pid of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
-    try {
-      process.kill(-Number(pid), "SIGKILL");
-    } catch {
-      // already gone
-    }
-  }
-  rmSync(f, { force: true });
-};
-
-/** `hotfix NAME --by user --open` on worktree hotfix-NAME, its claude a stand-in running CLAUDE. */
-const hotfixOpen = (name, claude, extra = {}, hold = false) => {
-  const bin = join(root, `fake-claude-${name}`);
-  writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
-  chmodSync(bin, 0o755);
-  return runGroup(
+/** `hotfix NAME --by BY --open "the fix"` on worktree hotfix-NAME, its claude the stand-in. */
+const hotfixOpen = (name, by, extra = {}) =>
+  runGroup(
     process.execPath,
-    [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", "user", "--open", "the fix"],
-    { cwd: main, encoding: "utf8", env: { ...env, RISA_CLAUDE_BIN: bin, ...extra }, hold },
+    [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", by, "--open", "the fix"],
+    { cwd: main, encoding: "utf8", env: { ...env, ...extra } },
   );
-};
+const sessionRecord = (name) =>
+  JSON.parse(readFileSync(join(loops, ".sessions", `hotfix-${name}.json`), "utf8"));
 
 beforeAll(() => {
   root = realpathSync(tempDir("hotfix-arm-test-"));
@@ -69,28 +58,26 @@ beforeAll(() => {
   loops = join(main, ".loops");
   log = join(root, "calls.log");
   state = join(root, "state");
-  const iterm = join(root, "Applications/iTerm.app");
   mkdirSync(state);
-  mkdirSync(iterm, { recursive: true });
   mkdirSync(join(root, "claude-projects"));
-  const bin = join(root, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(bin, "osascript"), FAKE_OSASCRIPT);
-  chmodSync(join(bin, "osascript"), 0o755);
+  const stub = join(root, "claude-stub");
+  writeFileSync(stub, STUB);
+  chmodSync(stub, 0o755);
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+  sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
   env = {
     ...process.env,
-    PATH: `${bin}:${process.env.PATH}`,
     FAKE_LOG: log,
-    FAKE_STATE: state,
-    FAKE_TEST_PID: String(process.pid),
+    STUB_STATE: state,
+    STUB_PID: String(sleeper.pid),
+    RISA_CLAUDE_BIN: stub,
+    RISA_HEADLESS_WAIT: "5",
     TRUNK: "dev",
     RISA_CLAUDE_PROJECTS: join(root, "claude-projects"),
-    RISA_ITERM_APP: iterm,
     RISA_SESSIONS_DIR: "",
     RISA_MAIN: "",
-    RISA_MACHINE_CONFIG: "",
-    RISA_OPEN_START_WAIT: "8",
-    RISA_OPEN_SETTLE: "1",
+    RISA_MACHINE_CONFIG: machine,
   };
   mkdirSync(main);
   git(main, "init", "-q", "-b", "dev");
@@ -102,8 +89,15 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/commands/cli.ts", "loops/sessions/open-session.ts", ...SESSION_FILES.roots],
-    extra: ["sessions/open-session.sh", ...SESSION_FILES.extra],
+    roots: [
+      "loops/commands/cli.ts",
+      "loops/sessions/headless.ts",
+      "loops/sessions/planner-model.ts",
+      "loops/asks/message-pickup.ts",
+      "loops/prompts/flavor-line.ts",
+      ...SESSION_FILES.roots,
+    ],
+    extra: SESSION_FILES.extra,
   });
   // A prompt for each tab's session, or none with $FAKE_NO_PROMPT (session.sh refuses an empty one).
   writeFileSync(
@@ -112,53 +106,48 @@ beforeAll(() => {
   );
   chmodSync(join(main, "loops/prompt.sh"), 0o755);
   mkdirSync(join(main, "backlog"), { recursive: true });
-  copyBacklog(main, { cli: false });
+  copyBacklog(main);
+  mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n\n## Items\n");
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
-  for (const name of ["refused", "elsewhere"])
+  for (const name of ["refused", "user", "agent"])
     git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
 });
 afterAll(() => {
-  killTabs();
+  sleeper.kill();
   removeTemp(root);
 });
 beforeEach(() => {
-  killTabs();
   rmSync(log, { force: true });
-  rmSync(join(state, "tab-count"), { force: true });
+  rmSync(join(state, "row.json"), { force: true });
   rmSync(join(loops, ".sessions"), { recursive: true, force: true });
 });
 
-describe("hotfix --open's start (RISA-3909)", () => {
+describe("hotfix --open's start (RISA-3909, RISA-4083)", () => {
   it("a hotfix whose session stops at once fails at once, naming the session's own error line", () => {
     expect(nameRefusal("hotfix", "refused")).toBe("");
-    const r = hotfixOpen("refused", "exec sleep 60", { FAKE_NO_PROMPT: "1", RISA_OPEN_START_WAIT: "60" });
+    const r = hotfixOpen("refused", "user", { FAKE_NO_PROMPT: "1" });
     expect(r.status, r.stdout).toBe(1);
-    // session.sh's own refusal, from its start trace, not only the pid it ran as.
+    // session.sh's own refusal, from its start trace.
     expect(r.stderr).toMatch(/hotfix-refused was given an empty argument \(its prompt\?\)/);
-    expect(r.stderr).toMatch(/hotfix-refused's session didn't open/);
+    expect(r.stderr).toMatch(/hotfix-refused's session didn't start/);
     expect(calls()).not.toMatch(/^claude /m);
-    expect(calls().match(/^osascript /gm)).toHaveLength(1);
   });
 
-  it("a hotfix opened from a shell carrying another folder's RISA_SESSIONS_DIR starts: its tab records where the open waits", () => {
-    // risa-console's case: the coordinator's shell carried its own records folder, the open
-    // waited there, and the tab's fresh shell recorded in the project's; the open stopped a
-    // session that had started.
-    const other = join(root, "other", ".loops", ".sessions");
-    mkdirSync(other, { recursive: true });
-    const r = hotfixOpen("elsewhere", "exec sleep 60", { FAKE_FRESH: "1", RISA_SESSIONS_DIR: other }, true);
-    try {
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened hotfix-elsewhere/);
-      const record = JSON.parse(readFileSync(join(other, "hotfix-elsewhere.json"), "utf8"));
-      expect(alive(record.pid)).toBe(true);
-      expect(existsSync(join(loops, ".sessions", "hotfix-elsewhere.json"))).toBe(false);
-    } finally {
-      r.stopGroup();
-      killTabs();
-    }
+  it.each([
+    ["user", "user"],
+    ["an agent's", "agent"],
+  ])("%s hotfix starts headless on `claude --bg`, no tab attempted", (_who, by) => {
+    const r = hotfixOpen(by, by);
+    expect(r.status, r.stderr).toBe(0);
+    expect(calls().match(/^claude --bg /gm)).toHaveLength(1);
+    expect(calls()).not.toMatch(/osascript|-1712/);
+    const record = sessionRecord(by);
+    expect(record.headless).toBe("true");
+    expect(record.kind).toBe("hotfix");
+    expect(r.stderr).not.toMatch(/-1712|iTerm/);
   });
 
   it("a pinned release's command runs without another project's inherited records folder", () => {
