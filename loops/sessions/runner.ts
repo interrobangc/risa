@@ -25,7 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CODEX, claudeBin, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
-import { SOCKET_PATH_MAX, readDriverState, type DriverSpec } from "./codex-driver.ts";
+import { SOCKET_PATH_MAX, readDriverState, type DriverSpec } from "./codex-driver-files.ts";
 
 /** A row of `claude agents --json`. */
 export type AgentRow = {
