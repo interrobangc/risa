@@ -1,14 +1,13 @@
 // Codex readings judged apart from Claude's (codex-adapter-later-2 slice 3): an account swap
 // never counts a Codex run as on the old Claude account, each session's drain is its own CLI's,
-// the merges across Claude accounts skip `codex:` readings, and the context hook writes a Codex
-// run's reading. Every account, log and session is made up.
-import { existsSync, writeFileSync } from "node:fs";
+// and the merges across Claude accounts skip `codex:` readings (the driver writes a Codex run's reading:
+// sessions/context-codex.test.mjs). Every account and session is made up.
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { limitActions, sessionDrains, swapActions, SWAP_GRACE_MIN } from "./drain-core.ts";
 import { codexAccount, isCodexAccount, readReadings, readUsage } from "../cost/usage.ts";
 import { accountReadings } from "../cost/usage-notice.ts";
-import { readSize } from "../sessions/context.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -106,46 +105,5 @@ describe("the merges across Claude accounts", () => {
     expect(usage.fiveHour?.percent).toBe(30);
     const rows = accountReadings(readReadings(dir), { now: NOW, staleMs: STALE });
     expect(rows.map((r) => r.account)).toEqual(["default"]);
-  });
-});
-
-describe("the context hook on a Codex log", () => {
-  const tmp = tempDir("risa-drain-codex-hook-");
-  afterAll(() => removeTemp(tmp));
-  const log = join(tmp, "rollout.jsonl");
-  const rows = [
-    {
-      timestamp: "2026-12-01T10:00:00Z",
-      type: "session_meta",
-      payload: { id: "0199aaaa-0001", cwd: "/work/demo" },
-    },
-    {
-      timestamp: "2026-12-01T10:00:05Z",
-      type: "event_msg",
-      payload: {
-        type: "token_count",
-        info: {
-          last_token_usage: { input_tokens: 4000, output_tokens: 100 },
-          total_token_usage: { input_tokens: 4000 },
-        },
-        rate_limits: {
-          limit_id: "codex",
-          primary: { used_percent: 42, window_minutes: 300, resets_at: NOW / 1000 + 3600 },
-          secondary: { used_percent: 7, window_minutes: 10080, resets_at: NOW / 1000 + 86_400 },
-        },
-      },
-    },
-  ];
-  writeFileSync(log, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-
-  it("with a session env leaves the run's reading under Codex's account; with none, nothing", () => {
-    const usage = join(tmp, "usage");
-    const env = { ...ENV, RISA_USAGE_DIR: usage };
-    expect(readSize(log, { env, pid: 4242 })).toBe(4000);
-    expect(existsSync(usage)).toBe(false);
-    expect(readSize(log, { env: { ...env, RISA_SESSION_NAME: "prd-demo" }, pid: 4242 })).toBe(4000);
-    const [r] = readReadings(usage);
-    expect(r).toMatchObject({ session: "prd-demo", pid: 4242, account: CODEX });
-    expect(r.windows.fiveHour.percent).toBe(42);
   });
 });
