@@ -4,7 +4,8 @@
 // message it receives, and its argv, to the file FAKE_CODEX_RECORD (one JSON line each; the argv line is
 // `{"argv":[…]}`). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
 // receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
-// `{"on":…,"exit":<code>}` makes it exit on that method without replying.
+// `{"on":…,"exit":<code>}` makes it exit on that method without replying; `{"on":…,"raw":[<lines>]}` writes those
+// text lines (garbled replies, log lines) in place of the reply.
 import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,7 +84,9 @@ function run() {
       const hit = cues().filter((c: any) => c.on === msg.method);
       const quit = hit.find((c: any) => c.exit !== undefined);
       if (quit) process.exit(quit.exit);
-      if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
+      const raw = hit.find((c: any) => Array.isArray(c.raw));
+      if (raw) for (const l of raw.raw) process.stdout.write(l + "\n");
+      else if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
       for (const cue of hit) for (const m of cue.send ?? []) send(m);
     }
   });
