@@ -207,7 +207,8 @@ export type PickAsk = {
 };
 /**
  * reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
- * codexFailed: each session whose Codex start failed, by its failure line, counted in those two (RISA-4035);
+ * codexFailed: each session whose start failed (Codex's or Claude's, RISA-4112), by its failure
+ *   line, counted in those two (RISA-4035);
  * machine: this machine's name: only its asks are the dispatcher's own (asks.ts fromHere, RISA-1798);
  * parked: the standing topics that closed with nothing runnable (standingMemory);
  * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
@@ -1053,8 +1054,9 @@ export function pick(facts: PickFacts): Pick {
     toWrite.find((r) => !flags(r).includes("hold") && !planBlock(r) && !holds(r.topic, "plan")) ?? null;
   // Rule 6's restart of a draft past MAX_REOPENS (rule 2's count): the ask, as rule 2's. The topic
   // then waits on it as on any open question (planBlock).
-  // A Codex start or plan whose launch failed MAX_REOPENS times (RISA-4035): the same ask, naming
-  // the failure line, and the topic waits on it; an answer to reopen clears the count.
+  // A start or plan whose launch (Codex's or Claude's, RISA-4112) failed MAX_REOPENS times
+  // (RISA-4035): the same ask, naming the failure line, and the topic waits on it; an answer to
+  // reopen clears the count.
   const codexStuck = (kind: "prd" | "plan", topic: string): string | null => {
     const line = facts.codexFailed?.[`${kind}-${topic}`];
     const count = kind === "plan" ? planRestarts[topic] : reopens[`prd-${topic}`];
@@ -1140,8 +1142,8 @@ export function pick(facts: PickFacts): Pick {
         topic: t,
         session: `${kind}-${t}`,
         worktree: `${kind}-${t}`,
-        why: `${kind}-${t}'s Codex start failed ${MAX_REOPENS} times, not started again: ${failed}`,
-        text: `${kind}-${t}'s Codex start failed ${MAX_REOPENS} times (${failed}), so the dispatcher stopped starting it. Start it once more, or hold ${t}?`,
+        why: `${kind}-${t}'s start failed ${MAX_REOPENS} times, not started again: ${failed}`,
+        text: `${kind}-${t}'s start failed ${MAX_REOPENS} times (${failed}), so the dispatcher stopped starting it. Start it once more, or hold ${t}?`,
         options: REOPEN_OPTIONS,
         reasons,
       };
