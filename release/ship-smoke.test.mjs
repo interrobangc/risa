@@ -30,6 +30,7 @@ import { entries, outboxDir, put } from "../loops/asks/outbox.ts";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
 import { unnoticed } from "../loops/test-support/hub-notice.ts";
+import { childEnv } from "../loops/test-support/test-env.mjs";
 import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
@@ -523,7 +524,7 @@ describe("the link step (RISA-1316)", () => {
       main,
       file: join(agents, "com.sample-ship.prd-watchdog.plist"),
       calls,
-      env: {
+      env: childEnv({
         PATH: `${sbin}:${join(root, "bin")}:${process.env.PATH}`,
         RISA_SERVICES_DIR: join(root, `services-${id}`),
         RISA_HOST_AUTOSTART: "launchd",
@@ -532,7 +533,7 @@ describe("the link step (RISA-1316)", () => {
         RISA_HOST_TABS: "iterm",
         RISA_ITERM_APP: join(root, `iTerm-${id}.app`),
         RISA_NODE_BIN: process.execPath,
-      },
+      }),
     };
   };
   /** A job in HOST's agents folder running TOOL's prd.sh in its main (the install's own plist text). */
