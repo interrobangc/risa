@@ -20,7 +20,6 @@ const script = (body: string) =>
 /** commands/new.sh: the hotfix's folder in the main checkout's .loops, nothing else. */
 const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 mkdir -p "$main/.loops/hotfix-$2"`);
-const OPEN_SH = script(`exit "\${STUB_OPEN:-0}"`);
 const SESSION_SH = script(
   `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi`,
 );
@@ -34,8 +33,6 @@ lines.push(env.CDPATH === undefined ? "cdpath unset" : "cdpath set");
 const p = env.PATH ?? "", base = env.STUB_PATH ?? "";
 lines.push(p === base ? "path same" : p.endsWith(\`:\${base}\`) ? \`path first \${p.slice(0, -base.length - 1)}\` : "path other");
 fs.appendFileSync(env.STUB_LOG, \`\${lines.join("\\n")}\\n\`);`;
-
-const RUN_TS = `const fs = process.getBuiltinModule("node:fs");\n${NODE_LINES}\n`;
 
 /**
  * The backlog command: show answers ID's item with STUB_ITEM's status (open: triaged; done: ready;
@@ -103,10 +100,8 @@ export function stubTool(tool: string): void {
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
   };
   stub("loops/commands/new.sh", NEW_SH);
-  stub("loops/sessions/open-session.sh", OPEN_SH);
   stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
-  stub("loops/dispatch/run.ts", RUN_TS);
   stub("loops/sessions/sessions.ts", SESSIONS_STUB);
   stub("backlog/backlog.mjs", BACKLOG_STUB);
 }
