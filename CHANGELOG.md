@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.24.1
+
 ### Other changes
 
 - **Slot claim reads the budget once:** A slot claim now reads the budget once, under the lock, instead of before the claim and again under it. The reading probes only the slices' own records and the sessions whose heartbeat counts (a slice's own, or a subagent's in a slice), and skips the heartbeat folders of ended sessions (`readHeartbeats` has a new `sessions` option). Before, each reading probed every session record of every repo and parsed every heartbeat. (RISA-4066)
