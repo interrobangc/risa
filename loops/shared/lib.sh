@@ -1449,7 +1449,9 @@ load_gate() {
 # load_gate_wait WHAT: while the machine is busy, poll (RISA_LOAD_POLL, 15 s)
 # for at most RISA_LOAD_WAIT (600 s), then go ahead and say so. Once it has
 # said busy, an unread load (the file replaced or briefly missing) keeps it
-# waiting (RISA-1022); unread from the start goes ahead. Sets load_waited to
+# waiting (RISA-1022); unread from the start goes ahead. A caller's
+# load_wait_name names where its bound came from in the first line (else
+# RISA_LOAD_WAIT). Sets load_waited to
 # the seconds waited, and load_gated to "trend" when the trend rule below
 # started it early (else empty). RISA_LOAD_GATE=off or RISA_LEASES=off waits for
 # nothing. Always returns 0.
@@ -1492,7 +1494,7 @@ load_gate_wait() {
     now=$(date +%s)
     load_waited=$((now - t0))
     if [[ -z $said ]]; then
-      echo "The machine is busy (5-minute load $l, over $thr): waiting up to ${max}s before $what (RISA_LOAD_WAIT)…"
+      echo "The machine is busy (5-minute load $l, over $thr): waiting up to ${max}s before $what (${load_wait_name:-RISA_LOAD_WAIT})…"
       load_wait_on="the 5-minute load $l, over $thr"
       said=1
     fi
@@ -1574,6 +1576,13 @@ load_end_read() {
 # to fall, the 1-minute one 10.5 by then. Over the limit now, it says so in one line
 # (into the state's `notes` too: a slice check's output isn't shown). A check busy at
 # its start, or with no start reading, waits as load_gate_wait says.
+#
+# A quick or slice check (the light lane) waits at most its own expected seconds
+# (RISA_LOAD_CHECK_EXPECT) when they are under RISA_LOAD_WAIT (RISA-4087): a slice
+# rerun on 2026-12-15 took a free lease and waited 7m32s for the load before a
+# 4-minute check, its first run having queued 8m50s for its lease; waiting longer
+# than the check itself runs costs more than its load spares. A full check, or one
+# with no expected seconds, waits RISA_LOAD_WAIT as before.
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-} start=${RISA_CHECK_GATE_START:-}
   local expect=${RISA_LOAD_CHECK_EXPECT:-} short=${RISA_LOAD_CHECK_SHORT:-} s0 l0 state l thr _c line
@@ -1591,8 +1600,12 @@ check_gate() {
     check_gate_beat
     return 0
   fi
-  local load_wait_tick=check_gate_beat
-  check_gate_lane "$lane" "$list" "$expect" "$short" load_gate_wait "the check's tests"
+  local load_wait_tick=check_gate_beat bound=${RISA_LOAD_WAIT:-600} load_wait_name=""
+  [[ $bound =~ ^[0-9]+$ ]] || bound=600
+  if [[ $lane == light && $expect =~ ^[0-9]+$ ]] && ((10#$expect > 0 && 10#$expect < 10#$bound)); then
+    bound=$((10#$expect)) load_wait_name="the check's expected seconds, RISA-4087"
+  fi
+  RISA_LOAD_WAIT=$bound check_gate_lane "$lane" "$list" "$expect" "$short" load_gate_wait "the check's tests"
   check_gate_beat
   # Why it started (load_gated: trend, RISA-3314), for check-run.sh's log.
   [[ -z ${RISA_CHECK_STATE:-} || -z $load_gated ]] || echo "$load_gated" > "$RISA_CHECK_STATE/load-gated"

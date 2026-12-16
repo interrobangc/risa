@@ -142,4 +142,24 @@ describe("check_gate and the load as the check started (RISA-2714)", () => {
     expect(r.on).toBe("the 5-minute load 48, over 30");
     expect(r.notes).toBe("");
   });
+
+  // A load held over the limit, no 1-minute load and no trend window to end the wait in time:
+  // only the wait's bound ends it.
+  const held = () => "48";
+  const busy = { start: "busy 48 30 16" };
+  const untrended = { RISA_LOAD_TREND: "100000" };
+
+  it("bounds a slice check's wait by its own expected seconds, 240 s, under RISA_LOAD_WAIT's 600 (RISA-4087)", () => {
+    const r = wait(held, null, { ...busy, env: { ...untrended, RISA_LOAD_CHECK_EXPECT: "240" } });
+    expect(r.waited).toBe(240);
+    expect(r.out).toContain("Gave up waiting for the load after 240s");
+  });
+
+  it("still holds a check back for RISA_LOAD_WAIT when its expected seconds are longer", () => {
+    const r = wait(held, null, {
+      ...busy,
+      env: { ...untrended, RISA_LOAD_WAIT: "300", RISA_LOAD_CHECK_EXPECT: "400" },
+    });
+    expect(r.waited).toBe(300);
+  });
 });
