@@ -105,10 +105,15 @@ esac
     write(jobFile, plist({ main: jobMain, path: "/usr/bin:/bin", tool: tool ? tool(h) : OWN_LOOPS }));
     writeFileSync(loaded, "");
   }
+  // The install also starts the dispatcher service: a pnpm that does nothing stands in for `pnpm prd dispatch --restart`.
+  const pnpm = join(h, "stubs", "pnpm");
+  write(pnpm, "#!/bin/sh\nexit 0\n");
+  chmodSync(pnpm, 0o755);
   /** @type {Record<string, string | undefined>} */
   const env = childEnv({
     HOME: h,
-    PATH: process.env.PATH,
+    PATH: `${join(h, "stubs")}:${process.env.PATH}`,
+    RISA_SERVICES_DIR: join(h, "services"),
     RISA_MACHINE_CONFIG: machineFile,
     RISA_SERVICES_CONFIG: servicesFile,
     RISA_CLAUDE_CONFIG_DIR: pinned,

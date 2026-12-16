@@ -3,7 +3,7 @@
 // tools: nothing here touches the real ~/Library/LaunchAgents, launchd, systemd or
 // its units. The tabs host is named (RISA_HOST_TABS, RISA_ITERM_APP) so the tool
 // list is the same on a Mac and on Linux.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -21,6 +21,8 @@ import {
   units,
 } from "./autostart.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { label as dispatcherLabel } from "./dispatcher-service.ts";
+import { alive } from "./state.ts";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -86,15 +88,28 @@ describe("the systemd units", () => {
 });
 
 describe("pnpm prd autostart (stub launchctl)", () => {
-  let root, agents, main, tools, env, calls, loadedFile;
+  let root, agents, main, tools, env, calls, loadedFile, risaCalls, sleepers;
   const run = (cmd, extra = {}) =>
     spawnSync(process.execPath, [join(HERE, "dispatch", "autostart.ts"), cmd, "--main", main], {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
   const file = () => join(agents, `${LABEL}.plist`);
-  const launchctlCalls = () =>
-    existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean) : [];
+  const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
+  /** The watchdog job's launchctl calls, or the dispatcher's. */
+  const launchctlCalls = (label = LABEL) => lines(calls).filter((l) => l.includes(label));
+  /** The recorded `<tool command> dispatch --restart` calls. */
+  const restarts = () => lines(risaCalls).filter((l) => l.endsWith("dispatch --restart"));
+  const dispatcherFile = () => join(agents, `${dispatcherLabel()}.plist`);
+  const lock = () => join(main, ".loops", ".dispatch.lock");
+  /** A stand-in dispatcher: a process holding the lock; the unit's pid is the stub's answer. */
+  const holdLock = ({ unit }) => {
+    const child = spawn("sleep", ["300"], { stdio: "ignore" }); // raw-child: a stand-in dispatcher, killed in afterAll
+    sleepers.push(child);
+    writeFileSync(lock(), `${child.pid}\n`);
+    if (unit) writeFileSync(join(root, "dpid"), `${child.pid}\n`);
+    return child.pid;
+  };
   const stub = (dir, name, body) => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
@@ -103,24 +118,33 @@ describe("pnpm prd autostart (stub launchctl)", () => {
 
   beforeAll(() => {
     root = tempDir("autostart-test-");
+    sleepers = [];
+    risaCalls = join(root, "risa.log");
     agents = join(root, "LaunchAgents");
     main = join(root, "main");
     mkdirSync(join(main, ".loops"), { recursive: true });
     calls = join(root, "launchctl.log");
-    loadedFile = join(root, "loaded");
+    loadedFile = join(root, `flag.${LABEL}`);
     // launchctl: logs each call; `print` answers while bootstrapped; bootout of nothing fails.
+    // Each job has its own flag, named by its label; the dispatcher's print answers the pid in `dpid`.
     stub(
       join(root, "sbin"),
       "launchctl",
       `echo "$*" >> "${calls}"
+flag() { echo "${root}/flag.$(basename "$1" .plist)"; }
 case $1 in
-  bootstrap) [ -f "$3" ] || exit 5; touch "${loadedFile}" ;;
-  bootout) [ -f "${loadedFile}" ] || exit 3; rm -f "${loadedFile}" ;;
-  print) [ -f "${loadedFile}" ] ;;
+  bootstrap) [ -f "$3" ] || exit 5; touch "$(flag "$3")" ;;
+  bootout) [ -f "$(flag "$2")" ] || exit 3; rm -f "$(flag "$2")" ;;
+  print)
+    [ -f "$(flag "$2")" ] || exit 1
+    case $2 in *dispatcher) [ -f "${root}/dpid" ] && echo "    pid = $(cat "${root}/dpid")" ;; esac
+    exit 0 ;;
 esac`,
     );
     tools = join(root, "tools");
     for (const t of ["docker", "gh", "git", "claude", "osascript", "pnpm"]) stub(tools, t, "exit 0");
+    // risa: records `dispatch --restart`; the real one would load the dispatcher's unit.
+    stub(tools, "pnpm", `echo "$*" >> "${risaCalls}"\ntouch "${join(root, `flag.${dispatcherLabel()}`)}"`);
     stub(join(root, "node24"), "node", "echo v24.9.0");
     mkdirSync(join(root, "iTerm.app"));
     env = {
@@ -131,13 +155,20 @@ esac`,
       RISA_HOST_TABS: "iterm",
       RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_LAUNCH_AGENTS_DIR: agents,
+      RISA_SERVICES_DIR: join(root, "services"),
       RISA_LAUNCHCTL: join(root, "sbin/launchctl"),
       RISA_NODE_BIN: join(root, "node24/node"),
       RISA_USAGE_DIR: join(main, ".loops/.usage"),
     };
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-  beforeEach(() => rmSync(calls, { force: true }));
+  afterAll(() => {
+    for (const c of sleepers) c.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    rmSync(calls, { force: true });
+    rmSync(risaCalls, { force: true });
+  });
 
   it("refuses to run under a test without the temp folder and stub", () => {
     const r = run("status", { RISA_LAUNCH_AGENTS_DIR: "", VITEST: "true" });
@@ -174,6 +205,11 @@ esac`,
       expect(spawnSync("/usr/bin/plutil", ["-lint", "-s", file()]).status).toBe(0);
     const uid = process.getuid();
     expect(launchctlCalls()).toEqual([`print gui/${uid}/${LABEL}`, `bootstrap gui/${uid} ${file()}`]);
+    // the dispatcher's unit is written too; with no dispatcher running, the restart loads it
+    expect(existsSync(dispatcherFile())).toBe(true);
+    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${LABEL}.plist`].sort());
+    expect(restarts()).toHaveLength(1);
+    expect(launchctlCalls(dispatcherLabel())).toEqual([`print gui/${uid}/${dispatcherLabel()}`]); // only looked at: the restart loads it
   });
 
   it("is idempotent: a second install reloads the same plist, one job", () => {
@@ -182,7 +218,8 @@ esac`,
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^Reloaded /);
     expect(readFileSync(file(), "utf8")).toBe(before);
-    expect(readdirSync(agents)).toEqual([`${LABEL}.plist`]);
+    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${LABEL}.plist`].sort());
+    expect(restarts()).toEqual([]); // the unit is loaded and nothing holds the lock
     const uid = process.getuid();
     expect(launchctlCalls()).toEqual([
       `print gui/${uid}/${LABEL}`,
@@ -192,12 +229,50 @@ esac`,
     ]);
   });
 
+  it("with a loose dispatcher holding the lock, install runs the restart", () => {
+    holdLock({ unit: false });
+    const r = run("install");
+    expect(r.status, r.stderr).toBe(0);
+    expect(restarts()).toHaveLength(1);
+    sleepers.at(-1).kill("SIGKILL");
+    rmSync(lock());
+  });
+
+  it("a second install from another release rewrites the unit and restarts nothing", () => {
+    const pid = holdLock({ unit: true });
+    const was = readFileSync(dispatcherFile(), "utf8");
+    const bin = join(HERE, "..", "bin", "risa");
+    writeFileSync(dispatcherFile(), was.replace(bin, "/old/release/bin/risa"));
+    rmSync(calls, { force: true });
+    const r = run("install");
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(dispatcherFile(), "utf8")).toBe(was);
+    expect(restarts()).toEqual([]);
+    expect(launchctlCalls(dispatcherLabel()).filter((l) => /^(bootout|bootstrap)/.test(l))).toEqual([]);
+    expect(alive(pid)).toBe(true);
+    sleepers.at(-1).kill("SIGKILL");
+    rmSync(lock());
+    rmSync(join(root, "dpid"));
+  });
+
   it("status says it's loaded and every tool resolves", () => {
     const r = run("status");
     expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/dispatcher service: installed/);
+    expect(r.stdout).toMatch(/loaded: yes/);
     expect(r.stdout).toMatch(/autostart: installed \(.*\), loaded/);
     expect(r.stdout).toMatch(/node: .*node24\/node \(v24\.9\.0\)/);
     expect(r.stdout).toContain(`claude: ${join(tools, "claude")}`);
+  });
+
+  it("status fails when only the dispatcher service is missing", () => {
+    const was = readFileSync(dispatcherFile(), "utf8");
+    rmSync(dispatcherFile());
+    const r = run("status");
+    writeFileSync(dispatcherFile(), was);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/autostart: installed \(.*\), loaded/);
+    expect(r.stdout).toMatch(/dispatcher service: not installed/);
   });
 
   it("status names a tool that doesn't resolve on the job's PATH", () => {
@@ -232,17 +307,26 @@ esac`,
     }
   });
 
-  it("remove unloads it and leaves nothing behind", () => {
+  it("remove stops the unit's dispatcher, deletes both units and restarts it loose", () => {
+    const pid = holdLock({ unit: true });
     const r = run("remove");
-    expect(r.status).toBe(0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(alive(pid)).toBe(false);
+    expect(restarts()).toHaveLength(1);
+    expect(launchctlCalls(dispatcherLabel())).toContain(
+      `bootout gui/${process.getuid()}/${dispatcherLabel()}`,
+    );
+    expect(existsSync(dispatcherFile())).toBe(false);
     expect(r.stdout).toMatch(/Removed the watchdog's LaunchAgent/);
     expect(readdirSync(agents)).toEqual([]);
     expect(existsSync(loadedFile)).toBe(false);
     expect(launchctlCalls()).toContain(`bootout gui/${process.getuid()}/${LABEL}`);
     expect(run("remove").stdout).toMatch(/No watchdog LaunchAgent was installed/);
+    expect(restarts()).toHaveLength(1); // the second remove restarts nothing
     const s = run("status");
     expect(s.status).toBe(1);
     expect(s.stdout).toMatch(/autostart: not installed/);
+    expect(s.stdout).toMatch(/dispatcher service: not installed/);
   });
 });
 
@@ -256,7 +340,9 @@ describe("pnpm prd autostart (stub systemctl)", () => {
   const service = () => join(units, `${LABEL}.service`);
   const timer = () => join(units, `${LABEL}.timer`);
   const systemctlCalls = () =>
-    existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean) : [];
+    (existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean) : []).filter((l) =>
+      /daemon-reload$/.test(l) ? true : l.includes(LABEL),
+    );
   const stub = (dir, name, body) => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
@@ -277,13 +363,14 @@ describe("pnpm prd autostart (stub systemctl)", () => {
       `echo "$*" >> "${calls}"
 [ "$1" = --user ] || exit 9
 case $2 in
-  enable) touch "${active}" ;;
-  disable) rm -f "${active}" ;;
-  is-active) [ -f "${active}" ] ;;
+  enable) case $* in *${LABEL}.timer*) touch "${active}" ;; esac ;;
+  disable) case $* in *${LABEL}.timer*) rm -f "${active}" ;; esac ;;
+  is-active) case $* in *${LABEL}.timer*) [ -f "${active}" ] ;; *) [ -f "${active}.d" ] ;; esac ;;
 esac`,
     );
     tools = join(root, "tools");
     for (const t of ["docker", "gh", "git", "claude", "pnpm"]) stub(tools, t, "exit 0");
+    stub(tools, "pnpm", `touch "${active}.d"`);
     stub(join(root, "node24"), "node", "echo v24.9.0");
     env = {
       ...process.env,
@@ -335,7 +422,9 @@ esac`,
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^Reloaded /);
     expect(readFileSync(service(), "utf8")).toBe(before);
-    expect(readdirSync(units).sort()).toEqual([`${LABEL}.service`, `${LABEL}.timer`]);
+    expect(readdirSync(units).sort()).toEqual(
+      [`${LABEL}.service`, `${LABEL}.timer`, `${dispatcherLabel()}.service`].sort(),
+    );
     expect(systemctlCalls()).toEqual([
       `--user is-active ${LABEL}.timer`,
       `--user disable --now ${LABEL}.timer`,
@@ -372,6 +461,7 @@ esac`,
       `--user disable --now ${LABEL}.timer`,
       `--user stop ${LABEL}.service`,
       "--user daemon-reload",
+      "--user daemon-reload", // the dispatcher service's unit, forgotten
     ]);
     expect(run("remove").stdout).toMatch(/No watchdog systemd units were installed/);
   });

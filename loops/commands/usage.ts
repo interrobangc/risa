@@ -223,7 +223,8 @@ export function usage(n: Names): string {
     down --stay [<why>]       the same, and stay down: nothing brings it back by itself (the watchdog,
                               recover --unattended) until ${n.prd} recover by hand
     autostart install|remove|status   the LaunchAgent or systemd units (yours to install) that run the watchdog at
-                              login and every 5 minutes from the main checkout; status: loaded, each tool on its PATH
+                              login and every 5 minutes and the dispatcher as a service, from the main checkout;
+                              status: loaded, each tool on its PATH
     watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
                               the boot, the dispatcher's dead lock, a hand-opened session gone); never while
                               stay-down, paused, limited or recovering; failures back off to 30 min, one report
@@ -641,7 +642,7 @@ export function summaries(n: Names): Record<string, string> {
     lander: "a lander wave's state: its slices, exceptions and landing",
     recover: "after a restart, crash or usage limit: bring everything back, then the agent",
     down: "before a planned restart: record what's up and stop it all (--stay)",
-    autostart: "the units that run the watchdog at login and every 5 minutes",
+    autostart: "the units that run the watchdog (login, every 5 minutes) and the dispatcher service",
     watchdog: "recover --unattended, only on a reboot or crash",
     open: "reopen a recorded session in a terminal tab",
     end: "end a recorded session, or the calling shell's own",

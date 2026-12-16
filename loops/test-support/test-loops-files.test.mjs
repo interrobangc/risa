@@ -297,9 +297,9 @@ describe("the front door's route lookup in fixtures (RISA-1902)", () => {
     expect(loopsFiles({ roots: ["loops/commands/cli.ts"] })).toEqual(
       expect.arrayContaining(["commands/cli.ts", "commands/route.ts", "commands/routes.ts"]),
     );
-    // The dispatcher and its lander import the launcher (their jobs start the front door), so
+    // The dispatcher, its lander and autostart (which restarts the dispatcher) import the launcher (their jobs start the front door), so
     // only the roots that never start it are read.
-    const plain = loopsFiles({ roots: ["loops/asks/ask.ts", "loops/sessions/bye.ts"] });
+    const plain = loopsFiles({ roots: ["loops/asks/messages.ts", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("commands/route.ts");
     expect(plain).not.toContain("commands/routes.ts");
   });
