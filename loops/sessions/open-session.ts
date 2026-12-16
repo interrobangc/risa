@@ -2,34 +2,25 @@
 // or hotfix worktree, or a recorded backlog or recovery session, the command that brings its session back, started through
 // session.sh so it is recorded (.loops/.sessions/<session>.json).
 //
-//   - a saved Claude conversation for that path (a transcript in the projects
-//     folder of the Claude config folder that session's claude gets, host.ts):
-//       cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] -- [--model <m>] --permission-mode <p> --continue --remote-control <session>
-//     A hotfix whose record carries its conversation's id (session.sh's
-//     `session`) resumes that one: --resume <id> in place of --continue, since
-//     one started from inside a backlog session is saved as that session's child,
-//     which --continue doesn't pick though the folder has its transcript
-//     (RISA-1186).
-//   - otherwise a fresh session with the resume prompt:
-//       prd:  cd <dir> && loops/sessions/session.sh prd-<topic> [--auto] [--managed] -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
+//   - a prd, plan or hotfix worktree's session is a background one (session.sh --headless, `claude --bg`):
+//     fresh, with the resume prompt:
+//       prd:  cd <dir> && loops/sessions/session.sh prd-<topic> [--auto] [--managed] --headless -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
-//       plan: cd <dir> && loops/sessions/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design-fable` row> --permission-mode <p> --remote-control plan-<topic> \
-//               "$(loops/prompt.sh plan <topic> [--auto])"
-//       hotfix: cd <dir> && loops/sessions/session.sh hotfix-<name> -- --model <recorded> --permission-mode <p> --remote-control hotfix-<name> \
-//               "$(loops/prompt.sh hotfix <name>)"
+//       plan: the same with plan-<topic>, the planner's model (opus, or fable for a `design-fable` row) and "$(loops/prompt.sh plan <topic> [--auto])"
+//       hotfix: the same with hotfix-<name>, the recorded model and "$(loops/prompt.sh hotfix <name>)"
 //   - a backlog or recovery session, always fresh in the main checkout (it holds
 //     many conversations, so --continue could resume the wrong one), on its
 //     recorded model.
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
-//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] --alone start -- --model <m> --permission-mode <p> [--tools <machine.json's sessions.tenderTools>] --remote-control tender "$(loops/prompt.sh tender)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] --alone start --headless -- --model <m> --permission-mode <p> [--tools <machine.json's sessions.tenderTools>] --remote-control tender "$(loops/prompt.sh tender)"
 //   - the coordinator (the project's standing session, kind and name
 //     `coordinator`), always fresh in the main checkout under the Remote Control
 //     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
-//       cd <main> && <this checkout>/loops/sessions/session.sh coordinator --kind coordinator [--managed] --alone start -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh coordinator --kind coordinator [--managed] --alone start --headless -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
 //     Both start --alone start (RISA-2123): two opens that pass the checks below at once (a
-//     keep-alive or a release cycle's reopen racing a by-hand open, or the opener's tab retry)
+//     keep-alive or a release cycle's reopen racing a by-hand open)
 //     start one session, the other's session.sh exiting 3 with nothing started. A rotation
 //     never comes through here (rotate-into.sh runs session.sh itself), and backlog and
 //     recovery sessions, which a rotation may open over a live record, go without it.
@@ -37,7 +28,7 @@
 //     bare directory and gives it its settings), in its recorded directory, on
 //     the inbox command's model (Sonnet at low effort) whatever the record says, so
 //     a record from an older default never holds it there; --no-pin keeps this release:
-//       cd <main> && <this checkout>/bin/risa --no-pin inbox --dir <dir> [--managed]
+//       cd <main> && <this checkout>/bin/risa --no-pin inbox --dir <dir> [--managed] --headless
 //
 // A session whose session.sh is still starting (its start claim, sessions.ts pending,
 // RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
@@ -48,8 +39,7 @@
 // Every command but the inbox's (risa inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
 // the machine config's sessions.permissionMode, default auto (machine.ts
-// permissionModeOf, RISA-1391), so a reopened session never takes whatever mode its
-// tab inherits. session.sh adds the same to any start that names none.
+// permissionModeOf, RISA-1391). session.sh adds the same to any start that names none.
 //
 // Run-through (--auto) is the plan's _Status_ saying so, or the session's last
 // record having been run-through (carried over to the new record); a run-through
@@ -72,37 +62,34 @@
 // The session names stay prd-<topic> and plan-<topic>, so Remote Control still
 // reaches them.
 //
-// A continued prd or plan session always gets a first message (carryOnPrompt), since
-// a bare --continue sits idle at its prompt, or at a stale notification from before
-// it stopped (RISA-1303): with --carry-on (the dispatcher's resume after a usage
-// limit, dispatch/resume-decision.ts) the carry-on prompt, else the reopen line (reconcile with git
-// and carry on). A fresh one has its resume prompt already; a hotfix gets none.
+// A resumed session always gets a first message (a background resume takes one): a prd or
+// plan one with --carry-on (the dispatcher's resume after a usage limit,
+// dispatch/resume-decision.ts) the carry-on prompt (carryOnPrompt), else its resume prompt;
+// a hotfix its own prompt, --carry-on or not. A fresh one has its resume prompt already.
 //
-// A headless record (session.sh --headless, RISA-438; plan and prd only) is
-// chosen for apart (headless.ts is the one file that runs claude's background
-// commands, so its CLI gives the attach line and session.sh its resume mode):
+// Every worktree session is a headless one (session.sh --headless; headless.ts is the one
+// file that runs claude's background commands, so its CLI gives the attach line and
+// session.sh its resume mode), chosen for apart:
 //   - live: mode `attach`, the command `headless.ts attach-line <name>`'s line
-//     (open-session.sh opens it in a tab, or prints it with --print);
+//     (open-session.sh prints it);
 //   - dead, not rotating, its configDir the folder the session now gets (the host
 //     layer's choice for its kind) and a transcript of its sessionId under that
 //     folder's projects: mode `resume`, its conversation woken headless with the
 //     resume prompt (the carry-on prompt with --carry-on) as the only claude arg:
 //       cd <dir> && <this checkout>/loops/sessions/session.sh <session> --headless --resume [--auto] [--managed] -- "<prompt>"
 //   - dead otherwise (rotating, an account swap, no transcript): mode `fresh`,
-//     the fresh command above with --headless (it keeps the resume prompt).
-// Both headless launches carry `fallback`: today's fresh tab command, which the
-// opener opens when the headless one fails.
+//     the fresh command above (it keeps the resume prompt).
 //
 // A Codex record (cli codex, codex-adapter-later-2) is never attached to and never resumed:
 // Codex has neither. Live, it is refused, naming Codex. Dead, mode `fresh`, headless, on
 // Codex with the role's model (sessions/agent-cli.ts codexModelOfKind, else the record's),
 // the prompt rendered for Codex (RISA_AGENT_CLI=codex), the carry-on prompt on top with
-// --carry-on; no `fallback`, since a Codex session has no tab to fall back to:
+// --carry-on:
 //   cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] --headless --cli codex -- --model <m> "$([<carry-on>;] RISA_AGENT_CLI=codex loops/prompt.sh …)"
 //
 // CLI: node open-session.ts <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
-//      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
-//      a headless launch adds headless: true and fallback)
+//      (the main backlog session's adds title: its captain, its Remote Control name;
+//      a headless launch adds headless: true)
 //      node open-session.ts --main <name> <main checkout>   the same, for a backlog, recovery, inbox, tender or coordinator record
 // Env: the Claude folders' stand-ins for tests (host.ts); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
@@ -211,7 +198,7 @@ export function inboxUntrusted(
 /**
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
- * closed tab), which also names whatever it was waiting on as stale. The words are
+ * stop), which also names whatever it was waiting on as stale. The words are
  * prompts/code-read/lines.md's, read when called.
  */
 export function carryOnPrompt(
@@ -248,20 +235,18 @@ export type Choice = {
   session: string;
   kind: string;
   topic: string;
-  mode: "continue" | "fresh" | "attach" | "resume";
+  mode: "fresh" | "attach" | "resume";
   auto: boolean;
   managed: boolean;
   command: string;
   title?: string;
   headless?: true;
-  fallback?: string;
 };
 
 /** orchestrator: a prd session's model (orchestratorModelFor), else the record's, else opus */
 export function chooseCommand({
   dir,
   branch,
-  conversation,
   runThrough: statusAuto,
   record = null,
   wrapper = ownSessionSh,
@@ -274,7 +259,6 @@ export function chooseCommand({
 }: {
   dir: string;
   branch: string;
-  conversation: boolean;
   runThrough: boolean;
   record?: {
     auto?: boolean;
@@ -318,9 +302,6 @@ export function chooseCommand({
       ? plannerModel
       : ((kind === "prd" ? orchestrator : undefined) ?? record?.model ?? DEFAULT_MODEL);
   const modelArg = `--model ${sh(model)} --permission-mode ${sh(permissionMode)} `;
-  const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
-  // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
-  const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const prompt =
@@ -329,10 +310,10 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  const fresh = `${wrap}${modelArg}--remote-control ${session} "$(${prompt})"`;
   // A rotation cut short, or a lander mark: never the old conversation.
   const freshOnly = !!record?.rotating || !!record?.lander;
-  if (kind !== "hotfix" && isCodex(record)) {
+  const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
+  if (isCodex(record)) {
     // Codex has no attach and no resume: a live run is left to run, a dead one starts afresh.
     if (headless?.live)
       throw new Error(
@@ -340,7 +321,6 @@ export function chooseCommand({
       );
     const cmodel = codexModel ?? record?.model;
     if (!cmodel) throw new Error(`open: ${session} is a Codex record with no model to start it on`);
-    const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
     const codexPrompt = `RISA_AGENT_CLI=codex ${prompt}`;
     const text = carryOn
       ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${codexPrompt}`
@@ -356,46 +336,30 @@ export function chooseCommand({
       command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless --cli codex -- --model ${sh(cmodel)} "$(${text})"`,
     };
   }
-  if (kind !== "hotfix" && isHeadless(record)) {
-    const base = { session, kind, topic, auto, managed };
-    if (headless?.live) {
-      if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
-      return { ...base, mode: "attach" as const, command: headless.attachLine };
-    }
-    const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
-    const own =
-      !freshOnly &&
-      !!record?.sessionId &&
-      !!headless?.transcript &&
-      !!headless.configDir &&
-      headless.configDir === record.configDir;
-    if (own)
-      return {
-        ...base,
-        mode: "resume" as const,
-        headless: true as const,
-        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
-        fallback: fresh,
-      };
+  const base = { session, kind, topic, auto, managed };
+  if (headless?.live) {
+    if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
+    return { ...base, mode: "attach" as const, command: headless.attachLine };
+  }
+  const own =
+    !freshOnly &&
+    !!record?.sessionId &&
+    !!headless?.transcript &&
+    !!headless.configDir &&
+    headless.configDir === record.configDir;
+  if (own)
     return {
       ...base,
-      mode: "fresh" as const,
+      mode: "resume" as const,
       headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless -- ${modelArg}--remote-control ${session} "$(${prompt})"`,
-      fallback: fresh,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
     };
-  }
-  if (conversation && !freshOnly)
-    return {
-      session,
-      kind,
-      topic,
-      mode: "continue",
-      auto,
-      managed,
-      command: `${wrap}${modelArg}${resume} --remote-control ${session}${kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic, { usageLimit: carryOn }))}` : ""}`,
-    };
-  return { session, kind, topic, mode: "fresh", auto, managed, command: fresh };
+  return {
+    ...base,
+    mode: "fresh" as const,
+    headless: true as const,
+    command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless -- ${modelArg}--remote-control ${session} "$(${prompt})"`,
+  };
 }
 
 /**
@@ -410,7 +374,7 @@ export function chooseCommand({
  * The tender alone carries `--tools TENDERTOOLS` (machine.json's `sessions.tenderTools`) when set.
  * The main backlog session (backlog) comes back under a new captain's name
  * (captain.ts: CAPTAIN, else one unlike its record's remote), which is also
- * its tab's `title`; every other one keeps its recorded Remote Control name.
+ * its `title`; every other one keeps its recorded Remote Control name.
  */
 export function chooseMainCommand({
   name,
@@ -450,9 +414,10 @@ export function chooseMainCommand({
       mode: "fresh" as const,
       auto: false,
       managed,
+      headless: true as const,
       command:
         `cd ${sh(main)} && ${sh(resolve(scriptLoops(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
-        `${managed ? " --managed" : ""}`,
+        `${managed ? " --managed" : ""} --headless`,
     };
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
@@ -477,8 +442,9 @@ export function chooseMainCommand({
     mode: "fresh" as const,
     auto: false,
     managed,
+    headless: true as const,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} -- ` +
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless -- ` +
       `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} ${tender && tenderTools ? `--tools ${sh(tenderTools)} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
@@ -626,14 +592,14 @@ const ownMain = () => {
  */
 function headlessFacts(
   name: string,
-  record: SessionRecord & { sessionId?: string; dir?: string },
+  record: (SessionRecord & { sessionId?: string; dir?: string }) | null,
   dir: string,
   kind: string,
   main: string | null,
   sessions: string,
   projects: string | undefined,
 ): HeadlessFacts {
-  const live = recordLive(record);
+  const live = !!record && isHeadless(record) && recordLive(record);
   const env = claudeEnvOf(kind, main);
   // A Codex run has no attach line (chooseCommand refuses it live).
   const attachLine =
@@ -647,10 +613,10 @@ function headlessFacts(
           },
         ).trim()
       : undefined;
-  const id = record.sessionId;
+  const id = record?.sessionId;
   const transcript =
     !!id &&
-    existsSync(join(projects ?? claudeProjects(env), projectFolder(record.dir || dir), `${id}.jsonl`));
+    existsSync(join(projects ?? claudeProjects(env), projectFolder(record?.dir || dir), `${id}.jsonl`));
   return { live, configDir: claudeHome(env), transcript, attachLine };
 }
 
@@ -686,14 +652,12 @@ export function chooseFor(
   const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
   // A live session of the worktree is refused (a live headless one is attached to instead): a
   // second orchestrator or planner on one worktree would start its slices again (RISA-2022).
-  if (["prd", "plan", "hotfix"].includes(kind) && !(kind !== "hotfix" && isHeadless(record)))
-    refuseLive(`${kind}-${topic}`, record);
+  if (["prd", "plan", "hotfix"].includes(kind) && !isHeadless(record)) refuseLive(`${kind}-${topic}`, record);
   const main = mainOf(dir);
   const machine = loadMachineConfig();
   return chooseCommand({
     dir,
     branch,
-    conversation: hasConversation(dir, projects ?? claudeProjects(claudeEnvOf(kind, main))),
     runThrough: existsSync(plan) && runThrough(readFileSync(plan, "utf8")),
     record,
     plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
@@ -701,10 +665,7 @@ export function chooseFor(
     carryOn,
     permissionMode: permissionModeOf(machine),
     ...(isCodex(record) ? { codexModel: codexModelOfKind(kind, machine, record?.model) } : {}),
-    headless:
-      kind !== "hotfix" && isHeadless(record)
-        ? headlessFacts(`${kind}-${topic}`, record as any, dir, kind, main, sessions, projects)
-        : undefined,
+    headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),
   });
 }
 

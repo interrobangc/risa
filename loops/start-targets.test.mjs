@@ -1,8 +1,8 @@
 // Topic starts and plan opens are start-checked (RISA-2168, RISA-2177): the dispatcher's
 // start of a topic passes the session's name to the opener (no claim wait) when the launch
 // bin's opener reads --claim-wait, and reads its exit (66: opened, its death counted next
-// tick; 65 or any other failure: the tab never opened); `prd.sh plan --open` and hotfix
-// `--open` pass --claim-wait 45 and take 67 (still starting) as a start. Through stubbed
+// tick; 65 or any other failure: the tab never opened); hotfix `--open` passes
+// --claim-wait 45 and takes 67 (still starting) as a start. Through stubbed
 // openers that record their arguments and exit as told. All names are fictional.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -165,13 +165,6 @@ describe("prd.sh's plan and hotfix opens", () => {
       BACKLOG_BY: "",
       OPEN_EXIT: "",
     };
-  });
-
-  it("plan <topic> --open with no terminal passes --session plan-<topic> --claim-wait 45", () => {
-    const r = prd(["plan", "tides", "--open"]);
-    expect(r.status, r.out).toBe(0);
-    const args = openArgs();
-    expect(args.slice(args.indexOf("--session"))).toEqual(["--session", "plan-tides", "--claim-wait", "45"]);
   });
 
   it("hotfix --open passes --claim-wait 45, and on an opener exit 67 exits 0, still starting, its item claimed", () => {

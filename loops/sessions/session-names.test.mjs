@@ -64,10 +64,9 @@ const wrapShared = (name, claudeArgs, extra = {}) => {
   return shared.get(key);
 };
 const PRD_START = /** @type {[string, string[]]} */ (["prd-t", ["--remote-control", "prd-t", "x"]]);
-const TRIAGE_START = /** @type {[string, string[], Record<string, string>]} */ ([
+const TRIAGE_START = /** @type {[string, string[]]} */ ([
   "backlog-triage",
   ["--remote-control", "backlog - triage", "x"],
-  { RISA_TAB_TITLE: "always" },
 ]);
 
 beforeAll(() => {
@@ -110,13 +109,12 @@ beforeEach(() => {
 });
 
 describe("session.sh names the session for the outside", () => {
-  it("the main backlog: `Adm <given> · backlog (<project>)`, its --name and tab title; the record keeps the admiral", () => {
+  it("the main backlog: `Adm <given> · backlog (<project>)`, its --name; the record keeps the admiral", () => {
     const shown = `Adm Janeway · backlog (${PROJECT})`;
-    const r = wrap("backlog", ["--remote-control", "Janeway", "a prompt"], { RISA_TAB_TITLE: "always" });
+    const r = wrap("backlog", ["--remote-control", "Janeway", "a prompt"]);
     expect(after(r.args, "--remote-control")).toBe(shown);
     expect(after(r.args, "--name")).toBe(shown);
     expect(r.args.at(-3)).toBe("a prompt");
-    expect(r.stdout).toContain(`\x1b]0;${shown}\x07`);
     expect(record("backlog")).toMatchObject({ kind: "backlog", remote: "Janeway" });
   });
 
@@ -124,10 +122,9 @@ describe("session.sh names the session for the outside", () => {
     const shown = `${shortLabel(personaFor("hotfix", "hotfix-t"))} · hotfix-t (${PROJECT})`;
     expect(shortLabel(personaFor("hotfix", "hotfix-t"))).toMatch(/^Lcdr \S+$/);
     for (let i = 0; i < 2; i++) {
-      const r = wrap("hotfix-t", ["--remote-control", "hotfix-t", "x"], { RISA_TAB_TITLE: "always" });
+      const r = wrap("hotfix-t", ["--remote-control", "hotfix-t", "x"]);
       expect(after(r.args, "--remote-control")).toBe(shown);
       expect(after(r.args, "--name")).toBe(shown);
-      expect(r.stdout).not.toContain("\x1b]0;");
       expect(record("hotfix-t").remote).toBe("hotfix-t");
     }
   });
@@ -161,12 +158,11 @@ describe("session.sh names the session for the outside", () => {
     const r = wrapShared(...TRIAGE_START);
     expect(after(r.args, "--remote-control")).toBe(`backlog - triage (${PROJECT})`);
     expect(after(r.args, "--name")).toBe(`backlog - triage (${PROJECT})`);
-    expect(r.stdout).not.toContain("\x1b]0;");
     expect(r.record.remote).toBe("backlog - triage");
   });
 
   it("under flavor none, no persona", () => {
-    const none = { RISA_MACHINE_CONFIG: noneConfig, RISA_TAB_TITLE: "always" };
+    const none = { RISA_MACHINE_CONFIG: noneConfig };
     // The inbox wears a persona under the default flavor: here session.sh's names read the machine's.
     expect(after(wrap("inbox", ["--remote-control", "inbox", "x"], none).args, "--remote-control")).toBe(
       `inbox (${PROJECT})`,
@@ -177,7 +173,6 @@ describe("session.sh names the session for the outside", () => {
     // The draw under none is the bare `backlog`: the project, no admiral, no title.
     const r = wrap("backlog", ["--remote-control", "backlog", "x"], none);
     expect(after(r.args, "--remote-control")).toBe(`backlog (${PROJECT})`);
-    expect(r.stdout).not.toContain("\x1b]0;");
   });
 
   it("a qualified name isn't qualified twice, in either order or spelling of the flag", () => {
