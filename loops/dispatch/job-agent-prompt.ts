@@ -1,5 +1,5 @@
-// The prompt a side job's agent gets (RISA-1202), and the verb its tab's command line
-// reads it with (job-agent.ts tabLine), never carrying the prompt itself:
+// The prompt a side job's agent gets (RISA-1202), and the verb the runner
+// reads it with (job-agent.ts sessionStart reads it so), never carrying the prompt itself in a command line:
 //
 //   node job-agent-prompt.ts prompt <jobs dir> <id>
 //       prints job ID's prompt with its addendum (agentPrompt).

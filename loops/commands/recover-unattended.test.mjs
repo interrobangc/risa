@@ -1,5 +1,5 @@
 // `pnpm prd recover --unattended` (recover.sh): its own lock, the gated dispatcher
-// and its kept intent, the agent in a background tab, the reports it files, the
+// and its kept intent, the agent as a background session, the reports it files, the
 // migrate marker, and down --stay. The throwaway repo and fakes are
 // test-support/recover-fixture.mjs's.
 // Tests ./recover.sh through the front door (./cli.ts)
@@ -41,8 +41,12 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
   const effects = () =>
     calls()
       .split("\n")
-      .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) )/.test(l));
-  const tabs = () => effects().filter((l) => l.startsWith("osascript") && l !== "osascript notify");
+      .filter((l) =>
+        /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) |risa --no-pin dispatch$)/.test(
+          l,
+        ),
+      );
+  const dispatches = () => effects().filter((l) => l.startsWith("risa --no-pin dispatch"));
   const reports = () =>
     existsSync(asks())
       ? readdirSync(asks())
@@ -71,7 +75,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(r.stdout).toMatch(
       /the dispatcher: not reopened while something above didn't recover \(its intent is kept\)/,
     );
-    expect(tabs()).toEqual([]);
+    expect(dispatches()).toEqual([]);
     expect(existsSync(lock())).toBe(false); // the stale lock went, but only after the intent was kept
     expect(JSON.parse(readFileSync(intent(), "utf8"))).toMatchObject({ at: expect.any(String) });
     expect(json().dispatcher).toMatchObject({ running: false, reopen: true });
@@ -86,7 +90,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/didn't take its lock within 0s; its intent is kept/);
       expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher/);
-      expect(tabs()).toEqual(["osascript dispatch"]);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
       expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
       expect(existsSync(intent())).toBe(true);
       expect(existsSync(lock())).toBe(false);
@@ -97,7 +101,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       r = recover([]);
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
-      expect(tabs()).toEqual(["osascript dispatch"]);
+      expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
       expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
       expect(existsSync(intent())).toBe(false);
     },
@@ -108,7 +112,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     writeFileSync(intent(), '{ "at": "2026-11-20T08:00:00Z" }\n');
     const out = okRecover(["--no-agent"]);
     expect(out).toMatch(/• the dispatcher runs: dropped its kept intent/);
-    expect(tabs()).toEqual([]);
+    expect(dispatches()).toEqual([]);
     expect(existsSync(intent())).toBe(false);
   });
 
@@ -135,7 +139,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(existsSync(recoverLock())).toBe(false);
   });
 
-  it("--unattended needs no terminal: the agent opens in a background tab after the dispatcher holds its lock", () => {
+  it("--unattended needs no terminal: the agent starts in the background after the dispatcher holds its lock", () => {
     crashed();
     const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "recover", "--unattended"], {
       cwd: main,
@@ -145,17 +149,16 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(
-      /Opening the recovery agent \(claude --remote-control recover\) in a background tab/,
+      /Starting the recovery agent \(claude --remote-control recover\) as a background session/,
     );
-    expect(tabs()).toEqual(["osascript dispatch", "osascript recover [dispatcher locked]"]);
-    expect(effects().some((l) => l.startsWith("claude"))).toBe(false); // not in this process
-    const line = readFileSync(join(state, "tab-recover"), "utf8");
-    expect(line).toMatch(
-      new RegExp(
-        `^cd ${main} && exec \\S+/session\\.sh recover --kind recovery -- --remote-control recover `,
-      ),
-    );
-    expect(line).toMatch(/You\\ are\\ the\\ recovery\\ agent|You are the recovery agent/);
+    expect(dispatches()).toEqual(["risa --no-pin dispatch"]);
+    // Started once the new dispatcher held its lock, as a background session in the main checkout.
+    expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
+    const args = readFileSync(join(state, "agent-args"), "utf8").split("\n");
+    expect(args[0]).toBe(main);
+    expect(args[1]).toBe("--bg");
+    expect(args).toContain("--remote-control");
+    expect(args.join("\n")).toMatch(/You are the recovery agent/);
     expect(reports()).toEqual([]);
     expect(existsSync(recoverLock())).toBe(false);
   });
@@ -164,7 +167,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     crashed();
     const failed = recover(["--unattended"], { SAMPLE_STACK_FAIL: "start:t" }); // t's stack doesn't start
     expect(failed.status).toBe(1);
-    expect(tabs()).not.toContain("osascript recover");
+    expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
     const got = reports();
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: "report", topic: "recover" });
