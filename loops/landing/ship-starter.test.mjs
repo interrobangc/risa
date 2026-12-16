@@ -23,7 +23,8 @@ import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
 import { STARTER_RULE, starterProblem } from "./ship-starter.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -243,7 +244,7 @@ describe("prd ship --by", () => {
 // RISA-2156: an agent-started hotfix with no item files an urgent one (prd.sh hotfix), its
 // landing commit cites it (lib.sh land_subject, from the hotfix's record), and the
 // coordinator's ship for it passes; a user-started one files nothing. A throwaway repo with
-// the fixture backlog, commands/new.sh and open-session.sh stubbed.
+// the fixture backlog, commands/new.sh stubbed, and a stand-in claude for the background start.
 describe("an agent-started hotfix with no item (RISA-2156)", () => {
   let main, env, config;
   const git = (/** @type {string[]} */ ...a) =>
@@ -273,6 +274,9 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
   beforeAll(() => {
     const root = realpathSync(tempDir("ship-starter-hotfix-"));
     main = join(root, "repo");
+    const stubDir = join(root, "stub");
+    mkdirSync(stubDir);
+    mkdirSync(join(root, "claude-projects"));
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
@@ -286,13 +290,18 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
         "loops/sessions/sessions.ts",
         "loops/config/machine.ts",
         "loops/config/config.ts",
+        "loops/sessions/headless.ts",
+        "loops/sessions/planner-model.ts",
+        "loops/asks/message-pickup.ts",
+        "loops/prompts/flavor-line.ts",
+        ...SESSION_FILES.roots,
       ],
-      extra: ["shared/lib.sh", "backlog-config.sh"],
+      extra: ["shared/lib.sh", "backlog-config.sh", ...SESSION_FILES.extra],
     });
     copyBacklog(main);
     const stubs = {
       "commands/new.sh": 'mkdir -p "$(cd "$(dirname "$0")/../.." && pwd)/.loops/hotfix-$2"\n',
-      "sessions/open-session.sh": "[[ -z ${FAIL_OPEN:-} ]]\n",
+      "prompt.sh": 'echo "the $1 prompt"\n',
     };
     for (const [f, text] of Object.entries(stubs)) {
       writeFileSync(join(main, "loops", f), `#!/usr/bin/env bash\n${text}`);
@@ -316,6 +325,9 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       RISA_MACHINE_CONFIG: "",
       RISA_OPEN_HERE: "",
       BACKLOG_BY: "",
+      RISA_CLAUDE_BIN: bgClaudeStub(stubDir),
+      RISA_CLAUDE_PROJECTS: join(root, "claude-projects"),
+      RISA_HEADLESS_WAIT: "5",
     };
   });
 
@@ -341,7 +353,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
   it("a retry of a start whose session didn't open claims its restored item", () => {
     const failed = bash(
       "-c",
-      'FAIL_OPEN=1 "$1" "$2" hotfix export --by coordinator --open --item B-1',
+      'STUB_BG_FAIL=hotfix-export "$1" "$2" hotfix export --by coordinator --open --item B-1',
       "_",
       process.execPath,
       join(main, "loops/commands/cli.ts"),
