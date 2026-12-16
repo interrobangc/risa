@@ -249,6 +249,18 @@ describe("session.sh --headless --cli codex", () => {
     expect(existsSync(join(state, "claude-calls"))).toBe(false);
   });
 
+  it("stops by the signal when the spec can't be read, and says why", async () => {
+    expect(startCodex().status).toBe(0);
+    const { pid } = record();
+    rmSync(headlessFile("spec.json"));
+    const r = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(headlessFile("spec.json"));
+    expect(sent("turn/interrupt")).toEqual([]);
+    expect(await ended(pid)).toBe(false);
+    expect(record().ended).toBeTruthy();
+  });
+
   it("reads dead once its driver is gone, with no end recorded", async () => {
     expect(startCodex().status).toBe(0);
     const { pid } = record();
