@@ -1,5 +1,6 @@
 // An agent job whose role the machine config puts on Codex: the tab's line, then
-// `job-agent.ts codex-run` against a fake `codex` first on PATH (no real Codex, no tab).
+// `job-agent.ts codex-run` against a fake `codex` first on PATH (no real Codex, no tab), and
+// a stub claude (bg-claude-stub.ts) for the Claude start (no real claude).
 import {
   chmodSync,
   existsSync,
@@ -12,6 +13,7 @@ import {
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isFailedResult, isResult, parseAgentArgs, resultPath, sessionStart } from "./job-agent.ts";
@@ -212,8 +214,13 @@ describe("codex-run", () => {
     const { main, tree } = repo(s.root);
     const claude = join(s.root, "claude.json");
     writeFileSync(claude, JSON.stringify({ repos: [] }));
+    // The Claude start reaches only the stub claude (no real claude), which refuses the launch.
+    const stubs = join(s.root, "claude-stub");
+    mkdirSync(stubs);
     const env = {
       ...s.env,
+      RISA_CLAUDE_BIN: bgClaudeStub(stubs),
+      STUB_BG_FAIL: "Plan it.",
       RISA_SESSIONS_DIR: join(s.root, "sessions"),
       RISA_SIGNAL: "off",
     };
@@ -231,15 +238,24 @@ describe("codex-run", () => {
     expect(refused.out).toBe("");
     expect(refused.err).toMatch(/from a worktree: start it from the main checkout/);
     expect(refused.err).toContain(main);
-    // A started job's runner ends by itself here (no session to start), failed.
-    for (const [cwd, extra] of /** @type {const} */ ([
-      [main, {}],
-      [tree, { RISA_MACHINE_CONFIG: claude }],
-    ])) {
+    // Each started job's runner ends by itself here, failed, each on its own outcome.
+    const waited = (/** @type {string} */ cwd, extra = {}) => {
       const started = job(plan, cwd, extra);
       expect(started.status, started.err).toBe(0);
-      expect(job(["wait", started.out], cwd, extra).out).toMatch(/Job failed|didn't start/);
-    }
+      return job(["wait", started.out], cwd, extra);
+    };
+    // From the main checkout, on Codex: the fake codex leaves no last message; claude is never run.
+    const onCodex = waited(main);
+    expect(onCodex.status).toBe(1);
+    expect(onCodex.out).toMatch(/^Job failed: the run left no last message$/m);
+    expect(onCodex.out).not.toMatch(/didn't start/);
+    expect(bgCalls(stubs)).toEqual([]);
+    // From the worktree, on Claude: session.sh's one launch goes to the stub, which refuses it.
+    const onClaude = waited(tree, { RISA_MACHINE_CONFIG: claude });
+    expect(onClaude.status).toBe(1);
+    expect(onClaude.out).toMatch(/didn't start \(session\.sh exited 1\)/);
+    expect(onClaude.out).not.toMatch(/Job failed/);
+    expect(bgCalls(stubs).map((c) => c.args[0])).toEqual(["--bg"]);
   });
 
   it("keeps the end of a failed run's stderr in the result, and passes all of it on", () => {
