@@ -42,6 +42,54 @@ describe("testTempDir", () => {
   });
 });
 
+// RISA-4079: the global onTestFinished names the case that started last, so a concurrent
+// case's dir went when the other case ended, while its own case still read it.
+describe("testTempDir under it.concurrent", () => {
+  let bStarted, bEnded, aMade;
+  const started = new Promise((r) => (bStarted = r));
+  const ended = new Promise((r) => (bEnded = r));
+  const made = new Promise((r) => (aMade = r));
+  const dirs = { hooked: "", bare: "", other: "" };
+
+  it.concurrent("keeps its dirs past the other case's end", async ({ expect, onTestFinished }) => {
+    await started;
+    dirs.hooked = testTempDir("risa-temp-own-", { onFinished: onTestFinished });
+    dirs.bare = testTempDir("risa-temp-bare-");
+    aMade();
+    await ended;
+    expect(existsSync(dirs.hooked)).toBe(true);
+    expect(existsSync(dirs.bare)).toBe(true);
+  });
+
+  it.concurrent("ends first, its own dir with it", async ({ onTestFinished }) => {
+    onTestFinished(() => bEnded());
+    dirs.other = testTempDir("risa-temp-other-", { onFinished: onTestFinished });
+    bStarted();
+    await made;
+  });
+
+  it("removed every dir once its case ended", () => {
+    for (const dir of Object.values(dirs)) {
+      expect(dir).toMatch(new RegExp(`rt${process.pid}-`));
+      expect(existsSync(dir)).toBe(false);
+    }
+  });
+});
+
+describe("testTempDir outside a test", () => {
+  // A describe body runs at collection, with no case running.
+  let error;
+  try {
+    testTempDir("risa-temp-none-");
+  } catch (e) {
+    error = e;
+  }
+
+  it("refuses plainly, making no dir", () => {
+    expect(error?.message).toMatch(/needs a running test to end with/);
+  });
+});
+
 // RISA-3509, RISA-3578: Vitest's static list took each testTempDir(...) for a case named
 // after its prefix and listed describe.each's cases once, as "%s".
 describe("vitest list", () => {
