@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sessionLine } from "./base.ts";
 import { machineProblems } from "../config/machine.ts";
 import { agentFor, agentRoleOfKind, headlessHere } from "../sessions/agent-cli.ts";
+import { HEADLESS_KINDS } from "../sessions/headless.ts";
 import {
   HERE,
   dstate,
@@ -52,12 +53,12 @@ describe("the adapter's kinds", () => {
     expect(agentRoleOfKind("slice")).toBe("slice");
   });
 
-  it("headlessHere adds prd for a Codex orchestrator and plan for a Codex topic planner, whatever headless lists", () => {
-    expect(headlessHere({ ...machine(CODEX_ORCH), headless: [] })).toEqual(["prd"]);
-    expect(headlessHere(machine({ "topic-planner": { cli: "codex", model: "m" } }))).toEqual(["plan"]);
-    // The one-shot planner job is not the topic planner.
-    expect(headlessHere(machine({ planner: { cli: "codex", model: "m" } }))).toEqual([]);
-    expect(headlessHere(machine({ orchestrator: { cli: "claude" } }))).toEqual([]);
+  it("headlessHere answers every kind, whichever role runs on Codex and whatever headless lists", () => {
+    const every = [...HEADLESS_KINDS];
+    expect(headlessHere({ ...machine(CODEX_ORCH), headless: [] })).toEqual(every);
+    expect(headlessHere(machine({ "topic-planner": { cli: "codex", model: "m" } }))).toEqual(every);
+    expect(headlessHere(machine({ planner: { cli: "codex", model: "m" } }))).toEqual(every);
+    expect(headlessHere(machine({ orchestrator: { cli: "claude" } }))).toEqual(every);
   });
 });
 
