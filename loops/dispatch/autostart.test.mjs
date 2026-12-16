@@ -247,7 +247,7 @@ esac`,
 });
 
 describe("pnpm prd autostart (stub systemctl)", () => {
-  let root, units, main, tools, tmuxDir, env, calls, active;
+  let root, units, main, tools, env, calls, active;
   const run = (cmd, extra = {}) =>
     spawnSync(process.execPath, [join(HERE, "dispatch", "autostart.ts"), cmd, "--main", main], {
       encoding: "utf8",
@@ -284,17 +284,12 @@ esac`,
     );
     tools = join(root, "tools");
     for (const t of ["docker", "gh", "git", "claude", "pnpm"]) stub(tools, t, "exit 0");
-    tmuxDir = join(root, "tmux-bin");
-    stub(tmuxDir, "tmux", "exit 0");
     stub(join(root, "node24"), "node", "echo v24.9.0");
     env = {
       ...process.env,
       HOME: join(root, "home"),
-      PATH: `${tools}:${tmuxDir}:/usr/bin:/bin`,
+      PATH: `${tools}:/usr/bin:/bin`,
       RISA_HOST_AUTOSTART: "systemd",
-      RISA_HOST_TABS: "tmux",
-      RISA_TMUX: join(tmuxDir, "tmux"),
-      RISA_ITERM_APP: join(root, "no-iTerm.app"),
       RISA_SYSTEMD_USER_DIR: units,
       RISA_SYSTEMCTL: join(root, "sbin/systemctl"),
       RISA_NODE_BIN: join(root, "node24/node"),
@@ -316,16 +311,14 @@ esac`,
     expect(r.stdout).toMatch(/autostart: not installed/);
   });
 
-  it("install writes the service and timer, with tmux on the job's PATH, starts them and names lingering", () => {
+  it("install writes the service and timer, starts them and names lingering", () => {
     const r = run("install");
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^Installed .*\.service and .*\.timer: the watchdog runs at login/m);
     expect(r.stdout).toMatch(/loginctl enable-linger \$USER keeps it running after logout/);
     expect(r.stdout).not.toMatch(/Automation/);
     const text = readFileSync(service(), "utf8");
-    expect(unitPathOf(text)).toBe(
-      `${join(root, "node24")}:${tools}:${tmuxDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    );
+    expect(unitPathOf(text)).toBe(`${join(root, "node24")}:${tools}:/usr/bin:/bin:/usr/sbin:/sbin`);
     expect(text).toContain(`ExecStart="${join(HERE, "..", "bin", "risa")}" watchdog`);
     expect(readFileSync(timer(), "utf8")).toContain("OnUnitActiveSec=300s");
     expect(systemctlCalls()).toEqual([
@@ -353,11 +346,10 @@ esac`,
     ]);
   });
 
-  it("status says it's installed and active, tmux among the tools; not active is exit 1", () => {
+  it("status says it's installed and active; not active is exit 1", () => {
     const r = run("status");
     expect(r.status, r.stdout).toBe(0);
     expect(r.stdout).toMatch(/autostart: installed \(.*\.service, .*\.timer\), active/);
-    expect(r.stdout).toContain(`tmux: ${join(tmuxDir, "tmux")}`);
     expect(r.stdout).not.toMatch(/another release/);
     rmSync(active);
     try {

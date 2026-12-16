@@ -2,7 +2,7 @@
 // sessions/rotate.sh, sessions/rotate-into.sh, sessions/rotate.ts, every other script and the backlog
 // tool copied in, a stub claude (RISA_CLAUDE_BIN, named claude-stub so no walk
 // up finds a real claude; its `--bg`, `agents` and `stop` are Claude Code's background
-// sessions, BG_STUB), RISA_ITERM_APP pointing nowhere and the stack hooks on the sample project's stub
+// sessions, BG_STUB), the stack hooks on the sample project's stub
 // (config-fixture.mjs's stubHookConfig). Nothing here starts a real claude,
 // opens a tab or signals a process it didn't start. A test file calls
 // useRotateRepo() once: the repo is the file's own, the state and sessions
@@ -146,7 +146,6 @@ const pathsAt = (root) => {
     PATH: `${bin}:${process.env.PATH}`,
     TRUNK: "dev",
     RISA_CLAUDE_BIN: stub,
-    RISA_ITERM_APP: join(root, "no-iterm"),
     RISA_SESSIONS_DIR: "",
     // rotate-into's TERM-to-KILL wait: a stub ends on TERM within a moment, so a few seconds
     // (scaled for the load) cover it; no test sits out the 20 s default when one doesn't.

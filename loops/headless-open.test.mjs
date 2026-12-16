@@ -304,9 +304,9 @@ beforeEach(() => {
 });
 
 describe("open-session.sh on a headless record", () => {
-  it("prints a live one's attach line with --print, starting nothing", () => {
+  it("prints a live one's attach line and that it is reachable from Remote Control, starting nothing", () => {
     headlessRecord(pidA);
-    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`  CLAUDE_CONFIG_DIR=/acct/project ${stub} attach cefb5bdd`);
@@ -315,7 +315,7 @@ describe("open-session.sh on a headless record", () => {
 
   it("brings a dead one back with only --bg --resume <id> <prompt>, the record taking the new pid", () => {
     headlessRecord(null);
-    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("Reopened plan-T headless (resuming its conversation).");
@@ -328,12 +328,12 @@ describe("open-session.sh on a headless record", () => {
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });
 
-  it("fails naming why when the background launch fails, opening no tab (RISA-4083)", () => {
+  it("fails naming why when the background launch fails, (RISA-4083)", () => {
     headlessRecord(null);
     const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(
-      /headless reopen of plan-T failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\); it has no tab to fall back to/,
+      /headless reopen of plan-T failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\)/,
     );
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });

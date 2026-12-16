@@ -227,10 +227,9 @@ export function usage(n: Names): string {
     watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
                               the boot, the dispatcher's dead lock, a hand-opened session gone); never while
                               stay-down, paused, limited or recovering; failures back off to 30 min, one report
-    open <name> [--print]     reopen a recorded session in a terminal tab (iTerm2, else tmux): claude --continue
-                              when a PRD, planner or hotfix worktree has a saved conversation, else a fresh one
-                              with the resume prompt; backlog and recovery sessions (main checkout) always open fresh
-                              (--background: the terminal stays where it is and the selected tab stays selected)
+    open <name>               reopen a recorded session as a background session: its saved conversation resumes
+                              when it has one, else a fresh one with the resume prompt (backlog and recovery
+                              sessions always fresh); a live one prints its attach line and opens nothing
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${n.prd} rm ends a finished orchestrator or planner itself); its tab closes
                               (a name: prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover; TERM, then KILL
@@ -264,9 +263,8 @@ export function usage(n: Names): string {
                               lowest usage); sessions still on the old one are told how to hand off, none ended
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
-                              (resume prompt, same name) from a background tab; refuses an uncommitted plan or
-                              slice worktrees (--mid-wave: on the user's word); prints the command
-                              with no terminal tab (iTerm2, else tmux)
+                              (resume prompt, same name) in the background; refuses an uncommitted plan or
+                              slice worktrees (--mid-wave: on the user's word)
     session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
                               another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
                               plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice

@@ -1,5 +1,5 @@
-// The host layer (host.ts): tabs, notifications, launchd and the CLIs, each
-// against a stub osascript, tmux, notify-send, launchctl, claude, codex or gh that records its
+// The host layer (host.ts): notifications, launchd and the CLIs, each
+// against a stub osascript, notify-send, launchctl, claude, codex or gh that records its
 // arguments (never the real ones), and Node in a made-up nvm folder.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,47 +35,36 @@ import {
   CLAUDE,
   CODEX,
   GH,
-  NO_TABS,
-  canOpenTabs,
   claudeBin,
   claudeName,
   gh,
   ghNoiseLine,
   hostTools,
-  itermApp,
   bootstrapBusy,
   launchd,
   notify,
   nvmNode,
   onPath,
-  openTab,
-  TAB_EVENT_SECS,
-  TAB_HUNG,
   serviceHost,
-  tabsHost,
 } from "./host.ts";
 import { remove } from "./service.ts";
 import { stampAccount } from "../sessions/slice-session.ts";
 
 const HOST = new URL("./host.ts", import.meta.url).pathname;
 
-let root, bin, empty, iterm, log, env;
+let root, bin, empty, log, env;
 const stub = (/** @type {string} */ name, /** @type {string} */ body) => {
   writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(bin, name), 0o755);
 };
 const logged = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-const tab = (/** @type {string[]} */ args, extra = {}) =>
-  spawnSync(process.execPath, [HOST, "tab", ...args], { encoding: "utf8", env: { ...env, ...extra } });
 
 beforeAll(() => {
   root = tempDir("host-test-");
   bin = join(root, "bin");
   empty = join(root, "empty");
   mkdirSync(empty);
-  iterm = join(root, "iTerm.app");
   mkdirSync(bin);
-  mkdirSync(iterm);
   log = join(root, "calls");
 });
 afterAll(() => removeTemp(root));
@@ -83,150 +72,14 @@ beforeEach(() => {
   rmSync(log, { force: true });
   // osascript: each argument on a line, then the script from stdin; $FAIL is its exit.
   stub("osascript", `printf '%s\\n' "$@" >> "${log}"\ncat >> "${log}"\nexit \${FAIL:-0}`);
-  env = { ...process.env, PATH: `${bin}:/usr/bin:/bin`, RISA_ITERM_APP: iterm };
+  env = { ...process.env, PATH: `${bin}:/usr/bin:/bin` };
 });
 
-describe("tabs", () => {
-  it("open where iTerm2 is and osascript is on the PATH, and nowhere else", () => {
-    expect(itermApp({})).toBe("/Applications/iTerm.app");
-    expect(canOpenTabs(env)).toBe(true);
-    expect(canOpenTabs({ ...env, RISA_ITERM_APP: join(root, "nowhere") })).toBe(false);
-    expect(canOpenTabs({ ...env, PATH: empty })).toBe(false);
+describe("hostTools", () => {
+  it("names osascript when it is on the PATH, else nothing", () => {
     expect(onPath("osascript", env)).toBe(join(bin, "osascript"));
     expect(hostTools(env)).toEqual(["osascript"]);
     expect(hostTools({ ...env, PATH: empty })).toEqual([]);
-  });
-
-  it("write the line to a new tab through osascript, its script on stdin", () => {
-    const r = tab(["exec claude", "prd-a", "1"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe("iterm\n");
-    const [dash, line, title, background, ...script] = logged().split("\n");
-    expect([dash, line, title, background]).toEqual(["-", "exec claude", "prd-a", "1"]);
-    expect(script.join("\n")).toContain('tell application "iTerm2"');
-    expect(script.join("\n")).toContain("write text cmd");
-  });
-
-  it("exit NO_TABS naming where iTerm2 and tmux were looked for, without calling osascript", () => {
-    const r = tab(["exec claude", "prd-a", "0"], { RISA_ITERM_APP: join(root, "nowhere") });
-    expect(r.status).toBe(NO_TABS);
-    expect(r.stdout.trim()).toBe(`${join(root, "nowhere")}, and no tmux on the PATH`);
-    expect(logged()).toBe("");
-  });
-
-  it("pass osascript's failure on, never as NO_TABS", () => {
-    expect(tab(["x", "t", "0"], { FAIL: "5" }).status).toBe(5);
-    expect(tab(["x", "t", "0"], { FAIL: String(NO_TABS) }).status).toBe(1);
-    expect(tab(["x", "t"]).status).toBe(2);
-  });
-
-  it("bound each AppleEvent, a timed-out one passed on rather than retried as a new window (RISA-2298)", () => {
-    expect(tab(["x", "t", "0"]).status).toBe(0);
-    const script = logged();
-    expect(script).toContain(`with timeout of ${TAB_EVENT_SECS} seconds`);
-    // Every try passes a timeout on: as many rethrows as tries.
-    expect(script.match(/if n is -1712 then error m number n/g)?.length).toBe(
-      script.match(/^\s*try$/gm)?.length,
-    );
-  });
-
-  it("exit TAB_HUNG with a line naming the dialog when iTerm2 doesn't answer (RISA-2298)", () => {
-    stub(
-      "osascript",
-      `echo "1105:1139: execution error: iTerm got an error: AppleEvent timed out. (-1712)" >&2\nexit 1`,
-    );
-    const r = tab(["x", "t", "1"]);
-    expect(r.status).toBe(TAB_HUNG);
-    expect(r.stderr).toContain("(-1712)");
-    expect(r.stderr).toContain(`iTerm2 didn't answer within ${TAB_EVENT_SECS}s`);
-    expect(r.stderr).toContain("dismiss any iTerm2 dialog");
-  });
-});
-
-describe("tabs in tmux", () => {
-  let tmux, sessions;
-  beforeAll(() => {
-    tmux = join(bin, "tmux");
-    sessions = join(root, "tmux-sessions");
-  });
-  beforeEach(() => {
-    rmSync(sessions, { recursive: true, force: true });
-    mkdirSync(sessions);
-    // tmux: its arguments joined by | on a line; has-session finds a session new-session
-    // made: by its exact name after "=", else by prefix, as tmux matches -t.
-    stub(
-      "tmux",
-      `printf '%s|' "$@" >> "${log}"; echo >> "${log}"
-case $1 in
-  has-session)
-    case $3 in =*) [ -f "${sessions}/\${3#=}" ]; exit ;; esac
-    for f in "${sessions}/$3"*; do [ -f "$f" ] && exit 0; done; exit 1 ;;
-  new-session) touch "${sessions}/$4" ;;
-esac
-exit \${TMUX_FAIL:-0}`,
-    );
-  });
-  const noIterm = () => ({ ...env, RISA_ITERM_APP: join(root, "nowhere"), RISA_TMUX: tmux });
-  const calls = () => logged().split("\n").filter(Boolean);
-
-  it("picks iTerm2, else tmux, else none; RISA_HOST_TABS takes only its own", () => {
-    expect(tabsHost(env).kind).toBe("iterm");
-    expect(tabsHost({ ...env, RISA_TMUX: tmux }).kind).toBe("iterm");
-    expect(tabsHost(noIterm())).toEqual({ kind: "tmux", where: join(root, "nowhere") });
-    expect(canOpenTabs(noIterm())).toBe(true);
-    expect(tabsHost({ ...env, RISA_ITERM_APP: join(root, "nowhere") })).toEqual({
-      kind: null,
-      where: `${join(root, "nowhere")}, and no tmux on the PATH`,
-    });
-    expect(tabsHost({ ...env, RISA_TMUX: tmux, RISA_HOST_TABS: "tmux" }).kind).toBe("tmux");
-    expect(tabsHost({ ...env, RISA_HOST_TABS: "tmux" }).kind).toBeNull();
-    expect(tabsHost({ ...noIterm(), RISA_HOST_TABS: "iterm" }).kind).toBeNull();
-  });
-
-  it("finds tmux on the PATH only outside Vitest", () => {
-    const e = { ...env, RISA_ITERM_APP: join(root, "nowhere") };
-    expect(onPath("tmux", e)).toBe(tmux);
-    expect(tabsHost({ ...e, VITEST: "true" }).kind).toBeNull();
-    expect(tabsHost({ ...e, VITEST: "" }).kind).toBe("tmux");
-  });
-
-  it("opens the first tab with a detached session, then a window in it, named, with our PATH", () => {
-    const e = noIterm();
-    const path = /** @type {string} */ (e.PATH);
-    expect(openTab({ line: "exec claude", title: "prd-a" }, e)).toEqual({ ok: true, code: 0 });
-    expect(openTab({ line: "exec claude b", title: "prd-b" }, e)).toEqual({ ok: true, code: 0 });
-    expect(openTab({ line: "exec claude c", title: "prd-c", background: true }, e)).toEqual({
-      ok: true,
-      code: 0,
-    });
-    expect(calls()).toEqual([
-      "has-session|-t|=risa|",
-      `new-session|-d|-s|risa|-n|prd-a|-e|PATH=${path}|exec claude|`,
-      "has-session|-t|=risa|",
-      `new-window|-t|=risa:|-n|prd-b|-e|PATH=${path}|exec claude b|`,
-      "has-session|-t|=risa|",
-      `new-window|-d|-t|=risa:|-n|prd-c|-e|PATH=${path}|exec claude c|`,
-    ]);
-  });
-
-  it("makes its own session beside one its name prefixes, never a window in that one", () => {
-    writeFileSync(join(sessions, "risa-x"), "");
-    expect(openTab({ line: "x", title: "t" }, noIterm())).toEqual({ ok: true, code: 0 });
-    expect(calls()).toEqual(["has-session|-t|=risa|", `new-session|-d|-s|risa|-n|t|-e|PATH=${env.PATH}|x|`]);
-  });
-
-  it("names the session from RISA_TMUX_SESSION, and passes tmux's failure on", () => {
-    const e = { ...noIterm(), RISA_TMUX_SESSION: "fleet" };
-    expect(openTab({ line: "x", title: "t" }, e).ok).toBe(true);
-    expect(calls()[1]).toMatch(/^new-session\|-d\|-s\|fleet\|-n\|t\|/);
-    expect(openTab({ line: "x", title: "t" }, { ...e, TMUX_FAIL: "4" })).toEqual({ ok: false, code: 4 });
-  });
-
-  it("prints the kind from the command line", () => {
-    const r = tab(["exec claude", "prd-a", "1"], noIterm());
-    expect([r.status, r.stdout, r.stderr]).toEqual([0, "tmux\n", ""]);
-    expect(calls()[1]).toMatch(/^new-session\|-d\|-s\|risa\|-n\|prd-a\|/);
-    expect(tab(["x", "t", "0"], { ...noIterm(), TMUX_FAIL: String(NO_TABS) }).status).toBe(1);
   });
 });
 
