@@ -8,7 +8,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { findRoute, recordOf } from "./route.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { decide } from "./launch.ts";
+import { decide, foreignDirs } from "./launch.ts";
 
 const ROOT = "/tool";
 
@@ -173,5 +173,37 @@ describe("the entry", () => {
   it("looks up help for no arguments and passes none on", () => {
     const help = /** @type {import("./routes.ts").Route} */ (findRoute("help"));
     expect(run([]).out.split("\0").slice(2)).toEqual(["--route", recordOf(help), ""]);
+  });
+});
+
+// A launching shell's folders from another project (RISA-4213): a caretook orchestrator
+// started with tribble's RISA_LANDING_DIR read tribble's landing journals. A followed pin
+// runs without each one, as without a foreign RISA_SESSIONS_DIR (RISA-3909).
+describe("foreignDirs", () => {
+  const projects = new Set(["/f/alpha", "/f/bravo"]);
+  const hasConfig = (/** @type {string} */ o) => projects.has(o);
+  const cwd = "/f/alpha/.loops/prd-x";
+
+  it("names every RISA_*_DIR in another project's .loops, sorted", () => {
+    const env = {
+      RISA_LANDING_DIR: "/f/bravo/.loops/.landing",
+      RISA_SESSIONS_DIR: "/f/bravo/.loops/.sessions",
+      RISA_ASKS_DIR: "/f/bravo/.loops/.asks",
+    };
+    expect(foreignDirs(env, cwd, hasConfig)).toEqual([
+      "RISA_ASKS_DIR",
+      "RISA_LANDING_DIR",
+      "RISA_SESSIONS_DIR",
+    ]);
+  });
+
+  it("keeps this project's own, a pin, a deeper folder and a variable not a folder", () => {
+    const env = {
+      RISA_LANDING_DIR: "/f/alpha/.loops/.landing",
+      RISA_ASKS_DIR: "/tmp/t1/.loops/.asks",
+      RISA_WATCH_DIR: "/f/bravo/.loops/.watch/sub",
+      RISA_LANDING: "/f/bravo/.loops/.landing",
+    };
+    expect(foreignDirs(env, cwd, hasConfig)).toEqual([]);
   });
 });

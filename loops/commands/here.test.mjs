@@ -35,7 +35,7 @@ const BASH_FACT = {
   dir: "pwd",
   main: 'p "$main"',
   loops: 'p "$loops"',
-  env: 'for v in RISA_MAIN RISA_CONFIG RISA_CONFIG_FOUND RISA_GONE_CWD RISA_SESSIONS_DIR; do printenv "$v" >/dev/null && echo "$v=$(printenv "$v")"; done',
+  env: 'for v in RISA_MAIN RISA_CONFIG RISA_CONFIG_FOUND RISA_GONE_CWD RISA_SESSIONS_DIR RISA_LANDING_DIR RISA_ASKS_DIR; do printenv "$v" >/dev/null && echo "$v=$(printenv "$v")"; done',
   hereName: 'p "$(here_name)"',
   nodeDir: '_p=$PATH; use_node >/dev/null 2>&1; [[ $PATH == "$_p" ]] || echo "${PATH%%:*}"',
 };
@@ -206,6 +206,24 @@ describe("here.ts against lib.sh", () => {
     symlinkSync(main, join(root, "link"));
     const own = join(root, "link/.loops/.sessions");
     expect(sessions(own)).toContain(`RISA_SESSIONS_DIR=${own}\n`);
+  });
+
+  it("every RISA_*_DIR from another project's session gives way: landing journals and asks too (RISA-4213)", () => {
+    const other = join(root, "other2");
+    mkdirSync(join(other, ".loops"), { recursive: true });
+    writeFileSync(join(other, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
+    const extra = {
+      RISA_LANDING_DIR: join(other, ".loops/.landing"),
+      RISA_ASKS_DIR: join(other, ".loops/.asks"),
+    };
+    const out = same(join(loops, "topic-1"), { extra });
+    expect(out).toContain(`RISA_LANDING_DIR=${loops}/.landing\n`);
+    expect(out).toContain(`RISA_ASKS_DIR=${loops}/.asks\n`);
+    // A deeper folder under another project's .loops is no project folder: it stays.
+    const deep = join(other, ".loops/.landing/sub");
+    expect(same(join(loops, "topic-1"), { extra: { RISA_LANDING_DIR: deep } })).toContain(
+      `RISA_LANDING_DIR=${deep}\n`,
+    );
   });
 
   it("a RISA_MAIN inherited in a folder outside any repo", () => {
