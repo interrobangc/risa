@@ -19,6 +19,7 @@ import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts"
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
+import { codexSpecFile } from "./headless.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -202,7 +203,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(sent("thread/start")).toHaveLength(1);
     expect(sent("turn/start").at(-1).params.input[0].text).toBe("carry on");
     // The kept spec: the heartbeat's and hooks' id unchanged.
-    const spec = JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
+    const spec = JSON.parse(readFileSync(codexSpecFile(sessions, NAME), "utf8"));
     expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
     expect(spec.threadId).toBe(THREAD);
   });
