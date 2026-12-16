@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findingsCommand, findingsFrom, noteOf, statsOf } from "./coderabbit-findings.ts";
+import { findingsCommand, findingsFrom, lastMerged, noteOf, statsOf } from "./coderabbit-findings.ts";
 
 const bot = { login: "coderabbitai[bot]" };
 const other = { login: "sample-dev" };
@@ -14,6 +14,7 @@ const comments = [
     body: "_⚠️ Potential issue_ | _🟠 Major_\n\n**The sample loop skips its last entry.**\n\nmore",
   },
   { id: 9002, user: other, path: "src/sample.ts", line: 3, body: "looks fine" },
+  { id: 9005, user: bot, path: "src/sample.ts", line: 12, in_reply_to_id: 9001, body: "Thanks, resolved." },
   {
     id: 9003,
     user: bot,
@@ -43,6 +44,15 @@ describe("coderabbit findings", () => {
     // gh --paginate --jq '.[]' gives one object a line
     const ndjson = comments.map((c) => JSON.stringify(c)).join("\n");
     expect(findingsFrom(41, ndjson).map((f) => f.id)).toEqual([9001, 9003, 9004]);
+  });
+
+  it("picks the last PRs by merge time, not creation", () => {
+    const prs = [
+      { number: 50, mergedAt: "2026-01-02T10:00:00Z" },
+      { number: 49, mergedAt: "2026-01-05T10:00:00Z" },
+      { number: 48, mergedAt: "2026-01-04T10:00:00Z" },
+    ];
+    expect(lastMerged(prs, 2)).toEqual([49, 48]);
   });
 
   it("files only comments not already filed, keyed by the comment's id", () => {
