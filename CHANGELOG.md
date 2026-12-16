@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.26.0
+
 ### Other changes
 
 - **Codex resume through the runner:** A Codex session resumes through the runner. Input goes to a live driver, and a dead session gets a new driver that resumes the thread. The choice between input and a new driver is made by liveState, and an input leaves reopened and command as they are. (RISA-4084)
