@@ -16,15 +16,26 @@
 // It never reruns a merge, and it aborts a merge only when MERGE_HEAD is the
 // recorded tip.
 //
-//   node land-journal.ts step <file> <step> [key=value…]   record the step (atomic)
-//   node land-journal.ts fields <file>                     the record, key\0value\0…
-//   node land-journal.ts decide <file> [--merge-head SHA] [--dev-has 0|1]
+// The command, for land.sh: the record of BRANCH, through the journal store
+// (journal-store.ts journalOf: the hub or the folder; ROOT the main checkout's .loops,
+// the folder's parent when RISA_LANDING_DIR is unset):
+//   node land-journal.ts step --branch B [--root R] <step> [key=value…]   record the step
+//   node land-journal.ts note --branch B [--root R] key=value…            add fields, the step kept
+//   node land-journal.ts fields --branch B [--root R]    the record, key\0value\0…; none: exit 1
+//   node land-journal.ts decide --branch B [--root R] [--merge-head SHA] [--dev-has 0|1]
 //       [--origin-has 0|1] [--pr open|merged|closed|unknown] [--running 0|1]
 //       → four lines: the action, the step to finish from, 1 to abort the merge, why
-//   node land-journal.ts list <dir>                        the records, as JSON
+//   node land-journal.ts drop --branch B [--root R]      remove the record
+//   node land-journal.ts has --branch B [--root R]       exit 0 a record, 1 none
+//   node land-journal.ts list [--root R]                 the records, as JSON
+// A journal that can't be read or written (the hub down, a record unreadable): its
+// error on stderr, exit 3, never read as "no record". A usage error or a config that
+// doesn't load: exit 2.
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ConfigError, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { journalOf } from "./journal-store.ts";
 
 export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "splits", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "splits", "end"];
@@ -139,21 +150,57 @@ export function readRecord(file: string): JournalRecord | null {
 }
 
 /**
- * Record STEP in FILE, with extra fields, atomically (a temp file renamed in).
+ * The record in FILE, or null when there is none; a record there that can't be read
+ * throws (the journal store's get: never "no landing").
  */
-export function recordStep(
-  file: string,
-  step: string,
-  fields: { [key: string]: string } = {},
-  now: Date = new Date(),
-): JournalRecord {
-  const before = readRecord(file) ?? { started: now.toISOString() };
-  const next = { ...before, ...fields, step, at: now.toISOString() };
+export function loadRecord(file: string): JournalRecord | null {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`the landing journal ${file} can't be read (${(e as Error).message})`, { cause: e });
+  }
+  let r: unknown;
+  try {
+    r = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`the landing journal ${file} isn't JSON (${(e as Error).message})`, { cause: e });
+  }
+  if (!r || typeof r !== "object" || Array.isArray(r))
+    throw new Error(`the landing journal ${file} holds no record`);
+  return r as JournalRecord;
+}
+
+/** NEXT written to FILE atomically (a temp file renamed in). */
+function writeRecord(file: string, next: JournalRecord): JournalRecord {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
   renameSync(tmp, file);
   return next;
+}
+
+/**
+ * Record STEP in FILE, with extra fields, atomically (a temp file renamed in).
+ */
+export function recordStep(
+  file: string,
+  step: string,
+  fields: { [key: string]: unknown } = {},
+  now: Date = new Date(),
+): JournalRecord {
+  const before = readRecord(file) ?? { started: now.toISOString() };
+  return writeRecord(file, { ...before, ...fields, step, at: now.toISOString() });
+}
+
+/** Add FIELDS to the record in FILE, its step left as it is, atomically. */
+export function noteRecord(
+  file: string,
+  fields: { [key: string]: unknown },
+  now: Date = new Date(),
+): JournalRecord {
+  return writeRecord(file, { ...(readRecord(file) ?? { started: now.toISOString() }), ...fields });
 }
 
 /** Every record in DIR (each *.json), with its file. */
@@ -174,39 +221,95 @@ export function listRecords(dir: string): (JournalRecord & { file: string })[] {
   });
 }
 
-function main() {
-  const [cmd, file, ...rest] = process.argv.slice(2);
-  if (cmd === "step") {
-    const [step, ...pairs] = rest;
-    if (!file || !step) throw new Error("step <file> <step> [key=value…]");
-    const fields: { [key: string]: string } = {};
-    for (const p of pairs) {
-      const i = p.indexOf("=");
-      if (i > 0) fields[p.slice(0, i)] = p.slice(i + 1);
+const USAGE =
+  "usage: land-journal.ts step|note|fields|decide|drop|has --branch B [--root R] … | list [--root R]";
+
+/** key=value words as fields. */
+const pairsOf = (words: string[]) => {
+  const fields: { [key: string]: string } = {};
+  for (const p of words) {
+    const i = p.indexOf("=");
+    if (i > 0) fields[p.slice(0, i)] = p.slice(i + 1);
+  }
+  return fields;
+};
+
+/** The command; returns the exit code. */
+export function main(
+  argv: string[],
+  io: {
+    env?: NodeJS.ProcessEnv;
+    out?: (s: string) => void;
+    err?: (s: string) => void;
+    config?: Record<string, any>;
+    store?: any;
+  } = {},
+): number {
+  const { env = process.env } = io;
+  const out = io.out ?? ((s: string) => void process.stdout.write(s));
+  const err = io.err ?? ((s: string) => void process.stderr.write(`${s}\n`));
+  const [cmd, ...rest] = argv;
+  const opts: Record<string, string> = {};
+  const words: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--branch" || a === "--root") opts[a.slice(2)] = rest[++i] ?? "";
+    else if (cmd === "decide" && a.startsWith("--")) opts[a.slice(2)] = rest[++i] ?? "";
+    else words.push(a);
+  }
+  const usage = (why = "") => {
+    err(why ? `land-journal: ${why}\n${USAGE}` : USAGE);
+    return 2;
+  };
+  if (!["step", "note", "fields", "decide", "drop", "has", "list"].includes(cmd)) return usage();
+  const branch = opts.branch ?? "";
+  if (cmd !== "list" && !branch) return usage(`${cmd} needs --branch`);
+  let config = io.config;
+  if (!config)
+    try {
+      config = loadConfig({ env }).config;
+    } catch (e) {
+      if (e instanceof ConfigError) {
+        err(`land-journal: ${e.problems.join("; ")}`);
+        return 2;
+      }
+      throw e;
     }
-    recordStep(file, step, fields);
-  } else if (cmd === "fields") {
-    const r = readRecord(file);
-    if (!r) return process.exit(1);
-    for (const [k, v] of Object.entries(r)) process.stdout.write(`${k}\0${String(v ?? "")}\0`);
-  } else if (cmd === "decide") {
-    const facts: Facts = {};
-    for (let i = 0; i < rest.length; i += 2) {
-      const v = rest[i + 1] ?? "";
-      if (rest[i] === "--merge-head") facts.mergeHead = v || null;
-      else if (rest[i] === "--dev-has") facts.devHas = v === "1";
-      else if (rest[i] === "--origin-has") facts.originHas = v === "" ? null : v === "1";
-      else if (rest[i] === "--pr") facts.pr = (v || "unknown") as Facts["pr"];
-      else if (rest[i] === "--running") facts.running = v === "1";
-    }
-    const d = decide(readRecord(file), facts);
-    console.log([d.action, d.from ?? "", d.abort ? "1" : "", d.why].join("\n"));
-  } else if (cmd === "list") {
-    console.log(JSON.stringify(listRecords(file)));
-  } else {
-    console.error("land-journal: step | fields | decide | list");
-    process.exit(2);
+  const journal = journalOf({ config, store: io.store, env, root: opts.root || undefined });
+  try {
+    if (cmd === "step") {
+      const [step, ...pairs] = words;
+      if (!step) return usage("step needs the step");
+      journal.step(branch, step, pairsOf(pairs));
+    } else if (cmd === "note") {
+      if (!words.length) return usage("note needs key=value fields");
+      journal.note(branch, pairsOf(words));
+    } else if (cmd === "fields") {
+      const r = journal.get(branch);
+      if (!r) return 1;
+      out(
+        Object.entries(r)
+          .map(([k, v]) => `${k}\0${String(v ?? "")}\0`)
+          .join(""),
+      );
+    } else if (cmd === "decide") {
+      const facts: Facts = {};
+      if ("merge-head" in opts) facts.mergeHead = opts["merge-head"] || null;
+      if ("dev-has" in opts) facts.devHas = opts["dev-has"] === "1";
+      if ("origin-has" in opts)
+        facts.originHas = opts["origin-has"] === "" ? null : opts["origin-has"] === "1";
+      if ("pr" in opts) facts.pr = (opts.pr || "unknown") as Facts["pr"];
+      if ("running" in opts) facts.running = opts.running === "1";
+      const d = decide(journal.get(branch), facts);
+      out([d.action, d.from ?? "", d.abort ? "1" : "", d.why].join("\n") + "\n");
+    } else if (cmd === "drop") journal.drop(branch);
+    else if (cmd === "has") return journal.get(branch) ? 0 : 1;
+    else out(JSON.stringify(journal.list()) + "\n");
+    return 0;
+  } catch (e) {
+    err(`land-journal: ${e instanceof Error ? e.message : String(e)}`);
+    return 3;
   }
 }
 
-if (isMain(import.meta.url)) main();
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

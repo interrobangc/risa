@@ -191,11 +191,13 @@
 # dev-sync, pushed (drop_quarantine; RISA-1416): in the landing queue at the head,
 # else at the dev-sync step. Lines naming other items stay.
 #
-# The landing journal (landing/land-journal.ts): from just before its first step that
-# changes anything (the PR path's push, the local merge), a landing records each
-# step in .loops/.landing/<branch>.json (RISA_LANDING_DIR) before running it,
-# and removes the record at the end; the to-test file's body is written there
-# first too, so a resume can place it. While a record is there, land refuses the
+# The landing journal (landing/land-journal.ts, through landing/journal-store.ts): from
+# just before its first step that changes anything (the PR path's push, the local merge),
+# a landing records each step in the branch's record (the store's: the hub's, else
+# .loops/.landing/<branch>.json, RISA_LANDING_DIR) before running it, and removes the
+# record at the end; the to-test file's body is written first, always to the local
+# folder, so a resume can place it. A journal that can't be read or written stops the
+# landing (or the resume), naming the step and the error: never read as "no record". While a record is there, land refuses the
 # branch. --resume <branch> reads the record, asks git and GitHub how far it got,
 # and then: finish (runs the steps left: the skeptic mark, the to-test file, the
 # notice, dev-sync, the flakes), undo (nothing merged: the record goes, a cut-off
@@ -369,7 +371,7 @@ land_log_end() {
   # Every path out leaves the landing queue (once; queue_leave).
   queue_leave || true
   # Refused at the push: nothing changed, so the journal goes.
-  [[ -n $resume || $landed == true || $journal_at != push ]] || journal_drop
+  [[ -n $resume || $landed == true || $journal_at != push ]] || journal_drop || true
   local refusal=() first
   if [[ $landed != true ]] && ((rc)); then
     refusal=("cause=${refuse_cause:-other}")
@@ -380,11 +382,11 @@ land_log_end() {
     "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
-# The landing journal (landing/land-journal.ts; the header says what it holds). Its
-# writes never fail a landing: a failure only warns.
+# The landing journal (landing/land-journal.ts; the header says what it holds), by
+# branch. A failed call stops the landing with a line naming the step and the error.
+# Its local folder keeps the to-test drafts and the keep lists.
 journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
-journal=$journal_dir/${branch//\//-}.json
-journal_body=${journal%.json}.to-test.md
+journal_body=$journal_dir/${branch//\//-}.to-test.md
 # A kept place in the landing queue (queue_keep; RISA-2274), beside the journal.
 queue_keep_file=$journal_dir/${branch//\//-}.keep.json
 journal_bin="$(dirname "$0")/land-journal.ts"
@@ -395,16 +397,44 @@ kill_seam() {
     kill -KILL $$
   fi
 }
+# journal VERB [args…] → the journal CLI on this branch's record; its error on stderr.
+journal() { node "$journal_bin" "$1" --branch "$branch" --root "$loops" "${@:2}"; }
+# journal_failed WHAT ERR → stop the landing: the journal call failed.
+journal_failed() {
+  refuse_cause=fence
+  die "land: the landing journal of $branch couldn't $1 (${2:-no error given}): the landing stopped there; once the journal answers, \`${prd_cmd} land --resume $branch\` finishes or undoes what it recorded"
+}
 # journal_step STEP [key=value…] → record STEP as the one about to run.
 journal_step() {
+  local err
   kill_seam "$1"
   journal_at=$1
-  node "$journal_bin" step "$journal" "$@" 2>/dev/null ||
-    echo "warning: couldn't write the landing journal $journal (ignored)" >&2
+  err=$(journal step "$@" 2>&1 >/dev/null) || journal_failed "record its $1 step" "$err"
 }
 # journal_note key=value… → add fields to the step in hand (no kill seam).
-journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/null || true; }
-journal_drop() { rm -f "$journal" "$journal_body"; }
+journal_note() {
+  local err
+  err=$(journal note "$@" 2>&1 >/dev/null) || journal_failed "note ${1%%=*} at its $journal_at step" "$err"
+}
+# journal_drop → the record goes, and the to-test draft; returns 1 (its error printed)
+# when the record couldn't be removed.
+journal_drop() {
+  local err
+  rm -f "$journal_body"
+  err=$(journal drop 2>&1 >/dev/null) || {
+    echo "land: the landing journal of $branch couldn't be dropped (${err:-no error given})" >&2
+    return 1
+  }
+}
+# journal_has → 0 the branch has a record, 1 none; a journal that can't be read stops
+# here with its error (2 the config, 3 the journal), never read as "no record".
+journal_has() {
+  local err rc=0
+  err=$(journal has 2>&1 >/dev/null) || rc=$?
+  ((rc > 1)) || return "$rc"
+  echo "land: the landing journal of $branch can't be read (${err:-exit $rc}): nothing changed" >&2
+  return 3
+}
 # The landing's start, one process (landing/land-start.ts, RISA-3465): the skeptic records'
 # folder, from its one source (card-section.ts's skepticDir, RISA-3128); the run log's
 # land-start line; the branch's retry signal (land-retry.ts: two or more failed attempts
@@ -722,9 +752,12 @@ code_gated() {
 }
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
-  [[ ! -e $journal ]] || {
+  has_rc=0
+  journal_has || has_rc=$?
+  ((has_rc != 3)) || { refuse_cause=fence; die "land: $branch's landing journal can't be read: nothing landed"; }
+  ((has_rc != 0)) || {
     refuse_cause=resume
-    die "a landing of $branch was cut off midway (its journal: $journal): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
+    die "a landing of $branch was cut off midway (its landing journal holds it): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
   }
   # A store topic's planner works in a checkout detached at the trunk: with no plan
   # branch, land finishes the plan in the store (its pulled copy saved) and stops.
@@ -2355,7 +2388,7 @@ finish_from() {
   install_main
   # Services that opt in restart on the landed code (restart_services; RISA-1298).
   restart_services
-  journal_drop
+  journal_drop || exit 3
   next_steps
   exit "$filed"
 }
@@ -2372,10 +2405,13 @@ resume_push() {
 # now (landing/land-journal.ts decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
-  if [[ ! -e $journal ]]; then
-    echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
+  local has_rc=0
+  journal_has || has_rc=$?
+  if ((has_rc == 1)); then
+    echo "no cut-off landing of $branch: there's no landing journal, so nothing to finish or undo"
     exit 0
   fi
+  ((has_rc == 0)) || { echo "ask: nothing changed: ask the user" >&2; exit 3; }
   # Only a resume that finds a journal rescued something (RISA-1821).
   land_signal rescue land-resume --evidence "land --resume $branch"
   while IFS= read -r -d '' k && IFS= read -r -d '' v; do
@@ -2386,9 +2422,9 @@ resume_landing() {
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
       pid) pid=$v ;; noticed) noticed=$v ;; splitsFiled) split_filed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
-  done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
+  done < <(journal fields)
   if [[ -z $step ]]; then
-    echo "ask: the journal $journal can't be read; nothing changed: ask the user" >&2
+    echo "ask: the landing journal of $branch can't be read; nothing changed: ask the user" >&2
     exit 3
   fi
   echo "the landing of $branch was cut off at its $step step (the ${path:-unknown} path, tip ${tip:0:7})"
@@ -2407,12 +2443,13 @@ resume_landing() {
     fi
   fi
   [[ -z $pid || $pid == "$$" ]] || ! kill -0 "$pid" 2>/dev/null || running=1
-  { read -r action; read -r from; read -r abort; read -r why; } < <(node "$journal_bin" decide "$journal" \
+  { read -r action; read -r from; read -r abort; read -r why; } < <(journal decide \
     --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running")
+  [[ -n $action ]] || { echo "ask: the landing journal of $branch can't be read; nothing changed: ask the user" >&2; exit 3; }
   echo "$action: $why"
   case $action in
     done)
-      journal_drop
+      journal_drop || exit 3
       echo "nothing left to do: the journal is gone"
       exit 0
       ;;
@@ -2421,7 +2458,7 @@ resume_landing() {
         git -C "$main" merge --abort || { echo "couldn't abort the merge in $main; the journal stays: ask the user" >&2; exit 3; }
         echo "aborted the cut-off merge of ${tip:0:7} in $main"
       fi
-      journal_drop
+      journal_drop || exit 3
       echo "undone: nothing of $branch landed. Land it again with \`${prd_cmd} land\`: every refusal and gate runs again."
       exit 0
       ;;
@@ -2435,7 +2472,7 @@ resume_landing() {
       finish_from "$from"
       ;;
     *)
-      echo "nothing changed and the journal stays ($journal): ask the user" >&2
+      echo "nothing changed and the landing journal of $branch stays: ask the user" >&2
       exit 3
       ;;
   esac

@@ -8,11 +8,11 @@
 //     (store/hub-ops.ts), the project the config's store name, the machine thisMachine (the one
 //     the landing queue's entries carry). Otherwise (the default until every reader goes
 //     through here) today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
-//     checkout's .loops), one <branch with / as ->.json each (land-journal.ts readRecord,
-//     recordStep, listRecords).
+//     checkout's .loops), one <branch with / as ->.json each (land-journal.ts loadRecord,
+//     recordStep, noteRecord, listRecords).
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
 //   note(branch, fields)         merges FIELDS, the step left as it is; returns the record
-//   get(branch)                  the record, or null
+//   get(branch)                  the record, or null; one there that can't be read throws
 //   drop(branch)                 removes the record
 //   list()                       the records (the hub's: only this machine's)
 //
@@ -22,13 +22,13 @@
 // the readers that ask on every tick.
 //
 //   landingPids(records) → the records' pids that can name a live landing (positive integers).
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
-import { type JournalRecord, listRecords, readRecord, recordStep } from "./land-journal.ts";
+import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./land-journal.ts";
 import { servedFromHub, unserved } from "./land-queue-wait.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */
@@ -141,17 +141,9 @@ function folderJournal(dir: string): Journal {
   const file = (branch: string) => journalFile(folder(), needBranch(branch));
   return {
     hub: false,
-    step: (branch, step, fields = {}) => recordStep(file(branch), step, fields as { [key: string]: string }),
-    note: (branch, fields) => {
-      const f = file(branch);
-      const next = { ...(readRecord(f) ?? { started: new Date().toISOString() }), ...fields };
-      mkdirSync(dirname(f), { recursive: true });
-      const tmp = `${f}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
-      renameSync(tmp, f);
-      return next;
-    },
-    get: (branch) => readRecord(file(branch)),
+    step: (branch, step, fields = {}) => recordStep(file(branch), step, fields),
+    note: (branch, fields) => noteRecord(file(branch), fields),
+    get: (branch) => loadRecord(file(branch)),
     drop: (branch) => rmSync(file(branch), { force: true }),
     list: () => listRecords(folder()),
   };
