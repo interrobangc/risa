@@ -43,7 +43,7 @@
 # written) exits at once, before claude: the start claim (sessions.ts claim,
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
-# --headless (RISA-438; plan, prd, slice, side and hotfix only, RISA-912, RISA-1202, RISA-2298): the same steps up
+# --headless (RISA-438; every kind, RISA-912, RISA-1202, RISA-2298): the same steps up
 # to the launch, then a Claude Code background session (headless.ts launch: `claude --bg`,
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
@@ -336,7 +336,7 @@ if $resume && ! $headless; then die "session.sh: --resume goes with --headless";
 case $cli in "" | claude) codex=false ;; codex) codex=true ;; *) die "session.sh: --cli claude|codex, not $cli" ;; esac
 if $codex && { ! $headless || $resume; }; then die "session.sh: --cli codex goes with --headless, never --resume (a Codex session starts afresh)"; fi
 if $headless; then
-  case $kind in prd | plan | slice | side | hotfix) ;; *) die "session.sh: only plan, prd, slice, side and hotfix sessions run headless, not $kind" ;; esac
+  case $kind in prd | plan | slice | side | hotfix | backlog | recovery | inbox | tender | coordinator) ;; *) die "session.sh: only plan, prd, slice, side, hotfix, backlog, recovery, inbox, tender and coordinator sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}

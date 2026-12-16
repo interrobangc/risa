@@ -18,7 +18,8 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
+import { HEADLESS_KINDS, parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
+import { loadMachineConfig, headlessKinds } from "../config/machine.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { isLive, processOf, writeRecord } from "./sessions.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
@@ -217,8 +218,24 @@ describe("settingsFor", () => {
     expect(settingsFor("prd", base, SESSION).env.RISA_SESSION_PID).toBe("");
   });
 
-  it("runs only planners, orchestrators and slices", () => {
-    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/plan, prd, slice, side and hotfix/);
+  it("refuses a kind outside the list", () => {
+    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
+  });
+});
+
+describe("settingsFor's worktree isolation", () => {
+  it.each(HEADLESS_KINDS)("sets bgIsolation none for %s", (kind) => {
+    expect(settingsFor(kind, null, {}).worktree).toEqual({ bgIsolation: "none" });
+  });
+});
+
+describe("the machine config's headless key", () => {
+  it("loads a list of plan and still answers every kind", () => {
+    const file = join(root, "headless-machine.json");
+    writeFileSync(file, JSON.stringify({ repos: [{ path: project }], headless: ["plan"] }));
+    const machine = loadMachineConfig({ env: { ...process.env, RISA_MACHINE_CONFIG: file } });
+    expect(machine?.headless).toEqual(["plan"]);
+    expect(headlessKinds(machine)).toEqual([...HEADLESS_KINDS]);
   });
 });
 
@@ -407,10 +424,19 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
     expect(existsSync(join(sessions, "plan-T.json"))).toBe(false);
   });
 
-  it("refuses a kind that isn't plan, prd or slice", () => {
-    const r = session(["backlog", "--headless", "--", "a prompt"]);
+  it.each(["backlog", "inbox", "coordinator"])("launches a %s session with bgIsolation none", (kind) => {
+    const r = session([kind, "--headless", "--", "--model", "opus", "--remote-control", kind, "a prompt"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const bg = calls().find((c) => c.args[0] === "--bg");
+    const file = bg.args[bg.args.indexOf("--settings") + 1];
+    expect(JSON.parse(readFileSync(file, "utf8")).worktree).toEqual({ bgIsolation: "none" });
+  });
+
+  it("refuses a kind outside the list", () => {
+    const r = session(["backlog", "--kind", "bogus", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd, slice, side and hotfix/);
+    expect(r.stderr).toMatch(/--kind .*\(bogus\)/);
     expect(calls()).toEqual([]);
   });
 });

@@ -143,10 +143,10 @@ describe("session.sh coordinator", () => {
     expect(kept.env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS).toBeUndefined();
   });
 
-  it("never runs headless", () => {
-    const r = run(["coordinator", "--headless", "--", "a prompt"]);
+  it("refuses a kind outside the headless list", () => {
+    const r = run(["coordinator", "--kind", "bogus", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd, slice, side and hotfix sessions run headless, not coordinator/);
+    expect(r.stderr).toMatch(/--kind .*\(bogus\)/);
   });
 });
 
