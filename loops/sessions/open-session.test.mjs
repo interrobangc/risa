@@ -3,16 +3,7 @@
 // temporary Claude projects folder (RISA_CLAUDE_PROJECTS), session records
 // in the repo's .loops/.sessions. Nothing here starts a real claude.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,13 +20,11 @@ import {
 } from "./open-session.ts";
 import { machineProblems } from "../config/machine.ts";
 import { namesOf } from "../prompts/flavor.ts";
-import { requestLine } from "./session-requests.ts";
 import { shellWord } from "./start-arms.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
