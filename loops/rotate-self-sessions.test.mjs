@@ -16,7 +16,6 @@ import {
   record,
   root,
   rotatedInto,
-  run,
   runInto,
   scripts,
   selfSession,
@@ -269,19 +268,26 @@ describe("pnpm prd rotate --self", () => {
       await finish(old);
       expect(record("inbox").model).toBe("opus");
       rmSync(join(state, "record-at-start"), { force: true });
-      const r = run("sessions/open-session.sh", ["inbox", "--print"], inboxEnv());
-      expect(r.status).toBe(0);
-      const line = r.stdout.split("\n")[1].trim();
+      // The opener's choice (open-session.sh launches it in the background, RISA-4083).
+      const r = spawnSync(process.execPath, [scripts("sessions/open-session.ts"), "--main", "inbox", main], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...inboxEnv() },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const choice = JSON.parse(r.stdout);
+      expect(choice.headless).toBe(true);
+      const line = choice.command;
       expect(line).toBe(
-        `cd ${main} && ${join(main, "bin/risa")} --no-pin inbox --dir ${inboxDir()} --managed`,
+        `cd ${main} && ${join(main, "bin/risa")} --no-pin inbox --dir ${inboxDir()} --managed --headless`,
       );
       const opened = spawnSync("bash", ["-c", line], {
         cwd: root,
         encoding: "utf8",
         env: { ...env, ...inboxEnv(), STUB_MODE: "exit", STUB_NAME: "inbox" },
       });
-      expect(opened.status).toBe(0);
-      expectFresh(old.pid, false);
+      expect(opened.status, opened.stderr).toBe(0);
+      expectFresh(old.pid);
     });
   });
 });
