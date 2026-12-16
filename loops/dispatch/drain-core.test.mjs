@@ -44,6 +44,7 @@ import { resumePrep } from "./resume.ts";
 import { markStalled, mergeReadings, readReadings } from "../cost/usage.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -1131,20 +1132,23 @@ describe("commands/new.sh slice while draining", () => {
     }
   });
 
-  it("makes it under the line, with RISA_USAGE_WATCH=off, or on an unknown or unreadable reading", () => {
-    const cases = [
-      [() => reading(50), {}],
-      [() => reading(99), { RISA_USAGE_WATCH: "off" }],
-      [() => rmSync(usage, { recursive: true, force: true }), {}],
-      [
-        () => {
-          mkdirSync(usage, { recursive: true });
-          writeFileSync(join(usage, "prd-t.json"), "{ not json");
-        },
-        {},
-      ],
-    ];
-    for (const [setup, extra] of cases) {
+  // One start per case, never four in one (RISA-4111: four took ~25 s at load 11-13). One
+  // start alone took 6-18 s at load 8-11, so each case's limit is 40 s, grown with the load.
+  it.each([
+    ["under the line", () => reading(50), {}],
+    ["with RISA_USAGE_WATCH=off", () => reading(99), { RISA_USAGE_WATCH: "off" }],
+    ["on an unknown reading", () => rmSync(usage, { recursive: true, force: true }), {}],
+    [
+      "on an unreadable reading",
+      () => {
+        mkdirSync(usage, { recursive: true });
+        writeFileSync(join(usage, "prd-t.json"), "{ not json");
+      },
+      {},
+    ],
+  ])(
+    "makes it %s",
+    (_, setup, extra) => {
       setup();
       try {
         const r = newSlice(extra);
@@ -1154,6 +1158,7 @@ describe("commands/new.sh slice while draining", () => {
       } finally {
         fresh();
       }
-    }
-  });
+    },
+    scaledWait(40_000),
+  );
 });
