@@ -22,6 +22,7 @@ import {
 import { createConnection, createServer } from "node:net";
 import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
+import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { connect, type CodexRpc, type SandboxPolicy, type TurnCompletedNotification } from "./codex-rpc.ts";
 
 export interface DriverSpec {
@@ -64,8 +65,6 @@ export type DriverRequest = { op: "input"; text: string } | { op: "stop" } | { o
 /** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */
 export const SOCKET_PATH_MAX = 103;
 
-const BYPASS = "--dangerously-bypass-hook-trust";
-
 /** The parts of a control connection the driver uses. */
 type Conn = {
   setEncoding(enc: string): unknown;
@@ -76,13 +75,14 @@ type Conn = {
 /** A request that got no reply by its deadline. */
 class Deadline extends Error {}
 
-/** The state file FILE holds, or null when it is missing or unreadable. */
+/** The state file FILE holds, or null when there is none yet (save writes it whole, by rename). */
 export function readDriverState(file: string): DriverState | null {
   try {
     return JSON.parse(readFileSync(file, "utf8")) as DriverState;
-  } catch {
-    // fallback: no state file yet (a driver starting or never run), or one mid-write
-    return null;
+  } catch (e) {
+    // fallback: no state file yet (a driver starting or never run); anything else is raised
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
   }
 }
 
@@ -153,8 +153,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
     server?.close();
     try {
       if (existsSync(spec.socket)) unlinkSync(spec.socket);
-    } catch {
-      // fallback: a socket another hand removed is gone already
+    } catch (e) {
+      log("socket removal failed", { socket: spec.socket, error: (e as Error).message });
     }
     if (rpc && child.exitCode === null && child.signalCode === null) {
       rpc.close();
@@ -172,7 +172,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
   if (Buffer.byteLength(spec.socket) > SOCKET_PATH_MAX)
     return finish(1, `codex driver: the socket path is over ${SOCKET_PATH_MAX} bytes: ${spec.socket}`);
 
-  const args = ["app-server", ...spec.hookArgs, ...(spec.hookArgs.includes(BYPASS) ? [] : [BYPASS])];
+  const args = [
+    "app-server",
+    ...spec.hookArgs,
+    ...(spec.hookArgs.includes(HOOK_TRUST_BYPASS) ? [] : [HOOK_TRUST_BYPASS]),
+  ];
   const child = spawn(CODEX, args, {
     cwd: spec.cwd,
     env: { ...process.env, ...spec.env },
@@ -329,7 +333,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
         void answer(conn, buf.slice(0, i));
         buf = "";
       });
-      conn.on("error", () => {});
+      conn.on("error", (e: unknown) => log("control connection failed", { error: (e as Error).message }));
     });
     await new Promise<void>((resolve, reject) => {
       server!.once("error", reject);
