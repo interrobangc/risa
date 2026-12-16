@@ -15,7 +15,6 @@
 // are passed in, so the test reads fictional JSON with no network.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { gh } from "../config/host.ts";
 
 export const FINDINGS_USAGE = "usage: risa coderabbit findings [--pr <n>] [--last <n>] [--file]";
 export const STATS_USAGE = "usage: risa coderabbit stats [--since <yyyy-mm-dd>]";
@@ -173,7 +172,8 @@ export class FindingsExit extends Error {}
 
 type Gh = (args: string[]) => { ok: boolean; out: string };
 type Backlog = (args: string[]) => { status: number | null; stdout: string; stderr: string };
-export type Io = { run?: Gh; backlog?: Backlog; today?: () => Date };
+/** RUN is gh (config/host.ts), passed in by coderabbit-timing.ts, the command's entry. */
+export type Io = { run: Gh; backlog?: Backlog; today?: () => Date };
 
 const backlogCli: Backlog = (args) => {
   const r = spawnSync(process.execPath, [BACKLOG, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
@@ -199,8 +199,8 @@ const count = (flag: string, v: string | undefined, usage: string) => {
 };
 
 /** `coderabbit findings`: its output lines. */
-export function findingsCommand(argv: string[], io: Io = {}): string[] {
-  const { run = gh, backlog = backlogCli } = io;
+export function findingsCommand(argv: string[], io: Io): string[] {
+  const { run, backlog = backlogCli } = io;
   let pr: string | undefined;
   let last: string | undefined;
   let file = false;
@@ -264,8 +264,8 @@ export function findingsCommand(argv: string[], io: Io = {}): string[] {
 }
 
 /** `coderabbit stats`: its output lines. */
-export function statsCommand(argv: string[], io: Io = {}): string[] {
-  const { run = gh, backlog = backlogCli, today = () => new Date() } = io;
+export function statsCommand(argv: string[], io: Io): string[] {
+  const { run, backlog = backlogCli, today = () => new Date() } = io;
   let since: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
