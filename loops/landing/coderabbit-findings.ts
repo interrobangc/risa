@@ -20,6 +20,8 @@ export const FINDINGS_USAGE = "usage: risa coderabbit findings [--pr <n>] [--las
 export const STATS_USAGE = "usage: risa coderabbit stats [--since <yyyy-mm-dd>]";
 /** The PRs read when neither --pr nor --last is given. */
 const DEFAULT_LAST = 5;
+/** The merged PRs read to find the last N by merge time: gh lists them by creation. */
+const SCAN = 100;
 /** The stats window's default, in days. */
 const DEFAULT_DAYS = 14;
 /** Where a filed finding goes. */
@@ -39,6 +41,8 @@ export type ReviewComment = {
   path?: string;
   line?: number | null;
   original_line?: number | null;
+  /** Set on a reply in a thread: only a thread's first comment is a finding. */
+  in_reply_to_id?: number | null;
   html_url?: string;
   body?: string;
 };
@@ -104,10 +108,10 @@ function titleOf(body: string): string {
   return t.length > 120 ? `${t.slice(0, 117)}...` : t;
 }
 
-/** PR's CodeRabbit inline comments from gh's JSON, one finding each; others' are left out. */
+/** PR's CodeRabbit inline comments from gh's JSON, one finding each; others' and thread replies are left out. */
 export function findingsFrom(pr: number, json: string): Finding[] {
   return parseMany<ReviewComment>(json)
-    .filter((c) => isCodeRabbit(c.user) && typeof c.id === "number")
+    .filter((c) => isCodeRabbit(c.user) && typeof c.id === "number" && c.in_reply_to_id == null)
     .map((c) => ({
       id: c.id,
       pr,
@@ -198,6 +202,14 @@ const count = (flag: string, v: string | undefined, usage: string) => {
   return v;
 };
 
+/** The N PRs merged last, by mergedAt (gh's merged list is ordered by creation). */
+export const lastMerged = (prs: { number: number; mergedAt?: string | null }[], n: number) =>
+  prs
+    .filter((p) => p.mergedAt)
+    .sort((a, b) => Date.parse(b.mergedAt as string) - Date.parse(a.mergedAt as string))
+    .slice(0, n)
+    .map((p) => p.number);
+
 /** `coderabbit findings`: its output lines. */
 export function findingsCommand(argv: string[], io: Io): string[] {
   const { run, backlog = backlogCli } = io;
@@ -215,18 +227,21 @@ export function findingsCommand(argv: string[], io: Io): string[] {
   if (pr && last) throw new FindingsExit(`--pr and --last don't go together\n${FINDINGS_USAGE}`);
   const numbers = pr
     ? [Number(pr)]
-    : parseMany<{ number: number }>(
-        ghOr(run, [
-          "pr",
-          "list",
-          "--state",
-          "merged",
-          "--limit",
-          last ?? String(DEFAULT_LAST),
-          "--json",
-          "number",
-        ]),
-      ).map((p) => p.number);
+    : lastMerged(
+        parseMany<{ number: number; mergedAt?: string | null }>(
+          ghOr(run, [
+            "pr",
+            "list",
+            "--state",
+            "merged",
+            "--limit",
+            String(SCAN),
+            "--json",
+            "number,mergedAt",
+          ]),
+        ),
+        Number(last ?? DEFAULT_LAST),
+      );
   const found = numbers.flatMap((n) =>
     findingsFrom(
       n,
