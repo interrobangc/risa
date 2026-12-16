@@ -67,7 +67,7 @@
     "sessions -> asks": 15,
     "sessions -> checks": 2,
     "sessions -> commands": 16,
-    "sessions -> config": 44,
+    "sessions -> config": 45,
     "sessions -> cost": 5,
     "sessions -> dispatch": 19,
     "sessions -> fleet": 3,

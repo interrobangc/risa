@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Headless sessions (RISA-438): a planner, orchestrator, slice or side agent run as a Claude Code
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
-// terminal tab. This is the one file that runs claude's background commands
-// (`--bg`, `agents --json`, `stop`, `attach`) or reads their output, except
-// sessions.ts's daemonPid (liveState's read of `agents --json`, re-exported here,
-// RISA-3329); every other file calls this CLI. The facts it relies on are the spike's
+// terminal tab. This file is the policy (settings, records, refusals); runner.ts (the runner
+// seam, offload-runner-0) runs claude's background commands (`--bg`, `agents --json`, `stop`,
+// `attach`) and today's Codex exec run, and reads their output; every other file calls this
+// CLI or sessions.ts's daemonPid. The facts the runner relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
 //   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
@@ -40,6 +40,7 @@
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
 //       <loops>/dispatch/job-agent.ts stop-hook`, the job's result writer).
+//   parseBg, rowFor, recordFields, codexSessionId, terminateTree: runner.ts's, re-exported:
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
 //       (`--bg`'s printed id, RISA-3012), else the one with that sessionId, else
@@ -105,17 +106,8 @@
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
-import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -123,9 +115,6 @@ import { toolCmd } from "../config/config.ts";
 import { longRun, outboxFolder } from "./agent-cli.ts";
 import {
   CODEX,
-  claudeBin,
-  claudeEnv,
-  claudeEnvPrefix,
   dropsFor,
   mainOf,
   memoryOff,
@@ -135,10 +124,8 @@ import {
   withSettings,
 } from "../config/host.ts";
 import {
-  choiceOf,
   daemonPid,
   defaultDir,
-  defaultHome,
   isHeadless,
   isLive,
   isSessionName,
@@ -146,16 +133,22 @@ import {
   liveState,
   pendingPid,
   processOf,
-  processTable,
   readRecord,
-  rowFor,
   writeRecord,
 } from "./sessions.ts";
+import {
+  Refusal,
+  codexSessionId,
+  parseBg,
+  recordFields,
+  rowFor,
+  runnerFor,
+  terminateTree,
+} from "./runner.ts";
 
-import type { AgentRow, Want } from "./sessions.ts";
-
-// The daemon's row read lives in sessions.ts (liveState's, RISA-3329); importers keep this path.
-export { daemonPid, isHeadless, rowFor };
+// The CLI's spawns and the daemon's rows live in runner.ts (offload-runner-0); daemonPid in
+// sessions.ts (liveState's, RISA-3329); importers keep this path.
+export { codexSessionId, daemonPid, isHeadless, parseBg, recordFields, rowFor, terminateTree };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -278,123 +271,9 @@ export function settingsFor(
   };
 }
 
-/** The background id in `claude --bg`'s output (`backgrounded · <id> · <name>`), or null. Pure. */
-export function parseBg(text: string): string | null {
-  const m = /^\s*backgrounded\s+·\s+([0-9a-f]{4,})(?:\s+·|\s*$)/m.exec(text ?? "");
-  return m ? (m[1] as string) : null;
-}
-
-/**
- * The record's fields from a row, its pid's start (epoch ms) and the config folder. Pure.
- */
-export function recordFields(row: AgentRow, startedMs: number, configDir: string) {
-  return {
-    pid: row.pid,
-    started: new Date(startedMs).toISOString(),
-    sessionId: row.sessionId,
-    bgId: row.id,
-    configDir,
-  };
-}
-
 /** A headless slice's restart command: `<tool> slice <topic> <n> --restart`. Pure. */
 export const restartLine = (topic: string, n: string | number, tool: string = toolCmd.prd): string =>
   `${tool} slice ${topic} ${n} --restart`;
-
-/** claude ARGS under ENV: { code, out } (stdout and stderr together). */
-function claude(args: string[], env: NodeJS.ProcessEnv): { code: number; out: string } {
-  const r = spawnSync(claudeBin(env), args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (r.error) return { code: 127, out: r.error.message };
-  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
-}
-
-/** The config folder a claude with ENV uses. */
-const configDirOf = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.CLAUDE_CONFIG_DIR || defaultHome(env);
-
-/** The first line of OUT that says something. */
-const firstLine = (out: string): string =>
-  out
-    .split("\n")
-    .map((l: string) => l.trim())
-    .find((l: string) => l && !/^Starting background service/.test(l)) ?? "";
-
-/** `agents --json`'s rows, or [] when it fails or doesn't parse. */
-function agents(env: NodeJS.ProcessEnv): AgentRow[] {
-  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  try {
-    return r.status === 0 ? JSON.parse(r.stdout) : [];
-  } catch (e) {
-    console.error(`headless: can't parse the agents --json rows: ${(e as Error)?.message ?? e}`);
-    return [];
-  }
-}
-
-/** PID's start in epoch ms (`ps -o lstart=`), or null. */
-function startOf(pid: number): number | null {
-  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: process.env.TZ },
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  if (r.status !== 0) return null;
-  const ms = Date.parse(r.stdout.trim());
-  return Number.isNaN(ms) ? null : ms;
-}
-
-/** A word safe in a shell line as is, else single-quoted. */
-const shWord = (s: string): string =>
-  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-
-const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
-function waitRow(want: Want, env: NodeJS.ProcessEnv): AgentRow | null {
-  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
-  const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
-  for (;;) {
-    const row = rowFor(agents(env), want);
-    if (row && Number.isInteger(row.pid) && (row.pid as number) > 0) return row;
-    if (Date.now() >= deadline) return null;
-    sleep(1000);
-  }
-}
-
-class Refusal extends Error {}
-
-/**
- * Runs the `--bg` ARGS under ENV, waits for the row WANT names and returns its
- * fields with the pid's start; on failure stops what it saw start and throws.
- */
-function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv) {
-  const bg = claude(args, env);
-  const bgId = parseBg(bg.out);
-  const stopIt = (id: string | null | undefined) => {
-    if (id) claude(["stop", id], env);
-  };
-  if (bg.code !== 0) {
-    stopIt(bgId);
-    throw new Refusal(
-      `${name} didn't start headless: ${firstLine(bg.out) || `claude --bg exited ${bg.code}`}`,
-    );
-  }
-  // By the id --bg printed: it picks the session's UUID itself (RISA-3012).
-  const row = waitRow({ ...want, bgId }, env);
-  if (!row) {
-    stopIt(bgId ?? want.sessionId?.slice(0, 8));
-    throw new Refusal(`${name} didn't start headless: no agents --json row for it; stopped`);
-  }
-  const startedMs = startOf(row.pid as number);
-  if (startedMs === null) {
-    stopIt(row.id ?? bgId);
-    throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
-  }
-  return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
-}
 
 /** A path with its symlinks resolved, or null when it doesn't resolve. */
 const realOrNull = (p: string): string | null => {
@@ -455,19 +334,8 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   const file = headlessSettingsFile(dir, name);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
-  const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
-  // --session-id: ignored by --bg since 2.1.340 (RISA-3012) and read by nothing here.
-  const args = [
-    "--bg",
-    ...(named ? [] : ["--name", display]),
-    "--session-id",
-    launchId,
-    "--settings",
-    file,
-    ...rest,
-  ];
   // The record's sessionId is the row's; launchId the env's (RISA-2577; heartbeat.ts sessionPidFor).
-  const fields = start(name, args, { name: named ? undefined : display }, env);
+  const fields = runnerFor("claude").launch({ name, display, launchId, settingsFile: file, args: rest, env });
   return { ...fields, launchId, settingsFile: file };
 }
 
@@ -491,37 +359,6 @@ export function codexArgs(args: string[]): { model: string; prompt: string } {
   if (rest.length !== 1 || (rest[0] as string).startsWith("-"))
     throw new Refusal(`a codex launch takes --model and one prompt, not ${rest.join(" ") || "none"}`);
   return { model, prompt: rest[0] as string };
-}
-
-/** The session id in Codex's `--json` output TEXT: the first `thread.started` event's thread_id, or null. Pure. */
-export function codexSessionId(text: string): string | null {
-  for (const line of (text ?? "").split("\n")) {
-    if (!line.startsWith("{")) continue;
-    try {
-      const e = JSON.parse(line);
-      if (e?.type === "thread.started" && typeof e.thread_id === "string" && e.thread_id) return e.thread_id;
-    } catch {
-      // fallback: a line cut short mid-write is read again on the next poll
-    }
-  }
-  return null;
-}
-
-/**
- * SIGTERM to a Codex run PID's process tree and its process group (launchCodex starts it as
- * the group's leader). Null when sent, else what failed, both failures named.
- */
-function stopCodexRun(pid: number): string | null {
-  const left = [terminateTree(pid)];
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch (e) {
-    // A group already gone is stopped; any other failure is said.
-    if ((e as NodeJS.ErrnoException).code !== "ESRCH")
-      left.push(`signalling group ${pid} failed: ${(e as Error).message}`);
-  }
-  const said = left.filter(Boolean);
-  return said.length ? said.join("; ") : null;
 }
 
 /** A fresh headless Codex session: longRun detached, its first event's id, and the record's fields. */
@@ -558,50 +395,19 @@ function launchCodex(name: string, kind: string, rest: string[]) {
     env,
   });
   const log = join(dir, ".headless", `${name}.codex.log`);
-  mkdirSync(dirname(log), { recursive: true });
-  const fd = openSync(log, "w");
-  let pid: number | undefined;
-  try {
-    const child = spawn(cmd as string, args, {
-      cwd,
-      env: { ...process.env, ...own },
-      detached: true,
-      stdio: ["ignore", fd, fd],
-    });
-    child.on("error", () => {}); // a missing codex: no pid, said below
-    child.unref();
-    pid = child.pid;
-  } finally {
-    closeSync(fd);
-  }
-  const tail = () =>
-    readFileSync(log, "utf8")
-      .split("\n")
-      .map((l: string) => l.trim())
-      .filter(Boolean)
-      .at(-1) ?? "";
-  if (!pid) throw new Refusal(`${name} didn't start headless: ${cmd} didn't start`);
-  // A run that names no session is stopped, its failure to stop said (no record will find it).
-  const stopped = () => {
-    const left = stopCodexRun(pid as number);
-    return left ? `; stopping it failed: ${left}` : "; stopped";
-  };
-  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
-  const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
-  let sessionId: string | null;
-  while (!(sessionId = codexSessionId(readFileSync(log, "utf8")))) {
-    if (!processOf(pid))
-      throw new Refusal(`${name} didn't start headless: codex ended: ${tail() || "no output"}${stopped()}`);
-    if (Date.now() >= deadline)
-      throw new Refusal(`${name} didn't start headless: no session id from codex in time${stopped()}`);
-    sleep(200);
-  }
-  const startedMs = startOf(pid);
-  if (startedMs === null) throw new Refusal(`${name} didn't start headless: its pid ${pid} is gone`);
+  const run = runnerFor(CODEX).launch({
+    name,
+    cmd: cmd as string,
+    args,
+    cwd,
+    env: { ...process.env, ...own },
+    log,
+    running: (pid) => processOf(pid) !== null,
+  });
   return {
-    pid,
-    started: new Date(startedMs).toISOString(),
-    sessionId,
+    pid: run.pid,
+    started: run.started,
+    sessionId: run.sessionId,
     launchId,
     cli: CODEX,
     // A Claude record's, cleared: none of them is a Codex session's.
@@ -620,15 +426,7 @@ function resume(name: string, rest: string[]) {
   // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
   const now = liveState(record);
   if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
-  const env = claudeEnv(process.env, choiceOf(record.configDir));
-  const fields = start(
-    name,
-    ["--bg", "--resume", record.sessionId, rest[0] as string],
-    {
-      sessionId: record.sessionId,
-    },
-    env,
-  );
+  const fields = runnerFor(record).resume(record, rest[0] as string, name);
   return {
     pid: fields.pid,
     started: fields.started,
@@ -640,36 +438,6 @@ function resume(name: string, rest: string[]) {
     configDir: record.configDir ?? fields.configDir,
     settingsFile: record.settingsFile,
   };
-}
-
-/**
- * SIGTERM to PID and its descendants, from one process table walked down the ppid chain,
- * never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
- */
-export function terminateTree(
-  pid: number,
-  table: () => Map<number, { ppid: number }> = processTable,
-): string | null {
-  let rows;
-  try {
-    rows = table();
-  } catch (e) {
-    return `reading the process table failed: ${(e as Error)?.message ?? e}`;
-  }
-  const children = new Map<number, number[]>();
-  for (const [p, { ppid }] of rows) children.set(ppid, [...(children.get(ppid) ?? []), p]);
-  const tree = [pid];
-  for (let i = 0; i < tree.length; i++)
-    for (const c of children.get(tree[i] as number) ?? []) if (!tree.includes(c)) tree.push(c);
-  for (const p of tree)
-    try {
-      process.kill(p, "SIGTERM");
-    } catch (e) {
-      // A process gone meanwhile is stopped; any other failure is said.
-      if ((e as NodeJS.ErrnoException).code !== "ESRCH")
-        return `signalling pid ${p} failed: ${(e as Error).message}`;
-    }
-  return null;
 }
 
 /** The record of a headless session NAME (a Codex one by its pid, a Claude one by its bgId), or a refusal. */
@@ -710,21 +478,17 @@ if (isMain(import.meta.url)) {
       if (isCodex(record)) {
         // No daemon: the run is its own process tree, in its own group (launchCodex).
         if (isLive(record, processOf(record.pid))) {
-          const left = stopCodexRun(record.pid);
-          if (left) throw new Refusal(`couldn't stop ${name}: ${left}`);
+          const r = runnerFor(record).stop(record);
+          if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
         }
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
         console.log(`stopped ${name} (codex ${record.sessionId ?? record.pid})`);
       } else {
-        const env = claudeEnv(process.env, choiceOf(record.configDir));
-        const r = claude(["stop", record.bgId], env);
+        const r = runnerFor(record).stop(record);
         // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
-        if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0))) {
+        if (!r.ok && isLive(record, processOf(record.pid ?? 0))) {
           const left = terminateTree(record.pid);
-          if (left)
-            throw new Refusal(
-              `couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}; ${left}`,
-            );
+          if (left) throw new Refusal(`couldn't stop ${name}: ${r.said}; ${left}`);
         }
         // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
@@ -732,10 +496,9 @@ if (isMain(import.meta.url)) {
       }
     } else if (cmd === "attach-line") {
       const record = headlessRecord(name);
-      if (isCodex(record)) throw new Refusal(`${name} is a Codex session: there is nothing to attach to`);
-      console.log(
-        `${claudeEnvPrefix(choiceOf(record.configDir))}${shWord(claudeBin())} attach ${shWord(record.bgId)}`,
-      );
+      const line = runnerFor(record).attachLine(record);
+      if (line === null) throw new Refusal(`${name} is a Codex session: there is nothing to attach to`);
+      console.log(line);
     } else throw new Refusal(usage);
   } catch (e) {
     console.error(`headless: ${e instanceof Error ? e.message : String(e)}`);
