@@ -8,7 +8,8 @@
 // - wakeSleep({ file, ms, floorMs, since, now, pollMs }): resolves MS after it is called, or
 //   once FILE's mtime moves (from its value at the call, or to past SINCE, the scan's start,
 //   so a touch during the scan counts), but never before FLOOR_MS after SINCE: the tender
-//   scans at most once a FLOOR_MS. It watches FILE's folder and polls every POLL_MS too (a
+//   scans at most once a FLOOR_MS (read by NOW when the floor's timer fires, which can fire a
+//   ms early by it). It watches FILE's folder and polls every POLL_MS too (a
 //   missing folder or a watch the platform drops), and closes its watcher and timers when it
 //   resolves.
 import { closeSync, openSync, statSync, utimesSync, watch } from "node:fs";
@@ -95,12 +96,18 @@ export function wakeSleep({
       }
       resolve(woke);
     };
+    // A timer runs on the loop's own ms-truncated clock, so by NOW it can fire a ms early:
+    // the floor is read again when it fires, and re-armed until it is really reached.
+    const atFloor = () => {
+      if (done) return;
+      const wait = from + floorMs - now();
+      if (wait <= 0) finish(true);
+      else timers.push(setTimeout(atFloor, wait));
+    };
     const check = () => {
       if (done || armed || !moved()) return;
       armed = true;
-      const wait = from + floorMs - now();
-      if (wait <= 0) finish(true);
-      else timers.push(setTimeout(() => finish(true), wait));
+      atFloor();
     };
     timers.push(setTimeout(() => finish(false), Math.max(0, ms)));
     const poll = setInterval(check, pollMs);
