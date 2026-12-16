@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.25.2
+
 ### Changes a project may need to act on
 
 - **Codex runner launches and stops through the driver:** the headless Codex launch writes the driver's spec beside the session's log (`.headless/<name>.codex.spec.json`) and starts `codex-driver.ts` detached. The record's pid is now the driver's and its sessionId the thread's. Stop asks the driver on its socket and signals the process tree only past a grace or with no socket. `longRun` and `codexSessionId` go. A project does nothing. (RISA-4084)
