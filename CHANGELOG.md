@@ -4,6 +4,23 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.25.2
+
+### Changes a project may need to act on
+
+- **Codex runner launches and stops through the driver:** the headless Codex launch writes the driver's spec beside the session's log (`.headless/<name>.codex.spec.json`) and starts `codex-driver.ts` detached. The record's pid is now the driver's and its sessionId the thread's. Stop asks the driver on its socket and signals the process tree only past a grace or with no socket. `longRun` and `codexSessionId` go. A project does nothing. (RISA-4084)
+- **Live context size and limits for Codex sessions:** the driver stores app-server's token usage as the session's size, which the context hooks now read for a Codex session in place of its log. It also writes rate-limit snapshots as the session's usage reading under `codex:<home>`. A project does nothing. (RISA-4084)
+- **Reason shown when a Codex stop falls back to the signal:** a Codex stop that fell back to the signal now says why. A project does nothing. (RISA-4084)
+
+### Other changes
+
+- **Driver process holds one Codex thread:** `codex-driver.ts` owns a session's `codex app-server` and thread. It starts or resumes the thread, starts the first turn, writes a state file and the log, and takes input, stop and state on a local control socket. Every request has a deadline. (RISA-4084)
+- **Driver fixes:** the driver's control and socket faults are logged, a bad state file is raised, and the hook-trust flag is shared. Its callbacks are typed and its state-read fallback is marked. `CODEX_HOME` is carried in the driver's spec env. (RISA-4084)
+- **Runner reads driver files without loading the driver:** `SOCKET_PATH_MAX`, `readDriverState` and the spec and state types move to `codex-driver-files.ts` (node built-ins only), and `codex-driver.ts` re-exports them. The importers of `runner.ts` no longer load the driver's chain. (RISA-4084)
+- **App-server JSON-RPC client:** adds a JSON-RPC client for app-server and a fake app-server. Approvals are declined per kind and other server requests get an error reply. The child is typed, and the client exits after stdout drains. A non-JSON stdout line and a stdin error are reported, rejecting what they can be tied to. (RISA-4084)
+- **Check waits for the load at most its own expected seconds:** a quick or slice check now waits for the load at most its own expected seconds. (RISA-4087)
+- **Stuck check reads the session's own activity:** the stuck check reads a session's own activity since its start, never the clock's reset. (RISA-4122)
+
 ## v0.25.1
 
 ### Changes a project may need to act on
