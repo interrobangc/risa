@@ -42,10 +42,10 @@ const git = (cwd, ...a) => {
 };
 const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 /** `hotfix NAME --by BY --open "the fix"` on worktree hotfix-NAME, its claude the stand-in. */
-const hotfixOpen = (name, by, extra = {}) =>
+const hotfixOpen = (name, by, extra = {}, flags = []) =>
   runGroup(
     process.execPath,
-    [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", by, "--open", "the fix"],
+    [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", by, ...flags, "--open", "the fix"],
     { cwd: main, encoding: "utf8", env: { ...env, ...extra } },
   );
 const sessionRecord = (name) =>
@@ -136,16 +136,20 @@ describe("hotfix --open's start (RISA-3909, RISA-4083)", () => {
   });
 
   it.each([
-    ["user", "user"],
-    ["an agent's", "agent"],
-  ])("%s hotfix starts headless on `claude --bg`, no tab attempted", (_who, by) => {
-    const r = hotfixOpen(by, by);
+    ["user", "user", [], "opus"],
+    ["an agent's", "agent", ["--model", "sonnet"], "sonnet"],
+  ])("%s hotfix starts headless on `claude --bg`, no tab attempted", (_who, by, flags, model) => {
+    const r = hotfixOpen(by, by, {}, flags);
     expect(r.status, r.stderr).toBe(0);
-    expect(calls().match(/^claude --bg /gm)).toHaveLength(1);
+    const starts = calls().match(/^claude --bg .*$/gm);
+    expect(starts).toHaveLength(1);
+    // The start carries the hotfix's model (the default, or --model's), and its record the
+    // hotfix's own kind, topic and model (RISA-4107).
+    expect(starts?.[0]).toContain(` --model ${model} `);
     expect(calls()).not.toMatch(/osascript|-1712/);
     const record = sessionRecord(by);
     expect(record.headless).toBe("true");
-    expect(record.kind).toBe("hotfix");
+    expect(record).toMatchObject({ kind: "hotfix", topic: by, model });
     expect(r.stderr).not.toMatch(/-1712|iTerm/);
   });
 
