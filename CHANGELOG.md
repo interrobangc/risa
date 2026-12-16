@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Slot claim reads the budget once:** A slot claim now reads the budget once, under the lock, instead of before the claim and again under it. The reading probes only the slices' own records and the sessions whose heartbeat counts (a slice's own, or a subagent's in a slice), and skips the heartbeat folders of ended sessions (`readHeartbeats` has a new `sessions` option). Before, each reading probed every session record of every repo and parsed every heartbeat. (RISA-4066)
+- **Quiet lease runs take turns:** Concurrent quiet lease runs now take turns, and a quiet hold stands with a queue ahead. (RISA-4067, RISA-4068)
+- **Quiet lease run holds new checks later:** A quiet lease run now holds new check takes off only once the load nears its bound, and while it runs. (RISA-4073, RISA-2611)
+- **check-plan registry cases run in sequence:** check-plan's two registry `--plan` cases now run one after the other, so the door's `node_modules` copy lives until its run ends. (RISA-3828)
+
 ## v0.24.0
 
 ### Changes a project may need to act on
