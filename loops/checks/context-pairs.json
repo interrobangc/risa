@@ -64,7 +64,7 @@
     "landing -> store": 27,
     "prompts -> config": 3,
     "prompts -> sessions": 1,
-    "sessions -> asks": 15,
+    "sessions -> asks": 16,
     "sessions -> checks": 2,
     "sessions -> commands": 16,
     "sessions -> config": 46,

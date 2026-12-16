@@ -231,7 +231,7 @@ describe("session.sh --headless --cli codex", () => {
     );
     // The first turn's prompt, led by the Codex preface.
     const text = sent("turn/start")[0]?.params.input[0].text;
-    expect(text.startsWith(codexPreface())).toBe(true);
+    expect(text.startsWith(codexPreface("long"))).toBe(true);
     expect(text.endsWith("a prompt")).toBe(true);
   });
 

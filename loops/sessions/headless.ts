@@ -404,7 +404,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       // The session env, and the Codex home it runs under: a replacement driver has only the spec.
       env: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
       model,
-      prompt: `${codexPreface()}\n\n${prompt}`,
+      prompt: `${codexPreface("long")}\n\n${prompt}`,
       hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
       writable: [outboxFolder(env), ...writable],
       log: files.log,
