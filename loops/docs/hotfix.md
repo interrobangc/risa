@@ -4,7 +4,7 @@ One contained fix, outside the PRD rules and cap: `.loops/hotfix-<name>` on `{{h
 
 **The path**, in order:
 
-1. **Open:** `{{prd}} hotfix <name>`, then work only in the worktree (absolute paths). `--open "<the fix>"` starts a session (`RISA_OPEN_HERE=1`: in place); `{{prd}} open hotfix-<name>` resumes it.
+1. **Open:** `{{prd}} hotfix <name>`, then work only in the worktree (absolute paths). `--open "<the fix>"` starts a session (`RISA_OPEN_HERE=1`: in place); `{{prd}} open hotfix-<name>` resumes it. One session per hotfix: `--open` refuses while its session is live or starting.
 2. **Read the item** (`{{backlog}} show <id>`, if any). `--item <id>` at the open briefs from it and claims it; a done or held item refuses.
 3. **Fix it with a named test:** the tests it changes or covers (shape changes first), typecheck, lint, format.
 4. **Commit** on `{{hotfix}}<name>` (Conventional Commits; `fix(<area>): …` by default).

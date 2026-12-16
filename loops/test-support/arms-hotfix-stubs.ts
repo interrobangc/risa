@@ -69,7 +69,7 @@ if (cmd === "show") {
 }
 `;
 
-/** sessions.ts: run, get and set on STUB_SESSIONS's JSON (get of no record fails), pending and live fail (no start claim, no live record); imported, the real one. */
+/** sessions.ts: run, get and set on STUB_SESSIONS's JSON (get of no record fails), pending and live answer a record's field of that name (a start claim's or a live session's pid), else fail; imported, the real one. */
 const SESSIONS_STUB = `import * as fs from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 export * from "./sessions-real.ts";
@@ -88,7 +88,10 @@ if (isMain(import.meta.url)) {
       all[name][kv.slice(0, at)] = kv.slice(at + 1);
     }
     fs.writeFileSync(file, JSON.stringify(all));
-  } else if (cmd === "pending" || cmd === "live") process.exit(1);
+  } else if (cmd === "pending" || cmd === "live") {
+    if (!all[name]?.[cmd]) process.exit(1);
+    console.log(all[name][cmd]);
+  }
 }
 `;
 

@@ -9,7 +9,7 @@
 // session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), the backlog command
 // (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
-// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (`get` and `set` on a JSON file, STUB_SESSIONS, `pending` and `live` failing; imported, it is the real
+// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (`get` and `set` on a JSON file, STUB_SESSIONS, `pending` and `live` answering a record's field of that name, else failing; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (session.sh run here or headless, or the command printed for the user: folder, name,
 // model, permission mode, flags, prompt); the worktree made and where; the backlog written (the
@@ -60,9 +60,9 @@ const KIND = ["--kind", "hotfix", "--topic", "x"];
 /** @type {[string, string, string[]]} */
 const HINT = ["hint", "opus", []];
 /** @type {[string, string, string[]]} */
-const HERE = ["session", "opus", KIND];
+const HERE = ["session", "opus", [...KIND, "--alone", "start"]];
 /** @type {[string, string, string[]]} */
-const HEADLESS = ["session", "opus", [...KIND, "--headless"]];
+const HEADLESS = ["session", "opus", [...KIND, "--headless", "--alone", "start"]];
 /** The prompt's arguments for BRIEF. */
 const P = (/** @type {string} */ brief) => ["hotfix", "x", brief];
 /** The brief an item gives: its title and its note (NOTE). */
@@ -304,6 +304,20 @@ const CASES = [
     want: { code: 0, launch: [HEADLESS], prompt: ["hotfix", "x"], sessions: BY_USER },
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
+  },
+  // One session per hotfix (RISA-4135): an open while its session is live, or still starting,
+  // starts, makes, files and claims nothing.
+  {
+    name: "--open while the hotfix's session is live",
+    want: { code: 1, names: ["4242"], sessions: { "hotfix-x": { ...KINDS, by: "agent", live: "4242" } } },
+    args: ["hotfix", "x", "--item", ID, "--open"],
+    setup: records({ "hotfix-x": { ...KINDS, by: "agent", live: "4242" } }),
+  },
+  {
+    name: "--open while the hotfix's session is starting",
+    want: { code: 1, names: ["4343"], sessions: { "hotfix-x": { pending: "4343" } } },
+    args: ["hotfix", "x", "--by", "agent", "--open", "Fix it"],
+    setup: records({ "hotfix-x": { pending: "4343" } }),
   },
   // --open: a terminal stand-in, and headless.
   {

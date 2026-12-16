@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.25.1
+
+### Changes a project may need to act on
+
+- **`hotfix --open` refuses while a session is live or starting:** `hotfix --open` now refuses while the hotfix's session is live or starting, and it starts `--alone`. A project that runs `hotfix --open` should expect the refusal in that case. (RISA-4135)
+
 ## v0.25.0
 
 ### Changes a project may need to act on
