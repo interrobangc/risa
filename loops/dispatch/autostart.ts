@@ -66,7 +66,7 @@ import { sharedNames, toolCmd } from "../config/config.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
-const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
+export const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.ts's sharedNames). */
 export const LABEL = sharedNames().launchdLabel;
@@ -83,7 +83,7 @@ export type OtherRelease = { file: string; runs: string | null; log: string | nu
 export type JobForm = "pin" | "no-pin" | "prd.sh";
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
-const xml = (s: string) =>
+export const xml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /**
@@ -131,16 +131,16 @@ export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): stri
 }
 
 /** A word systemd reads as one: quoted, with \\ and " escaped (and $, for a command line). Pure. */
-const unitWord = (s: string, command = false) => {
+export const unitWord = (s: string, command = false) => {
   const q = s.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `"${command ? q.replaceAll("$", "$$$$") : q}"`;
 };
 /** systemd's specifiers (%) taken literally. Pure. */
-const unitText = (s: string) => s.replaceAll("%", "%%");
+export const unitText = (s: string) => s.replaceAll("%", "%%");
 /** A path as one word of an ExecStart line. Pure. */
-const execWord = (path: string) => unitText(unitWord(path, true));
+export const execWord = (path: string) => unitText(unitWord(path, true));
 /** The bin/risa of the release whose loops/ folder TOOL is. Pure. */
-const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
+export const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
 /** The ExecStart line for a tool folder. Pure. */
 const execStart = (tool: string, flag = "") => `ExecStart=${execWord(risaBin(tool))}${flag} watchdog`;
 
@@ -416,15 +416,24 @@ export function otherReleaseLine(r: OtherRelease, cmd: string = toolCmd.prd): st
 
 const same = (file: string, text: string) => existsSync(file) && readFileSync(file, "utf8") === text;
 
-function install(main: string, env: NodeJS.ProcessEnv = process.env) {
-  const w = where(env);
+/**
+ * The PATH the watchdog's job gets, from ENV's PATH (Node 24's folder first, then each
+ * tool's), and the tools this PATH lacks. Throws when no Node 24 is found.
+ */
+export function watchdogJobPath(env: NodeJS.ProcessEnv = process.env): { path: string; missing: string[] } {
   const node = nodeBin(env);
   if (!node) throw new Error("autostart: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
-  const found = TOOLS(env).map((t) => [t, which(t, env.PATH ?? "")]);
+  const found = TOOLS(env).map((t) => [t, which(t, env.PATH ?? "")] as const);
   const path = jobPath(
     dirname(node),
     found.map(([, p]) => (p ? dirname(p) : null)),
   );
+  return { path, missing: found.filter(([, p]) => !p).map(([t]) => t) };
+}
+
+function install(main: string, env: NodeJS.ProcessEnv = process.env) {
+  const w = where(env);
+  const { path, missing } = watchdogJobPath(env);
   const texts = render(w.kind, { main, path });
   mkdirSync(w.dir, { recursive: true });
   const unchanged = w.files.every((f, i) => same(f, texts[i]));
@@ -443,7 +452,6 @@ function install(main: string, env: NodeJS.ProcessEnv = process.env) {
     console.log(
       "The timer stops when you log out: loginctl enable-linger $USER keeps it running after logout (and starts it at boot).",
     );
-  const missing = found.filter(([, p]) => !p).map(([t]) => t);
   if (missing.length)
     console.log(
       `Not found on this PATH, so not on the job's: ${missing.join(", ")} (${toolCmd.prd} autostart status)`,
