@@ -230,7 +230,7 @@ describe("the session-request tick", () => {
     // The tender (queue-tender) is its own kept kind: off here, so every open counts. The kept
     // backlog kind has no live record, so it opens under its own name; the named one never does.
     ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
-    expect(openCalls()).toEqual([["backlog", "--background"]]);
+    expect(openCalls()).toEqual([["backlog"]]);
     expect(launchesOf("gone")).toEqual([]);
   });
 

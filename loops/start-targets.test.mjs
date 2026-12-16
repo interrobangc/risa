@@ -30,12 +30,12 @@ describe("the dispatcher's topic start", () => {
     expect(existsSync(join(loops, "a"))).toBe(true);
   });
 
-  it("takes a failed background launch as never started: no slot kept, no death", () => {
+  it("takes a failed background launch as never started: no slot kept, counted toward MAX_REOPENS", () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
-    expect(dstate().reopens ?? {}).toEqual({});
+    expect(dstate().reopens).toEqual({ "prd-a": 1 });
   });
 });

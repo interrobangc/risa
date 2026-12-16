@@ -14,11 +14,8 @@ lists the repos Risa works in there and which ones may start work.
 
 ## Requirements
 
-- A host for the sessions, one of:
-  - macOS with iTerm2: each session opens in an iTerm2 tab.
-  - Linux (WSL too), or macOS without iTerm2, with tmux 3.0 or newer: each session opens
-    as a window of one detached tmux session, `risa`; watch them with `tmux attach -t risa`.
-    `RISA_HOST_TABS=iterm|tmux` forces one.
+- A host for the sessions: a Mac or Linux (WSL too) with Claude Code; every session runs as a
+  Claude Code background session, reached from Remote Control, with no terminal needed.
 - Optional: `notify-send` on Linux for desktop notifications (a Mac uses `osascript`).
 - For `risa autostart install` (the watchdog at login and every five minutes): launchd on
   macOS, a LaunchAgent; systemd on Linux, a user service and timer. The systemd units run
@@ -89,7 +86,7 @@ for the roles `skeptic`, `review`, `planner`, `slice`, `orchestrator` and `topic
 entry names its model); a role left out runs on Claude as before. Install Codex and log in
 to it by hand. A Codex skeptic runs read-only; a
 review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
-and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, headless (whatever `headless` lists), with the machine's model:
+and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, in the background, with the machine's model:
 the plan's `Model:` field is not used. The `orchestrator` and `topic-planner` roles start a
 topic's orchestrator and its topic planner on Codex, headless (whatever `headless` lists, never
 in a tab), with the role's model; a dead one reopens or rotates afresh (Codex never resumes; a live one refuses a reopen). A role on Codex starts, resumes and re-arms by Codex's own usage, any other (a hotfix too) by Claude's; with no Codex reading nothing holds. `topic-planner` names the same session as
@@ -147,7 +144,7 @@ projects; one it didn't write is left alone.
 
 **Memory sync:** a project with a private store shares its Claude memory folder (the `.md`
 files in it) between machines through one file in the store, never the hub or the public
-repo. It syncs both ways before each session starts and after a tab session ends;
+repo. It syncs both ways before each session starts and after a session ends;
 `RISA_MEMORY_SYNC=off` turns it off for a shell. Two machines changing one file keep both:
 the other copy lands beside it as `<name>.<machine>.md` with an index line, and
 `risa backlog memory status` lists those copies for a session to fold in.

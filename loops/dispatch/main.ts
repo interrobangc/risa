@@ -34,8 +34,7 @@
 // The actions:
 //   - start: `commands/new.sh prd <topic>`, then a managed, run-through orchestrator
 //     (session.sh prd-<t> --auto --managed, prompt.sh orchestrator <t> --auto)
-//     in a background terminal tab (iTerm2, else tmux; the opener's
-//     --command … --background);
+//     as a background session;
 //   - plan: `commands/new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design-fable` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
@@ -44,8 +43,8 @@
 //     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
 //     session (headless.ts). One that exits non-zero opens the tab line as above, its
 //     line saying `headless launch failed (<why>); opened in a tab`;
-//   - reopen: the opener (`open-session.sh <worktree> --background`), counted
-//     once its tab opens;
+//   - reopen: the opener (`open-session.sh <worktree>`), counted
+//     once it launches;
 //   - keep-alive (keep-alive.ts), beside the pick and outside the PRD slots:
 //     a fresh managed backlog session, and the inbox session (once its folder
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
@@ -223,7 +222,7 @@
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
 // the pick's caps; RISA_LOAD_* (load-gate.ts); RISA_SESSIONS_DIR,
-// RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.ts: where iTerm2 is);
+// RISA_ASKS_DIR;
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //

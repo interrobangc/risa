@@ -228,7 +228,7 @@ const args = process.argv.slice(2);
 appendFileSync(process.env.STUB_STATE + "/prd.calls", args.join(" ") + "\\n");
 if (args[0] !== "hotfix") process.exit(0);
 const open = join(dirname(process.argv[1]), "../sessions/open-session.sh");
-const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1], "--background"], { stdio: "inherit" });
+const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1]], { stdio: "inherit" });
 if (r.status !== 0) {
   console.error("hotfix: hotfix-" + args[1] + "'s session didn't open");
   process.exit(1);
@@ -261,7 +261,7 @@ if (r.status !== 0) {
       "hotfix urgent-5 --item RISA-5 --by agent --open",
       "hotfix urgent-5 --item RISA-5 --by agent --open",
     ]);
-    expect(logText()).toMatch(/hotfix-urgent-5 for RISA-5: Opened in a new background iTerm2 tab\.\n/);
+    expect(logText()).toMatch(/hotfix-urgent-5 for RISA-5: Reopened in the background\.\n/);
     expect(calls("new")).toEqual([]);
   });
 

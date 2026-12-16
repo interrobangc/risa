@@ -156,7 +156,7 @@ describe("recover --dry-run", () => {
     expect(r.stdout).toMatch(/^ {4}down {2,}before a planned restart/m);
     expect(r.stdout).toMatch(/\[--no-agent\]/);
     expect(r.stdout).toMatch(/claude --remote-control recover/);
-    expect(r.stdout).toMatch(/^ {4}open <name> \[--print\] {2,}reopen/m);
+    expect(r.stdout).toMatch(/^ {4}open <name> {2,}reopen/m);
     expect(r.stdout).toMatch(/^ {4}down --stay \[<why>\] {2,}the same, and stay down/m);
     expect(r.stdout).toMatch(/^ {4}autostart install\|remove\|status {2,}the LaunchAgent or systemd units/m);
     expect(r.stdout).toMatch(/^ {4}watchdog \[--dry-run \[--json\]\] {2,}recover --unattended only/m);

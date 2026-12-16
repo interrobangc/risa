@@ -14,7 +14,7 @@
 
 **Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`.
 
-**The lander:** a standing row's `lander` flag; the machine's `headless` with `slice` and `side`. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
+**The lander:** a standing row's `lander` flag; machine `headless`: ignored. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
 
 **Migrations:** `paths.migrations` (`db/migrations`); land refuses a clash.
 
