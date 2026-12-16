@@ -77,13 +77,21 @@ export function pollMs(env: NodeJS.ProcessEnv = process.env) {
 const realSleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const stderrLog = (line: string) => void process.stderr.write(`${line}\n`);
 
-/** Whether the landing queue is live for CONFIG. */
-export function queueLive({
+/** Whether the landing queue is live for CONFIG: the file seam, else servedFromHub. */
+export function queueLive(opts: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}) {
+  if ((opts.env ?? process.env).RISA_LAND_QUEUE_FILE) return true;
+  return servedFromHub(opts);
+}
+
+/**
+ * Whether CONFIG's project store serves claims from the hub: the one test of a hub-backed
+ * project, read by the landing queue and the landing journal (journal-store.ts).
+ */
+export function servedFromHub({
   config,
   store,
   env = process.env,
-}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}) {
-  if (env.RISA_LAND_QUEUE_FILE) return true;
+}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}): boolean {
   const cfg = config ?? loadConfig({ env }).config;
   const target = targetOf(cfg, env);
   if (!target) return false;
