@@ -22,3 +22,5 @@ Long-lived processes under launchd or systemd: a project declares, each machine 
 ## Tailscale and secrets
 
 Risa never sets `tailscale serve` or reads secrets. Status reads `tailscale serve status --json` (`RISA_TAILSCALE`) when any service or copy is listed: warns on a missing line, another target on its port, or funnel to it (no serve lines: funnel only). Unreadable: `serve: unknown`; no binary and no serve lines: quiet.
+
+The dispatcher's unit is no `risa.json` service: `risa autostart install` installs it.
