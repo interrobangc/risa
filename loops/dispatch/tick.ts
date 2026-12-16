@@ -1,6 +1,6 @@
 // The tick (moved from loops/dispatch.mjs): one tick of the dispatcher, its asks' answers, the
 // pick, the action and tidy.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   ARCHIVE_DAYS,
@@ -45,9 +45,8 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
-import { agentFor, agentRoleOfKind, headlessHere as headlessOf } from "../sessions/agent-cli.ts";
+import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
@@ -66,13 +65,12 @@ import {
   REOPEN_RESET_MS,
   SETUP_TIMEOUT_MS,
   answerAction,
-  helperClaude,
-  helperLine,
   launchBin,
+  launchHelper,
   sessionLine,
   tidyDue,
 } from "./base.ts";
-import { countRestart, projectName, readState, undeliveredIds, updateState } from "./state.ts";
+import { countRestart, readState, undeliveredIds, updateState } from "./state.ts";
 import { backlog, fleetModule, homeModule, run } from "./run.ts";
 import {
   doneTopicsFor,
@@ -87,7 +85,6 @@ import {
   contextStep,
   inboxReportStep,
   landerStep,
-  processLines,
   pushStep,
   mailboxTell,
   requestStep,
@@ -126,15 +123,12 @@ import {
   moveNoticeStep,
   outageStep,
   outageTick,
-  passOverFixes,
   pickupStep,
   queueStep,
   resumeActStep,
   resumeOf,
-  tabHold,
   watcherStep,
 } from "./tick-steps.ts";
-import type { TabResult } from "./tick-steps.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
@@ -157,16 +151,6 @@ function configOrNull(env: NodeJS.ProcessEnv) {
 function pauseProject(env: NodeJS.ProcessEnv) {
   const config = configOrNull(env);
   return config ? (storeNameOf(config) ?? null) : null;
-}
-
-/** The session kinds the machine runs headless (RISA-438; the agent adapter's, Codex roles' too); none when its config doesn't load. */
-function headlessHere(env: NodeJS.ProcessEnv): string[] {
-  try {
-    return headlessOf(loadMachineConfig({ env }));
-  } catch (e) {
-    console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
-    return [];
-  }
 }
 
 /** The machine config, or null when there is none or it doesn't load. */
@@ -573,16 +557,6 @@ function tickOnce(
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   let choice: DispatchPick = pick(pickFacts);
-  // A hung tab host (RISA-2142): its tab opens wait (tabHold), and a fix topic's start waiting
-  // on a tab holds back no row: the next startable one is picked. Only while the hold stops an
-  // opening (peek): a due probe lets the fix start, its open the probe that can clear the mark.
-  const tabs = tabHold(p, { now, dryRun });
-  if (tabs.peek())
-    choice = passOverFixes(choice, pickFacts, {
-      pick,
-      needsTab: () => !headlessHere(env).includes("prd"),
-      why: "iTerm looks hung, so tab opens wait",
-    });
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -935,16 +909,13 @@ function tickOnce(
     kinds: keptKinds(env, { hub: hubConfigured(env) }),
     unready,
     sessions: facts.sessions,
-    processes: processLines(env, g.processes),
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
     // topic work, not the standing sessions (RISA-2867).
     held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
     off: env.RISA_KEEP_SESSIONS === "off",
     now,
-    claude: claudeName(env),
     work: facts.work,
-    project: projectName(env),
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
@@ -988,45 +959,10 @@ function tickOnce(
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
   const bin = launchBin({ main: p.main, env });
-  /** Every tab open of the tick: held while the host is hung, its outcome seen (tabHold). */
-  const tabRun = (args: string[]): TabResult => {
-    const why = tabs.held();
-    if (why) return { ok: false, code: null, out: "", err: why, timedOut: false, held: true };
-    const r = run("bash", args, { cwd: p.main });
-    tabs.saw(r);
-    return r;
-  };
-  /** Whether the launch bin's opener checks a named start (`--claim-wait` in its file): a pinned older one doesn't. */
-  let checks: boolean | undefined;
-  const opensChecked = () => {
-    if (checks === undefined)
-      try {
-        checks = readFileSync(releaseScript(bin, "open-session.sh"), "utf8").includes("--claim-wait");
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-          out(`tick: the opener couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
-        // fallback: a release without the opener has no claim wait
-        checks = false;
-      }
-    return checks;
-  };
-  /** A tab open; SESSION, given, is its start target (no claim wait: a claim counts as started). */
-  const openTab = (line: string, title: string, session?: string) =>
-    tabRun([
-      releaseScript(bin, "open-session.sh"),
-      "--command",
-      line,
-      "--title",
-      title,
-      "--background",
-      ...(session && opensChecked() ? ["--session", session] : []),
-    ]);
   const result = resultOf;
-  /** An opener that exited non-zero: the tab never opened (no death, no count; a later tick retries). */
-  const neverOpened = (r: TabResult) =>
-    r.held
-      ? `${r.err}; nothing opened, a later tick retries`
-      : `its tab never opened, not counted as a death (${result(r)}); a later tick retries`;
+  /** A launch that exited non-zero: the session never started (no death, no count; a later tick retries). */
+  const neverOpened = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
+    `its launch failed, not counted as a death (${result(r)}); a later tick retries`;
 
   let keptActed = false;
   for (const d of keepDecisions) {
@@ -1064,8 +1000,8 @@ function tickOnce(
           [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
         };
       });
-      const r = tabRun([releaseScript(bin, "open-session.sh"), d.kind, "--background"]);
-      // A tab that never opened is no quick death: the entry goes back as it was.
+      const r = run("bash", [releaseScript(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
+      // A launch that failed is no quick death: the entry goes back as it was.
       if (!r.ok)
         updateState(p.state, (s) => {
           s.keepAlive = { ...s.keepAlive };
@@ -1108,10 +1044,7 @@ function tickOnce(
         out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
-      const helper = openTab(
-        helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-        HELPER_SESSION,
-      );
+      const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${result(helper)}`);
     }
   }
@@ -1189,14 +1122,6 @@ function tickOnce(
       const fresh = there.state !== "worktree";
       // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out, g.processes)) break;
-      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
-      const kinds = headlessHere(env);
-      // A start that would open a tab waits while the host is hung (RISA-2142): no worktree made.
-      const tabWait = kinds.includes(kind) ? null : tabs.peek();
-      if (tabWait) {
-        out(`  ${session}: ${tabWait}; nothing started`);
-        break;
-      }
       // Undoes this tick's worktree (commands/rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so commands/rm.sh could mark the topic done or clear a standing row's hot files).
@@ -1313,33 +1238,28 @@ function tickOnce(
         if (choice.action === "plan" && facts.rows.find((r) => r.topic === topic)?.state === "draft")
           updateState(p.state, (s) => countRestart(s, topic));
       };
-      // The role's CLI and model (the agent adapter): a Codex role runs headless, never in a tab.
+      // The role's CLI and model (the agent adapter); every kind launches in the background.
       const agent = agentFor(agentRoleOfKind(kind), machineOrNull(env));
       const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model, agent };
-      let failed = "";
-      let failure = "";
-      if (kinds.includes(kind)) {
-        const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
-        if (bg.ok) {
-          // A start after failed Codex starts clears their count (RISA-4035), before this one's.
-          if (facts.codexFailed?.[session] !== undefined)
-            updateState(p.state, (s) => {
-              delete s.codexFailed?.[session];
-              if (kind === "plan") delete s.planRestarts?.[topic];
-              else delete s.reopens?.[session];
-            });
-          restarted();
-          out(`  ${session}: started headless (${result(bg)})`);
-          break;
-        }
-        failure = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
-        failed = `headless launch failed (${failure}); `;
+      const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
+      if (bg.ok) {
+        // A start after failed Codex starts clears their count (RISA-4035), before this one's.
+        if (facts.codexFailed?.[session] !== undefined)
+          updateState(p.state, (s) => {
+            delete s.codexFailed?.[session];
+            if (kind === "plan") delete s.planRestarts?.[topic];
+            else delete s.reopens?.[session];
+          });
+        restarted();
+        out(`  ${session}: started headless (${result(bg)})`);
+        break;
       }
+      const why = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
+      let clears: string;
       if (agent.cli === "codex") {
-        // No tab to fall back to (Codex has no interactive session): nothing started. It counts
-        // as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
-        // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic.
-        const why = failure || "headless launch failed";
+        // A failed Codex launch counts as the death check's deaths do (RISA-4035): a prd
+        // session's reopens, a planner's restarts; at MAX_REOPENS the pick asks to start it
+        // once more or hold the topic.
         const st = updateState(p.state, (s) => {
           s.codexFailed = { ...s.codexFailed, [session]: why };
           if (kind === "plan") countRestart(s, topic);
@@ -1347,59 +1267,28 @@ function tickOnce(
         });
         const count = (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
         out(
-          `  ${session}: ${failed}a Codex session never opens in a tab, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
+          `  ${session}: its Codex launch failed (${why}), so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
         );
-        if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
-        if (go) writeGo(p.waveGo, topic, go);
-        if (ordered)
-          tellOnce(
-            p,
-            `start:${topic}`,
-            [
-              `Your order to start ${topic} failed: its Codex launch failed (${why}).`,
-              `Clears: fix what the launch says; the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}; your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
-            ].join("\n"),
-            { tell: tellTo(), out, now },
-          );
-        break;
-      }
-      const opened = openTab(sessionLine(line), session, session);
-      if (opened.ok) {
-        restarted();
-        out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
-      } else if (opened.code === 66 && !opened.held) {
-        // It started and ended at once: opened, so the next tick's death check counts the
-        // ended record; the worktree stays.
-        restarted();
-        out(`  ${session}: ${failed}started, but ended at once (${result(opened)}); its death counts`);
-        if (ordered)
-          tellOnce(
-            p,
-            `start:${topic}`,
-            [
-              `Your order to start ${topic} failed: its session started but ended at once (${result(opened)}); its death counts.`,
-              `Clears: read ${session}'s log for why it ended; the dispatcher reopens it as a death, and your go is spent (\`${toolCmd.prd} dispatch --wave-go ${topic} --by coordinator --why <text>\` gives another).`,
-            ].join("\n"),
-            { tell: tellTo(), out, now },
-          );
+        clears = `the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}`;
       } else {
-        // The tab never opened: not a death. The worktree made for it goes, so it
-        // holds no slot and a later tick starts again.
-        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
-        // A start that never ran closed nothing: no parking on it, and its go stays.
-        if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
-        if (go) writeGo(p.waveGo, topic, go);
-        if (ordered)
-          tellOnce(
-            p,
-            `start:${topic}`,
-            [
-              `Your order to start ${topic} failed: ${neverOpened(opened)}.`,
-              `Clears: fix the tab opener; the dispatcher retries each tick, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
-            ].join("\n"),
-            { tell: tellTo(), out, now },
-          );
+        // A Claude launch that failed: not a death. The worktree made for it goes, so it holds
+        // no slot and a later tick starts again.
+        out(`  ${session}: ${neverOpened(bg)}${fresh ? undo(false) : ""}${unplace()}`);
+        clears = "the dispatcher retries each tick";
       }
+      // A start that never ran closed nothing: no parking on it, and its go stays.
+      if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
+      if (go) writeGo(p.waveGo, topic, go);
+      if (ordered)
+        tellOnce(
+          p,
+          `start:${topic}`,
+          [
+            `Your order to start ${topic} failed: its launch failed (${why}).`,
+            `Clears: fix what the launch says; ${clears}, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
+          ].join("\n"),
+          { tell: tellTo(), out, now },
+        );
       break;
     }
     case "hotfix": {
@@ -1422,17 +1311,16 @@ function tickOnce(
       // on, so a launch that fails or a session that dies after it is an ordinary death.
       const planned = choice.counted === false;
       if (planned) writeRecord(p.sessions, session, { lander: "opened", managed: true });
-      // A dead headless record comes back headless here, no tab (open-session.sh): the tab hold
-      // never waits it, and its launch counts toward the hung mark only when it fell back to a tab.
-      const rec = readRecord(p.sessions, session) as { headless?: unknown } | null;
-      const headless = isHeadless(rec);
-      const args = [releaseScript(bin, "open-session.sh"), choice.worktree as string, "--background"];
-      let r: TabResult;
-      if (headless) {
-        r = run("bash", args, { cwd: p.main });
-        if (r.timedOut || /opened in a tab/.test(r.out)) tabs.saw(r);
-      } else r = tabRun(args);
-      // Counted only once its tab opened: one that never did is retried uncounted. A planner's
+      // Every kind comes back in the background (open-session.sh): a dead background record
+      // resumes its conversation, any other starts fresh.
+      const r = run(
+        "bash",
+        [releaseScript(bin, "open-session.sh"), choice.worktree as string, "--background"],
+        {
+          cwd: p.main,
+        },
+      );
+      // Counted only once it launched: one that never did is retried uncounted. A planner's
       // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok && !planned)
         updateState(p.state, (s) => {
@@ -1475,10 +1363,7 @@ function tickOnce(
         out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         break;
       }
-      const helper = openTab(
-        helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-        HELPER_SESSION,
-      );
+      const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
       out(
         helper.ok
           ? `  ${HELPER_SESSION}: ${result(helper)}`
@@ -1487,7 +1372,6 @@ function tickOnce(
       break;
     }
     default:
-      tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
         const r = run("node", [releaseCommand(bin, "tidy-cli.ts"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
@@ -1501,7 +1385,6 @@ function tickOnce(
   // nothing injected) has no releases to read.
   if (!homeBlocked && (releases !== listReleases || hubConfigured(env)))
     if (pinStep(p, g, { env, out, list: releases, marks: pinMarks, tell: tellTo() })) keptActed = true;
-  tabs.finish(out);
   for (const l of lines) say(l);
   return {
     lines,

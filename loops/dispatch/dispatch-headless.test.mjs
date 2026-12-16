@@ -1,11 +1,26 @@
 // The dispatcher's headless starts and ends (RISA-438): the machine config's `headless`,
 // sessionLine's --headless, and ticks on dispatch-fixture.mjs's throwaway repo with a
 // stub session.sh and prompt.sh, the real headless.ts and a stub claude that logs its
-// arguments (nothing real is started). All projects and machines are fictional.
+// arguments (nothing real is started). Every kind launches in the background, the kept
+// ones too, on a machine with no tab backend (offload-runner-0). All projects and
+// machines are fictional.
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { sessionLine } from "../dispatch.mjs";
 import {
   ALL_HEADLESS_KINDS as HEADLESS_KINDS,
@@ -17,6 +32,8 @@ import {
   HERE,
   T0,
   calls,
+  dstate,
+  main,
   ok,
   openCalls,
   root,
@@ -116,23 +133,78 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(openCalls()).toEqual([]);
   });
 
-  it("a failing headless line opens the tab line, the failure in the output", () => {
+  it("a failing background line opens no tab: nothing started, uncounted, its worktree gone", () => {
     setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
-    // An earlier headless run's record: the tab session's record keeps none of its fields.
+    // An earlier headless run's record: its fields go before the launch writes its own.
     mkdirSync(sessions, { recursive: true });
     const stale = { headless: "true", sessionId: "s-1", bgId: "b1", configDir: "/c", settingsFile: "/f" };
     writeFileSync(join(sessions, "plan-p.json"), JSON.stringify({ pid: 999_999, ended: "x", ...stale }));
     const out = ok(["--once"], { ...planOnly(), STUB_SESSION_FAIL: "1" });
-    const after = JSON.parse(readFileSync(join(sessions, "plan-p.json"), "utf8"));
-    for (const k of Object.keys(stale)) expect(after).not.toHaveProperty(k);
-    expect(out).toContain(
-      "  plan-p: headless launch failed (headless: plan-p didn't start headless: Workspace not trusted); opened in a tab",
-    );
-    const opened = openCalls();
-    expect(opened).toHaveLength(1);
-    const line = opened[0][opened[0].indexOf("--command") + 1];
-    expect(line).toContain("plan-p --auto --managed -- ");
-    expect(line).not.toContain("--headless");
+    expect(out).toContain("  plan-p: its launch failed");
+    expect(calls("session")).toHaveLength(1);
+    expect(openCalls()).toEqual([]);
+    expect(calls("rm")).toEqual(["plan-p --no-registry"]);
+    expect(dstate().planRestarts?.p).toBeUndefined();
+  });
+
+  describe("the kept kinds on a machine with no tab backend", () => {
+    /** The real opener and a live hub (the coordinator is kept with one; a live tick reads it). */
+    const setup = async () => {
+      const { url, drop } = await freshHub(join(root, "live-hub"));
+      onTestFinished(drop);
+      copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+      cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
+      if (!existsSync(join(main, "node_modules")))
+        symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
+      const stub = readFileSync(scripts("sessions/open-session.sh"));
+      copyFileSync(join(HERE, "..", "sessions", "open-session.sh"), scripts("sessions/open-session.sh"));
+      onTestFinished(() => writeFileSync(scripts("sessions/open-session.sh"), stub));
+      return {
+        RISA_KEEP_SESSIONS: "on",
+        RISA_HUB_URL: url,
+        RISA_MACHINE_NAME: "galley",
+        RISA_CLAUDE_BIN: join(root, "claude-log"),
+        // No iTerm2 and no tmux: nothing a tab could open in.
+        RISA_ITERM_APP: join(root, "no-iTerm.app"),
+        RISA_TMUX: join(root, "no-tmux"),
+        TMUX: "",
+      };
+    };
+    /** session.sh's launches of KIND this test. */
+    const launchesOf = (/** @type {string} */ kind) =>
+      calls("session").filter((l) => l.startsWith(`${kind} `));
+
+    it("a tick opens the coordinator and the tender in the background", async () => {
+      const out = ok(["--once"], await setup());
+      for (const kind of ["coordinator", "tender"]) {
+        expect(out).toContain(`keep-alive ${kind}: open (no live ${kind} session)`);
+        expect(launchesOf(kind)).toHaveLength(1);
+        expect(launchesOf(kind)[0]).toMatch(/ --alone start --headless -- /);
+      }
+      expect(openCalls()).toEqual([]);
+    });
+
+    it("a dead background coordinator record comes back in the background", async () => {
+      const live = await setup();
+      mkdirSync(sessions, { recursive: true });
+      const dead = {
+        kind: "coordinator",
+        managed: true,
+        pid: 999_999,
+        started: "2026-01-01T00:00:00Z",
+        ended: "2026-01-01T01:00:00Z",
+        headless: "true",
+        sessionId: "c0ffee00-0000-4000-8000-000000000000",
+        bgId: "c0ffee00",
+        configDir: join(root, "home", ".claude"),
+      };
+      writeFileSync(join(sessions, "coordinator.json"), JSON.stringify(dead));
+      const out = ok(["--once"], live);
+      expect(out).toContain("keep-alive coordinator: open (no live coordinator session)");
+      expect(launchesOf("coordinator")).toHaveLength(1);
+      expect(launchesOf("coordinator")[0]).toMatch(/ --headless -- /);
+      expect(openCalls()).toEqual([]);
+    });
   });
 
   it("a prd row on that machine, which lists only plan, runs headless too and opens no tab", () => {

@@ -47,7 +47,6 @@ describe("the account swap on a kept coordinator", () => {
       keepAliveDecision({
         kinds: ["coordinator"],
         sessions: [{ name: "coordinator", live: false }],
-        processes: [],
         keep: { coordinator: entry },
         now: past + MIN,
       })[0];

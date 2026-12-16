@@ -9,13 +9,13 @@
 // would stop there). dispatch.mjs reads that from Claude Code's own files,
 // never writing them.
 //
-// A kind is live with a live record under its name (or one whose session.sh is still
-// starting it: its start claim, which dispatch.mjs reads as live, RISA-1961), a record `rotating` within
-// ROTATING_GRACE_MS, or a claude process with `--remote-control <kind>` (a
-// session opened by hand that has no record, or lost it to a newer one; for
-// backlog also a captain's name, captain.ts, the main session's display name). An
-// unreadable process list counts as live: two sessions under one Remote Control
-// name would fight over the main checkout.
+// A kind is live with a live record under its name (sessions.ts liveState: a background
+// session the daemon lists, whatever its process's args; or one whose session.sh is still
+// starting it: its start claim, which dispatch.mjs reads as live, RISA-1961), or a record
+// `rotating` within ROTATING_GRACE_MS. A record whose liveness can't be read (a failed ps or
+// daemon read) counts as live: two sessions under one Remote Control name would fight over
+// the main checkout. A second start under one name is refused by the record: a live one opens
+// nothing, and session.sh --alone refuses a start while it lives (offload-runner-0).
 //
 // A session that dies within QUICK_DEATH_MS of being opened is a quick death.
 // The third gets a question ("open again" or "stop keeping it alive") with its
@@ -32,23 +32,20 @@
 // machine has one, whatever the other repos in the machine config (the on-demand
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
-import { CAPTAINS, CAPTAIN_SESSION } from "../sessions/captain.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
-import { runs } from "../sessions/sessions.ts";
-import { CLAUDE } from "../config/host.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
- * (`NA-inbox`). Nothing adds it now; the matchers still accept it so a session named then is kept
- * alive and found until it rotates. Drop it once no machine runs those releases.
+ * (`NA-inbox`). Nothing adds it now; session-requests.ts's matchers still accept it so a session
+ * named then is found until it rotates. Drop it once no machine runs those releases.
  */
 export const MACHINE_TAG = "[A-Z]{2}-";
 
 /**
- * The persona a display name leads with (`Adm Ross · `, session-names.ts, RISA-1039): the
- * matchers skip it to the session's own name. The old order put it after the project.
+ * The persona a display name leads with (`Adm Ross · `, session-names.ts, RISA-1039):
+ * session-requests.ts's matchers skip it to the session's own name.
  */
 export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
 
@@ -89,7 +86,7 @@ export const KEEP_OPTIONS = ["open again", "stop keeping it alive"];
 export const MAX_QUICK_DEATHS = 3;
 /** A session that dies this soon after opening died quickly; one that outlives it resets the count. */
 export const QUICK_DEATH_MS = 30 * 60_000;
-/** A tab just opened has this long to start before it counts as dead. */
+/** A session just opened has this long to start before it counts as dead. */
 export const START_GRACE_MS = 2 * 60_000;
 
 /**
@@ -111,6 +108,8 @@ export type KeepState = Record<string, KeepEntry>;
 export type KeepSession = {
   name: string;
   live: boolean;
+  /** Its liveness can't be read (a failed ps or daemon read): read as live. */
+  unknown?: boolean;
   rotating?: boolean;
   rotatingAt?: number | string | null;
   /** When the session signed off with `risa bye` (its record's `bye`). */
@@ -129,36 +128,6 @@ export type KeepDecision = {
 const asTime = (t: number | string | null | undefined) =>
   typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
 
-/**
- * Whether a ps command line is a claude process under exactly this Remote
- * Control name (`backlog`, not `backlog-x` or `backlog - x`). A prompt that only
- * quotes the flag in backticks doesn't match. A name qualified with its project
- * (`Adm Morrow · backlog (risa)`, session-names.ts) counts only for PROJECT, the
- * config's `name` session.sh qualifies it with (RISA-1230); one with no suffix, or
- * no PROJECT given, matches as before.
- */
-export function hasRemoteControl(
-  args: string,
-  name: string,
-  claude: string = CLAUDE,
-  project: string | null | undefined = null,
-) {
-  if (!runs(args, claude)) return false;
-  const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(
-    `(?:^|\\s)--remote-control[ =](?:${PERSONA_TAG})?(?:${MACHINE_TAG})?${word}(?=\\s|$)(?!\\s+-\\s)`,
-    "g",
-  );
-  for (const m of args.matchAll(re)) {
-    const own = /^ \(([^()]+)\)/.exec(args.slice((m.index ?? 0) + m[0].length))?.[1];
-    if (!project || own === undefined || own === project) return true;
-  }
-  return false;
-}
-
-/** The Remote Control names a kept kind's session may run under: its own, and for backlog each captain's. */
-export const remoteNamesOf = (kind: string) => (kind === CAPTAIN_SESSION ? [kind, ...CAPTAINS] : [kind]);
-
 /** What the keep-alive question's answer means: "open", "stop", or null (unclear). */
 export function keepAnswerAction(answer: string | null | undefined) {
   const a = String(answer ?? "")
@@ -176,34 +145,25 @@ export function clearKeepStops(keep: KeepState | undefined) {
   return next;
 }
 
-/**
- * One decision per kept kind. PROJECT: the config's `name`, so another project's qualified session
- * isn't this one's.
- */
+/** One decision per kept kind. */
 export function keepAliveDecision({
   kinds = keptKinds(),
   sessions = [],
-  processes = null,
   keep = {},
   held = null,
   off = false,
   now,
-  claude = CLAUDE,
   unready = {},
   work = null,
-  project = null,
 }: {
   kinds?: string[];
   sessions?: KeepSession[];
-  processes?: string[] | null;
   keep?: KeepState;
   held?: string | null;
   off?: boolean;
   now: number;
   work?: { on: boolean; why: string } | null;
-  claude?: string;
   unready?: Record<string, string>;
-  project?: string | null;
 }): KeepDecision[] {
   const workOff = workOffWhy(work);
   return kinds.map((kind) => {
@@ -227,9 +187,7 @@ export function keepAliveDecision({
       const at = asTime(s.rotatingAt);
       if (Number.isNaN(at) || now - at < ROTATING_GRACE_MS) return none("being rotated");
     }
-    if (processes === null) return none("the process list can't be read");
-    if (processes.some((args) => remoteNamesOf(kind).some((n) => hasRemoteControl(args, n, claude, project))))
-      return none("live, opened by hand", recovered);
+    if (s?.unknown) return none("its record's liveness can't be read");
     if (e.asked) return none(`waits on ask ${e.asked.id}`);
     if (unready[kind]) return none(unready[kind]);
     const sinceOpen = e.openedAt === undefined ? Infinity : now - e.openedAt;
