@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { connect } from "./codex-rpc.ts";
+import { RPC_FAULT, connect } from "./codex-rpc.ts";
 
 /** A fake app-server child with CUES (the script file's lines); its record file. */
 function start(cues = []) {
@@ -74,6 +74,18 @@ describe("codex-rpc", () => {
     expect(reply(900).result.decision).toBe("decline");
     expect(reply(901).result.decision).toBe("denied");
     expect(reply(902).error.message).toMatch(/declines item\/tool\/call/);
+  });
+
+  it("reports a stdout line that isn't JSON and rejects the request whose reply it garbles", async () => {
+    const { child } = start([{ on: "turn/steer", raw: ["a log line", '{"id":2,"result":{"turnId":'] }]);
+    const rpc = await connect(child);
+    const faults = [];
+    rpc.on(RPC_FAULT, (f) => faults.push(f));
+    await expect(
+      rpc.request("turn/steer", { threadId: "t", expectedTurnId: "x", input: [] }),
+    ).rejects.toThrow(/reply to request 2 isn't JSON/);
+    rpc.close();
+    expect(faults.map((f) => f.line)).toEqual(["a log line", '{"id":2,"result":{"turnId":']);
   });
 
   it("rejects a pending request, naming the exit, when the app-server exits", async () => {

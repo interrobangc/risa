@@ -94,12 +94,21 @@ export interface CodexRpc {
   request<T = any>(method: string, params?: unknown): Promise<T>;
   /** Sends a notification (no reply). */
   notify(method: string, params?: unknown): void;
-  /** Subscribes FN to the notifications named METHOD; the returned function unsubscribes. */
+  /** Subscribes FN to the notifications named METHOD (or to the client's own faults, `RPC_FAULT`); the returned
+   * function unsubscribes. */
   on<T = any>(method: string, fn: (params: T) => void): () => void;
   /** Ends the child (SIGTERM) and rejects what is pending. */
   close(): void;
   /** Resolves when the child has exited. */
   readonly exited: Promise<void>;
+}
+
+/** The method `on` takes for the client's own faults (a stdout line that isn't JSON, a stdin error); its
+ * params are an `RpcFault`. Every fault is also written to stderr. */
+export const RPC_FAULT = "risa/rpcFault";
+export interface RpcFault {
+  message: string;
+  line?: string;
 }
 
 /** The decline each approval kind takes (v2 items, v1 reviews, MCP elicitations); any other server request gets
@@ -133,8 +142,16 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
     for (const p of pending.values()) p.reject(err);
     pending.clear();
   };
-  stdin.on("error", () => {
-    // fallback: a write to a child that has gone surfaces as its exit, which rejects what is pending
+  const fault = (f: RpcFault) => {
+    process.stderr.write(
+      `codex-rpc: ${f.message}${f.line === undefined ? "" : `: ${f.line.slice(0, 500)}`}\n`,
+    );
+    for (const fn of subs.get(RPC_FAULT) ?? []) fn(f);
+  };
+  stdin.on("error", (e: Error) => {
+    const err = new Error(`codex app-server stdin failed: ${e.message}`);
+    fault({ message: err.message });
+    failAll(err);
   });
 
   const handle = (msg: any) => {
@@ -173,7 +190,16 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       try {
         msg = JSON.parse(line);
       } catch {
-        // fallback: a line that isn't JSON (a log line on stdout) is not the protocol's
+        // A line that isn't JSON is reported; a pending request whose id it names fails with it.
+        fault({ message: "a stdout line that isn't JSON", line });
+        const id = /"id"\s*:\s*(\d+)/.exec(line)?.[1];
+        const p = id === undefined ? undefined : pending.get(Number(id));
+        if (p) {
+          pending.delete(Number(id));
+          p.reject(
+            new Error(`codex app-server: the reply to request ${id} isn't JSON: ${line.slice(0, 200)}`),
+          );
+        }
         continue;
       }
       handle(msg);
