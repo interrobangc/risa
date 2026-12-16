@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { decide, listRecords, LOCAL_STEPS, PR_STEPS, readRecord, recordStep } from "./land-journal.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { loadConfig } from "../config/config.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { decide, listRecords, LOCAL_STEPS, main, PR_STEPS, readRecord, recordStep } from "./land-journal.ts";
 
 const TIP = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -155,5 +158,27 @@ describe("the record", () => {
     dir = tempDir("land-journal-");
     expect(readRecord(join(dir, "missing.json"))).toBeNull();
     expect(listRecords(join(dir, "missing"))).toEqual([]);
+  });
+});
+
+// RISA-4185: `has` exits 1 for "no record", so a crash must never exit 1: here the config's
+// store name can't be read (its inbox file not a string) once the store serves the hub.
+describe("the command", () => {
+  it("a crash exits 3, never `has`'s 1", () => {
+    const onHub = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
+    const config = {
+      ...loadConfig({ path: FIXTURE_CONFIG, env: {} }).config,
+      inbox: { repo: "/nowhere/store.git", file: 5 },
+    };
+    const errs = [];
+    const code = main(["has", "--branch", "prd/fictional-topic"], {
+      config,
+      store: onHub,
+      env: { ...process.env, RISA_MACHINE_NAME: "galley" },
+      err: (s) => void errs.push(s),
+      out: () => {},
+    });
+    expect(code).toBe(3);
+    expect(errs).toHaveLength(1);
   });
 });

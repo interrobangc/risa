@@ -111,10 +111,11 @@ describe("the journal on the hub", () => {
 });
 
 describe("the journal in the folder", () => {
-  it("reads and writes the folder's files, even for a hub-backed store", () => {
+  it("is the hub's by default for a hub-backed store; with hub false, the folder's", () => {
     const loops = testTempDir("journal-folder-");
     const env = { RISA_MACHINE_NAME: "galley", RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
-    const j = journalOf({ config: CONFIG, store: onHub, env, root: loops });
+    expect(journalOf({ config: CONFIG, store: onHub, env, root: loops }).hub).toBe(true);
+    const j = journalOf({ config: CONFIG, store: onHub, env, root: loops, hub: false });
     expect(j.hub).toBe(false);
     j.step("slice/harbour/1", "push", { path: "pr", tip: "abc1234" });
     j.note("slice/harbour/1", { pid: "77" });
