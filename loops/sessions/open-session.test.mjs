@@ -413,13 +413,16 @@ describe("backlog, recovery and hotfix sessions", () => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "someone-else.jsonl"), '{"type":"user"}\n');
     writeRecord("backlog", { kind: "backlog", model: "sonnet", ended: "2026-01-01T00:00:00Z" });
-    const out = ok(["backlog", "--print"]);
+    const choice = chooseMainFor("backlog", main, join(loops, ".sessions"));
+    expect(choice.mode).toBe("fresh");
+    const out = choice.command;
     expect(out).toContain(`cd ${main} && `);
-    const captain = /^backlog as ([A-Za-z]+) /m.exec(out)?.[1];
+    const captain = choice.title;
     expect(ADMIRALS).toContain(captain);
     expect(out).toContain(
-      `--model sonnet --permission-mode auto --remote-control ${captain} "$(RISA_CAPTAIN=${captain} ${join(main, "loops/prompt.sh")} backlog)"`,
+      `--headless -- --model sonnet --permission-mode auto --remote-control ${captain} "$(RISA_CAPTAIN=${captain} `,
     );
+    expect(out).toMatch(/prompt\.sh backlog\)"$/);
     expect(out).not.toContain("--continue");
   });
 
@@ -843,8 +846,8 @@ exec '${process.execPath}' "$@"
 
   it("a failed headless launch opens the fallback", () => {
     writeRecord("prd-auto", { headless: "true" });
-    const out = ok(["auto"], shimmed({ ...choice, command: "exit 3", headless: true, fallback: command }));
-    expect(out).toMatch(/headless reopen failed \(exit 3\); opened in a tab/);
+    const out = ok(["auto"], shimmed({ ...choice, command: "exit 5", headless: true, fallback: command }));
+    expect(out).toMatch(/headless reopen failed \(exit 5\); opened in a tab/);
     expect(readFileSync(join(state, "osascript-args"), "utf8")).toContain(`exec ${command}\n`);
     const record = JSON.parse(readFileSync(join(loops, ".sessions", "prd-auto.json"), "utf8"));
     expect(record.headless ?? "").toBe("");
@@ -853,7 +856,7 @@ exec '${process.execPath}' "$@"
   it("a failed headless launch with no fallback (Codex's) fails naming its line, no tab, the record kept (RISA-4042)", () => {
     const record = { headless: "true", sessionId: "s-1", configDir: "/c" };
     writeRecord("prd-auto", record);
-    const r = open(["auto"], shimmed({ ...choice, command: "echo codex said no; exit 3", headless: true }));
+    const r = open(["auto"], shimmed({ ...choice, command: "echo codex said no; exit 5", headless: true }));
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("codex said no");
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
@@ -879,63 +882,37 @@ describe("the opened session's start (RISA-1470)", () => {
     }
   });
 
-  it("a coordinator open whose tab's session.sh exits 3, a first start live by then, counts as opened: one tab, no second claude (RISA-2123)", () => {
+  it("a coordinator open whose background launch's session.sh exits 3, a first start live by then, counts as opened: no tab, no second claude (RISA-2123)", () => {
     writeRecord("coordinator", { kind: "coordinator", managed: true });
     const claude = join(root, "fake-claude-coordinator");
     writeFileSync(claude, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n`);
     chmodSync(claude, 0o755);
-    // The first start: live once the opener has opened its tab, before the tab runs its line.
+    // The first start turns live after the opener's checks, before its launch's session.sh
+    // claims the name: the launch line's prompt ("$(prompt.sh coordinator)", run before
+    // session.sh) is a stand-in that writes the live record, then prints a prompt.
     const first = spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 90 });
-    const staged = join(root, "coordinator-first.json");
-    writeFileSync(
-      staged,
-      JSON.stringify({
-        kind: "coordinator",
-        managed: true,
-        pid: first.pid,
-        started: new Date().toISOString(),
-      }),
-    );
-    const gate = join(root, "coordinator-gate");
-    rmSync(gate, { force: true });
-    const race = spawnGroup(
-      "bash",
-      [
-        "-c",
-        'while [[ ! -e $1 ]]; do sleep 0.05; done; cp "$2" "$3.tmp" && mv "$3.tmp" "$3" && touch "$4"',
-        "race",
-        join(state, "tab-count"),
-        staged,
-        join(sessions(), "coordinator.json"),
-        gate,
-      ],
-      { stdio: "ignore", limit: 60 },
-    );
+    const promptSh = join(main, "loops/prompt.sh");
+    const kept = readFileSync(promptSh, "utf8");
+    const live = JSON.stringify({
+      kind: "coordinator",
+      managed: true,
+      pid: first.pid,
+      started: new Date().toISOString(),
+    });
     try {
-      const r = open(["coordinator", "--background"], {
-        FAKE_RUN: "1",
-        FAKE_RUN_GATE_1: gate,
-        RISA_CLAUDE_BIN: claude,
-        RISA_OPEN_START_WAIT: "20",
-        RISA_OPEN_SETTLE: "1",
-      });
+      writeFileSync(
+        promptSh,
+        `#!/usr/bin/env bash\nprintf '%s' ${shellWord(live)} > ${shellWord(join(sessions(), "coordinator.json"))}\necho "a prompt"\n`,
+      );
+      const r = open(["coordinator"], { RISA_CLAUDE_BIN: claude });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened coordinator in a new background iTerm2 tab/);
-      // The tab's session.sh ran and left the live coordinator alone.
-      const tabLog = () => readFileSync(join(state, "tab.log"), "utf8");
-      expect(
-        waitFor(
-          () => existsSync(join(state, "tab.log")) && /coordinator is already live/.test(tabLog()),
-          30_000,
-        ),
-      ).toBe(true);
+      expect(r.stdout).toMatch(/Opened coordinator: another start of it was already live or starting/);
       expect(calls()).not.toMatch(/^claude /m);
-      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+      expect(calls()).not.toMatch(/^osascript /m);
       expect(JSON.parse(readFileSync(join(sessions(), "coordinator.json"), "utf8")).pid).toBe(first.pid);
     } finally {
-      race.stopGroup();
+      writeFileSync(promptSh, kept);
       first.stopGroup();
-      killTabs();
     }
   });
 

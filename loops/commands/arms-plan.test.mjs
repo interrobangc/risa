@@ -2,12 +2,12 @@
 // door (`node loops/commands/cli.ts`), and one of each command's (BOTH) through bin/risa too, which
 // must print the same: that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
-// prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.ts (STUB_CAPTAIN=fail
+// prompt.sh, open-session.sh and session.sh (exit STUB_OPEN_EXIT), captain.ts (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.ts and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
 // config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
-// the exit code, the session started (session.sh run here, open-session.sh given its command, or
+// the exit code, the session started (session.sh run here, in the background with --headless, or
 // the command printed for the user: its folder, name, model, flags and prompt), the helpers it ran
 // and where, the project each start was told (RISA_MAIN) and the variables the case is about. The
 // inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
@@ -297,27 +297,21 @@ const PLAN = [
     name: "--open headless",
     want: {
       code: 0,
-      launch: ["open", PLAN_P, "plan-p", "fable"],
-      flags: ["--kind", "plan", "--topic", "p"],
+      launch: ["session", PLAN_P, "plan-p", "fable"],
+      flags: ["--kind", "plan", "--topic", "p", "--headless"],
       prompt: ["plan", "p", "SAM-3"],
-      ran: [RAN_MODEL, RAN_NEW],
+      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
     },
     args: ["plan", "p", "--open", "SAM-3"],
   },
   {
-    name: "--open headless, still starting",
+    name: "--open headless, the launch failing",
     want: {
-      code: 0,
-      launch: ["open", PLAN_P, "plan-p", "fable"],
-      prompt: ["plan", "p"],
-      ran: [RAN_MODEL, RAN_NEW],
+      code: 3,
+      launch: ["session", PLAN_P, "plan-p", "fable"],
+      flags: ["--kind", "plan", "--topic", "p", "--headless"],
+      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
     },
-    args: ["plan", "p", "--open"],
-    env: () => ({ STUB_OPEN_EXIT: "67" }),
-  },
-  {
-    name: "--open headless, the open failing",
-    want: { code: 3, launch: ["open", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW] },
     args: ["plan", "p", "--open"],
     env: () => ({ STUB_OPEN_EXIT: "3" }),
   },
@@ -352,7 +346,12 @@ const PLAN = [
   },
   {
     name: "an installed copy",
-    want: { code: 0, launch: ["open", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], tool: RELEASE },
+    want: {
+      code: 0,
+      launch: ["session", PLAN_P, "plan-p", "fable"],
+      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      tool: RELEASE,
+    },
     args: ["plan", "p", "--open"],
     ...installed,
   },

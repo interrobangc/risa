@@ -82,11 +82,10 @@ describe("rule 2's lander cases", () => {
 // ---- the opener ----------------------------------------------------------------------------
 
 describe("the opener's choice for a marked record", () => {
-  it("is fresh with the resume prompt, never the saved conversation, tab or headless", () => {
+  it("is fresh with the resume prompt, never the saved conversation, a tab-era record or headless", () => {
     const base = {
       dir: "/w/.loops/crust",
       branch: "prd/crust",
-      conversation: true,
       runThrough: true,
       wrapper: "/o/session.sh",
     };
@@ -102,6 +101,13 @@ describe("the opener's choice for a marked record", () => {
       expect(headless.mode).toBe("fresh");
       expect(headless.command).toContain("--resume --auto)");
     }
-    expect(chooseCommand({ ...base, record: { managed: true } }).mode).toBe("continue");
+    const unmarked = { managed: true, headless: true, sessionId: "s1", configDir: "/c" };
+    expect(
+      chooseCommand({
+        ...base,
+        record: unmarked,
+        headless: { live: false, configDir: "/c", transcript: true },
+      }).mode,
+    ).toBe("resume");
   });
 });

@@ -62,10 +62,10 @@
 // The session names stay prd-<topic> and plan-<topic>, so Remote Control still
 // reaches them.
 //
-// A woken prd or plan session always gets a first message: with --carry-on (the
-// dispatcher's resume after a usage limit, dispatch/resume-decision.ts) the carry-on prompt
-// (carryOnPrompt), else the reopen line (reconcile with git and carry on); a fresh one has
-// its resume prompt already.
+// A resumed session always gets a first message (a background resume takes one): a prd or
+// plan one with --carry-on (the dispatcher's resume after a usage limit,
+// dispatch/resume-decision.ts) the carry-on prompt (carryOnPrompt), else its resume prompt;
+// a hotfix its own prompt, --carry-on or not. A fresh one has its resume prompt already.
 //
 // Every worktree session is a headless one (session.sh --headless; headless.ts is the one
 // file that runs claude's background commands, so its CLI gives the attach line and
@@ -352,7 +352,7 @@ export function chooseCommand({
       ...base,
       mode: "resume" as const,
       headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
     };
   return {
     ...base,
@@ -414,6 +414,7 @@ export function chooseMainCommand({
       mode: "fresh" as const,
       auto: false,
       managed,
+      headless: true as const,
       command:
         `cd ${sh(main)} && ${sh(resolve(scriptLoops(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
         `${managed ? " --managed" : ""} --headless`,
@@ -441,6 +442,7 @@ export function chooseMainCommand({
     mode: "fresh" as const,
     auto: false,
     managed,
+    headless: true as const,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless -- ` +
       `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} ${tender && tenderTools ? `--tools ${sh(tenderTools)} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
