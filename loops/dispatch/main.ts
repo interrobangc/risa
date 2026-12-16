@@ -502,17 +502,50 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
   return { main: checkout, why: null };
 }
 
+/** The host's refusals that mean no service host here: none on this platform, or a test that names none. */
+const NO_HOST = /^host: (no autostart host on |a test must set )/;
+
 /**
  * Whether the dispatcher service (dispatcher-service.ts) is installed. A machine with no
- * service host (or a test that names none) has none.
+ * service host (NO_HOST) has none; any other host error throws, so a restart never falls
+ * back to a loose dispatcher without a trace.
  */
 function serviceOn(env: NodeJS.ProcessEnv = process.env) {
   try {
     return dispatcherService.installed(env);
-  } catch {
-    // fallback: no service host here: no service
-    return false;
+  } catch (e) {
+    if (e instanceof Error && NO_HOST.test(e.message)) return false;
+    throw e;
   }
+}
+
+/** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
+async function stopForRestart(p: ReturnType<typeof pathsOf>) {
+  const was = lockHolder(p.lock);
+  if (was && !(await stopHolder(p, was, "--restart"))) {
+    console.error(
+      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
+    );
+    process.exit(1);
+  }
+  return was;
+}
+
+/**
+ * A restart's last step: wait RISA_DISPATCH_START_SECS (60) for a new lock holder (not WAS)
+ * whose start the state records. None in time exits 1, naming WHAT was started.
+ */
+async function newHolder(p: ReturnType<typeof pathsOf>, was: number | null, what: string) {
+  const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
+  const deadline = Date.now() + limit;
+  while (Date.now() < deadline) {
+    const pid = lockHolder(p.lock);
+    const code = readState(p.state).code;
+    if (pid && pid !== was && code?.pid === pid) return { pid, hash: code.hash };
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  console.error(`${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what})`);
+  process.exit(1);
 }
 
 /**
@@ -527,13 +560,7 @@ async function restartThroughService(
   o: ReturnType<typeof parse>,
   log: (lines: string[], now: number) => void,
 ) {
-  const was = lockHolder(p.lock);
-  if (was && !(await stopHolder(p, was, "--restart"))) {
-    console.error(
-      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-    );
-    process.exit(1);
-  }
+  const was = await stopForRestart(p);
   const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
   updateState(p.state, (s) => {
     s.stopped = null;
@@ -550,22 +577,7 @@ async function restartThroughService(
     console.error(`${toolCmd.prd}: couldn't start the dispatcher service: ${firstLine(e)}`);
     process.exit(1);
   }
-  const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
-  const deadline = Date.now() + limit;
-  let now: { pid: number; hash: string | null } | null = null;
-  while (!now && Date.now() < deadline) {
-    const pid = lockHolder(p.lock);
-    const code = readState(p.state).code;
-    if (pid && pid !== was && code?.pid === pid) now = { pid, hash: code.hash };
-    else await new Promise((res) => setTimeout(res, 100));
-  }
-  if (!now) {
-    console.error(
-      `${toolCmd.prd}: the service's dispatcher didn't take its lock within ${limit / 1000}s (the service was reloaded)`,
-    );
-    process.exit(1);
-    return;
-  }
+  const now = await newHolder(p, was, "the service was reloaded");
   log(
     [`restart: pid ${was ?? "none"} -> ${now.pid} through the service, code ${now.hash ?? "unknown"}`],
     nowOf(),
@@ -715,14 +727,9 @@ async function main() {
     return;
   }
   if (o.restart) {
-    const was = lockHolder(p.lock);
-    const every = o.everySet ? o.every : (was && everyOf(was, readState(p.state))) || 60;
-    if (was && !(await stopHolder(p, was, "--restart"))) {
-      console.error(
-        `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-      );
-      process.exit(1);
-    }
+    const held = lockHolder(p.lock);
+    const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
+    const was = await stopForRestart(p);
     // Through the tool's command, so the new one runs the release it points to now.
     const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
     // A detached process of its own (a node process: it needs no terminal), its output in the
@@ -740,22 +747,7 @@ async function main() {
       console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
       process.exit(1);
     }
-    const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
-    const deadline = Date.now() + limit;
-    let now: { pid: number; hash: string | null } | null = null;
-    while (!now && Date.now() < deadline) {
-      const pid = lockHolder(p.lock);
-      const code = readState(p.state).code;
-      if (pid && pid !== was && code?.pid === pid) now = { pid, hash: code.hash };
-      else await new Promise((res) => setTimeout(res, 100));
-    }
-    if (!now) {
-      console.error(
-        `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (it was started)`,
-      );
-      process.exit(1);
-      return;
-    }
+    const now = await newHolder(p, was, "it was started");
     log([`restart: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"}`], nowOf());
     console.log(
       `Restarted the dispatcher: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every}s${was ? ", keep-alive kept" : ""}).`,
