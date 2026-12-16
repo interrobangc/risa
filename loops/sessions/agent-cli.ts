@@ -66,8 +66,20 @@ export function headlessHere(machine: Machine | null | undefined): string[] {
   return headlessKinds(machine);
 }
 
-/** What goes before a Codex prompt: the Claude tools the role prompts name, and their stand-ins. */
-export const codexPreface = () =>
+/** The never-end-your-turn line: a one-shot run (`codex exec`) ends with its turn. */
+export const ONE_SHOT_TURN_LINE =
+  "- Your run ends with your turn: put a question for your orchestrator with `risa message` and go on, never by ending your turn.";
+
+/** The long-run line: a session's driver (codex-driver.ts) wakes its idle thread on new mail or its timer. */
+export const LONG_RUN_TURN_LINE =
+  "- Ending your turn is how you wait: your session sleeps until a message arrives for you (read it with `risa messages`) or a timer wakes you to carry on. Put a question for your orchestrator with `risa message`, go on with what doesn't need its answer, and end your turn when you have nothing left to do but wait.";
+
+/**
+ * What goes before a Codex prompt: the Claude tools the role prompts name, and their stand-ins. RUN is its shape: a
+ * `long` run (a session on its driver) waits by ending its turn; a `one-shot` run (`codex exec`: skeptic, review,
+ * one-shot planner) ends with it.
+ */
+export const codexPreface = (run: "long" | "one-shot") =>
   [
     "You are running on the Codex CLI, not Claude Code. The prompt below may name Claude tools you don't have:",
     "- AskUserQuestion, PushNotification, SendMessage and the Agent tool are not available.",
@@ -75,7 +87,7 @@ export const codexPreface = () =>
     "- Send a message to another session with `risa message`.",
     "- Where the prompt asks for a subagent, do its work yourself, in place.",
     "- Background runs (`run_in_background`) and Monitor are not available: a command the prompt runs in the background runs in the foreground, and its wait is that run.",
-    "- Your run ends with your turn: put a question for your orchestrator with `risa message` and go on, never by ending your turn.",
+    run === "long" ? LONG_RUN_TURN_LINE : ONE_SHOT_TURN_LINE,
   ].join("\n");
 
 /**
@@ -146,7 +158,7 @@ export function oneShot({
     lastMessage,
     ...writes,
     ...hooks.args,
-    `${codexPreface()}\n\n${prompt}`,
+    `${codexPreface("one-shot")}\n\n${prompt}`,
   ];
 }
 
