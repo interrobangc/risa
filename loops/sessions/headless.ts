@@ -153,10 +153,23 @@ export { codexSessionId, daemonPid, isHeadless, parseBg, recordFields, rowFor, t
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
- * The kinds that may run headless: planners, orchestrators, slices, side agents (agent jobs) and
- * hotfixes (an agent's, when iTerm2 won't open its tab: RISA-2298).
+ * The kinds that run headless: every kind Risa opens (session.sh's kinds, and the dispatcher's
+ * push helper under its own kind, `helper`). machine.ts's ALL_KINDS repeats the list (config
+ * may not import sessions); a test holds the two equal.
  */
-export const HEADLESS_KINDS = ["plan", "prd", "slice", "side", "hotfix"] as const;
+export const HEADLESS_KINDS = [
+  "backlog",
+  "inbox",
+  "coordinator",
+  "tender",
+  "recovery",
+  "hotfix",
+  "plan",
+  "prd",
+  "slice",
+  "side",
+  "helper",
+] as const;
 
 /**
  * A headless session NAME's settings file (launch): in `.headless/` under DIR, the records'
@@ -207,7 +220,7 @@ export function launchInFlight(
   }
 }
 
-/** The kinds as words: `plan, prd, slice, side and hotfix`. */
+/** The kinds as words: `backlog, inbox, … and helper` (all of them). */
 export const kindsWords = (kinds: readonly string[] = HEADLESS_KINDS): string =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 
@@ -257,7 +270,12 @@ export function settingsFor(
   if (env.NODE_COMPILE_CACHE) block.NODE_COMPILE_CACHE = env.NODE_COMPILE_CACHE;
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
   const own = ownStopHook(kind);
-  if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
+  // Never Claude's own worktree or draft PR for a main-checkout session (offload-runner-0).
+  const worktree = {
+    ...(typeof base?.worktree === "object" && base.worktree ? base.worktree : {}),
+    bgIsolation: "none",
+  };
+  if (!own) return { ...(base ?? {}), worktree, env: { ...baseEnv, ...block } };
   if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts"); // session.sh preloads ts-hook.mjs
   const hooks = (base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}) as Record<
     string,
@@ -267,6 +285,7 @@ export function settingsFor(
   return {
     ...(base ?? {}),
     hooks: { ...hooks, Stop: [...stop, own] },
+    worktree,
     env: { ...baseEnv, ...block },
   };
 }

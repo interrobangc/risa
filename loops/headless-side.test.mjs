@@ -99,8 +99,8 @@ describe("settingsFor a side", () => {
     expect(base.hooks.Stop.some(resultHook)).toBe(false);
   });
 
-  it("still refuses a backlog", () => {
-    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/only plan, prd, slice, side and hotfix/);
+  it("still refuses an unknown kind", () => {
+    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
   });
 });
 
@@ -111,11 +111,12 @@ describe("the machine config's headless", () => {
   });
   afterAll(() => removeTemp(dir));
 
-  it("accepts side, and headlessKinds returns it", () => {
+  it("accepts side, and headlessKinds returns every kind", () => {
     const file = join(dir, "machine.json");
     writeFileSync(file, JSON.stringify({ repos: [], headless: ["side"] }));
     const machine = loadMachineConfig({ path: file });
-    expect(headlessKinds(machine)).toEqual(["side"]);
+    expect(headlessKinds(machine)).toContain("side");
+    expect(headlessKinds(machine)).toContain("backlog");
   });
 });
 
