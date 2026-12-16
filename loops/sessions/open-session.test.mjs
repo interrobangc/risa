@@ -18,7 +18,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  carryOnPrompt,
   chooseCommand,
   chooseFor,
   chooseMainCommand,
@@ -44,9 +43,6 @@ const ADMIRALS = namesOf("backlog");
 
 const SESSION_SH = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${SESSION_SH} prd-t`;
-/** A continued session's first message after a reopen (RISA-1303), as the command quotes it. */
-const reopenLine = (kind, topic) =>
-  `'${carryOnPrompt(kind, topic, { usageLimit: false }).replace(/'/g, "'\\''")}'`;
 
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -134,10 +130,6 @@ const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 // line is the command with exec after its cd, so the tab closes with it.
 const tabArgs = () => readFileSync(join(state, "osascript-args"), "utf8").split("\n");
 const tabCommand = () => tabArgs()[1];
-const tabScript = () => readFileSync(join(state, "osascript-script"), "utf8");
-/** The line a tab runs for worktree NAME: cd, then exec session.sh SESSION, then claude's args. */
-const tabLine = (name, session, rest) =>
-  `cd ${join(loops, name)} && exec ${join(main, "loops/sessions/session.sh")} ${session} -- ${rest}`;
 const writeRecord = (session, record) => {
   mkdirSync(join(loops, ".sessions"), { recursive: true });
   writeFileSync(join(loops, ".sessions", `${session}.json`), JSON.stringify(record));
@@ -789,7 +781,7 @@ describe("a standing session started headless (RISA-4083)", () => {
     );
     rmSync(ledger, { force: true });
     try {
-      const r = spawnSync(
+      const r = runGroup(
         "bash",
         [
           join(main, "loops/sessions/session.sh"),
