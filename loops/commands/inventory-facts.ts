@@ -344,7 +344,7 @@ export function collectFacts({
       path: String(r.path ?? ""),
       step: String(r.step ?? ""),
       at: String(r.at ?? ""),
-      file: r.file ?? `hub:${String(r.branch ?? "")}`,
+      file: String(r.file ?? `hub:${String(r.branch ?? "")}`),
     }));
   } catch (e) {
     if (!(e instanceof JournalDown)) throw e;
