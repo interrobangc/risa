@@ -58,6 +58,8 @@ export type RunnerRecord = {
   configDir?: string;
   /** A Codex session's spec file (headless.ts gives it a stop and a resume; never a record's field). */
   codexSpec?: string;
+  /** Whether a Codex session is live (headless.ts gives a resume its liveState's answer; never a record's field). */
+  codexLive?: boolean;
   [key: string]: unknown;
 };
 
@@ -573,7 +575,7 @@ export const codexRunner: Runner = {
     return startDriver(name, spec, specFile, env, running);
   },
   /**
-   * A live driver (by its pid) gets PROMPT as `input` on its socket (it steers a running turn or
+   * A live driver (the record's `codexLive`) gets PROMPT as `input` on its socket (it steers a running turn or
    * starts one on an idle thread) and the record's pid, started and sessionId come back as they
    * are. A dead one is replaced: the spec (the record's `codexSpec`) rewritten with only the thread
    * to resume (the record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the
@@ -589,7 +591,9 @@ export const codexRunner: Runner = {
       throw new Refusal(`${name}: its spec ${record.codexSpec} can't be read: ${(e as Error)?.message ?? e}`);
     }
     const pid = record.pid;
-    if (pid && running(pid)) {
+    // Live by the caller's liveState (pid and its start against the record's), never by the pid alone:
+    // a dead driver's pid taken by another process is replaced, not sent input.
+    if (record.codexLive && pid) {
       // Two requests at most (a refused steer, then a turn), each under the driver's deadline.
       const ms = 2 * (spec.requestMs ?? 60_000) + 5_000;
       const r = askDriver(spec.socket, { op: "input", text: prompt }, ms);

@@ -100,7 +100,9 @@
 //       runner's resume (runner.ts): a live driver takes the prompt as input (it steers the
 //       running turn or starts one), and the record's pid and started are printed as they are;
 //       a dead one is replaced by a driver from the kept spec resuming the record's sessionId,
-//       its new pid and started printed.
+//       its new pid and started printed. Live or dead is liveState's (unknown refused). A live
+//       one's input also prints the record's own reopened and command, which session.sh would
+//       otherwise overwrite: an input is no reopen.
 //   node headless.ts stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
@@ -427,6 +429,17 @@ function launchCodex(name: string, kind: string, rest: string[]) {
   };
 }
 
+/** A Codex resume's record fields: the driver's pid, started and thread, the record's launchId. */
+const codexFields = (
+  record: Record<string, any>,
+  fields: { pid: number; started: string; sessionId?: string },
+) => ({
+  pid: fields.pid,
+  started: fields.started,
+  sessionId: fields.sessionId ?? record.sessionId,
+  launchId: record.launchId,
+});
+
 /** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
 function resume(name: string, rest: string[]) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
@@ -434,13 +447,25 @@ function resume(name: string, rest: string[]) {
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
   let fields;
   if (isCodex(record)) {
-    // Live or dead, the runner's: a live driver takes the prompt as input (pid and started as
-    // they are), a dead one is replaced by a driver resuming the thread from the kept spec.
+    // Live or dead by liveState (its pid and that pid's start), then the runner's: a live driver
+    // takes the prompt as input, a dead one is replaced by a driver resuming the thread from the
+    // kept spec. An unknown state starts nothing: a second driver on the thread is worse.
+    const now = liveState(record);
+    if (now.state === "unknown") throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
+    const live = now.state === "live";
     fields = runnerFor(record).resume(
-      { ...record, codexSpec: codexSpecFile(defaultDir(), name) },
+      { ...record, codexSpec: codexSpecFile(defaultDir(), name), codexLive: live },
       rest[0] as string,
       name,
     );
+    // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).
+    if (live)
+      return {
+        ...codexFields(record, fields),
+        reopened: record.reopened ?? "",
+        command: record.command ?? "",
+      };
+    return codexFields(record, fields);
   } else {
     // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
     const now = liveState(record);
