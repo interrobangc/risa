@@ -512,9 +512,6 @@ const SEEN = ".seen";
 /** How long a cursor file no one writes is kept (sweepSeen). */
 export const SEEN_KEEP_MS = 14 * 24 * 60 * 60_000;
 
-/** How often a hook may start a pickup for a checkout whose note is missing or stale. */
-export const PASS_EVERY_MS = 60_000;
-
 /** How often the hooks of a checkout say that the hub is down. */
 export const SAY_DOWN_EVERY_MS = 60_000;
 
@@ -643,18 +640,6 @@ const dueOnce = (root: string, name: string, now: number, everyMs: number): bool
 export function sayDownDue(dir: string, now: number = Date.now()): boolean {
   const at = movedBox(dir);
   return !at || dueOnce(at.root, ".said-down", now, SAY_DOWN_EVERY_MS);
-}
-
-/**
- * Whether the caller is to start a pickup for the moved checkout whose project mailbox is DIR:
- * its note is missing or stale (no watcher keeps it), and no other caller was told so in the last
- * PASS_EVERY_MS (the claim file `.pass`'s time).
- */
-export function passDue(dir: string, now: number = Date.now()): boolean {
-  const at = movedBox(dir);
-  if (!at) return false;
-  const note = readNote(dir);
-  return !(note && isFresh(note, now)) && dueOnce(at.root, ".pass", now, PASS_EVERY_MS);
 }
 
 // ---- the files ----

@@ -1,0 +1,139 @@
+// A session's hook starts the message watcher when none runs (offload-last-hop-4): the waits'
+// own pickups kept mail moving with the dispatcher stopped until now, and a drained dispatcher
+// starts no watcher. startWatch starts `message-pickup.ts watch --main <main> --auto` detached
+// (it works out home or away as a reader's pass does, and with no inbox store only sweeps),
+// without RISA_MESSAGES_DIR (the mailbox is the main checkout's own) or the session's own name
+// and socket, when no live pid holds the watcher's lock: at most once a minute for a checkout
+// (the stamp `.loops/.messages-watch-start`, its time), and never with RISA_MESSAGES_WATCH=off or
+// RISA_WATCH_START=off (hooks start none: the tests' env sets it, test-env.mjs).
+// Two hooks that start one at once leave one watcher: the lock's loser exits.
+//
+// Callers: context.ts hookTurn, slice-context.ts runSliceHook and inbox-record.ts on
+// UserPromptSubmit and PostToolUse (startEvent), never failing the hook; mailbox-move.ts moveMail
+// after it frees the lock, past the stamp (FORCE).
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Whether a pid is a live process. */
+const alive = (pid: number): boolean => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** The live pid a lock file names, or null (missing, unreadable, dead). */
+export function liveHolder(file: string): number | null {
+  try {
+    const pid = Number(readFileSync(file, "utf8").trim());
+    return alive(pid) ? pid : null;
+  } catch {
+    // fallback: no lock file, or one unreadable: no live holder
+    return null;
+  }
+}
+
+/** MAIN's pickup watcher's lock file: its pid while it runs. */
+export const watchLockOf = (main: string): string => join(main, ".loops", ".messages-watch.lock");
+
+/** How often a checkout's hooks may start a watcher. */
+export const START_EVERY_MS = 60_000;
+
+/** The stamp of a checkout's last start, in its `.loops/`. */
+export const START_STAMP = ".messages-watch-start";
+
+/** The hook events that start a watcher: a turn's start and each finished call (or no event named). */
+export const START_EVENTS = ["UserPromptSubmit", "PostToolUse"];
+
+/** Whether the hook INPUT is one that starts a watcher (START_EVENTS, or no event named). Pure. */
+export const startEvent = (input: any): boolean => {
+  const event = input?.hook_event_name;
+  return event === undefined || event === null || START_EVENTS.includes(event);
+};
+
+const PICKUP = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
+
+/** The env a started watcher runs under: ENV less the mailbox folder and the starting session's own. Pure. */
+export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const {
+    RISA_MESSAGES_DIR: _dir,
+    RISA_SESSION_NAME: _name,
+    CLAUDE_CODE_MESSAGING_SOCKET: _socket,
+    ...rest
+  } = env;
+  return rest;
+}
+
+/** Starts the watcher for MAIN detached under ENV: its pid (undefined: no spawn). */
+export type Launch = (main: string, env: NodeJS.ProcessEnv) => number | undefined;
+
+const launchWatcher: Launch = (main, env) => {
+  const child = spawn(process.execPath, [PICKUP, "watch", "--main", main, "--auto"], {
+    cwd: main,
+    detached: true,
+    stdio: "ignore",
+    env,
+  });
+  child.on(
+    "error",
+    (e: Error) =>
+      void process.stderr.write(`watch-start: the message watcher didn't start in ${main}: ${e.message}\n`),
+  );
+  child.unref();
+  return child.pid;
+};
+
+/** Whether MAIN's stamp says a start was made less than START_EVERY_MS before NOW. */
+function startedLately(stamp: string, now: number): boolean {
+  try {
+    const at = statSync(stamp).mtimeMs;
+    return at <= now && now - at < START_EVERY_MS;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+/**
+ * Starts MAIN's message watcher when none runs (the header says when): the started pid, or null
+ * when none was started. FORCE (the mailbox move's) starts one past the stamp; LAUNCH is tests'.
+ * Throws on an unwritable stamp: a hook's caller says it in one line.
+ */
+export function startWatch(
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+  { force = false, launch = launchWatcher }: { force?: boolean; launch?: Launch } = {},
+): number | null {
+  if (env.RISA_MESSAGES_WATCH === "off" || env.RISA_WATCH_START === "off") return null;
+  if (liveHolder(watchLockOf(main)) !== null) return null;
+  const loops = join(main, ".loops");
+  const stamp = join(loops, START_STAMP);
+  if (!force && startedLately(stamp, now)) return null;
+  mkdirSync(loops, { recursive: true });
+  writeFileSync(stamp, `${process.pid}\n`);
+  utimesSync(stamp, now / 1000, now / 1000);
+  return launch(main, watcherEnv(env)) ?? null;
+}
+
+/**
+ * startWatch for a hook's INPUT, for the session whose records are in SESSIONS
+ * (`<main>/.loops/.sessions`, else none): only on START_EVENTS; a failure is one stderr line, never the hook's.
+ */
+export function hookStartWatch(input: any, sessions: string, env: NodeJS.ProcessEnv, now: number): void {
+  // Only a checkout's own sessions folder: a test's or a tool's elsewhere names no checkout.
+  if (!startEvent(input) || basename(sessions) !== ".sessions" || basename(dirname(sessions)) !== ".loops")
+    return;
+  try {
+    startWatch(dirname(dirname(sessions)), env, now);
+  } catch (e) {
+    process.stderr.write(
+      `watch-start: no message watcher was started: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}\n`,
+    );
+  }
+}
