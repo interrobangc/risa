@@ -296,22 +296,22 @@ export async function drive(spec: DriverSpec): Promise<void> {
     } else return;
     try {
       const run = p.threadId ?? state.threadId ?? "";
-      let n = state.nextN?.[run];
-      if (n === undefined) {
-        // Seeded on first use: the lines the file already holds for this run.
-        n = existsSync(turnsFile)
+      // Seeded on first use: the lines the file already holds for this run.
+      const seeded = (): number =>
+        existsSync(turnsFile)
           ? readFileSync(turnsFile, "utf8")
               .split("\n")
-              .filter((l) => {
+              .filter((l: string) => {
                 if (!l.trim()) return false;
                 try {
                   return (JSON.parse(l) as { run?: string }).run === run;
                 } catch {
+                  // fallback: a torn line is no turn of this run
                   return false;
                 }
               }).length
           : 0;
-      }
+      const n: number = state.nextN?.[run] ?? seeded();
       appendTurn(turnsFile, {
         run,
         n,
