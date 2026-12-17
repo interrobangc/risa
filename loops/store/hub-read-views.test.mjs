@@ -154,6 +154,15 @@ const GOLDEN = {
     ["sent_at", TIME],
     ["taken_at", TIME],
   ],
+  session_drafts: [
+    ["machine", TEXT],
+    ["project", TEXT],
+    ["session", TEXT],
+    ["run", TEXT],
+    ["n", "integer"],
+    ["text", TEXT],
+    ["updated_at", TIME],
+  ],
   session_list: [
     ["machine", TEXT],
     ["key", TEXT],
