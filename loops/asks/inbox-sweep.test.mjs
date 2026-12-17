@@ -20,6 +20,9 @@ import {
   isShownTo,
   listMessages,
   mailboxDir,
+  markDelivered,
+  markShown,
+  releaseDelivered,
   ownMailbox,
   sessionMailbox,
   writeNote,
@@ -261,7 +264,7 @@ describe("the inbox sweep in a moved checkout", () => {
     const stateDir = join(main, "state");
     await pickup({ main, project, env, hub: ops, stateDir, out: quiet, live: new Set([SESSION]) });
     const list = async () => (await OPS["mailbox.list"](db, { project, machine: "alpha", box: SESSION }))[0];
-    return { main, env, stateDir, box, list };
+    return { main, env, stateDir, box, list, dir: sessionMailbox(main, SESSION) };
   }
 
   it("posts a hub mailbox's mail once, and with a fresh note naming nothing unshown lists none", async () => {
@@ -294,5 +297,33 @@ describe("the inbox sweep in a moved checkout", () => {
     expect((await list()).deliveredAt).toBeTruthy();
     await sweepInboxes({ main, env, out: quiet, post, hub: ops, stateDir });
     expect(calls).toHaveLength(1);
+  });
+
+  it("releases its claim on the hub when the post fails", async () => {
+    const { main, env, stateDir, list } = await moved("the bread is cooling");
+    const lines = [];
+    const { calls, post } = spy({ ok: false, reason: "ECONNREFUSED" });
+    await sweepInboxes({ main, env, out: (l) => lines.push(l), post, hub: ops, stateDir });
+    expect(calls).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+    const m = await list();
+    expect(m.deliveredAt).toBeFalsy();
+    expect(isShownTo(m, who(SESSION))).toBe(false);
+    expect(readdirSync(claimsDirOf(main))).toEqual([]);
+  });
+
+  it("releaseDelivered undoes a hub claim no session was shown, and leaves one shown since", async () => {
+    const { dir, list } = await moved("the bread is proving");
+    const opts = { hub: ops, timeoutMs: 10_000 };
+    const [claimed] = await markDelivered(dir, [await list()], Date.now(), opts);
+    expect(claimed.deliveredAt).toBeTruthy();
+    const [released] = await releaseDelivered(dir, [claimed], Date.now(), opts);
+    expect(released.deliveredAt).toBeFalsy();
+    expect((await list()).deliveredAt).toBeFalsy();
+    // A claim a reader showed to its session since is that reader's: the release leaves it.
+    const [again] = await markDelivered(dir, [released], Date.now(), opts);
+    await markShown(dir, [again], who(SESSION), Date.now(), opts);
+    expect(await releaseDelivered(dir, [again], Date.now(), opts)).toEqual([]);
+    expect(isShownTo(await list(), who(SESSION))).toBe(true);
   });
 });
