@@ -30,6 +30,7 @@ const ROW_TYPES = {
   asks_needs_user: "AsksNeedsUserRow",
   session_tails: "SessionTailRow",
   session_turns: "SessionTurnRow",
+  session_list: "SessionListRow",
 };
 
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
@@ -73,6 +74,19 @@ const send = {
   sentAt: T0,
   via: "console",
   console: { id: "c-1", to: "bakery", sentAt: T0, sig: "ab" },
+};
+const presence = {
+  id: "galley/bakery/bakery-backlog",
+  project: "bakery",
+  session: "bakery-backlog",
+  run: "run-1",
+  tool: "claude",
+  model: "opus",
+  account: "crew",
+  context: { size: 1, limit: 2, hard: 3, over: false, note: null },
+  store: "bakery",
+  presence: "working",
+  since: T1,
 };
 const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
 
@@ -271,6 +285,24 @@ const EXPECTED = {
     },
   ],
   session_tails: [{ machine: "galley", key: "bakery/bakery-backlog", ...tail, seen_at: "seen" }],
+  session_list: [
+    {
+      machine: "galley",
+      key: "bakery/bakery-backlog",
+      id: "galley/bakery/bakery-backlog",
+      project: "bakery",
+      session: "bakery-backlog",
+      run: "run-1",
+      tool: "claude",
+      model: "opus",
+      account: "crew",
+      context: { size: 1, limit: 2, hard: 3, over: false, note: null },
+      store: "bakery",
+      presence: "working",
+      since: T1,
+      seen_at: "seen",
+    },
+  ],
   session_turns: [
     {
       seq: 1,
@@ -369,6 +401,7 @@ describe("the hub read types and reader", () => {
         { kind: "account", key: "crew", fact: account },
         { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
         { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
+        { kind: "presence", key: "bakery/bakery-backlog", fact: presence },
       ],
       ttlSec: 3600,
     });

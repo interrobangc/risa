@@ -188,6 +188,24 @@ export interface SessionTailRow {
   seen_at: string;
 }
 
+/** A live session in the session list (`fleet_read.session_list`, unexpired presence facts). */
+export interface SessionListRow {
+  machine: string;
+  key: string; // "<project>/<name>"
+  id: string | null; // "<machine>/<project>/<name>"
+  project: string | null;
+  session: string | null;
+  run: string | null;
+  tool: string | null;
+  model: string | null;
+  account: string | null;
+  context: JsonRecord | null;
+  store: string | null;
+  presence: string | null;
+  since: string | null;
+  seen_at: string;
+}
+
 /**
  * One turn of a session's run (`fleet_read.session_turns`, kept 30 days): SEQ the cursor, N the
  * turn's order within RUN (the tool's own session or thread id) from 0, TEXT at most 64 KB (cut
@@ -226,6 +244,7 @@ export interface HubReader {
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
   session_tails(): Promise<SessionTailRow[]>;
   session_turns(): Promise<SessionTurnRow[]>;
+  session_list(): Promise<SessionListRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;
