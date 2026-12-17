@@ -105,10 +105,11 @@ it("every orchestrator marks an item done only at the last slice naming it", () 
 });
 
 // Briefs name the address (direct-messaging, slice 10): mail (a question, a note, a relay) is
-// `risa message <project> --to <name>`, and an addressed session watches for it. Checked over
-// every kind the renderer's CASES render (RISA-2494), never a hand-kept list of them: a kind is
-// the first section its render chose (prompt.sh records it), so a kind CASES gains is checked
-// too. A headless slice's brief is the slice prompt as slice-session.ts wraps it, which adds its watch.
+// `risa message <project> --to <name>`, and since offload-last-hop-4 it arrives in an addressed
+// session by itself, so no brief keeps a mail wait. Checked over every kind the renderer's CASES
+// render (RISA-2494), never a hand-kept list of them: a kind is the first section its render chose
+// (prompt.sh records it), so a kind CASES gains is checked too. A headless slice's brief is the
+// slice prompt as slice-session.ts wraps it, which adds its mail line.
 describe("the briefs that reach another session", () => {
   const briefs = renders
     .filter(({ text }) => /^===== .* \(exit 0\)\n/.test(text))
@@ -120,15 +121,15 @@ describe("the briefs that reach another session", () => {
   const kinds = [...new Set(briefs.map(({ sections }) => sections[0]))];
 
   /**
-   * The kinds whose brief keeps no mail watch, each with why. Any other kind CASES render, a new
-   * one included, keeps it in every render.
+   * The kinds whose brief names no mail line of its own, each with why. Any other kind CASES
+   * render, a new one included, names reading and answering its mail in every render.
    * @type {Record<string, string>}
    */
-  const NO_WATCH = {
-    backlog: "its hook delivers its mail, and its opening names no watch (RISA-1556)",
+  const NO_MAIL = {
+    backlog: "its catch-up reads `risa messages` among the rest (RISA-1556)",
     inbox: "the user's own session over the inbox store: no session mails it",
-    tender: "the reports left to it come by its tend cycle's items (sessions/tend.ts), not a watch",
-    plan: "a planner is told by `job watch --tell planner:<topic>`, yet keeps no watch: the gap RISA-2494 found, reported",
+    tender: "the reports left to it come by its tend cycle's items (sessions/tend.ts), not its mailbox",
+    plan: "a planner is told by `job watch --tell planner:<topic>`, and never kept a mail watch (RISA-2494)",
   };
 
   it("each render's first section is the kind its case names", () => {
@@ -145,18 +146,24 @@ describe("the briefs that reach another session", () => {
     expect(bare).toEqual([]);
   });
 
-  it("names a reason for each kind kept off the mail watch that CASES still render", () => {
-    expect(Object.keys(NO_WATCH).filter((kind) => !kinds.includes(kind))).toEqual([]);
+  it("names a reason for each kind kept off the mail line that CASES still render", () => {
+    expect(Object.keys(NO_MAIL).filter((kind) => !kinds.includes(kind))).toEqual([]);
   });
 
-  it("keeps a mail watch in the background in every other kind's every render", () => {
-    const unwatched = briefs
-      .filter(({ sections }) => !(sections[0] in NO_WATCH))
-      .filter(
-        ({ text }) => !/`risa messages --wait` running in the background \(`run_in_background`\)/.test(text),
-      )
+  // offload-last-hop-4: a session kept waiting on its mail holds a background task for nothing.
+  it("keeps no mail wait, and no word on stopping one, in any kind's render", () => {
+    const waiting = briefs
+      .filter(({ text }) => /messages(`| )?.{0,8}--wait|messages --stop/.test(text))
       .map(({ text }) => text.split("\n")[0]);
-    expect(unwatched).toEqual([]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("names reading and answering its mail in every other kind's every render", () => {
+    const unmailed = briefs
+      .filter(({ sections }) => !(sections[0] in NO_MAIL))
+      .filter(({ text }) => !text.includes("risa messages`") || !text.includes("risa message --reply "))
+      .map(({ text }) => text.split("\n")[0]);
+    expect(unmailed).toEqual([]);
   });
 });
 
