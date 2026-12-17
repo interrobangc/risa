@@ -18,11 +18,14 @@
 // - skeptic.landed({ project, topic, at? }): marks TOPIC landed at AT (else now), keeping the later
 //   of AT and a mark already there; { at } the mark kept.
 // - skeptic.landedAt({ project, topic }): TOPIC's landing mark (ISO), or null.
-// - skeptic.import({ project, machine, records, planStarts? }): a machine's old folder, each of
-//   RECORDS (with its id and usedAt) inserted when its id is free; returns { imported, same,
-//   clashes }, ids: SAME an id holding the same document already (nothing done), CLASHES one
-//   holding a different record (nothing done; the move renumbers it). The sequence is raised
-//   past the highest id number imported. PLANSTARTS ([{ topic, at }]) keep the later stamp.
+// - skeptic.import({ project, machine, records, planStarts?, landed?, renumber? }): a machine's old
+//   folder, each of RECORDS (with its id and usedAt) inserted when its id is free; returns
+//   { imported, same, clashes }, ids: SAME an id holding the same document already, CLASHES one
+//   holding a different record (nothing done). With RENUMBER a clash is stored, its use time kept,
+//   under a new id from the sequence, or is the id an earlier run gave it (the same document), and
+//   the result adds RENUMBERED, [{ from, to }]. A record already there takes the use time it
+//   brings when it has none, so a rerun never leaves a spent one unspent. The sequence is raised
+//   past the highest id number imported. PLANSTARTS and LANDED ([{ topic, at }]) keep the later time.
 //
 // Each refuses a missing project (and record, use and import a missing machine or id) and
 // answers HubOld on a hub below the skeptic-records migration.
@@ -204,13 +207,33 @@ async function raisePast(t: Tx, n: number) {
   if (n >= next) await t.query("select setval('skeptic_seq', $1::bigint, true)", [n]);
 }
 
+/** Put MARKS ([{ topic, at }], a machine's hundreds) in TABLE in one statement, the later time of each kept. */
+async function putMarks(
+  t: Tx,
+  table: "skeptic_plan_starts" | "skeptic_landed",
+  project: string,
+  marks: { topic: string; at: string }[],
+) {
+  if (!marks.length) return;
+  await t.query(
+    `insert into ${table} (project, topic, at)
+     select $1, m->>'topic', max((m->>'at')::timestamptz)
+     from jsonb_array_elements($2::text::jsonb) m group by m->>'topic'
+     on conflict (project, topic) do update set at = greatest(${table}.at, excluded.at)`,
+    [project, JSON.stringify(marks)],
+  );
+}
+
 async function importRecords(db: Db, a: any) {
   const project = text("skeptic.import", a, "project");
   const machine = text("skeptic.import", a, "machine");
   const records = a?.records ?? [];
   const starts = a?.planStarts ?? [];
+  const marks = a?.landed ?? [];
+  const renumber = a?.renumber === true;
   if (!Array.isArray(records)) throw new Error("skeptic.import: records is not a list");
   if (!Array.isArray(starts)) throw new Error("skeptic.import: planStarts is not a list");
+  if (!Array.isArray(marks)) throw new Error("skeptic.import: landed is not a list");
   const items = records.map((r: any) => ({
     id: r?.id as string,
     n: idNumber("skeptic.import", r?.id),
@@ -221,38 +244,64 @@ async function importRecords(db: Db, a: any) {
     topic: topicArg("skeptic.import", s),
     at: isoOf("skeptic.import", s?.at),
   }));
+  const landings = marks.map((s: any) => ({
+    topic: text("skeptic.import", s, "topic"),
+    at: isoOf("skeptic.import", s?.at),
+  }));
   await needSkeptics(db);
   return db.tx(async (t) => {
     await t.query("select pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
-    const out: { imported: string[]; same: string[]; clashes: string[] } = {
-      imported: [],
-      same: [],
-      clashes: [],
-    };
+    const out: {
+      imported: string[];
+      same: string[];
+      clashes: string[];
+      renumbered?: { from: string; to: string }[];
+    } = { imported: [], same: [], clashes: [] };
+    if (renumber) out.renumbered = [];
     for (const it of items) {
-      const added = await t.query(
-        `insert into skeptic_records (project, id, machine, record, used_at, at)
-         values ($1, $2, $3, $4::text::jsonb, $5::timestamptz, $6::timestamptz)
-         on conflict (project, id) do nothing returning id`,
-        [project, it.n, machine, JSON.stringify(it.doc), it.usedAt, isoOf("skeptic.import", it.doc.at)],
-      );
-      if (added.length) {
+      const doc = JSON.stringify(it.doc);
+      const at = isoOf("skeptic.import", it.doc.at);
+      // Stored under ID (null: the sequence's next number): its id, or null when that is taken.
+      const insert = async (id: number | null): Promise<string | null> => {
+        const [r] = await t.query(
+          `insert into skeptic_records (project, id, machine, record, used_at, at)
+           values ($1, coalesce($2::bigint, nextval('skeptic_seq')), $3, $4::text::jsonb,
+             $5::timestamptz, $6::timestamptz)
+           on conflict (project, id) do nothing returning id`,
+          [project, id, machine, doc, it.usedAt, at],
+        );
+        return r ? `s${r.id}` : null;
+      };
+      if (await insert(it.n)) {
         out.imported.push(it.id);
         continue;
       }
+      // The same document: under its own id, or (renumbering) under the one an earlier run gave it.
       const [same] = await t.query(
-        "select 1 from skeptic_records where project = $1 and id = $2 and record = $3::text::jsonb",
-        [project, it.n, JSON.stringify(it.doc)],
+        `select id from skeptic_records
+         where project = $1 and at = $4::timestamptz and record = $3::text::jsonb
+           and (id = $2 or $5::boolean)
+         order by (id = $2) desc, id limit 1`,
+        [project, it.n, doc, at, renumber],
       );
-      (same ? out.same : out.clashes).push(it.id);
+      if (same && it.usedAt)
+        await t.query(
+          `update skeptic_records set used_at = $3::timestamptz
+           where project = $1 and id = $2 and used_at is null`,
+          [project, same.id, it.usedAt],
+        );
+      if (same && Number(same.id) === it.n) out.same.push(it.id);
+      else if (!renumber) out.clashes.push(it.id);
+      else {
+        let to = same ? `s${same.id}` : null;
+        while (!to) to = await insert(null);
+        out.clashes.push(it.id);
+        out.renumbered?.push({ from: it.id, to });
+      }
     }
     if (items.length) await raisePast(t, Math.max(...items.map((it: { n: number }) => it.n)));
-    for (const s of stamps)
-      await t.query(
-        `insert into skeptic_plan_starts (project, topic, at) values ($1, $2, $3::timestamptz)
-         on conflict (project, topic) do update set at = greatest(skeptic_plan_starts.at, excluded.at)`,
-        [project, s.topic, s.at],
-      );
+    await putMarks(t, "skeptic_plan_starts", project, stamps);
+    await putMarks(t, "skeptic_landed", project, landings);
     return out;
   });
 }

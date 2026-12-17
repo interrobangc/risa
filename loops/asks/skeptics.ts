@@ -40,13 +40,16 @@
 // in one of two places, chosen inside this module (storeOf) behind recordVerdict, getRecord,
 // listRecords, useRecord, markPlanStart, planStartOf, markLanded and lastLanded: today's folder, or the hub (the skeptic.*
 // operations, store/hub-skeptics.ts: ids from s100000, one row each, use one conditional update two
-// machines race on). Each export's DIR is the folder, or a SkepticPlace: the folder with `hub: true`
-// picks the hub (only that, for now: every project keeps its folder until the switch). On the hub,
-// the project is the config's store name, the config given or else the one in the checkout holding
-// the folder (`<main>` of `<main>/.loops/.skeptic`), or the loaded one when RISA_SKEPTIC_DIR names
-// the folder; the machine thisMachine. A hub that can't serve (down, or below the migration) throws
-// a SkepticError "hub-down": never a fall back to the folder. Writes (record, use, plan start) ride
-// out a brief outage first (withRetry); reads try once.
+// machines race on). Each export's DIR is the folder, or a SkepticPlace. A hub-backed project
+// (landing/land-queue-wait.ts servedFromHub) keeps them on the hub, any other in its folder. The
+// config is the one given, or else skepticConfig's: the one in the checkout holding the folder
+// (`<main>` of `<main>/.loops/.skeptic`), else the loaded one when RISA_SKEPTIC_DIR names the
+// folder; on the hub, the project is its store name and the machine thisMachine. A hub that can't
+// serve (down, or below the migration) throws a SkepticError "hub-down": never a fall back to the
+// folder. Writes (record, use, plan start) ride out a brief outage first (withRetry); reads try once.
+// A hub-backed project's folder is the machine's old records until `risa skeptic move`
+// (skeptic-move.ts) brings them over and renames it: a read while it still holds any throws a
+// SkepticError "unmoved", as an answer without them could be wrong.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -60,12 +63,20 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
-import { configIn, loadConfig, planningStore, storeNameOf, toolCmd } from "../config/config.ts";
+import { basename, dirname, join, resolve } from "node:path";
+import {
+  ConfigError,
+  configIn,
+  inboxStore,
+  loadConfig,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
-import { SKEPTIC_DIR_VAR } from "./card-section.ts";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.ts";
 
 /** The hash a design go is bound to (registry.ts's planHash, without loading the config it reads). */
 export const planHash = (text: string): string =>
@@ -240,30 +251,21 @@ function validate({
     throw new SkepticError("only a decide verdict chooses an option", "stray-option");
 }
 
-const idNumbers = (dir: string): number[] => {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw e;
-  }
-  return names.flatMap((n: string) => {
+const idNumbers = (dir: string): number[] =>
+  namesIn(dir).flatMap((n) => {
     const m = ID_FILE.exec(n);
     return m ? [Number(m[1])] : [];
   });
-};
 
-type HubCall = (op: string, args?: any) => any;
+export type HubCall = (op: string, args?: any) => any;
 
 /**
- * Where the records are: the folder, and with HUB true the hub instead (the tests' pick until the
- * switch). CONFIG: the project's (default the folder's checkout's, see the header); CALL: the hub
- * call (default the machine's hub); RETRY: the writes' retry options.
+ * Where the records are: the project's folder (its hub instead when the project is hub-backed, see
+ * the header). CONFIG: the project's (default skepticConfig's); CALL: the hub call (default the
+ * machine's hub); RETRY: the writes' retry options.
  */
 export type SkepticPlace = {
   dir: string;
-  hub?: boolean;
   config?: Record<string, any>;
   env?: NodeJS.ProcessEnv;
   call?: HubCall;
@@ -291,25 +293,51 @@ type Store = {
   landedAt(topic: string): string | null;
 };
 
-/** The store D names. */
+/** The store D names: its project's hub when it is hub-backed, else its folder. */
 function storeOf(d: SkepticDir): Store {
-  if (typeof d !== "string" && d.hub) return hubStore(d);
-  return folderStore(folderOf(d));
+  const place = typeof d === "string" ? { dir: d } : d;
+  const project = hubProject(place);
+  return project ? hubStore(project, place) : folderStore(place.dir);
+}
+
+/** The store name of the hub-backed project whose records PLACE holds, or null: they are its folder's. */
+export function hubProject({ dir, config, env = process.env }: SkepticPlace): string | null {
+  const cfg = config ?? skepticConfig(dir, env);
+  // No inbox store is no hub; with one, never a guess at the folder.
+  if (!cfg || !inboxStore(cfg)) return null;
+  if (!queueModule)
+    throw new SkepticError(
+      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: loops/landing/land-queue-wait.ts or backlog/ is missing`,
+      "config",
+    );
+  return queueModule.servedFromHub({ config: cfg, env }) ? storeNameOf(cfg) : null;
 }
 
 /**
- * The config of the project whose records DIR holds: the loaded one when RISA_SKEPTIC_DIR names
- * DIR, else the one in the checkout holding it (`<main>/.loops/.skeptic`).
+ * The config of the project whose records DIR holds: the one in the checkout holding it
+ * (`<main>/.loops/.skeptic`), else the loaded one when DIR is that or RISA_SKEPTIC_DIR names it;
+ * null when there is none. A config there that can't be read throws: which store is the
+ * project's can't be told, and the folder would be a guess.
  */
-export function skepticConfig(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, any> {
+export function skepticConfig(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, any> | null {
+  const at = resolve(dir);
+  const loops = dirname(at);
+  const shaped = basename(at) === SKEPTIC_FOLDER && basename(loops) === ".loops";
   const override = env[SKEPTIC_DIR_VAR];
-  if (override && resolve(override) === resolve(dir)) return loadConfig({ env }).config;
-  const main = resolve(dir, "..", "..");
-  return loadConfig({ path: configIn(main) ?? main, env }).config;
+  try {
+    const own = shaped ? configIn(dirname(loops)) : null;
+    if (own) return loadConfig({ path: own, env }).config;
+    if (!shaped && !(override && resolve(override) === at)) return null;
+    return loadConfig({ env }).config;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    // fallback: no project config there is no project, so its records are the folder's
+    if (e.code === "ENOENT") return null;
+    throw new SkepticError(`can't tell where ${dir}'s skeptic records are: ${e.message}`, "config");
+  }
 }
 
-function hubStore({ dir, config, env = process.env, call, retry }: SkepticPlace): Store {
-  const project = storeNameOf(config ?? skepticConfig(dir, env));
+function hubStore(project: string, { dir, env = process.env, call, retry }: SkepticPlace): Store {
   const machine = thisMachine(env);
   const hub = call ?? defaultHub(env);
   const guard =
@@ -327,7 +355,16 @@ function hubStore({ dir, config, env = process.env, call, retry }: SkepticPlace)
         );
       }
     };
-  const once = guard(hub);
+  const read = guard(hub);
+  // This machine's old records, not on the hub yet: an answer without them could be wrong.
+  const once: HubCall = (op, args) => {
+    if (holdsRecords(dir))
+      throw new SkepticError(
+        `${project}'s skeptic records are on the hub, and ${dir} still holds this machine's old ones: run \`${toolCmd.prd} skeptic move\` once on this machine`,
+        "unmoved",
+      );
+    return read(op, args);
+  };
   const sure = guard(withRetry(hub, { what: `skeptic: ${project}'s records on the hub`, ...retry }));
   return {
     hub: true,
@@ -357,6 +394,63 @@ const usedAt = (dir: string, id: string): string | null => {
 const planStartFile = (dir: string, topic: string): string => join(dir, `plan-start-${topic}`);
 // A topic's landing mark (`.landed-<topic>` beside the records; the listing ignores it).
 const landedFile = (dir: string, topic: string): string => join(dir, `.landed-${encodeURIComponent(topic)}`);
+const PLAN_START_FILE = /^plan-start-(.+)$/;
+const LANDED_FILE = /^\.landed-(.+)$/;
+
+/** DIR's file names; none when it's missing. */
+const namesIn = (dir: string): string[] => {
+  try {
+    return readdirSync(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+};
+
+/** Whether folder DIR holds a record, a plan-start stamp or a landing mark: what a move brings over. */
+export const holdsRecords = (dir: string): boolean =>
+  namesIn(dir).some((n) => ID_FILE.test(n) || PLAN_START_FILE.test(n) || LANDED_FILE.test(n));
+
+/** A topic's stamp or mark: when (ISO). */
+export type TopicMark = { topic: string; at: string };
+
+/**
+ * Everything folder DIR holds, for the move (skeptic-move.ts): its records (use marks read) by
+ * number, plan-start stamps and landing marks, and UNREADABLE, the names of the files that don't read as one.
+ */
+export function folderContents(dir: string): {
+  records: SkepticRecord[];
+  planStarts: TopicMark[];
+  landed: TopicMark[];
+  unreadable: string[];
+} {
+  const store = folderStore(dir);
+  const unreadable: string[] = [];
+  const names = namesIn(dir).sort();
+  const records = idNumbers(dir)
+    .sort((a, b) => a - b)
+    .flatMap((n) => {
+      const r = store.get(`s${n}`);
+      if (r && Number.isFinite(Date.parse(r.at))) return [{ ...r, id: `s${n}` }];
+      unreadable.push(`s${n}.json`);
+      return [];
+    });
+  const marks = (file: RegExp, topicOf: (name: string) => string): TopicMark[] =>
+    names.flatMap((name) => {
+      const m = file.exec(name);
+      if (!m) return [];
+      const at = Date.parse(textOrNull(join(dir, name)) ?? "");
+      if (Number.isFinite(at)) return [{ topic: topicOf(m[1]), at: new Date(at).toISOString() }];
+      unreadable.push(name);
+      return [];
+    });
+  return {
+    records,
+    planStarts: marks(PLAN_START_FILE, (t) => t),
+    landed: marks(LANDED_FILE, decodeURIComponent),
+    unreadable,
+  };
+}
 
 /** FILE's trimmed text, or null when it's missing. */
 const textOrNull = (file: string): string | null => {
@@ -1083,6 +1177,16 @@ export const prefsHomeModule = await optional<typeof import("../../backlog/prefs
 export const storeModule = await optional<typeof import("../../backlog/inbox-store-read.ts")>(
   "../../backlog/inbox-store-read.ts",
 );
+
+/**
+ * The landing queue's module (its servedFromHub), or null without it or backlog/, which it reads the
+ * store through. Never a static import: vitest.config.mjs reaches this module (through
+ * check-budget.ts), Vite bundles that graph, and inbox-store-read.ts's top-level await then waits
+ * on its own chunk for good: vitest exits 0 with no test run.
+ */
+const queueModule =
+  storeModule &&
+  (await optional<typeof import("../landing/land-queue-wait.ts")>("../landing/land-queue-wait.ts"));
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
 const prefsHome = (): typeof import("../../backlog/prefs-home.ts") => {

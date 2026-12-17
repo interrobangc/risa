@@ -1,16 +1,18 @@
-// The skeptic's records on the hub (asks/skeptics.ts with `hub: true`, store/hub-skeptics.ts): the
-// real hub call (a child process) on a migrated hub (freshHub). Projects, topics and machines are
-// fictional.
+// The skeptic's records on the hub (asks/skeptics.ts of a hub-backed project: its store's
+// marker lists claims; store/hub-skeptics.ts): the real hub call (a child process) on a migrated hub
+// (freshHub). Projects, topics and machines are fictional.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
   checkRecord,
   codeRecordsSince,
@@ -25,11 +27,7 @@ import {
 } from "./skeptics.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
-const CONFIG = {
-  ...loadConfig({ path: FIXTURE_CONFIG, env: {} }).config,
-  inbox: { repo: "/nowhere/store.git" },
-};
-const PROJECT = storeNameOf(CONFIG);
+const FIXTURE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const NO_RETRY = { delays: [], log: () => {} };
 const TIP = "a".repeat(40);
 const SKEPTICS = pathToFileURL(join(import.meta.dirname, "skeptics.ts")).href;
@@ -58,11 +56,17 @@ describe("skeptic records on the hub", () => {
   let root = "";
   let url = "";
   let drop = async () => {};
-  const envFor = (hubUrl) => ({ ...process.env, RISA_HUB_URL: hubUrl, RISA_MACHINE_NAME: "galley" });
+  let config = FIXTURE;
+  let clones = "";
+  const envFor = (hubUrl) => ({
+    ...process.env,
+    RISA_HUB_URL: hubUrl,
+    RISA_INBOX_STORE: clones,
+    RISA_MACHINE_NAME: "galley",
+  });
   const placeOf = (dir, hubUrl = url) => ({
     dir,
-    hub: true,
-    config: CONFIG,
+    config,
     env: envFor(hubUrl),
     retry: NO_RETRY,
   });
@@ -70,6 +74,16 @@ describe("skeptic records on the hub", () => {
   beforeAll(async () => {
     root = tempDir("skeptics-hub-");
     ({ url, drop } = await freshHub(join(root, "hub")));
+    const store = join(root, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
+    clones = join(root, "clones");
+    storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
+      [MARKER_FILE],
+      () => ({ [MARKER_FILE]: markerText(["claims"]) }),
+      "the marker",
+      { log: () => {} },
+    );
+    config = { ...FIXTURE, inbox: { repo: store } };
   });
   afterAll(async () => {
     await drop();
@@ -176,7 +190,9 @@ catch (e) { console.log(e.code ?? e.message); }
       usedAt: null,
     };
     const imp = (records) =>
-      onDb(url, (db) => OPS["skeptic.import"](db, { project: PROJECT, machine: "brig", records }));
+      onDb(url, (db) =>
+        OPS["skeptic.import"](db, { project: storeNameOf(config), machine: "brig", records }),
+      );
     expect(await imp([old])).toEqual({ imported: ["s1500"], same: [], clashes: [] });
     expect(await imp([old])).toEqual({ imported: [], same: ["s1500"], clashes: [] });
     expect(await imp([{ ...old, why: "another verdict" }])).toEqual({
