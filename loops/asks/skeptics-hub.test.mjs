@@ -8,9 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
-import { connect } from "../store/hub-db.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
@@ -116,6 +116,30 @@ describe("skeptic records on the hub", () => {
     expect(code).toBe("used");
   });
 
+  it("a use whose answer was lost is the caller's own when retried, and still no one else's", () => {
+    const place = placeOf(join(testTempDir("skeptics-hub-lost-"), ".skeptic"));
+    const r = recordVerdict(place, land());
+    const real = defaultHub(place.env);
+    let uses = 0;
+    const call = (op, args) => {
+      const answer = real(op, args);
+      if (op === "skeptic.use" && ++uses === 1) throw new HubDown("the hub call skeptic.use took over 30 s");
+      return answer;
+    };
+    const lossy = { ...place, call, retry: { delays: [0], log: () => {} } };
+    expect(useRecord(lossy, r.id, wantLand()).usedAt).toBe(getRecord(place, r.id).usedAt);
+    expect(uses).toBe(2);
+    // A caller that read the record before it was spent: only the mark's token can refuse it.
+    const stale = (op, args) => (op === "skeptic.get" ? r : real(op, args));
+    let code = null;
+    try {
+      useRecord({ ...place, call: stale }, r.id, wantLand());
+    } catch (e) {
+      code = e.code;
+    }
+    expect(code).toBe("used");
+  });
+
   // Two openers at once: a server only (a PGlite folder takes one).
   it.skipIf(!SERVER)("two machines using one record at once: exactly one spends it", async () => {
     const tmp = testTempDir("skeptics-hub-race-");
@@ -201,6 +225,12 @@ catch (e) { console.log(e.code ?? e.message); }
       clashes: ["s1500"],
     });
     expect(getRecord(place, "s1500")).toMatchObject({ topic: "quay", why: "the tip is sound" });
+    // The same record, spent since: its use mark comes over, and a later import never moves it.
+    const usedAt = "2026-11-01T09:30:00.000Z";
+    expect(await imp([{ ...old, usedAt }])).toMatchObject({ same: ["s1500"] });
+    await imp([{ ...old, usedAt: "2026-11-02T09:30:00.000Z" }]);
+    await imp([old]);
+    expect(getRecord(place, "s1500").usedAt).toBe(usedAt);
     expect(await imp([{ ...old, id: "s200000" }])).toMatchObject({ imported: ["s200000"] });
     const next = recordVerdict(place, land("quay"));
     expect(num(next.id)).toBeGreaterThan(200000);

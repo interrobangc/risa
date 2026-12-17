@@ -2,7 +2,8 @@
 -- hub's copy of today's `.loops/.skeptic/<id>.json` (loops/store/hub-skeptics.ts skeptic.*;
 -- the one door is loops/asks/skeptics.ts). ID is the number of the record's `s<n>` id, unique per
 -- project; RECORD the verdict's document without its id and use mark; USED_AT when it was spent
--- (null: not yet), set once by a conditional update so two machines can never both spend one;
+-- (null: not yet), set once by a conditional update so two machines can never both spend one, and
+-- USED_BY the token of the call that spent it, so its retry after a lost answer knows its own use;
 -- AT when it was made. A plan's start stamp and a topic's landing mark are one row per project
 -- and topic. New ids come from
 -- skeptic_seq, from 100000 up, so a record made on the hub never takes an id a machine's old
@@ -13,6 +14,7 @@ create table if not exists skeptic_records (
   machine text not null,
   record jsonb not null,
   used_at timestamptz,
+  used_by text,
   at timestamptz not null,
   primary key (project, id)
 );

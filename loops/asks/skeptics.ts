@@ -51,7 +51,7 @@
 // (skeptic-move.ts) brings them over and renames it: a read while it still holds any throws a
 // SkepticError "unmoved", as an answer without them could be wrong.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   linkSync,
@@ -371,7 +371,8 @@ function hubStore(project: string, { dir, env = process.env, call, retry }: Skep
     record: (doc) => sure("skeptic.record", { machine, record: doc }),
     get: (id) => once("skeptic.get", { id }),
     list: ({ topic }) => once("skeptic.list", topic ? { topic } : {}),
-    use: (id) => sure("skeptic.use", { id }),
+    // One token a use, the same on each retry: a first try whose answer was lost is still this use.
+    use: (id) => sure("skeptic.use", { id, token: randomUUID() }),
     planStart: (topic, at) => void sure("skeptic.planStart", { topic, at }),
     planStartOf: (topic) => once("skeptic.planStartOf", { topic }),
     landed: (topic, at) => void sure("skeptic.landed", { topic, at }),

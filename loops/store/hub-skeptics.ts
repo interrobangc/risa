@@ -10,9 +10,11 @@
 // - skeptic.list({ project, topic?, since? }): PROJECT's records, oldest first (by when made, then
 //   id: two machines' moved folders interleave), only TOPIC's with TOPIC, only those made after
 //   SINCE with SINCE.
-// - skeptic.use({ project, id, now? }): spends ID in one conditional update, only if it isn't
-//   yet: { used: true, usedAt } when this call spent it, { used: false, usedAt } when it was
+// - skeptic.use({ project, id, now?, token? }): spends ID in one conditional update, only if it
+//   isn't yet: { used: true, usedAt } when this call spent it, { used: false, usedAt } when it was
 //   already spent (usedAt null: no such record). Two machines racing: exactly one gets true.
+//   TOKEN (one per caller's use) is kept with the mark: the same call tried again, its first
+//   answer lost, finds its own token there and gets true, with the first try's time.
 // - skeptic.planStart({ project, topic, at? }): stamps when TOPIC's draft began (AT, else now).
 // - skeptic.planStartOf({ project, topic }): that stamp (ISO), or null.
 // - skeptic.landed({ project, topic, at? }): marks TOPIC landed at AT (else now), keeping the later
@@ -131,18 +133,19 @@ async function use(db: Db, a: any) {
   const project = text("skeptic.use", a, "project");
   const id = idNumber("skeptic.use", a?.id);
   const now = a?.now == null ? new Date().toISOString() : isoOf("skeptic.use", a.now);
+  const token = a?.token == null ? null : text("skeptic.use", a, "token");
   await needSkeptics(db);
   const spent = await db.query(
-    `update skeptic_records set used_at = $3::timestamptz
+    `update skeptic_records set used_at = $3::timestamptz, used_by = $4
      where project = $1 and id = $2 and used_at is null returning used_at`,
-    [project, id, now],
+    [project, id, now, token],
   );
   if (spent.length) return { used: true, usedAt: isoOrNull(spent[0].used_at) };
-  const [r] = await db.query("select used_at from skeptic_records where project = $1 and id = $2", [
+  const [r] = await db.query("select used_at, used_by from skeptic_records where project = $1 and id = $2", [
     project,
     id,
   ]);
-  return { used: false, usedAt: isoOrNull(r?.used_at) };
+  return { used: token !== null && r?.used_by === token, usedAt: isoOrNull(r?.used_at) };
 }
 
 const topicArg = (name: string, a: any): string => {
