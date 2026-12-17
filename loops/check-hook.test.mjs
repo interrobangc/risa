@@ -117,34 +117,43 @@ describe.concurrent("check-hook.sh", () => {
     expect(r.ran).toEqual([]);
   });
 
-  it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", async (context) => {
+  /**
+   * A case's copy of the sample on part/t/9 (a slice with no Check field) with one commit adding
+   * notes.md past `base`, and `prettier`, a stub Prettier that says how it ran, written when asked.
+   */
+  const docsSlice = (/** @type {Context} */ context, { prettier = true } = {}) => {
     const { hook, repo, state } = lane(context);
     const git = (...a) => runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
     git("checkout", "-q", "-B", "part/t/9");
     const base = git("rev-parse", "HEAD").stdout.trim();
-    const prettier = join(repo, "node_modules/.bin/prettier");
-    writeFileSync(prettier, '#!/bin/sh\necho "prettier ran: $*"\n');
-    chmodSync(prettier, 0o755);
+    if (prettier) {
+      const stub = join(repo, "node_modules/.bin/prettier");
+      writeFileSync(stub, '#!/bin/sh\necho "prettier ran: $*"\n');
+      chmodSync(stub, 0o755);
+    } else rmSync(join(repo, "node_modules/.bin/prettier"), { force: true });
     writeFileSync(join(repo, "notes.md"), "# Notes\n");
     git("add", "notes.md");
     git("commit", "-q", "-m", "docs: notes");
+    return { hook, state, base };
+  };
+
+  // A diff with a code file among the Markdown counts and runs tests as before: the RISA-2949
+  // case below proves it on the same md_only test (RISA-4246 cut that run from here).
+  it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", async (context) => {
+    const { hook, base } = docsSlice(context);
     expect((await hook(["--files", "slice", base, "1"])).count).toBe(0);
     const r = await hook(["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
     expect(r.sample).toBeNull();
     expect(r.ran).toEqual([]);
     expect(words(r.out, "prettier ran:")).toEqual([["--check", "--ignore-unknown", "notes.md"]]);
-    // one code file among them: the project's check runs as before
-    writeFileSync(join(repo, "notes.ts"), "export {};\n");
-    git("add", "notes.ts");
-    git("commit", "-q", "-m", "feat: notes");
-    expect((await hook(["slice", base, "0"])).sample).toEqual(["slice", base]);
-    // no Prettier: the guard is skipped, saying so, and the check still passes (RISA-3690)
-    git("reset", "-q", "HEAD~1");
-    rmSync(join(repo, "notes.ts"));
-    rmSync(prettier);
+  });
+
+  it("skips the format guard of a Markdown-only slice diff with no Prettier, saying so, and still passes (RISA-3690)", async (context) => {
+    const { hook, state, base } = docsSlice(context, { prettier: false });
     const bare = await hook(["slice", base, "1"]);
     expect(bare.status, bare.err).toBe(0);
+    expect(bare.sample).toBeNull();
     expect(bare.out).toContain("node_modules/.bin/prettier");
     expect(readFileSync(join(state, "notes"), "utf8")).toContain("node_modules/.bin/prettier");
   });
