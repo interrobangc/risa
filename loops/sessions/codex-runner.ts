@@ -56,10 +56,12 @@ function liveInGroup(pgid: number): boolean {
   });
   // Unread, the group is taken as live: the EPERM stands.
   if (r.status !== 0) return true;
-  return r.stdout.split("\n").some((l) => {
-    const m = /^\s*(\d+)\s+(\S+)/.exec(l);
-    return !!m && Number(m[1]) === pgid && !(m[2] as string).startsWith("Z");
-  });
+  return String(r.stdout)
+    .split("\n")
+    .some((l: string) => {
+      const m = /^\s*(\d+)\s+(\S+)/.exec(l);
+      return !!m && Number(m[1]) === pgid && !(m[2] as string).startsWith("Z");
+    });
 }
 
 /** The driver script a Codex session runs (`node codex-driver.ts <spec file>`). */
