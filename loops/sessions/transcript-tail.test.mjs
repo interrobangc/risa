@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { transcriptTail } from "./transcript-tail.ts";
+import { claudeRunOf, transcriptTail, transcriptTurns } from "./transcript-tail.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
 const user = (content, more = {}) => ({ type: "user", timestamp: at, message: { content }, ...more });
@@ -96,4 +96,13 @@ test("a missing file is [] quietly; an unreadable one is [] with a log line", ()
   expect(logged).toEqual([]);
   expect(transcriptTail(dir, { log })).toEqual([]);
   expect(logged).toHaveLength(1);
+});
+
+test("a Claude transcript's run is its file name, whatever its entries' sessionId says", () => {
+  const dir = testTempDir("transcript-run-");
+  const file = join(dir, "run-aa11.jsonl");
+  const entry = { type: "user", sessionId: "other-77", promptSource: "typed", message: { content: "hi" } };
+  writeFileSync(file, `${JSON.stringify(entry)}\n`);
+  expect(claudeRunOf(file)).toBe("run-aa11");
+  expect(transcriptTurns(file).turns.map((t) => t.run)).toEqual(["run-aa11"]);
 });

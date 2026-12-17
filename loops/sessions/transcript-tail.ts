@@ -11,7 +11,7 @@
 //     after byte offset FROM, { turns: [{ run, role, text, at }], end }, END the offset just
 //     past the last whole line read (a half-written last line is left for the next read; FROM
 //     when there is none). `claude`: a transcript, the entries transcriptTail keeps, one per
-//     text block, never joined, RUN the line's sessionId (else the file's name). `codex`: a
+//     text block, never joined, RUN the file's name less `.jsonl` (`claudeRunOf`). `codex`: a
 //     turns file (codex-driver-files.ts), one per line, with its line's `n` when it carries a
 //     whole number (offload-hub-turns-3); a line with an empty run is skipped and
 //     told to LOG. At most MAXBYTES are read a call (more when one line is longer); a missing
@@ -188,12 +188,16 @@ export type TurnsOptions = {
 /** TEXT fit for jsonb: no NUL, no lone surrogate. */
 const clean = (text: string) => text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\uFFFD");
 
-/** A transcript line's kept text blocks as turns, RUN its sessionId (else FALLBACK). */
-function claudeTurns(line: string, fallback: string): RunTurn[] {
+/** A Claude transcript's run: its file name less `.jsonl`. */
+export function claudeRunOf(file: string): string {
+  return basename(file).replace(/\.jsonl$/, "");
+}
+
+/** A transcript line's kept text blocks as turns, RUN the transcript's run. */
+function claudeTurns(line: string, run: string): RunTurn[] {
   const value = keptEntry(line);
   if (!value) return [];
   const user = value.type === "user";
-  const run = typeof value.sessionId === "string" && value.sessionId ? value.sessionId : fallback;
   const at = typeof value.timestamp === "string" ? value.timestamp : null;
   return textsOf(value.message?.content, user)
     .map((t) => clean(t).trim())
@@ -266,7 +270,7 @@ export function transcriptTurns(
     }
     if (last < 0) return { turns: [], end: from };
     const where = `${file}@${from}`;
-    const fallback = basename(file).replace(/\.jsonl$/, "");
+    const run = claudeRunOf(file);
     const turns = buffer
       .subarray(0, last)
       .toString("utf8")
@@ -277,7 +281,7 @@ export function transcriptTurns(
           const t = codexTurn(line, log, where);
           return t ? [t] : [];
         }
-        return claudeTurns(line, fallback);
+        return claudeTurns(line, run);
       });
     return { turns, end: from + last + 1 };
   } finally {
