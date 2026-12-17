@@ -179,6 +179,9 @@ describe("the dispatcher's background launches", () => {
   });
 
   it("wakes a stopped headless planner after a usage limit with --bg --resume and the carry-on prompt", () => {
+    // Already marked to take posts (offload-last-hop-4): the reopen leaves it as it is.
+    const settingsFile = join(root, "plan-T.settings.json");
+    writeFileSync(settingsFile, JSON.stringify({ env: { RISA_INBOX_ACCEPT: "1" } }));
     writeRecord(sessions, "plan-T", {
       kind: "plan",
       topic: "T",
@@ -189,7 +192,7 @@ describe("the dispatcher's background launches", () => {
       sessionId: SESSION_ID,
       bgId: "cefb5bdd",
       configDir: "/acct/project",
-      settingsFile: "/fictional/plan-T.settings.json",
+      settingsFile,
       dir: worktree,
       model: "opus",
       remote: "plan-T",
