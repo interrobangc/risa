@@ -22,7 +22,7 @@ Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); 
 
 ## The state tender
 
-One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns) facts to `machine_facts` on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`) facts to `machine_facts` on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 
@@ -101,7 +101,7 @@ A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 co
 
 `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host <hub URL's db> fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
-The views (`db/migrations/`): `007` (`sessions`, `accounts`: unexpired; JSON as text bar `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean)); `016` (`asks_needs_user`); `console_sends` (filed console messages); `019` (`session_tails`: live sessions' last turns); `021` (`session_turns`: all turns, 30 d; channel `turns`); `022` (`console_delivery`: console sends' state; channel `console`).
+The views (`db/migrations/`): `007` (`sessions`, `accounts`: unexpired; JSON as text bar numbers and `logged_in`); `016` (`asks_needs_user`); `console_sends` (filed console messages); `019` (`session_tails`: live sessions' last turns); `021` (`session_turns`: all turns, 30 d; channel `turns`); `022` (`console_delivery`: console sends' state; channel `console`); `023` (`session_list`: live sessions, id `<machine>/<project>/<name>`, with presence; channel `sessions`).
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view. The inside of `record`, `fact`, `applied` isn't promised.
 
