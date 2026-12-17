@@ -1,0 +1,99 @@
+// The turn log on the hub (loops/store/hub-turns.ts, the turns.* operations in hub-ops.ts), on
+// one freshHub for the file. Each test has a project of its own; projects, machines, sessions
+// and runs are fictional. The HubOld test lowers the hub's schema, so it runs last.
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { HubOld, connect } from "./hub-db.ts";
+import { OPS } from "./hub-ops.ts";
+import { TEXT_MAX, turnsSchema } from "./hub-turns.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+
+const T0 = "2026-11-30T09:00:00.000Z";
+const DAY = 24 * 60 * 60_000;
+
+/** @type {any} */
+let db;
+/** @type {{ url: string, drop: () => Promise<void> }} */
+let hub;
+/** @type {string} */
+let dir;
+beforeAll(async () => {
+  dir = tempDir("hub-turns");
+  hub = await freshHub(join(dir, "hub"));
+  db = await connect(hub.url);
+});
+afterAll(async () => {
+  await db?.end();
+  await hub?.drop();
+  removeTemp(dir);
+});
+
+let p = 0;
+/** A session of a project no other test uses, on machine galley: its turns and calls. */
+function session(project = `orchard-${p++}`) {
+  const where = { project, session: "orchard-backlog", run: "run-a" };
+  return {
+    project,
+    turn: (/** @type {number} */ n, extra = {}) => ({
+      ...where,
+      n,
+      role: n % 2 ? "assistant" : "user",
+      text: `turn ${n}`,
+      at: new Date(Date.parse(T0) + n * 60_000).toISOString(),
+      ...extra,
+    }),
+    append: (/** @type {any[]} */ turns, now = T0) =>
+      OPS["turns.append"](db, { machine: "galley", turns, now }),
+    last: (run = "run-a") => OPS["turns.last"](db, { machine: "galley", ...where, run }),
+    rows: () =>
+      db.query("select n, role, text, at from fleet_read.session_turns where project = $1 order by seq", [
+        project,
+      ]),
+  };
+}
+
+describe("turns.append and turns.last", () => {
+  it("adds each turn once, listed in order, and gives the run's highest n", async () => {
+    const s = session();
+    const turns = [s.turn(0), s.turn(1), s.turn(2)];
+    expect(await s.append(turns)).toBe(3);
+    expect((await s.rows()).map((/** @type {any} */ r) => [r.n, r.role, r.text])).toEqual([
+      [0, "user", "turn 0"],
+      [1, "assistant", "turn 1"],
+      [2, "user", "turn 2"],
+    ]);
+    expect(await s.append(turns)).toBe(0);
+    expect(await s.append([s.turn(2), s.turn(3)])).toBe(1);
+    expect(await s.last()).toBe(3);
+    expect(await s.last("run-unknown")).toBe(-1);
+  });
+
+  it("stores a text over 64 KB cut to at most 64 KB", async () => {
+    const s = session();
+    await s.append([s.turn(0, { text: "é".repeat(35 * 1024) })]);
+    const [{ text }] = await s.rows();
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TEXT_MAX);
+    expect(text.startsWith("é".repeat(30 * 1024))).toBe(true);
+  });
+
+  it("trims rows added over 30 days before on the next append", async () => {
+    const s = session();
+    await s.append([s.turn(0), s.turn(1)]);
+    await db.query("update session_turns set added_at = $2 where project = $1 and n = 0", [
+      s.project,
+      new Date(Date.parse(T0) - 31 * DAY).toISOString(),
+    ]);
+    expect(await session().append([session().turn(0)])).toBe(1);
+    expect((await s.rows()).map((/** @type {any} */ r) => r.n)).toEqual([1]);
+  });
+});
+
+describe("a hub below the session-turns migration", () => {
+  it("answers HubOld to both operations", async () => {
+    await db.query("delete from schema_migrations where n >= $1", [turnsSchema()]);
+    const s = session();
+    await expect(s.append([s.turn(0)])).rejects.toThrow(HubOld);
+    await expect(s.last()).rejects.toThrow(HubOld);
+  });
+});

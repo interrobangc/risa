@@ -28,6 +28,7 @@ const ROW_TYPES = {
   console_activity: "ConsoleActivityRow",
   asks_needs_user: "AsksNeedsUserRow",
   session_tails: "SessionTailRow",
+  session_turns: "SessionTurnRow",
 };
 
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
@@ -254,6 +255,20 @@ const EXPECTED = {
     },
   ],
   session_tails: [{ machine: "galley", key: "bakery/bakery-backlog", ...tail, seen_at: "seen" }],
+  session_turns: [
+    {
+      seq: 1,
+      machine: "galley",
+      project: "bakery",
+      session: "bakery-backlog",
+      run: "run-1",
+      n: 0,
+      role: "user",
+      text: "bake it",
+      at: T0,
+      added_at: T1,
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -266,6 +281,7 @@ const TIMES = [
   "default_at",
   "needs_user_at",
   "console_sent_at",
+  "added_at",
 ];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
@@ -339,6 +355,21 @@ describe("the hub read types and reader", () => {
         { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
       ],
       ttlSec: 3600,
+    });
+    await OPS["turns.append"](db, {
+      machine: "galley",
+      turns: [
+        {
+          project: "bakery",
+          session: "bakery-backlog",
+          run: "run-1",
+          n: 0,
+          role: "user",
+          text: "bake it",
+          at: T0,
+        },
+      ],
+      now: T1,
     });
   });
   afterAll(async () => {

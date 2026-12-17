@@ -138,6 +138,18 @@ const GOLDEN = {
     ["turns", JSONB],
     ["seen_at", TIME],
   ],
+  session_turns: [
+    ["seq", "bigint"],
+    ["machine", TEXT],
+    ["project", TEXT],
+    ["session", TEXT],
+    ["run", TEXT],
+    ["n", "integer"],
+    ["role", TEXT],
+    ["text", TEXT],
+    ["at", TIME],
+    ["added_at", TIME],
+  ],
   sessions: [
     ["machine", TEXT],
     ["pid", NUM],
