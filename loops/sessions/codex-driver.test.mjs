@@ -7,7 +7,8 @@ import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
 import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
-import { codexFileOf, codexTurnsFile, readDriverState } from "./codex-driver-files.ts";
+import { SOCKET_PATH_MAX, codexFileOf, codexTurnsFile, readDriverState } from "./codex-driver-files.ts";
+import { codexFiles } from "./codex-runner.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 
@@ -318,6 +319,63 @@ describe("codex-driver", () => {
       ["thread-fake-1", "assistant", "on it"],
     ]);
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
+  });
+
+  const turnLines = (d) =>
+    readFileSync(codexTurnsFile(dirname(d.spec.state), d.spec.session), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+
+  const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
+  const stopIt = async (d, exited) => {
+    d.cue(interrupt);
+    await d.ask({ op: "stop" });
+    await exited;
+    d.cue([{ on: "turn/steer", send: items }]);
+  };
+
+  it("numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file", async () => {
+    const d = start([{ on: "turn/steer", send: items }]);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(
+      () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
+    );
+    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
+    await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
+    await stopIt(d, d.exited);
+    // A relaunch on the same thread continues at 2.
+    const again = d.again();
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => turnLines(d).length >= 4);
+    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
+    await stopIt(d, again.exited);
+    // A state with no counter and two lines for the run starts at 2 again.
+    const { nextN: _, ...bare } = d.state();
+    writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
+    const third = d.again();
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "again" });
+    await wait(() => turnLines(d).length >= 6);
+    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
+    await stopIt(d, third.exited);
+  });
+
+  it("names a session's driver files under the dir, the socket outside it when too long", () => {
+    const files = codexFiles("/d", "s", "abcdef123456");
+    expect(files).toMatchObject({
+      log: codexFileOf("/d", "s", "log"),
+      specFile: codexFileOf("/d", "s", "spec.json"),
+      state: codexFileOf("/d", "s", "state.json"),
+      socket: codexFileOf("/d", "s", "sock"),
+    });
+    const long = "/d/" + "x".repeat(SOCKET_PATH_MAX);
+    const far = codexFiles(long, "s", "abcdef123456");
+    expect(far.log.startsWith(long)).toBe(true);
+    expect(far.socket.startsWith(long)).toBe(false);
+    expect(Buffer.byteLength(far.socket)).toBeLessThanOrEqual(SOCKET_PATH_MAX);
   });
 
   it("keeps running when the turns file cannot be written", async () => {
