@@ -7,6 +7,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **HubReader gained session_records and jobs:** the typed reader (types/hub-read.d.mts) has two new functions over the new views `fleet_read.session_records` (every session record on each machine, live, rotating or ended: role, model, ended, the record without its command and with its pending claim) and `fleet_read.jobs` (every job record: state, started, owner, label, the record without its log), `db/migrations/024-fleet-read-records.sql`, so a project's own fake HubReader adds both; real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-1533)
+- **Skeptic records move to the hub (breaking):** a hub-backed project keeps its skeptic records on the hub; after `risa db migrate`, run `risa skeptic move` once on each machine with work held (a clashing id is renumbered and printed; the folder becomes `.skeptic.moved`); until then skeptic reads there refuse, landings' checks included (RISA-1528)
+- **Session requests and the fleet brief are on the hub:** a hub-backed project files session requests as hub rows and keeps the fleet brief as a `fleet-brief` record; once no request is open, `rm -r .loops/.requests` by hand (RISA-1532, RISA-1531)
+- **hub.md:** a new `## Records` heading (the records on the hub and the skeptic move)
 
 ### Other changes
 
