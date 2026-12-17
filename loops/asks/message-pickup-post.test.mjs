@@ -97,7 +97,7 @@ describe("the pickup's post step", () => {
     expect(isShownTo(after, who)).toBe(true);
   });
 
-  it("leaves a message unshown with one line when the post fails", async () => {
+  it("releases its claim with one line when the post fails, so the hook delivers it", async () => {
     const main = testTempDir("pickup-post-");
     record(main, SESSION, { inboxSocket: join(main, "gone.sock") });
     const m = filed(main, SESSION, "the oven is free");
@@ -107,7 +107,9 @@ describe("the pickup's post step", () => {
     expect(calls).toHaveLength(1);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(SESSION);
-    expect(isShownTo(shown(main, SESSION, m.id), who)).toBe(false);
+    const after = shown(main, SESSION, m.id);
+    expect(after.deliveredAt).toBeFalsy();
+    expect(isShownTo(after, who)).toBe(false);
   });
 
   it("never posts to a record with no socket, an ended record, or the backlog", async () => {

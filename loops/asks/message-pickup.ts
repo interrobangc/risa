@@ -121,6 +121,7 @@ import {
   localId,
   mailboxDir,
   markDelivered,
+  releaseDelivered,
   markReadSent,
   markShown,
   movedBox,
@@ -265,8 +266,9 @@ const NOT_POSTED = new Set(["backlog", "coordinator"]);
  * this machine whose record names an `inboxSocket`, posted into that socket, so an idle Claude
  * session starts a turn on them. Per session: claim them (markDelivered, so the hook, `--wait`
  * and another poster never show one twice), post the claimed ones' note (inboxText) by POST,
- * then mark them shown to that session (its record's name and `started`). A failed post is one
- * OUT line, the claimed messages left unshown for the hook and `--wait`. A record with no
+ * then mark them shown to that session (its record's name and `started`). A failed post (or a
+ * failure after the claim) is one OUT line, the claim released (releaseDelivered) so the hook
+ * and `--wait` deliver them. A record with no
  * socket, an ended or dead one, and `backlog` and `coordinator` are left to today's paths.
  * HUB and STATEDIR reach a moved checkout's mailboxes. Never throws.
  */
@@ -312,19 +314,25 @@ export async function postDelivered({
   for (const [session, entries] of bySession) {
     const record = records.find((r) => r.name === session)?.record;
     if (!record?.inboxSocket || record.ended || !record.started) continue;
+    let dir = "";
+    let claimed: any[] = [];
     try {
       if (!recordLive(record, { now, probe })) continue;
-      const dir = sessionMailbox(main, session, penv);
-      const claimed: any[] = await markDelivered(dir, entries, now, hubOpts);
+      dir = sessionMailbox(main, session, penv);
+      claimed = await markDelivered(dir, entries, now, hubOpts);
       if (!claimed.length) continue;
       const r = await post(record.inboxSocket, inboxText(claimed, penv, now));
-      if (!r.ok) {
-        out(`pickup: ${session}'s inbox: ${(r as { reason: string }).reason}`);
-        continue;
-      }
+      if (!r.ok) throw new Error((r as { reason: string }).reason);
       await markShown(dir, claimed, { session, started: record.started }, now, hubOpts);
     } catch (e) {
       out(`pickup: ${session}'s inbox: ${e instanceof Error ? e.message : String(e)}`);
+      // The claim released, so the hook, `--wait` or a later pickup delivers them (a moved
+      // mailbox's stay claimed: releaseDelivered releases on files only).
+      try {
+        if (claimed.length) releaseDelivered(dir, claimed, now);
+      } catch (e2) {
+        out(`pickup: ${session}'s claim can't be released: ${e2 instanceof Error ? e2.message : String(e2)}`);
+      }
     }
   }
 }
