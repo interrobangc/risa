@@ -114,42 +114,12 @@ import {
   claudeInput,
   roleOfKind,
 } from "../config/host.ts";
-import {
-  defaultDir,
-  processTable,
-  readRecord,
-  readRecords,
-  recordLive,
-  passProbe,
-  writeRecord,
-} from "./sessions.ts";
+import { defaultDir, readRecord, readRecords, recordLive, passProbe, writeRecord } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { age, tenderLive } from "../asks/asks.ts";
-import {
-  ASK_AGAIN_MS,
-  MessageError,
-  REPORT_MIN,
-  backlogMailbox,
-  dealtWith,
-  isReport,
-  isShownTo,
-  leftToTender,
-  listMessages,
-  lookLater,
-  mailDue,
-  mailboxDir,
-  markShown,
-  markDone,
-  movedBox,
-  notedLast,
-  ownMailbox,
-  readConsoleKey,
-  reportWindowEnd,
-  sayDownDue,
-  sessionMailbox,
-  speakerOf,
-} from "../asks/messages.ts";
+import { age } from "../asks/asks.ts";
+import { speakerOf } from "../asks/messages.ts";
+import type { readConsoleKey } from "../asks/messages.ts";
 import { hookStartWatch } from "../asks/watch-start.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
@@ -819,66 +789,11 @@ export function sizeNote(
   return `${kilo(record.size)}${over}${kept}`;
 }
 
-// ---- messages from other projects (cross-machine-messages) ----
+// ---- notes for mail (cross-machine-messages) ----
 //
-// The project's main backlog session (kind `backlog`, named `backlog`) gets the
-// waiting messages of its mailbox (messages.ts) at its own next tool call, never a
-// subagent's: three at most, then a line naming `messages`. While a coordinator is live
-// (coordinator-live.ts coordinatorLiveIn, on this sessions folder) it is the mailbox's one
-// reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
-// instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
-// delivered once it is in the hook's output. A mailbox that can't be read gives none.
-// The coordinator's hook leaves out a report the tender holds (messages.ts leftToTender:
-// a tender live too, its `tender` record on this sessions folder, and the report under
-// RISA_REPORT_MIN or REPORT_MIN minutes old; agent-roles-tender): neither printed, stamped
-// delivered nor counted in the "more waiting" note. Past its window, or with no tender
-// live, it is delivered as any message. A tender record that can't be read holds nothing
-// back. The backlog session's hook is unchanged but for its own folder (below).
-//
-// The main backlog session's own folder (messages.ts backlogMailbox; RISA-1761: the live
-// coordinator's sends to its own project, the wakes of waits the backlog session declared)
-// is read first, whether a coordinator is live or not: the backlog session alone reads it.
-// Its messages are stamped delivered and done at once (no `messages --done` id, so none
-// collides with the project mailbox's); the project mailbox's wait for a later call.
-// A console message that verifies (messages.ts's verifyConsole) is the user's word,
-// under its own header; one that doesn't is a peer's, marked an unverified claim.
-//
-// Any other recorded session (console-direct: an orchestrator, a planner, a slice with
-// its own record, a second backlog session) gets, at its own next call, the console and peer
-// messages waiting in its own mailbox (messages.ts sessionMailbox), in sessionNote:
-// three at most, each stamped delivered (and shown to it), never done: its
-// `messages --done <id>` closes one (RISA-2493). One reader owns that mailbox: while a
-// `messages --wait` runs under the session's own process (messagesWaitUnder: a
-// `node …/message.ts messages … --wait` among the record pid's descendants, one ps read,
-// taken only with mail waiting), the hook leaves the mail to the wait, printing and
-// stamping nothing; a ps read that fails counts as no wait. A subagent's call never gets any.
-//
-// In a moved checkout (direct-messaging-3; messages.ts movedBox) a mailbox is the hub's, and a
-// list costs a hub call: it is made only with mail due (mailDue: the pickup's note against this
-// session's cursor), after the checks that need no mail (is this session its reader now), each
-// call within hubLimit's time. The cursor moves (dealtWith) only once nothing listed waits for
-// this session any more; a hub that can't serve gives no mail and moves nothing. A done mark that
-// didn't reach the hub is tried again ASK_AGAIN_MS later, whatever the note says by then (a shown
-// message is no longer in it). A failure here is one stderr line (sayOf: a hub that is down, once a
-// minute for the checkout), never the call's.
-
-/** How many waiting messages one call adds. */
-export const MESSAGES_PER_CALL = 3;
-
-/** How long one hub call of a hook may take, and all of one turn's together. */
-const HUB_CALL_MS = 5000;
-const HUB_TURN_MS = 7000;
-
-/**
- * The time limit of each hub call of one hook turn, from now: HUB_CALL_MS, within HUB_TURN_MS for
- * all, so a slow hub never has the hook killed at its 10 s (context-settings.json) with mail
- * stamped shown and not yet printed.
- */
-type HubLimit = () => { timeoutMs: number };
-function hubLimit(): HubLimit {
-  const end = Date.now() + HUB_TURN_MS;
-  return () => ({ timeoutMs: Math.max(1, Math.min(HUB_CALL_MS, end - Date.now())) });
-}
+// The hook delivers no mail (offload-last-hop-4): the inbox sweep posts it straight into the
+// session (asks/inbox-sweep.ts). What stays here are the words of a note, which the sweep's
+// posts use: messagesNote (the backlog and coordinator) and sessionNote (any other session).
 
 /** No message is a wait's (a note given no reader). */
 const noWait = (_m: any) => false;
@@ -1011,30 +926,6 @@ function groupsOf(list: any[], key: ConsoleKey, isWait: (m: any) => boolean, ses
   return g;
 }
 
-/**
- * What a note (messagesNote, or sessionNote with SESSION) tells of LIST: each heading's
- * message ids, the peers' whose signature was checked at pickup (`checked`, a session's
- * note only) and how many more wait. Pure; the hook's turn returns it (hookTurn `toldMail`).
- */
-export function noteGroups(
-  list: any[],
-  more: number,
-  key: ConsoleKey = null,
-  isWait: (m: any) => boolean = noWait,
-  session = false,
-) {
-  const g = groupsOf(list, key, isWait, session);
-  const ids = (ms: any[]) => ms.map((m) => m.id);
-  return {
-    user: ids(g.user),
-    waits: ids(g.waits),
-    claims: ids(g.claims),
-    peers: ids(g.peers),
-    checked: session ? ids(g.peers.filter((m) => m.verified === true)) : [],
-    more: Math.max(0, more),
-  };
-}
-
 /** How a session answers a peer's message (message.ts reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
@@ -1098,375 +989,11 @@ export function sessionNote(
 const isPeerMail = (m: any): boolean =>
   m?.via !== "console" && typeof m?.from?.project === "string" && m.from.project !== "";
 
-const isMail = (m: any) => typeof m?.id === "string" && typeof m?.text === "string";
-
-/**
- * Whether a coordinator is live in SESSIONS. Loaded when first used (only with mail
- * waiting), as slice-handoff.ts is; a copy of the scripts without it has none.
- */
-function coordinatorLiveAt(sessions: string, now: number) {
-  let mod: typeof import("./coordinator-live.ts");
-  try {
-    mod = require("./coordinator-live.ts");
-  } catch (e) {
-    say("whether a coordinator is live isn't known", e);
-    return false;
-  }
-  return mod.coordinatorLiveIn(sessions, now);
-}
-
-/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.ts reportMinOf). */
-function reportMinOf(env: NodeJS.ProcessEnv) {
-  const v = env.RISA_REPORT_MIN;
-  const n = v == null || v === "" ? NaN : Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
-}
-
-/**
- * Whether a tender is live in SESSIONS: asks.ts tenderLive over its `tender` record
- * alone (message.ts tenderLiveIn); unreadable: none, so nothing is held back.
- */
-function tenderLiveAt(sessions: string, now: number) {
-  try {
-    const record = readRecord(sessions, "tender");
-    if (!record) return false;
-    return tenderLive({
-      sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
-    });
-  } catch (e) {
-    say("whether a tender is live isn't known", e);
-    return false;
-  }
-}
-
 /** Say on stderr, in one line (context-link.sh shows it), that WHAT failed with E. */
 const say = (what: string, e: unknown) =>
   void process.stderr.write(
     `context: ${what}: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}\n`,
   );
-
-/**
- * say, for a failure over the mailbox DIR: a hub that is down at most once a minute for the whole
- * checkout (messages.ts sayDownDue, RISA-3540), not at each tool call of each of its sessions.
- */
-function sayOf(dir: string, now: number, what: string, e: unknown) {
-  if ((e as any)?.name === "HubDown") {
-    try {
-      if (!sayDownDue(dir, now)) return;
-    } catch {
-      // fallback: with no claim to go by, it is said
-    }
-  }
-  say(what, e);
-}
-
-/** Mark M of DIR done; false: the mark failed, which is said, so it isn't yet. */
-function finish(dir: string, m: any, now: number, limit: HubLimit) {
-  try {
-    markDone(dir, m.id, now, limit());
-  } catch (e) {
-    // A MessageError: another reader finished it.
-    if (e instanceof MessageError) return true;
-    sayOf(dir, now, `${m.id} of ${dir} wasn't marked done`, e);
-    return false;
-  }
-  return true;
-}
-
-/** Run WRITE, which records what this session has dealt with in DIR: failed, it is said, and the mail is still shown. */
-function recording(dir: string, write: () => void) {
-  try {
-    write();
-  } catch (e) {
-    // fallback: with nothing recorded the next call asks the hub again
-    say(`what this session has dealt with in ${dir} wasn't recorded, so each call asks the hub`, e);
-  }
-}
-
-/**
- * DIR's messages waiting for this session (those UNSEEN holds for), or null: none, or READS says
- * another reader takes them. `settle` records them dealt with, to call once all are, with the time
- * (ms) to look again for any left to another; `retry` records instead that a done mark failed, to
- * look again in ASK_AGAIN_MS (or at once, with MORE waiting). A folder of files records nothing. In a moved
- * checkout the hub is asked only with mail due, and only when READS holds. With DONE (the
- * backlog's folder) one already shown, to whichever start or wait, whose done mark didn't reach the
- * hub is marked again (RISA-3539).
- */
-function mailFor(
-  dir: string,
-  who: { session: string; started: string } | null,
-  now: number,
-  limit: HubLimit,
-  {
-    unseen,
-    reads = () => true,
-    done = false,
-  }: { unseen: (m: any) => boolean; reads?: () => boolean; done?: boolean },
-): {
-  waiting: any[];
-  settle: (again?: number | null) => void;
-  retry: (more: boolean) => void;
-} | null {
-  const moved = movedBox(dir) !== null;
-  if (moved && !(mailDue(dir, who, now) && reads())) return null;
-  // Read before the list: a later note may name mail the list doesn't hold.
-  const noted = moved ? notedLast(dir) : 0;
-  let listed: any[];
-  try {
-    listed = listMessages(dir, { now }, limit());
-  } catch (e) {
-    recording(dir, () => lookLater(dir, who, now));
-    throw e;
-  }
-  const last = Math.max(noted, ...listed.map((m) => Number(String(m.id).slice(1))));
-  const waiting = listed.filter((m) => isMail(m) && unseen(m));
-  const left = moved && done ? listed.filter((m) => m.deliveredAt) : [];
-  const finished = left.every((m) => finish(dir, m, now, limit));
-  const record = (upTo: { last: number; again: number | null }) => {
-    if (moved) recording(dir, () => dealtWith(dir, who, upTo, now));
-  };
-  // From 0 with more waiting: any number the note still names is due at the next call.
-  const retry = (more: boolean) => record({ last: more ? 0 : last, again: now + ASK_AGAIN_MS });
-  const settle = (again: number | null = null) => (finished ? record({ last, again }) : retry(false));
-  // At once: another reader may take all that waits, and then nothing more is recorded.
-  if (!finished) retry(waiting.length > 0);
-  if (!waiting.length) {
-    if (finished) settle();
-    return null;
-  }
-  if (!moved && !reads()) return null;
-  return { waiting, settle, retry };
-}
-
-/** The mailbox reader's messages not yet shown to WHO (isShownTo, as `messages --wait` reads: a project message shown to one session still reaches the other, RISA-1670; WHO null: the undelivered), its first few and how many more, or null. */
-function waitingMessages(
-  session: any,
-  name: string,
-  sessions: string,
-  env: NodeJS.ProcessEnv,
-  now: number,
-  who: { session: string; started: string } | null,
-  pid: number,
-  limit: HubLimit,
-) {
-  const backlog = session.kind === "backlog" && name === "backlog";
-  const coordinator = session.kind === "coordinator" && name === "coordinator";
-  // The sessions folder is <main>/.loops/.sessions.
-  const main = dirname(dirname(sessions));
-  if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now, pid, who, limit);
-  if (backlog) {
-    const own = backlogFolderMessages(sessions, env, now, who, limit);
-    if (own) return own;
-  }
-  try {
-    const dir = ownMailbox(main, env);
-    const mail = mailFor(dir, who, now, limit, {
-      unseen: (m) => !isShownTo(m, who),
-      // One reader: the coordinator while it is live, else the backlog session.
-      reads: () => coordinatorLiveAt(sessions, now) === coordinator,
-    });
-    if (!mail) return null;
-    let { waiting } = mail;
-    let again: number | null = null;
-    // The coordinator leaves the reports the tender holds (the tender read only with one waiting).
-    if (coordinator && waiting.some((m) => !m.doneAt && isReport(m.text)) && tenderLiveAt(sessions, now)) {
-      const min = reportMinOf(env);
-      const live = { coordinator: true, tender: true };
-      const held = waiting.filter((m) => leftToTender(m, live, now, min));
-      if (held.length) again = Math.min(...held.map((m) => reportWindowEnd(m, min)));
-      waiting = waiting.filter((m) => !held.includes(m));
-      if (!waiting.length) {
-        mail.settle(again);
-        return null;
-      }
-    }
-    return {
-      dir,
-      list: waiting.slice(0, MESSAGES_PER_CALL),
-      more: waiting.length - MESSAGES_PER_CALL,
-      key: readConsoleKey(env),
-      isWait: localWaitOf(main, env),
-      settle: () => mail.settle(again),
-    };
-  } catch (e) {
-    // fallback: no mail at this call; what can't be read stays for a later one
-    sayOf(mailboxDir(main), now, "the project's mail wasn't read", e);
-    return null;
-  }
-}
-
-/** The main backlog session's undelivered messages in its own folder (its first few, and how many more), or null. */
-function backlogFolderMessages(
-  sessions: string,
-  env: NodeJS.ProcessEnv,
-  now: number,
-  who: { session: string; started: string } | null,
-  limit: HubLimit,
-) {
-  // The sessions folder is <main>/.loops/.sessions.
-  const main = dirname(dirname(sessions));
-  try {
-    const dir = backlogMailbox(main);
-    const mail = mailFor(dir, who, now, limit, { unseen: (m) => !m.deliveredAt, done: true });
-    if (!mail) return null;
-    const { waiting, settle, retry } = mail;
-    return {
-      dir,
-      list: waiting.slice(0, MESSAGES_PER_CALL),
-      more: waiting.length - MESSAGES_PER_CALL,
-      key: readConsoleKey(env),
-      isWait: localWaitOf(main, env),
-      settle,
-      retry,
-      done: true,
-    };
-  } catch (e) {
-    // fallback: no mail at this call; what can't be read stays for a later one
-    sayOf(mailboxDir(main), now, "the backlog's own mail wasn't read", e);
-    return null;
-  }
-}
-
-/** A non-backlog session's undelivered messages from its own mailbox (its first few, and how many more), or null. */
-function ownSessionMessages(
-  name: string,
-  sessions: string,
-  env: NodeJS.ProcessEnv,
-  now: number,
-  pid: number,
-  who: { session: string; started: string } | null,
-  limit: HubLimit,
-) {
-  // The project's mailbox and the backlog's folder have their own readers (above): a record
-  // named coordinator or backlog of another kind reads neither as its own (RISA-2388).
-  if (name === "backlog" || name === "coordinator") return null;
-  // The sessions folder is <main>/.loops/.sessions.
-  const main = dirname(dirname(sessions));
-  try {
-    const dir = sessionMailbox(main, name, env);
-    const mail = mailFor(dir, who, now, limit, {
-      unseen: (m) => !m.deliveredAt,
-      // The session's own wait takes them (RISA-2493): one reader.
-      reads: () => !messagesWaitUnder(pid),
-    });
-    if (!mail) return null;
-    const { waiting, settle } = mail;
-    return {
-      dir,
-      list: waiting.slice(0, MESSAGES_PER_CALL),
-      more: waiting.length - MESSAGES_PER_CALL,
-      key: readConsoleKey(env),
-      isWait: localWaitOf(main, env),
-      settle,
-      session: true,
-    };
-  } catch (e) {
-    // fallback: no mail at this call; what can't be read stays for a later one
-    sayOf(mailboxDir(main), now, `${name}'s own mail wasn't read`, e);
-    return null;
-  }
-}
-
-/**
- * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.ts (or an older release's message.mjs) and
- * `messages`, with `--wait` after it. A session whose prompt quotes the command runs claude, not node. Pure.
- */
-export function isMessagesWait(args: string | undefined): boolean {
-  const words = (args ?? "").trim().split(/\s+/);
-  if (basename(words[0] ?? "") !== "node") return false;
-  const i = words.findIndex((w) => ["message.mjs", "message.ts"].includes(basename(w)));
-  return i > 0 && words[i + 1] === "messages" && words.slice(i + 2).includes("--wait");
-}
-
-/**
- * Whether a `messages --wait` (isMessagesWait) runs among PID's descendants in TABLE (ps's,
- * read once when not given): a session's background wait is its claude's grandchild, under
- * the shell that runs it. A table that can't be read: none (the hook delivers, as with no wait).
- */
-export function messagesWaitUnder(
-  pid: number,
-  table: () => Map<number, { ppid: number; args: string }> = processTable,
-): boolean {
-  if (!pid) return false;
-  let rows;
-  try {
-    rows = table();
-  } catch {
-    // fallback: no process table, no wait seen: the hook delivers (RISA-2493)
-    return false;
-  }
-  const kids: Map<number, number[]> = new Map();
-  for (const [p, row] of rows) kids.set(row.ppid, [...(kids.get(row.ppid) ?? []), p]);
-  const seen = new Set([pid]);
-  const todo = [pid];
-  while (todo.length) {
-    for (const c of kids.get(todo.pop() as number) ?? []) {
-      if (seen.has(c)) continue;
-      if (isMessagesWait(rows.get(c)?.args)) return true;
-      seen.add(c);
-      todo.push(c);
-    }
-  }
-  return false;
-}
-
-/**
- * The records of MAIL this call is to show, and whether each was stamped shown to WHO: those the
- * stamp took (another reader may have the rest). A hub call that fails, however, may have made the
- * stamp, and a stamped message is never listed as waiting again: it is said, and all are shown now,
- * perhaps once more at a later call, rather than never.
- */
-function stampMail(
-  mail: { dir: string; list: any[] },
-  now: number,
-  who: { session: string; started: string } | null,
-  limit: HubLimit,
-) {
-  try {
-    // The records as listed: one another reader stamped since is left (RISA-2424).
-    const stamped = new Set(markShown(mail.dir, mail.list, who, now, limit()).map((m) => m.id));
-    return { list: mail.list.filter((m) => stamped.has(m.id)), sure: true };
-  } catch (e) {
-    if (!movedBox(mail.dir)) throw e;
-    sayOf(mail.dir, now, `whether the mail shown from ${mail.dir} was stamped shown isn't known`, e);
-    return { list: mail.list, sure: false };
-  }
-}
-
-/** Stamp the messages delivered and shown to WHO (stampMail; and done, for the backlog's folder), and settle the mailbox when none is left waiting, or record the retry of a done mark that failed; the note for those this call shows and what it tells (noteGroups), or null. */
-function deliverMessages(
-  mail: {
-    dir: string;
-    list: any[];
-    more: number;
-    key: ConsoleKey;
-    isWait: (m: any) => boolean;
-    settle: () => void;
-    retry?: (more: boolean) => void;
-    session?: boolean;
-    done?: boolean;
-  } | null,
-  now: number,
-  who: { session: string; started: string } | null,
-  limit: HubLimit,
-) {
-  if (!mail) return null;
-  try {
-    const { list, sure } = stampMail(mail, now, who, limit);
-    if (!list.length) return null;
-    const groups = noteGroups(list, mail.more, mail.key, mail.isWait, Boolean(mail.session));
-    const note = mail.session
-      ? sessionNote(list, mail.more, now, mail.key, mail.isWait)
-      : messagesNote(list, mail.more, now, mail.key, mail.isWait, Boolean(mail.done));
-    const finished = !mail.done || list.map((m) => finish(mail.dir, m, now, limit)).every(Boolean);
-    if (!finished) mail.retry?.(mail.more > 0);
-    else if (sure && mail.more <= 0 && list.length === mail.list.length) mail.settle();
-    return { note, groups };
-  } catch (e) {
-    say(`the mail waiting in ${mail.dir} wasn't shown`, e);
-    return null;
-  }
-}
 
 // ---- end of messages ----
 
@@ -1493,17 +1020,17 @@ export function runHook(raw: string, env = process.env, now = Date.now()) {
 }
 
 /**
- * The hook's turn: its `output` (runHook's), `told` the size step's reason when it spoke
- * of the size (hookDecision's; for a subagent's call, the subagent's), else null, and
- * `toldMail` what its note told (noteGroups), else null. Nothing of the choice is kept
- * in the session's record. Throws on anything unreadable.
+ * The hook's turn: its `output` (runHook's) and `told` the size step's reason when it spoke
+ * of the size (hookDecision's; for a subagent's call, the subagent's), else null. No mail is
+ * read, stamped or told. Nothing of the choice is kept in the session's record. Throws on
+ * anything unreadable.
  */
 export function hookTurn(
   raw: string,
   env: NodeJS.ProcessEnv = process.env,
   now = Date.now(),
-): { output: string; told: Reason | null; toldMail: ReturnType<typeof noteGroups> | null } {
-  const quiet = { output: "", told: null, toldMail: null };
+): { output: string; told: Reason | null } {
+  const quiet = { output: "", told: null };
   const denied = guardDenial(raw);
   if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
@@ -1544,21 +1071,10 @@ export function hookTurn(
   const c = claudeInput(input);
   if (!c) return quiet;
   if (c.event !== null && c.event !== "PostToolUse") return quiet;
-  // Messages, for the mailbox reader's own call; they never wait on the size step.
-  // Shown to this session as a watch's are (messages.ts markShown): its re-armed watch skips them.
-  const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
-  const limit = hubLimit();
-  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid, limit);
-  let size: { message: string | null; reason: Reason | null } = { message: null, reason: null };
-  try {
-    size = sizeReminder(input, c, session, name, pid, sessions, env, now);
-  } catch (e) {
-    if (!mail) throw e;
-  }
-  const note = deliverMessages(mail, now, who, limit);
-  const choice = { told: size.reason, toldMail: note?.groups ?? null };
-  const additionalContext = [size.message, note?.note].filter(Boolean).join("\n\n");
-  if (!additionalContext) return { ...choice, output: "" };
+  const size = sizeReminder(input, c, session, name, pid, sessions, env, now);
+  const choice = { told: size.reason };
+  if (!size.message) return { ...choice, output: "" };
+  const additionalContext = size.message;
   const output = JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
   return { ...choice, output };
 }

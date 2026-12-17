@@ -134,7 +134,6 @@ import {
   sessionMailbox,
   setAside,
   stampHubId,
-  sweepSeen,
   undoneFiles,
   unsentReads,
   writeMarker,
@@ -502,7 +501,7 @@ function mailboxesOf(main: string, env: Env): string[] {
  *
  * In a moved checkout one mailbox.file files the rows sortEntries would have copied and stamps
  * them taken; messages.taken still runs, with no ids, for its prune; then the note is written
- * (keepNote), whether or not the hub served, and old cursor files go (messages.ts sweepSeen).
+ * (keepNote), whether or not the hub served.
  */
 export function pickupFromHub({
   main,
@@ -533,11 +532,6 @@ export function pickupFromHub({
   const moved = movedBox(mailboxDir(main));
   const pick = () => pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved });
   if (!moved || dryRun) return pick();
-  try {
-    sweepSeen(moved.root, now);
-  } catch (e) {
-    out(`pickup: old cursors of ${project} weren't removed: ${e instanceof Error ? e.message : String(e)}`);
-  }
   return chain(
     sweepFiles({ main, via, out }),
     // Not swept, the floors may not be up: a row filed now could take an old message's number.

@@ -25,7 +25,6 @@ import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
-const CONTEXT = join(HERE, "..", "sessions", "context.ts");
 
 /** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
 const INTERVAL_MS = 60_000;
@@ -228,45 +227,6 @@ describe("the caller's mailbox", () => {
     expect(run(env, root, ["--done", "m1"]).status).toBe(0);
     expect(listMessages(mine)).toEqual([]);
     expect(listMessages(box)).toHaveLength(1);
-  });
-
-  it("a message the hook showed is not shown again by the same session's watch; a later session sees it", async () => {
-    const { root, box, env, sessions, pid } = asSession("backlog", "backlog");
-    createMessage(box, { from, to: "sample", text: "older mail" });
-    const transcript = join(root, "s1.jsonl");
-    writeFileSync(
-      transcript,
-      JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 1 } } }) + "\n",
-    );
-    const hookEnv = {
-      ...env,
-      HOME: root,
-      RISA_MACHINE_CONFIG: "",
-      RISA_ACCOUNT_STATE: "",
-      RISA_SESSION_PID: String(pid),
-    };
-    const shown = runGroup("node", [CONTEXT, "hook"], {
-      input: JSON.stringify({ transcript_path: transcript }),
-      encoding: "utf8",
-      limit: 15,
-      env: hookEnv,
-    });
-    expect(shown.stdout).toMatch(/older mail/);
-    expect(listMessages(box)[0]).toMatchObject({ doneAt: null, deliveredAt: expect.any(String) });
-
-    // The same session's watch, with later mail waiting too: it prints the later mail at
-    // once and exits, and a watch that showed the older again would print it beside it.
-    createMessage(box, { from, to: "sample", text: "newer mail" });
-    const again = await startWait(root, env).exited;
-    expect(again).toMatchObject({ code: 0, signal: null });
-    expect(again.stdout).toMatch(/^m2 {2}.*newer mail$/m);
-    expect(again.stdout).not.toMatch(/older mail/);
-
-    // A later backlog session: a new record, a new start.
-    liveRecord(sessions, "backlog", "backlog");
-    const later = await startWait(root, env).exited;
-    expect(later).toMatchObject({ code: 0, signal: null });
-    expect(later.stdout).toMatch(/older mail$/m);
   });
 
   it("a headless slice with a messages --wait in the background is not idle, and that wait takes its message (RISA-3762)", async () => {
