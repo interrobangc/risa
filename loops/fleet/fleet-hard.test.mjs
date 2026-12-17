@@ -13,7 +13,7 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
 import { questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
@@ -82,7 +82,8 @@ writeFileSync(
 );
 const machineConfig = join(root, "mac-a", "machine.json");
 writeFileSync(machineConfig, JSON.stringify({ repos: [{ path: dir }] }));
-const ENV = childEnv({
+const ENV = toolChildEnv({
+  RISA_CONFIG: SAMPLE_CONFIG,
   PATH: process.env.PATH ?? "",
   HOME: join(root, "mac-a", "home"),
   // The store's commits need a git identity: the temp HOME hides the user's.

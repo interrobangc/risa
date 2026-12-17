@@ -306,6 +306,21 @@ export function childEnv(named, from = process.env) {
 }
 
 /**
+ * childEnv for a child of the checkout's own tool: RISA_CONFIG is NAMED's, else FROM's (the
+ * fixture project's: hermeticEnv), else FIXTURE_CONFIG, never empty, so the child reads a
+ * fictional project's config, never the checkout's own risa.json, which a child with no
+ * RISA_CONFIG falls back to (config.ts configPath, RISA-4212). A test whose child must find a
+ * temp repo's own config passes that file as NAMED's RISA_CONFIG.
+ * @param {Record<string, string | undefined>} named
+ * @param {Record<string, string | undefined>} [from]
+ * @returns {Record<string, string | undefined>}
+ */
+export function toolChildEnv(named, from = process.env) {
+  const config = named.RISA_CONFIG || from.RISA_CONFIG || FIXTURE_CONFIG;
+  return childEnv({ ...named, RISA_CONFIG: config }, from);
+}
+
+/**
  * The index just past the bracket that closes the one at OPEN in SOURCE (its end when none does).
  * @param {string} source
  * @param {number} open

@@ -14,7 +14,7 @@ import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -376,7 +376,7 @@ writeFileSync(
 const fleet = (/** @type {string} */ main, /** @type {string[]} */ args) => {
   const r = spawnSync("node", [FLEET, "--main", main, ...args], {
     encoding: "utf8",
-    env: childEnv({
+    env: toolChildEnv({
       PATH: process.env.PATH ?? "",
       HOME: join(root, "mac-a", "home"),
       ...IDENTITY,

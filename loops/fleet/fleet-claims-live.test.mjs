@@ -16,7 +16,7 @@ import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -125,7 +125,8 @@ describe("risa fleet claims after the cutover", () => {
     const cache = cacheDir({ HOME: home });
     mkdirSync(cache, { recursive: true });
     writeFileSync(join(cache, CLAIMS_CACHE), JSON.stringify(LIVE));
-    const env = childEnv({
+    const env = toolChildEnv({
+      RISA_CONFIG: SAMPLE_CONFIG,
       PATH: process.env.PATH ?? "",
       HOME: home,
       ...IDENTITY,
@@ -185,7 +186,8 @@ describe("releaseClaim on a hub", () => {
       { log: () => {} },
     );
     config = { ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), name: "bakery", inbox: { repo: remote } };
-    env = childEnv({
+    env = toolChildEnv({
+      RISA_CONFIG: SAMPLE_CONFIG,
       PATH: process.env.PATH ?? "",
       HOME: join(base, "home"),
       ...IDENTITY,
@@ -279,7 +281,8 @@ describe("releaseClaim on a git store", () => {
       name: "bakery",
       inbox: { repo: remote },
     };
-    const env = childEnv({
+    const env = toolChildEnv({
+      RISA_CONFIG: SAMPLE_CONFIG,
       PATH: process.env.PATH ?? "",
       HOME: join(base, "home"),
       ...IDENTITY,

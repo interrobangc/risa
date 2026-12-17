@@ -22,7 +22,7 @@ import {
 import { digestOf, digestText } from "./fleet-digest.ts";
 import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
@@ -227,7 +227,8 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
   );
   const config = join(root, name, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
-  const env = childEnv({
+  const env = toolChildEnv({
+    RISA_CONFIG: SAMPLE_CONFIG,
     PATH: process.env.PATH ?? "",
     HOME: join(root, name, "home"),
     // The store's commits need a git identity: the temp HOME hides the user's, and git on
