@@ -82,7 +82,7 @@
 // exits, and on TERM; RISA_MESSAGES_WATCH=off makes it exit at once. With no inbox store it
 // neither picks up nor connects: it only sweeps. `--auto` (a watcher no dispatcher started)
 // works out home or away as pickupPass does, and records its inbox store and mode beside the
-// lock (dispatch/watcher.ts recordWatchedInbox), so a dispatcher that starts later leaves it. The pickup's one-writer rule (createMessage's storeId check is a scan
+// lock (watch-record.ts recordWatchedInbox), so a dispatcher that starts later leaves it. The pickup's one-writer rule (createMessage's storeId check is a scan
 // before the create) holds because only the lock's holder picks up.
 //
 // A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
@@ -141,7 +141,7 @@ import {
   writeNote,
 } from "./messages.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
-import { inboxKey, recordWatchedInbox } from "../dispatch/watcher.ts";
+import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { sweepInboxes } from "./inbox-sweep.ts";
 import type { Backoff } from "./inbox-sweep.ts";
