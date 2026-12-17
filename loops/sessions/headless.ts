@@ -76,7 +76,9 @@
 //       row's, the ids `--bg` chose; configDir; launchId: the UUID it made, the
 //       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577;
 //       settingsFile). On failure it stops any session it saw start and exits 1
-//       with one line on stderr.
+//       with one line on stderr. The settings are acceptingInbox's (offload-last-hop-4): the
+//       env's RISA_INBOX_ACCEPT=1 mark, and for a kind with no hooks (withInboxHook) the
+//       inbox recorder (inbox-record.ts) on UserPromptSubmit, PostToolUse and Stop.
 //   node headless.ts launch <name> <kind> --display <d> --cli codex -- --model <m> "<prompt>"
 //       a Codex session (offload-codex-app-server-1): makes the launchId and writes the
 //       driver's spec (codex-driver.ts DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
@@ -96,7 +98,9 @@
 //       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
 //       printed, else that sessionId; prints the new pid and started, the row's
 //       sessionId and bgId (the record's when the row has none) and the record's
-//       launchId, configDir, settingsFile, kept. Exit 1 as above, and for a live
+//       launchId, configDir, settingsFile, kept. A settings file without the inbox mark is
+//       rewritten with acceptingInbox's keys first (markSettingsFile; a failure is one
+//       warning and the resume goes on). Exit 1 as above, and for a live
 //       record or one that isn't headless. A Codex record (cli codex), live or dead: the
 //       runner's resume (runner.ts): a live driver takes the prompt as input (it steers the
 //       running turn or starts one), and the record's pid and started are printed as they are;
@@ -123,6 +127,7 @@ import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { codexPreface, outboxFolder } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
+import { INBOX_EVENTS } from "./context.ts";
 import {
   CLAUDE,
   CODEX,
@@ -282,6 +287,58 @@ export function settingsFor(
   };
 }
 
+/** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
+export const INBOX_MARK = "RISA_INBOX_ACCEPT";
+
+/** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
+const contextHookCommand = (): string =>
+  JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8")).hooks.UserPromptSubmit[0]
+    .hooks[0].command;
+
+/**
+ * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks
+ * (hotfix, recovery, coordinator, tender: host.ts settingsFor gives them none): UserPromptSubmit,
+ * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
+ * the recorder (inbox-record.ts), which does nothing else. Settings with hooks are returned as
+ * they are: their own hook records it. A new object; pure but for reading context-settings.json.
+ */
+export function withInboxHook(settings: Record<string, unknown>): Record<string, unknown> {
+  const hooks = settings.hooks;
+  if (hooks && typeof hooks === "object" && Object.keys(hooks).length) return settings;
+  const command = contextHookCommand();
+  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
+  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
+  return {
+    ...settings,
+    hooks: Object.fromEntries(INBOX_EVENTS.map((e) => [e, [entry]])),
+    env: { ...env, RISA_CONTEXT_HOOK: join(HERE, "inbox-record.ts") },
+  };
+}
+
+/** SETTINGS ready to take posts: `crossSessionInbound: "accept"`, the env's INBOX_MARK and withInboxHook's hook. */
+export function acceptingInbox(settings: Record<string, unknown>): Record<string, unknown> {
+  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
+  return withInboxHook({ ...settings, crossSessionInbound: "accept", env: { ...env, [INBOX_MARK]: "1" } });
+}
+
+/**
+ * Before a reopen: rewrites the settings FILE of a session started before INBOX_MARK
+ * (offload-last-hop-4) with acceptingInbox's keys, every other key as it was. A file already
+ * marked is left alone; one that can't be read, parsed or written is one line on WARN, and the
+ * reopen goes on.
+ */
+export function markSettingsFile(file: string, warn: (line: string) => void = (l) => console.error(l)) {
+  try {
+    const settings = JSON.parse(readFileSync(file, "utf8"));
+    if (settings?.env?.[INBOX_MARK] === "1") return;
+    writeFileSync(file, `${JSON.stringify(acceptingInbox(settings), null, 2)}\n`);
+  } catch (e) {
+    warn(
+      `headless: ${file} wasn't marked to take posted mail (${(e as Error)?.message ?? e}); the session takes none until it is rotated`,
+    );
+  }
+}
+
 /** A headless slice's restart command: `<tool> slice <topic> <n> --restart`. Pure. */
 export const restartLine = (topic: string, n: string | number, tool: string = toolCmd.prd): string =>
   `${tool} slice ${topic} ${n} --restart`;
@@ -338,7 +395,8 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
     // folder the launch runs in (a worktree's by its main), the settings key, never the variable.
     memoryOffSettings(memoryOff(mainOf(process.cwd()), process.env)),
   );
-  const settings = settingsFor(kind, base, env);
+  // Only a Claude launch is marked to take posts (a Codex one takes settingsFor's env too).
+  const settings = acceptingInbox(settingsFor(kind, base, env));
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   // Before --bg: its launchId tells the session's own first wait its launch is in flight
@@ -494,6 +552,8 @@ function resume(name: string, rest: string[]) {
     const now = liveState(record);
     if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
     refuseLoggedOut(CLAUDE, record.configDir || null);
+    // A session started before the mark takes posts once its settings carry it (offload-last-hop-4).
+    if (record.settingsFile) markSettingsFile(record.settingsFile);
     fields = runnerFor(record).resume(record, rest[0] as string, name);
   }
   return {

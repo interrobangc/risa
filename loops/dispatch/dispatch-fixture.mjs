@@ -309,7 +309,8 @@ export function useDispatchRepo() {
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
-    copyLoops(main);
+    // The settings a headless launch reads its hook command from (headless.ts withInboxHook).
+    copyLoops(main, { extra: ["context-settings.json"] });
     writeFileSync(scripts("commands/new.sh"), NEW_SH);
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
     // The wrapper the launch lines name (releaseScript finds it under sessions/): SESSION_SH;

@@ -770,19 +770,31 @@ export function withInbox<T extends Record<string, unknown>>(record: T, env: Nod
   return next as T;
 }
 
+/** The hook events that record the inbox socket (recordInbox): a turn's start, each finished call, its end; an input with no event too. Pure. */
+export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
+
+/** Whether the hook INPUT is one that records the inbox socket (INBOX_EVENTS, or no event named). Pure. */
+export const inboxEvent = (input: any): boolean => {
+  const event = input?.hook_event_name;
+  return event === undefined || event === null || INBOX_EVENTS.includes(event);
+};
+
 /**
  * Records this Claude session's inbox socket (CLAUDE_CODE_MESSAGING_SOCKET) in its session
  * record (RISA_SESSIONS_DIR/RISA_SESSION_NAME), so the pickup can post a message into it
- * (RISA-4086). Writes only when the record exists, isn't ended and withInbox changes its
- * `inboxSocket`; never while the record names another pid. A Codex session (no such env)
- * never gains the field. Throws on a failed write: its callers log one line.
+ * (RISA-4086). Only for a session Risa started accepting posts (its settings' env mark,
+ * RISA_INBOX_ACCEPT=1, offload-last-hop-4: one from before the setting would hold a post for
+ * an approval no one sees), and never into a Codex record (cli codex), which may inherit its
+ * opener's socket. Writes only when the record exists, isn't ended and withInbox changes its
+ * `inboxSocket`; never while the record names another pid. Throws on a failed write: its
+ * callers log one line.
  */
 export function recordInbox(env: NodeJS.ProcessEnv = process.env) {
   const sessions = env.RISA_SESSIONS_DIR;
   const name = env.RISA_SESSION_NAME;
-  if (!sessions || !name) return;
+  if (!sessions || !name || env.RISA_INBOX_ACCEPT !== "1") return;
   const record = readRecord(sessions, name);
-  if (!record || record.ended) return;
+  if (!record || record.ended || record.cli === "codex") return;
   const next = withInbox(record, env);
   if (next.inboxSocket === record.inboxSocket) return;
   writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: record.pid });
@@ -891,7 +903,7 @@ const waitLines = (waits: any[], now: number): string[] =>
  * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
  * waiting); a copy of the scripts without it, or a folder it can't read, has none.
  */
-function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
+export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
   let rules: typeof import("../dispatch/job-watch-rules.ts");
   try {
     rules = require("../dispatch/job-watch-rules.ts");
@@ -1529,6 +1541,13 @@ export function hookTurn(
     // fallback: the heartbeat never hurts the size watch, and the hook says nothing (an unwritable heartbeat folder)
   }
   if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
+  if (inboxEvent(input)) {
+    try {
+      recordInbox(env);
+    } catch (e) {
+      say("the inbox socket wasn't recorded", e); // it never hurts the size watch
+    }
+  }
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.
@@ -1543,11 +1562,6 @@ export function hookTurn(
   const c = claudeInput(input);
   if (!c) return quiet;
   if (c.event !== null && c.event !== "PostToolUse") return quiet;
-  try {
-    recordInbox(env);
-  } catch (e) {
-    say("the inbox socket wasn't recorded", e); // it never hurts the size watch
-  }
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.ts markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
