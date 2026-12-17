@@ -10,6 +10,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,9 +26,11 @@ import {
   liveSizes,
   noteGroups,
   planCarryOnLine,
+  recordInbox,
   runHook,
   storeTopic,
   sizeFromTranscript,
+  withInbox,
 } from "./context.ts";
 import {
   consoleSig,
@@ -1617,6 +1620,72 @@ describe("the hook's console messages for a session's own mailbox", () => {
     };
     expect(noteGroups([m], 0, null, undefined, true)).toEqual({ ...NO_MAIL, peers: ["m3"], checked: ["m3"] });
     expect(noteGroups([{ ...m, verified: false }], 0, null, undefined, true).checked).toEqual([]);
+  });
+});
+
+describe("the session's inbox socket (RISA-4086)", () => {
+  const SOCKET = "/fictional/run/claude-inbox-1.sock";
+  const recordFile = () => join(sessions, "prd-t.json");
+  const record = () => JSON.parse(readFileSync(recordFile(), "utf8"));
+  const call = (socket) =>
+    turn(
+      { transcript_path: transcript },
+      socket === undefined ? {} : { CLAUDE_CODE_MESSAGING_SOCKET: socket },
+    );
+  beforeEach(() => writeFileSync(transcript, assistant(100, 50_000, 0)));
+
+  it("the hook as a command records it in the session record", () => {
+    const r = hook({ transcript_path: transcript }, { CLAUDE_CODE_MESSAGING_SOCKET: SOCKET });
+    expect(r.status).toBe(0);
+    expect(record().inboxSocket).toBe(SOCKET);
+  });
+
+  it("is set, kept unwritten while unchanged, and removed when the env names none", () => {
+    const before = record();
+    call(SOCKET);
+    expect(record()).toEqual({ ...before, inboxSocket: SOCKET });
+    const written = statSync(recordFile());
+    call(SOCKET);
+    const again = statSync(recordFile());
+    expect([again.ino, again.mtimeMs]).toEqual([written.ino, written.mtimeMs]);
+    call(undefined);
+    expect(record()).toEqual(before);
+  });
+
+  it("an empty socket sets none", () => {
+    call("");
+    expect(record()).not.toHaveProperty("inboxSocket");
+  });
+
+  it("leaves an ended record and a missing one alone", () => {
+    const ended = {
+      pid: PID,
+      kind: "prd",
+      started: new Date().toISOString(),
+      ended: new Date().toISOString(),
+    };
+    writeFileSync(recordFile(), JSON.stringify(ended));
+    recordInbox({
+      RISA_SESSIONS_DIR: sessions,
+      RISA_SESSION_NAME: "prd-t",
+      CLAUDE_CODE_MESSAGING_SOCKET: SOCKET,
+    });
+    expect(record()).toEqual(ended);
+    recordInbox({
+      RISA_SESSIONS_DIR: sessions,
+      RISA_SESSION_NAME: "prd-gone",
+      CLAUDE_CODE_MESSAGING_SOCKET: SOCKET,
+    });
+    expect(existsSync(join(sessions, "prd-gone.json"))).toBe(false);
+  });
+
+  it("withInbox returns a new object with every other field as it was", () => {
+    const r = { pid: 1, kind: "slice", inboxSocket: "/old.sock" };
+    const set = withInbox(r, { CLAUDE_CODE_MESSAGING_SOCKET: SOCKET });
+    expect(set).not.toBe(r);
+    expect(set).toEqual({ pid: 1, kind: "slice", inboxSocket: SOCKET });
+    expect(withInbox(r, {})).toEqual({ pid: 1, kind: "slice" });
+    expect(r).toEqual({ pid: 1, kind: "slice", inboxSocket: "/old.sock" });
   });
 });
 
