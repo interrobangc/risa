@@ -127,6 +127,7 @@ import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { codexPreface, outboxFolder } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
+import { INBOX_EVENTS } from "./context.ts";
 import {
   CLAUDE,
   CODEX,
@@ -289,9 +290,6 @@ export function settingsFor(
 /** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
 export const INBOX_MARK = "RISA_INBOX_ACCEPT";
 
-/** The hook events whose hook records the inbox socket (context.ts INBOX_EVENTS). */
-const INBOX_HOOK_EVENTS = ["UserPromptSubmit", "PostToolUse", "Stop"] as const;
-
 /** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
 const contextHookCommand = (): string =>
   JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8")).hooks.UserPromptSubmit[0]
@@ -312,7 +310,7 @@ export function withInboxHook(settings: Record<string, unknown>): Record<string,
   const env = typeof settings.env === "object" && settings.env ? settings.env : {};
   return {
     ...settings,
-    hooks: Object.fromEntries(INBOX_HOOK_EVENTS.map((e) => [e, [entry]])),
+    hooks: Object.fromEntries(INBOX_EVENTS.map((e) => [e, [entry]])),
     env: { ...env, RISA_CONTEXT_HOOK: join(HERE, "inbox-record.ts") },
   };
 }
