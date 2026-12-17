@@ -10,7 +10,8 @@ import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim } from "../test-support/fake-codex-app-server.ts";
 import { codexAccount, readReadings, readUsage } from "../cost/usage.ts";
 import { codexSize, contextDirOf, sizeRecord } from "./context.ts";
-import { driverRequest, readDriverState } from "./codex-driver.ts";
+import { driverRequest } from "./codex-driver.ts";
+import { readDriverState } from "./codex-driver-files.ts";
 import { runSliceHook, sliceReminder } from "./slice-context.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));

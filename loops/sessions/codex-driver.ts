@@ -3,6 +3,8 @@
 // the spec (DriverSpec, JSON) names the session, cwd, env, model, prompt, hook args (codex-hooks.ts), writable
 // dirs, log, state file, control socket and an optional thread to resume.
 //
+// First it probes the control socket: a driver answering there holds the session, and this one exits non-zero
+// naming the socket, writing no state and starting nothing; a refused connect (a stale socket) carries on.
 // It starts the thread (or resumes it), starts the first turn with the prompt, writes the state file (DriverState)
 // on each change and appends every line app-server writes to the log. On the control socket it takes one JSON
 // line and answers one: `input` steers the running turn or starts a turn when idle; a steer refused because the
@@ -16,9 +18,9 @@
 //
 // Live readings: each `thread/tokenUsage/updated` stores the session's context size (the larger of the last
 // turn's input and cached input tokens) through context.ts writeCodexSize, in the context folder beside
-// RISA_SESSIONS_DIR (the spec's env, else its own), which the context hook reads; each
-// `account/rateLimits/updated`, and one `account/rateLimits/read` once the thread is up, writes the session's
-// usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
+// RISA_SESSIONS_DIR (the spec's env, else its own; with neither, the log says so once), which the context hook
+// reads; each `account/rateLimits/updated`, and one `account/rateLimits/read` once the thread is up, writes the
+// session's usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
 // Waking: while the thread is idle the driver looks at the session's own mailbox (messages.ts sessionMailbox) every
@@ -54,15 +56,9 @@ import {
   SOCKET_PATH_MAX,
   appendTurn,
   codexTurnsFile,
-  readDriverState,
   type DriverSpec,
   type DriverState,
-  type DriverStatus,
 } from "./codex-driver-files.ts";
-
-// The spec, the state file and the socket's limit live in codex-driver-files.ts, which the runner reads
-// without loading the driver; importers of this module keep them.
-export { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState, type DriverStatus };
 import {
   connect,
   type AccountRateLimitsUpdatedNotification,
@@ -133,6 +129,17 @@ export function driverRequest(socket: string, req: DriverRequest, ms = 10_000): 
 
 /** Runs the driver for SPEC: it ends with the process (finish exits). */
 export async function drive(spec: DriverSpec): Promise<void> {
+  // A driver answering on the socket owns the session: this one touches nothing of it (no state, no app-server, no
+  // thread, no socket) and exits. A refused connect or no file is a stale socket or none; it is unlinked below.
+  if (await answers(spec.socket)) {
+    const error = `codex driver: ${spec.socket} answers: another driver holds it`;
+    console.error(error);
+    appendFileSync(
+      spec.log,
+      JSON.stringify({ risa: "codex-driver", at: new Date().toISOString(), event: "refused", error }) + "\n",
+    );
+    process.exit(1);
+  }
   const requestMs = spec.requestMs ?? 60_000;
   const graceMs = spec.stopGraceMs ?? 10_000;
   const logFd = openSync(spec.log, "a");
@@ -222,9 +229,15 @@ export async function drive(spec: DriverSpec): Promise<void> {
 
   // The live readings (the header's); none is ever fatal to the session.
   const env = { ...process.env, ...spec.env };
+  let sizeUnplaced = false;
   const storeSize = (p: ThreadTokenUsageUpdatedNotification) => {
     const last = p?.tokenUsage?.last;
-    if (!last || !env.RISA_SESSIONS_DIR) return;
+    if (!last) return;
+    if (!env.RISA_SESSIONS_DIR) {
+      if (!sizeUnplaced) log("size not stored: no RISA_SESSIONS_DIR");
+      sizeUnplaced = true;
+      return;
+    }
     const size = Math.max(Number(last.inputTokens) || 0, Number(last.cachedInputTokens) || 0);
     try {
       writeCodexSize(env.RISA_SESSIONS_DIR, spec.session, { pid: process.pid, size });
@@ -523,6 +536,24 @@ export async function drive(spec: DriverSpec): Promise<void> {
   } catch (e) {
     return finish(1, failed("codex driver start", e));
   }
+}
+
+/**
+ * Whether something answers a connect on SOCKET (a live driver). A refused connect or no file is false; one that
+ * neither connects nor fails in 2 s counts as an answer, so a doubt never takes a live driver's socket.
+ */
+function answers(socket: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const conn = createConnection(socket);
+    const done = (live: boolean) => {
+      clearTimeout(timer);
+      conn.destroy();
+      resolve(live);
+    };
+    const timer = setTimeout(() => done(true), 2_000);
+    conn.on("connect", () => done(true));
+    conn.on("error", () => done(false));
+  });
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
