@@ -196,7 +196,14 @@ describe("activityRows", () => {
     });
 
   it("lists live sessions only, with their own state, userAt and waiting or running jobs", () => {
-    f.session("prd-busy", { pid: LIVE, kind: "prd", started: at(60) });
+    f.session("prd-busy", {
+      pid: LIVE,
+      kind: "prd",
+      started: at(60),
+      sessionId: "5f1c-busy",
+      model: "opus",
+      configDir: "/home/sisko/.claude-work",
+    });
     f.session("prd-quiet", { pid: LIVE, kind: "prd", started: at(60) });
     f.session("prd-new", { pid: LIVE, kind: "prd", started: at(60) });
     f.session("prd-gone", { pid: DEAD, kind: "prd", started: at(60) });
@@ -294,6 +301,10 @@ describe("activityRows", () => {
       ],
       context: { size: 9_000_000, limit: soft, hard, over: true, note: expect.any(String) },
       transcript: "/home/sisko/.claude/projects/busy.jsonl",
+      cli: null,
+      sessionId: "5f1c-busy",
+      model: "opus",
+      configDir: "/home/sisko/.claude-work",
     });
     expect(by["prd-quiet"]).toMatchObject({
       state: "unknown",
@@ -389,6 +400,10 @@ describe("risa activity (the CLI)", () => {
         jobs: [{ id: "prd-me-job", name: "slice check", state: "waiting", startedAt: at(5) }],
         context: { size: null, limit: expect.any(Number), hard: expect.any(Number), over: null, note: null },
         transcript: null,
+        cli: null,
+        sessionId: null,
+        model: null,
+        configDir: null,
       },
     ]);
   });

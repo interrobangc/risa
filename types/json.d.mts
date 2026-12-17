@@ -46,6 +46,14 @@ export interface ActivityRow {
   };
   /** The session's transcript file, from its own heartbeat record, or null. */
   transcript: string | null;
+  /** The session record's tool (`codex` for a Codex session; null: Claude's). */
+  cli: string | null;
+  /** The session record's session id (Claude's, or the Codex thread's), or null. */
+  sessionId: string | null;
+  /** The session record's model, or null. */
+  model: string | null;
+  /** The session record's Claude config folder, or null. */
+  configDir: string | null;
 }
 
 /** How blocking a question is. */

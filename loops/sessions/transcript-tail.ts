@@ -7,7 +7,16 @@
 //     `chars` (never inside a character) with no NUL or lone surrogate, which jsonb refuses. It reads the JSONL backwards, `chunk` bytes at a time and no more than
 //     `maxBytes`, so a long transcript costs only its tail. It never throws: a missing
 //     or unreadable file is [], the unreadable one with a line to `log`.
+//   - transcriptTurns(file, { from, format, maxBytes, log }) (offload-hub-turns-2): the turns
+//     after byte offset FROM, { turns: [{ run, role, text, at }], end }, END the offset just
+//     past the last whole line read (a half-written last line is left for the next read; FROM
+//     when there is none). `claude`: a transcript, the entries transcriptTail keeps, one per
+//     text block, never joined, RUN the line's sessionId (else the file's name). `codex`: a
+//     turns file (codex-driver-files.ts), one per line; a line with an empty run is skipped and
+//     told to LOG. At most MAXBYTES are read a call (more when one line is longer); a missing
+//     file is no turns, END FROM. Any other read error throws.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { basename } from "node:path";
 
 const MIB = 1024 * 1024;
 const NEWLINE = 0x0a;
@@ -23,22 +32,23 @@ export type TailOptions = {
   log?: (line: string) => void;
 };
 
-/** A message's text blocks; "" for a tool result the user's side carries. */
-function textOf(content: unknown, user: boolean): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  if (user && content.some((block) => block?.type === "tool_result")) return "";
+/** A message's text blocks, each its own; [] for a tool result the user's side carries. */
+function textsOf(content: unknown, user: boolean): string[] {
+  if (typeof content === "string") return [content];
+  if (!Array.isArray(content)) return [];
+  if (user && content.some((block) => block?.type === "tool_result")) return [];
   return content
     .filter((block) => block?.type === "text" && typeof block.text === "string")
-    .map((block) => block.text)
-    .join("\n\n");
+    .map((block) => block.text);
 }
 
-/**
- * One transcript line as a typed prompt or the assistant's text, or null; its NULs, which
- * jsonb refuses, dropped before the empty and tag-led checks.
- */
-function blockOf(line: string): Block | null {
+/** A message's text blocks joined; "" for a tool result the user's side carries. */
+function textOf(content: unknown, user: boolean): string {
+  return textsOf(content, user).join("\n\n");
+}
+
+/** One transcript line's entry when it is a user or assistant message the tail may keep, else null. */
+function keptEntry(line: string): any {
   let value: any;
   try {
     value = JSON.parse(line);
@@ -47,15 +57,32 @@ function blockOf(line: string): Block | null {
     return null;
   }
   if (!value || typeof value !== "object" || value.isMeta || value.isSidechain) return null;
-  const { type, message } = value;
+  const { type } = value;
   if (type !== "user" && type !== "assistant") return null;
   const user = type === "user";
   if (user && value.promptSource !== undefined && value.promptSource !== "typed") return null;
   if (user && value.origin?.kind !== undefined && value.origin.kind !== "human") return null;
-  const text = textOf(message?.content, user).replaceAll("\u0000", "").trim();
+  return value;
+}
+
+/** Whether TEXT (trimmed, no NUL) of entry VALUE is kept: a tag-led prompt with neither mark is the system's. */
+function keptText(value: any, text: string): boolean {
   // A tag-led text with neither mark is the system's (a command, a reminder), as RC's entryOf reads it.
   const unmarked = value.promptSource === undefined && value.origin === undefined;
-  if (!text || (user && unmarked && text.startsWith("<"))) return null;
+  return !!text && !(value.type === "user" && unmarked && text.startsWith("<"));
+}
+
+/**
+ * One transcript line as a typed prompt or the assistant's text, or null; its NULs, which
+ * jsonb refuses, dropped before the empty and tag-led checks.
+ */
+function blockOf(line: string): Block | null {
+  const value = keptEntry(line);
+  if (!value) return null;
+  const { type, message } = value;
+  const user = type === "user";
+  const text = textOf(message?.content, user).replaceAll("\u0000", "").trim();
+  if (!keptText(value, text)) return null;
   const block: Block = { role: type, text, at: typeof value.timestamp === "string" ? value.timestamp : null };
   if (!user && typeof message.id === "string") block.id = message.id;
   return block;
@@ -138,5 +165,105 @@ export function transcriptTail(
     // fallback: no transcript yet is no turns; any other read error is logged, never thrown
     if (error?.code !== "ENOENT") log(`transcript tail: ${file}: ${error?.message ?? error}`);
     return [];
+  }
+}
+
+/** One turn of transcriptTurns: RUN the tool's own session or thread id. */
+export type RunTurn = { run: string; role: "user" | "assistant"; text: string; at: string | null };
+
+export type TurnsOptions = {
+  from?: number;
+  format?: "claude" | "codex";
+  maxBytes?: number;
+  log?: (line: string) => void;
+};
+
+/** TEXT fit for jsonb: no NUL, no lone surrogate. */
+const clean = (text: string) => text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\uFFFD");
+
+/** A transcript line's kept text blocks as turns, RUN its sessionId (else FALLBACK). */
+function claudeTurns(line: string, fallback: string): RunTurn[] {
+  const value = keptEntry(line);
+  if (!value) return [];
+  const user = value.type === "user";
+  const run = typeof value.sessionId === "string" && value.sessionId ? value.sessionId : fallback;
+  const at = typeof value.timestamp === "string" ? value.timestamp : null;
+  return textsOf(value.message?.content, user)
+    .map((t) => clean(t).trim())
+    .filter((text) => keptText(value, text))
+    .map((text) => ({ run, role: value.type, text, at }));
+}
+
+/** A turns file's line as a turn; null for one that isn't (LOG told of an empty run). */
+function codexTurn(line: string, log: (line: string) => void, where: string): RunTurn | null {
+  let v: any;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    // fallback: a line that isn't JSON is no turn
+    return null;
+  }
+  if (!v || typeof v !== "object" || (v.role !== "user" && v.role !== "assistant")) return null;
+  if (typeof v.text !== "string" || !v.text.trim()) return null;
+  if (typeof v.run !== "string" || !v.run) {
+    // An empty run is a line the driver wrote before it had a thread (RISA-4224): never sent.
+    log(`transcript turns: ${where}: a turn with no run skipped`);
+    return null;
+  }
+  return { run: v.run, role: v.role, text: clean(v.text), at: typeof v.at === "string" ? v.at : null };
+}
+
+/** FILE's turns after byte offset FROM, and the offset just past the last whole line read. */
+export function transcriptTurns(
+  file: string,
+  {
+    from = 0,
+    format = "claude",
+    maxBytes = 8 * MIB,
+    log = (line: string) => console.error(line),
+  }: TurnsOptions = {},
+): { turns: RunTurn[]; end: number } {
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch (error: any) {
+    // fallback: no file yet is no turns
+    if (error?.code === "ENOENT") return { turns: [], end: from };
+    throw error;
+  }
+  try {
+    const { size } = fstatSync(fd);
+    if (size <= from) return { turns: [], end: from };
+    // Read up to MAXBYTES, more while no newline is in it and the file goes on.
+    const readFrom = (length: number) => {
+      const buffer = Buffer.alloc(length);
+      return buffer.subarray(0, readSync(fd, buffer, 0, length, from));
+    };
+    let length = Math.min(maxBytes, size - from);
+    let buffer = readFrom(length);
+    let last = buffer.lastIndexOf(NEWLINE);
+    while (last < 0 && from + length < size) {
+      length = Math.min(length * 2, size - from);
+      buffer = readFrom(length);
+      last = buffer.lastIndexOf(NEWLINE);
+    }
+    if (last < 0) return { turns: [], end: from };
+    const where = `${file}@${from}`;
+    const fallback = basename(file).replace(/\.jsonl$/, "");
+    const turns = buffer
+      .subarray(0, last)
+      .toString("utf8")
+      .split("\n")
+      .flatMap((line): RunTurn[] => {
+        if (!line.trim()) return [];
+        if (format === "codex") {
+          const t = codexTurn(line, log, where);
+          return t ? [t] : [];
+        }
+        return claudeTurns(line, fallback);
+      });
+    return { turns, end: from + last + 1 };
+  } finally {
+    closeSync(fd);
   }
 }
