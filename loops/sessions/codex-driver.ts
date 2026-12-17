@@ -5,10 +5,14 @@
 //
 // It starts the thread (or resumes it), starts the first turn with the prompt, writes the state file (DriverState)
 // on each change and appends every line app-server writes to the log. On the control socket it takes one JSON
-// line and answers one: `input` steers the running turn (a steer refused because the turn just ended starts a
-// new turn) or starts a turn when idle; `stop` interrupts a running turn, waits for its end up to a grace, closes
-// app-server, removes the socket and exits; `state` answers the state. App-server exiting under it ends it, the
-// state file saying so. Every request it sends has a deadline: one past it fails loudly, never waits forever.
+// line and answers one: `input` steers the running turn or starts a turn when idle; a steer refused because the
+// turn ended (app-server's "no active turn" refusal, or a `turn/completed` for that turn already in) starts a new
+// turn, and any other refusal fails the input, starting none, so no turn starts over a live one; `stop` interrupts
+// a running turn, waits for its end up to a grace, closes app-server, removes the socket and exits; `state` answers
+// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first. App-server that won't
+// close in 2 s is SIGKILLed with its process tree, walked by ppid (runner.ts terminateTree), so tool processes in
+// groups of their own go too. App-server exiting under it ends it, the state file saying so. Every request it
+// sends has a deadline: one past it fails loudly, never waits forever.
 //
 // Live readings: each `thread/tokenUsage/updated` stores the session's context size (the larger of the last
 // turn's input and cached input tokens) through context.ts writeCodexSize, in the context folder beside
@@ -45,6 +49,7 @@ import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
+import { terminateTree } from "./runner.ts";
 import {
   SOCKET_PATH_MAX,
   appendTurn,
@@ -89,6 +94,9 @@ export const MAIL_WAKE_TEXT =
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
   "No new messages arrived while you waited. Carry on with your work where you left off; if you are still waiting on something, check it, then end your turn again to wait.";
+
+/** App-server's refusal of a steer on a turn that has ended (any other refusal leaves the turn maybe live). */
+const TURN_ENDED = /no active turn/i;
 
 /** A request that got no reply by its deadline. */
 class Deadline extends Error {}
@@ -166,7 +174,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
     if (rpc && child.exitCode === null && child.signalCode === null) {
       rpc.close();
       const gone = await Promise.race([rpc.exited.then(() => true), sleep(2_000).then(() => false)]);
-      if (!gone) child.kill("SIGKILL");
+      if (!gone) {
+        // Its tree first, walked while app-server still holds it: tools in groups of their own go too.
+        const left = child.pid ? terminateTree(child.pid, undefined, "SIGKILL") : null;
+        if (left) log("app-server's tree not killed", { error: left });
+        child.kill("SIGKILL");
+      }
     }
     process.exit(code);
   };
@@ -303,9 +316,15 @@ export async function drive(spec: DriverSpec): Promise<void> {
         log("steered", { turnId });
         return { via: "steer", turnId };
       } catch (e) {
-        if (e instanceof Deadline || finishing) throw e;
+        const error = (e as Error).message;
+        const ended = !(e instanceof Deadline) && (completed.has(turnId) || TURN_ENDED.test(error));
+        if (finishing || !ended) {
+          // The turn may still be live: a turn started now would run over it.
+          log("steer failed", { turnId, error });
+          throw e;
+        }
         // The turn ended as the steer went: the input starts a turn of its own.
-        log("steer refused", { turnId, error: (e as Error).message });
+        log("steer refused", { turnId, error });
       }
     }
     return { via: "start", turnId: await startTurn(text) };
@@ -436,8 +455,16 @@ export async function drive(spec: DriverSpec): Promise<void> {
     });
   };
 
-  process.on("SIGTERM", () => void finish(143, "codex driver: SIGTERM"));
-  process.on("SIGINT", () => void finish(130, "codex driver: SIGINT"));
+  /** A signal's stop: a running turn is interrupted (stop's path) before app-server closes. */
+  const onSignal = (code: number, name: string) => async () => {
+    if (stopping || finishing) return;
+    stopping = true;
+    log("signalled", { signal: name });
+    await serial(stop).catch((e: unknown) => log("interrupt failed", { error: (e as Error).message }));
+    await finish(code, `codex driver: ${name}`);
+  };
+  process.on("SIGTERM", onSignal(143, "SIGTERM"));
+  process.on("SIGINT", onSignal(130, "SIGINT"));
 
   try {
     rpc = await bounded(connect(child, { version: "risa" }), requestMs, "initialize");
