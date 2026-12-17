@@ -198,6 +198,7 @@ describe("the drain", () => {
       },
     };
     const landing = landingSessions({
+      sessions,
       table: new Map(),
       journal,
       out: (l) => lines.push(l),
