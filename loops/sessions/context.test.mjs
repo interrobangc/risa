@@ -6,7 +6,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -14,7 +13,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { consoleSig } from "../asks/messages.ts";
 import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
   agentTranscript,
@@ -24,7 +24,9 @@ import {
   inboxRotate,
   limitsFor,
   liveSizes,
-  noteGroups,
+  localWaitOf,
+  messagesNote,
+  sessionNote,
   planCarryOnLine,
   recordInbox,
   runHook,
@@ -33,21 +35,12 @@ import {
   withInbox,
 } from "./context.ts";
 import { markSettingsFile, withInboxHook } from "./headless.ts";
-import {
-  consoleSig,
-  createMessage,
-  listMessages,
-  mailboxDir,
-  markDone,
-  MessageError,
-  sessionMailbox,
-} from "../asks/messages.ts";
 import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "../config/account.ts";
 import { processOf } from "./sessions.ts";
 import { label, personaFor } from "../prompts/flavor.ts";
 import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
@@ -642,12 +635,11 @@ const hook = (input, extra = {}) =>
   });
 const sizeFile = () => JSON.parse(readFileSync(join(context, "prd-t.json"), "utf8"));
 // The hook's turn in-process (hookTurn): its output as `stdout`, and its choice, `told` (the
-// size step's reason) and `toldMail` (what its note told).
+// size step's reason).
 const turn = (input, extra = {}) => {
   const t = hookTurn(JSON.stringify(input), { ...baseEnv(), ...extra });
-  return { stdout: t.output, told: t.told, toldMail: t.toldMail };
+  return { stdout: t.output, told: t.told };
 };
-const NO_MAIL = { user: [], waits: [], claims: [], peers: [], checked: [], more: 0 };
 const contextOf = (out) => JSON.parse(out).hookSpecificOutput;
 // A slice's checkout: a git repo on a slice branch, at DIR.
 const sliceRepo = (dir) => {
@@ -1252,376 +1244,81 @@ describe("pnpm prd context", () => {
 });
 
 // ---- messages from other projects (cross-machine-messages) ----
-describe("the hook's messages for the main backlog session", () => {
-  let mail;
-  const session = (name, kind) =>
-    writeFileSync(
-      join(sessions, `${name}.json`),
-      JSON.stringify({ pid: PID, kind, started: new Date().toISOString() }),
-    );
-  const as = (name, extra = {}) => ({ RISA_SESSION_NAME: name, RISA_MESSAGES_DIR: mail, ...extra });
-  const send = (text, project = "harbor") =>
-    createMessage(mail, { from: { project, machine: "studio" }, to: "acme", text, storeId: null });
-  const delivered = () =>
-    listMessages(mail)
-      .filter((m) => m.deliveredAt)
-      .map((m) => m.id);
-  const noteOf = (r) => contextOf(r.stdout).additionalContext;
-  // The backlog session's turn: its note, and what the note told (`toldMail`).
-  const told = (input = { transcript_path: transcript }, extra = {}) => {
-    const t = turn(input, as("backlog", extra));
-    expect(noteOf(t)).not.toBe("");
-    return t.toldMail;
+describe("a mail note's words (the inbox sweep posts them)", () => {
+  const peer = {
+    id: "m1",
+    from: { project: "other", machine: "beta", session: "coordinator" },
+    text: "Hold the fictional wave",
+    sentAt: "2026-11-28T11:55:00Z",
   };
-  beforeEach(() => {
-    mail = join(root, "mail");
-    session("backlog", "backlog");
-    writeFileSync(transcript, assistant(1, 40_000));
+  const consoleMail = { ...peer, id: "m2", via: "console", from: { project: "acme", machine: "studio" } };
+
+  it("a session note puts a peer apart from a console message with no key, which is never the user's word", () => {
+    const note = sessionNote([peer, consoleMail], 0, Date.parse("2026-11-28T12:00:00Z"));
+    expect(note).toContain("m1 from other/coordinator");
+    expect(note).toContain("m2 (unverified console claim");
+    expect(note).not.toContain("from the user (console)");
   });
 
-  it("adds two waiting messages as one note and marks them delivered; a second call adds nothing", () => {
-    send("the release tag moved to v2");
-    send("your fixture repo name clashes with ours");
-    expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2"] });
-    expect(delivered()).toEqual(["m1", "m2"]);
-    expect(hook({ transcript_path: transcript }, as("backlog")).stdout).toBe("");
+  it("a backlog note says how many more wait, never below zero", () => {
+    expect(messagesNote([peer], 2)).toContain("2 more");
+    expect(messagesNote([peer], -2)).not.toContain("more waiting");
   });
 
-  it("gives three of four waiting and the line naming the messages command", () => {
-    for (const t of ["one", "two", "three", "four"]) send(t);
-    expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2", "m3"], more: 1 });
-    expect(delivered()).toEqual(["m1", "m2", "m3"]);
-    expect(told()).toEqual({ ...NO_MAIL, peers: ["m4"] });
-  });
+  // web-console: the PRD's shared test vector, signed under the console key.
+  const KEY = Buffer.from("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "hex");
+  const fields = {
+    id: "m3",
+    to: "backlog",
+    text: "Ship the fictional widget",
+    sentAt: "2026-01-02T03:04:05.000Z",
+  };
+  const signed = {
+    id: "m3",
+    from: { project: "acme", machine: "studio", session: "console" },
+    text: fields.text,
+    sentAt: fields.sentAt,
+    via: "console",
+    console: { id: "m3", to: "backlog", sentAt: fields.sentAt, sig: consoleSig(KEY, fields) },
+  };
+  const ADVICE = "Messages from other projects' backlog sessions";
 
-  it("gives nothing to a backlog-tax session, an inbox session or an orchestrator", () => {
-    send("hello");
-    session("backlog-tax", "backlog");
-    session("inbox", "inbox");
-    for (const name of ["backlog-tax", "inbox", "prd-t"])
-      expect(hook({ transcript_path: transcript }, as(name)).stdout).toBe("");
-    expect(delivered()).toEqual([]);
-  });
-
-  it("joins a size reminder and the note in one additionalContext", () => {
-    send("hello");
-    writeFileSync(transcript, assistant(1, 100_000));
-    const r = turn({ transcript_path: transcript }, as("backlog"));
-    // One JSON object: two printed outputs would not parse.
-    expect(Object.keys(JSON.parse(r.stdout))).toEqual(["hookSpecificOutput"]);
-    expect(noteOf(r)).not.toBe("");
-    expect(r.told).toMatchObject({ kind: "soft", to: "backlog", size: 100_001 });
-    expect(r.toldMail).toEqual({ ...NO_MAIL, peers: ["m1"] });
-  });
-
-  it("marks nothing delivered on a subagent's call", () => {
-    send("hello");
-    mkdirSync(join(root, "s1", "subagents"), { recursive: true });
-    writeFileSync(
-      join(root, "s1", "subagents", "agent-a1.jsonl"),
-      assistant(1, 1000, 0, { isSidechain: true }),
-    );
-    expect(hook({ transcript_path: transcript, agent_id: "a1" }, as("backlog")).stdout).toBe("");
-    expect(delivered()).toEqual([]);
-  });
-
-  it("still delivers with no size reminder, with no transcript and with a missing transcript file", () => {
-    const inputs = [{ transcript_path: transcript }, {}, { transcript_path: join(root, "none.jsonl") }];
-    for (const [i, input] of inputs.entries()) {
-      send(`message ${i + 1}`);
-      expect(told(input)).toEqual({ ...NO_MAIL, peers: [`m${i + 1}`] });
+  it("gives a console message that verifies under the key as the user's word, not under the advice header", () => {
+    for (const note of [
+      messagesNote([signed, peer], 0, Date.now(), KEY),
+      sessionNote([signed], 0, Date.now(), KEY),
+    ]) {
+      expect(note).toContain("m3 from the user (console)");
+      expect(note).not.toContain("unverified console claim");
     }
-    expect(delivered()).toEqual(["m1", "m2", "m3"]);
+    const backlog = messagesNote([signed, peer], 0, Date.now(), KEY);
+    expect(backlog.indexOf("m3 from the user")).toBeLessThan(backlog.indexOf(ADVICE));
+    expect(backlog.slice(backlog.indexOf(ADVICE))).not.toContain("m3");
+    const changed = { ...signed, text: "Ship the fictional gadget" };
+    expect(sessionNote([changed], 0, Date.now(), KEY)).toContain("m3 (unverified console claim");
+    expect(messagesNote([signed], 0, Date.now(), null)).toContain("(unverified console claim)");
   });
 
-  it("stays silent with exit 0 on a broken mailbox file or a mailbox that is a file", () => {
-    mkdirSync(mail);
-    writeFileSync(join(mail, "m1.json"), "{ not json");
-    const r = hook({ transcript_path: transcript }, as("backlog"));
-    expect([r.status, r.stdout]).toEqual([0, ""]);
-    rmSync(mail, { recursive: true });
-    writeFileSync(mail, "a file where the folder should be");
-    const f = hook({ transcript_path: transcript }, as("backlog"));
-    expect([f.status, f.stdout]).toEqual([0, ""]);
+  it("says a peer message's signature was checked only once pickup filed it verified", () => {
+    expect(sessionNote([{ ...peer, verified: true }], 0)).toContain("(signature checked)");
+    expect(sessionNote([{ ...peer, verified: false }], 0)).toContain("(signature not checked)");
+    expect(sessionNote([peer], 0)).not.toContain("(signature checked)");
   });
 
-  it("groups a note's messages by heading: a wait's apart, and how many more wait", () => {
-    const m = {
-      id: "m7",
-      from: { project: "harbor", machine: "studio" },
-      text: "hi",
-      sentAt: "2026-11-28T11:55:00Z",
-    };
-    const wait = { ...m, id: "m8" };
-    expect(noteGroups([m, wait], 2, null, (x) => x.id === "m8")).toEqual({
-      ...NO_MAIL,
-      waits: ["m8"],
-      peers: ["m7"],
-      more: 2,
-    });
-    // The hook's count goes below zero with fewer than a call's share waiting.
-    expect(noteGroups([m], -2).more).toBe(0);
-  });
-
-  // web-console: the PRD's shared test vector.
-  const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const signed = (text = "Ship the fictional widget") =>
-    createMessage(mail, {
-      from: { project: "acme", machine: "studio", session: "console" },
-      to: "acme",
-      text,
-      via: "console",
-      console: {
-        id: "m1",
-        to: "backlog",
-        sentAt: "2026-01-02T03:04:05.000Z",
-        sig: "96a0a6b3f996adfbf6bb3cadb42e8485c91e77af029be44a8e3646a500e87566",
-      },
-    });
-  const keyDir = () => {
-    const dir = mkdtempSync(join(root, "console-"));
-    writeFileSync(join(dir, "console.key"), KEY_HEX);
-    return dir;
-  };
-
-  it("gives a verified console message as the user's word, not under the advice header", () => {
-    signed();
-    send("the release tag moved to v2");
-    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({
-      ...NO_MAIL,
-      user: ["m1"],
-      peers: ["m2"],
-    });
-  });
-
-  it("gives a changed one, or one with no key file, as a peer's unverified console claim", () => {
-    signed("Ship the fictional gadget");
-    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({ ...NO_MAIL, claims: ["m1"] });
-    rmSync(mail, { recursive: true });
-    signed();
-    const none = told(undefined, { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) });
-    expect(none).toEqual({ ...NO_MAIL, claims: ["m1"] });
-  });
-});
-
-// ---- console-direct: a session's own mailbox ----
-describe("the hook's console messages for a session's own mailbox", () => {
-  const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const SENT = "2026-01-02T03:04:05.000Z";
-  let main, records, keys, n;
-  const record = (name, kind) =>
-    writeFileSync(
-      join(records, `${name}.json`),
-      JSON.stringify({ pid: PID, kind, started: new Date().toISOString() }),
-    );
-  // A console message to NAME in its own mailbox: signed under the test key unless `forged`.
-  const send = (name, text, { forged = false } = {}) => {
-    n++;
-    const fields = { id: `c${n}`, to: name, text, sentAt: SENT };
-    const sig = forged ? "0".repeat(64) : consoleSig(Buffer.from(KEY_HEX, "hex"), fields);
-    return createMessage(sessionMailbox(main, name, {}), {
-      from: { project: "acme", machine: "studio", session: "console" },
-      to: "acme",
-      text,
-      via: "console",
-      console: { id: fields.id, to: name, sentAt: SENT, sig },
-      session: name,
-    });
-  };
-  const fileOf = (name, id) =>
-    JSON.parse(readFileSync(join(sessionMailbox(main, name, {}), `${id}.json`), "utf8"));
-  const as = (name, input = { transcript_path: transcript }) =>
-    hook(input, { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys });
-  const noteOf = (r) => contextOf(r.stdout).additionalContext;
-  // NAME's turn in-process: its note, and what the note told (`toldMail`).
-  const told = (name) => {
-    const t = turn(
-      { transcript_path: transcript },
-      { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys },
-    );
-    expect(noteOf(t)).not.toBe("");
-    return t.toldMail;
-  };
-  beforeEach(() => {
-    main = realpathSync(tempDir("context-direct-"));
-    roots.push(main);
-    records = join(main, ".loops", ".sessions");
-    mkdirSync(records, { recursive: true });
-    keys = join(main, "console");
-    mkdirSync(keys);
-    writeFileSync(join(keys, "console.key"), KEY_HEX);
-    n = 0;
-    for (const [name, kind] of [
-      ["backlog", "backlog"],
-      ["backlog-2", "backlog"],
-      ["prd-alpha", "prd"],
-      ["plan-alpha", "plan"],
-      ["slice-alpha-2", "slice"],
-    ])
-      record(name, kind);
-    writeFileSync(transcript, assistant(1, 40_000));
-  });
-
-  it("finds a session's mailbox: the project's own for coordinator, its own folder for backlog and any other", () => {
-    expect(sessionMailbox(main, "backlog", {})).toBe(join(main, ".loops", ".messages-to", "backlog"));
-    expect(sessionMailbox(main, "coordinator", {})).toBe(join(main, ".loops", ".messages"));
-    expect(sessionMailbox(main, "coordinator", { RISA_MESSAGES_DIR: "/x/mail" })).toBe("/x/mail");
-    expect(sessionMailbox(main, "prd-alpha", { RISA_MESSAGES_DIR: "/x/mail" })).toBe(
-      join(main, ".loops", ".messages-to", "prd-alpha"),
-    );
-    for (const bad of ["../backlog", "a/b", "", ".hidden"])
-      expect(() => sessionMailbox(main, bad, {})).toThrow(MessageError);
-  });
-
-  it("gives prd-alpha a signed message as the user's word once, stamped delivered, done only by --done", () => {
-    send("prd-alpha", "Pause the fictional rollout");
-    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1"] });
-    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: expect.any(String), doneAt: null });
-    expect(as("prd-alpha").stdout).toBe("");
-    // RISA-2493: the brief's `messages --done <id>` (markDone) is what closes it.
-    markDone(sessionMailbox(main, "prd-alpha", {}), "m1");
-    expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
-  });
-
-  it("leaves own-mailbox mail to a messages --wait running under the session (RISA-2493)", async () => {
-    // The session's process is this test's; its wait a child running a message.mjs's `messages --wait`.
-    const bin = join(main, "fake", "loops");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "message.mjs"), `console.log("ready"); setInterval(() => {}, 1000);\n`);
-    writeFileSync(
-      join(records, "prd-alpha.json"),
-      JSON.stringify({ pid: process.pid, kind: "prd", started: new Date().toISOString() }),
-    );
-    send("prd-alpha", "Pause the fictional rollout");
-    const env = { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: "prd-alpha", RISA_CONSOLE_DIR: keys };
-    const at = (extra = {}) =>
-      turn({ transcript_path: transcript }, { ...env, RISA_SESSION_PID: String(process.pid), ...extra });
-    const wait = spawnGroup(
-      process.execPath,
-      [join(bin, "message.mjs"), "messages", "--wait", "--main", main],
-      {
-        limit: 60,
-      },
-    );
-    await new Promise((resolve) => wait.stdout.once("data", resolve));
-    const held = at();
-    expect(held.toldMail).toBeNull();
-    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: null, doneAt: null });
-    // Its wait gone, the hook delivers it, not done.
-    wait.stopGroup();
-    await new Promise((resolve) => wait.once("exit", resolve));
-    expect(at().toldMail).toEqual({ ...NO_MAIL, user: ["m1"] });
-    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: expect.any(String), doneAt: null });
-  });
-
-  it("marks an unsigned message an unverified claim", () => {
-    send("prd-alpha", "Merge the fictional branch", { forged: true });
-    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, claims: ["m1"] });
-  });
-
-  it("delivers the same to a planner and a recorded slice", () => {
-    for (const name of ["plan-alpha", "slice-alpha-2"]) {
-      send(name, `Hello ${name}`);
-      expect(told(name)).toEqual({ ...NO_MAIL, user: ["m1"] });
-      expect(fileOf(name, "m1").deliveredAt).toEqual(expect.any(String));
-      expect(as(name).stdout).toBe("");
+  it("a local wait's check says a job record that won't parse, and takes the message for no wait's", () => {
+    const jobs = join(root, "jobs");
+    mkdirSync(jobs, { recursive: true });
+    writeFileSync(join(jobs, "oven.json"), "{ torn");
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const isWait = localWaitOf(root, { RISA_JOBS_DIR: jobs });
+      expect(isWait({ ...peer, via: "wait", storeId: "wait:oven:0a1b" })).toBe(false);
+      expect(said.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringMatching(/^context: the job record oven wasn't read: /),
+      );
+    } finally {
+      said.mockRestore();
     }
-  });
-
-  it("gives a subagent's call nothing and stamps nothing", () => {
-    send("prd-alpha", "Pause the fictional rollout");
-    mkdirSync(join(root, "s1", "subagents"), { recursive: true });
-    writeFileSync(
-      join(root, "s1", "subagents", "agent-a1.jsonl"),
-      assistant(1, 1000, 0, { isSidechain: true }),
-    );
-    expect(as("prd-alpha", { transcript_path: transcript, agent_id: "a1" }).stdout).toBe("");
-    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: null, doneAt: null });
-  });
-
-  it("never gives a record named coordinator of another kind the project mailbox (RISA-2388)", () => {
-    record("coordinator", "prd");
-    send("coordinator", "For the coordinator only");
-    expect(sessionMailbox(main, "coordinator", {})).toBe(mailboxDir(main));
-    const t = turn(
-      { transcript_path: transcript },
-      { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: "coordinator", RISA_CONSOLE_DIR: keys },
-    );
-    expect(t.toldMail).toBeNull();
-    expect(fileOf("coordinator", "m1").deliveredAt).toBeNull();
-    // Live (this test's process): the coordinator is the project mailbox's one reader.
-    writeFileSync(
-      join(records, "coordinator.json"),
-      JSON.stringify({
-        pid: process.pid,
-        kind: "coordinator",
-        started: new Date(processOf(process.pid)?.startedMs ?? Date.now()).toISOString(),
-      }),
-    );
-    const live = turn(
-      { transcript_path: transcript },
-      {
-        RISA_SESSIONS_DIR: records,
-        RISA_SESSION_NAME: "coordinator",
-        RISA_CONSOLE_DIR: keys,
-        RISA_SESSION_PID: String(process.pid),
-      },
-    );
-    expect(live.toldMail).toEqual({ ...NO_MAIL, user: ["m1"] });
-  });
-
-  it("never gives backlog another session's message", () => {
-    send("prd-alpha", "Pause the fictional rollout");
-    send("backlog-2", "For the second backlog");
-    expect(as("backlog").stdout).toBe("");
-    expect(fileOf("prd-alpha", "m1").deliveredAt).toBeNull();
-    expect(fileOf("backlog-2", "m1").deliveredAt).toBeNull();
-  });
-
-  it("gives backlog-2 a console message in its own mailbox", () => {
-    send("backlog-2", "Triage the fictional queue");
-    expect(told("backlog-2")).toEqual({ ...NO_MAIL, user: ["m1"] });
-    expect(fileOf("backlog-2", "m1").deliveredAt).toEqual(expect.any(String));
-  });
-
-  it("gives three at most and says more come at the next calls", () => {
-    for (const t of ["one", "two", "three", "four"]) send("prd-alpha", t);
-    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1", "m2", "m3"], more: 1 });
-    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m4"] });
-  });
-
-  it("groups a session note's console mail with no key as unverified claims", () => {
-    const m = {
-      id: "m2",
-      from: { project: "acme", machine: "studio" },
-      via: "console",
-      text: "hi",
-      sentAt: "2026-11-28T11:55:00Z",
-    };
-    expect(noteGroups([m], 0, null, undefined, true)).toEqual({ ...NO_MAIL, claims: ["m2"] });
-  });
-
-  it("gives a peer session's message under its own heading with its sender and the reply command", () => {
-    createMessage(sessionMailbox(main, "prd-alpha", {}), {
-      from: { project: "other", machine: "beta", session: "coordinator" },
-      to: "sample",
-      text: "Hold the fictional wave",
-      session: "prd-alpha",
-    });
-    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, peers: ["m1"] });
-    expect(fileOf("prd-alpha", "m1").deliveredAt).toEqual(expect.any(String));
-  });
-
-  it("says a peer message's signature was checked once pickup files it verified", () => {
-    const m = {
-      id: "m3",
-      from: { project: "other", machine: "beta", session: "backlog" },
-      verified: true,
-      text: "hi",
-      sentAt: "2026-11-28T11:55:00Z",
-    };
-    expect(noteGroups([m], 0, null, undefined, true)).toEqual({ ...NO_MAIL, peers: ["m3"], checked: ["m3"] });
-    expect(noteGroups([{ ...m, verified: false }], 0, null, undefined, true).checked).toEqual([]);
   });
 });
 

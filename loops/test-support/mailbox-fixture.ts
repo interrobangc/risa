@@ -1,6 +1,6 @@
 // mailbox-fixture.ts: the coordinator-mailbox tests' shared fixture (asks/coordinator-mailbox*.test.mjs,
 // RISA-3428): a temp main checkout with its sessions folder and mailbox, live processes for
-// session records, and the context hook and `messages --wait` run as a named session.
+// session records, and `messages --wait` run as a named session.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,6 @@ import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTEXT = join(HERE, "..", "sessions", "context.ts");
 /** The front of `message` and `messages` (asks/message.ts). */
 export const CLI = join(HERE, "..", "asks", "message.ts");
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
@@ -92,15 +91,6 @@ export function liveProcess(): { pid: number; stop: () => void } {
   return { pid, stop: () => r.stopGroup() };
 }
 
-/** The context hook run as NAME (its record's pid PID). */
-export const hook = (s: Pick<Mailbox, "env">, name: string, pid: number) =>
-  runGroup("node", [CONTEXT, "hook"], {
-    input: JSON.stringify({}),
-    encoding: "utf8",
-    limit: 30,
-    env: { ...s.env, RISA_SESSION_NAME: name, RISA_SESSION_PID: String(pid) },
-  });
-
 /** `messages --wait` run as NAME, on a mailbox with a message already waiting (LIMIT seconds). */
 export const wait = (s: Pick<Mailbox, "env" | "root">, name: string, limit = 30) =>
   runGroup("node", [CLI, "messages", "--wait", "--main", s.root], {
@@ -108,7 +98,3 @@ export const wait = (s: Pick<Mailbox, "env" | "root">, name: string, limit = 30)
     limit,
     env: { ...s.env, RISA_SESSION_NAME: name },
   });
-
-/** The hook's note: its additionalContext, or "" when it printed nothing. */
-export const noteOf = (r: { stdout: unknown }): string =>
-  r.stdout ? JSON.parse(String(r.stdout)).hookSpecificOutput.additionalContext : "";

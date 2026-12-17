@@ -2,13 +2,13 @@
 // tell their session (prompt.sh's exit path, shared.sh watches_line), and the context
 // hook notes a local wait's message under its own line (context.ts sessionNote,
 // messagesNote). On a throwaway sample repo, its jobs folder a temp one (RISA_JOBS_DIR).
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.ts";
 import { flavorLine } from "./prompts/flavor-line.ts";
 import { writeRecord } from "./dispatch/job.ts";
-import { tell, waitMessage } from "./dispatch/job-watch.ts";
+import { waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -136,44 +136,5 @@ describe("a wait's message in the hook's note", () => {
       expect(sessionNote([m], 0, NOW, null, isWait)).toContain("- m1 from sample/wait on studio");
       expect(sessionNote([m], 0, NOW, null, isWait)).not.toContain(HEAD);
     }
-  });
-
-  it("is what the hook gives the session a tell wrote to", () => {
-    writeRecord(jobs, {
-      id: "w-told",
-      label: "ci",
-      state: "done",
-      exit: 0,
-      started: new Date().toISOString(),
-      cwd: main,
-      watch: { condition: "time:2026-12-01T10:00:00.000Z", tell: "orchestrator:sample", result: "10:00" },
-    });
-    expect(tell("w-told", { dir: jobs, project: "sample", machine: "studio" })).toBeTruthy();
-    const sessions = join(main, ".loops", ".sessions");
-    mkdirSync(sessions, { recursive: true });
-    const PID = 99_999_999;
-    writeFileSync(
-      join(sessions, "prd-sample.json"),
-      JSON.stringify({ pid: PID, kind: "prd", started: new Date().toISOString() }),
-    );
-    const transcript = join(root, "t.jsonl");
-    writeFileSync(transcript, "");
-    const r = runGroup("node", [join(main, "loops/sessions/context.ts"), "hook"], {
-      input: JSON.stringify({ transcript_path: transcript }),
-      encoding: "utf8",
-      env: childEnv({
-        PATH: process.env.PATH,
-        RISA_CONFIG: process.env.RISA_CONFIG,
-        RISA_SESSIONS_DIR: sessions,
-        RISA_SESSION_NAME: "prd-sample",
-        RISA_SESSION_PID: String(PID),
-        RISA_JOBS_DIR: jobs,
-      }),
-    });
-    expect(r.status, r.stderr).toBe(0);
-    const note = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-    expect(note).toContain(`${HEAD}\n- m1, `);
-    expect(note).toContain("wait w-told (ci) ended: 10:00.");
-    expect(note).not.toContain("unverified");
   });
 });
