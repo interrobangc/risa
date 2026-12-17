@@ -1,5 +1,6 @@
 // The turn log on the hub (offload-hub-turns-2, RISA-4085): the turns.* operations of
-// hub-ops.ts, over db/migrations/NNN-session-turns.sql. The one writer of session_turns.
+// hub-ops.ts, over db/migrations/NNN-session-turns.sql and NNN-session-drafts.sql. The one
+// writer of session_turns and session_drafts.
 //
 // A turn is { project, session, run, n, role, text, at? }: SESSION the Risa session's name, RUN
 // the tool's own session or thread id, N its order within the run from 0, ROLE user or assistant,
@@ -11,11 +12,19 @@
 //   the channel `turns` with each project that gained a row; deletes the rows added over
 //   KEEP_DAYS days before NOW, but never a run's highest-n row (turns.last answers from it, so a
 //   restarted tender never re-sends a trimmed run, RISA-4230). Returns how many it added.
+//   It also deletes each draft its added rows overtake (same machine, project, session and run,
+//   an added n at least the draft's), notifying `drafts` with its project.
 // - turns.last({ machine, project, session, run }): the highest n stored for that run,
 //   -1 with none (a restarted tender resumes after it).
+// - turns.draft({ machine, project, session, run, n, text, now? }): a reply's text so far, one
+//   row per session (db/migrations/NNN-session-drafts.sql), N the turn number the finished item
+//   will take. With TEXT (cut as a turn's is) it stores the session's row; with `text: null` it
+//   deletes it. When a row changed it notifies the channel `drafts` with the project, in the same
+//   transaction; it deletes drafts not updated for DRAFT_DAYS before NOW. Returns whether the
+//   session's row changed. Only finished turns are kept: a draft is never history.
 //
 // Each refuses a missing machine (and turns.last a missing project, session or run) and answers
-// HubOld on a hub below the session-turns migration.
+// HubOld on a hub below the session-turns migration (turns.draft: session-drafts).
 import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db } from "./hub-db.ts";
 
@@ -23,12 +32,18 @@ import type { Db } from "./hub-db.ts";
 export const turnsSchema = () =>
   migrationFiles().find((f: { name: string; n: number }) => f.name === "session-turns")?.n ?? Infinity;
 
+/** The session-drafts migration's number, found by name as turnsSchema finds its own. */
+export const draftsSchema = () =>
+  migrationFiles().find((f: { name: string; n: number }) => f.name === "session-drafts")?.n ?? Infinity;
+
 /** A turn's stored text, at most this many UTF-8 bytes. */
 export const TEXT_MAX = 64 * 1024;
 /** What ends a text cut to TEXT_MAX. */
 export const CUT_MARKER = "\n[… cut: over 64 KB]";
 /** Rows are kept this many days after the hub took them. */
 export const KEEP_DAYS = 30;
+/** A draft not updated for this many days is deleted. */
+export const DRAFT_DAYS = 1;
 
 const ROLES = new Set(["user", "assistant"]);
 const isText = (v: any): v is string => typeof v === "string" && v !== "";
@@ -45,10 +60,16 @@ export function storedText(text: string): string {
 }
 
 /** Refuse a hub below the session-turns migration. */
-async function needTurns(db: Pick<Db, "query">) {
+async function needTurns(db: Pick<Db, "query">, needed = turnsSchema()) {
   const schema = await schemaOf(db);
-  const needed = turnsSchema();
   if (schema < needed) throw new HubOld(schema, needed);
+  return schema;
+}
+
+/** Notify `drafts` once for each project of ROWS. */
+async function notifyDrafts(t: Pick<Db, "query">, rows: { project: string }[]) {
+  for (const project of new Set(rows.map((r) => r.project)))
+    await t.query("select pg_notify('drafts', $1)", [project]);
 }
 
 /** NAME's turn E, checked, its text as stored. */
@@ -73,7 +94,7 @@ function turnOf(name: string, e: any) {
 async function appendTurns(db: Db, a: any) {
   if (!isText(a?.machine)) throw new Error("turns.append: no machine");
   const turns = (Array.isArray(a?.turns) ? a.turns : []).map((e: any) => turnOf("turns.append", e));
-  await needTurns(db);
+  const schema = await needTurns(db);
   const now = nowOf(a);
   return db.tx(async (t) => {
     const rows = turns.length
@@ -84,12 +105,24 @@ async function appendTurns(db: Db, a: any) {
              run text, n int, role text, text text, at timestamptz, ord int)
            order by e.ord
            on conflict (machine, project, session, run, n) do nothing
-           returning project`,
+           returning project, session, run, n`,
           [JSON.stringify(turns.map((e: any, ord: number) => ({ ...e, ord }))), a.machine, now],
         )
       : [];
     for (const project of new Set(rows.map((r) => r.project)))
       await t.query("select pg_notify('turns', $1)", [project]);
+    if (rows.length && schema >= draftsSchema())
+      await notifyDrafts(
+        t,
+        await t.query(
+          `delete from session_drafts d
+           using jsonb_to_recordset($1::text::jsonb) as e(project text, session text, run text, n int)
+           where d.machine = $2 and d.project = e.project and d.session = e.session
+             and d.run = e.run and e.n >= d.n
+           returning d.project`,
+          [JSON.stringify(rows), a.machine],
+        ),
+      );
     await t.query(
       `delete from session_turns s
        where s.added_at < $1::timestamptz - make_interval(days => $2)
@@ -113,8 +146,44 @@ async function lastTurn(db: Db, a: any) {
   return Number(r.n);
 }
 
+async function draftTurn(db: Db, a: any) {
+  for (const k of ["machine", "project", "session", "run"])
+    if (!isText(a?.[k])) throw new Error(`turns.draft: no ${k}`);
+  if (!Number.isSafeInteger(a.n) || a.n < 0) throw new Error("turns.draft: a draft needs an n from 0");
+  if (a.text !== null && typeof a.text !== "string")
+    throw new Error("turns.draft: a draft's text is a string or null");
+  await needTurns(db, draftsSchema());
+  const now = nowOf(a);
+  const key = [a.machine, a.project, a.session];
+  return db.tx(async (t) => {
+    const changed =
+      a.text === null
+        ? await t.query(
+            "delete from session_drafts where machine = $1 and project = $2 and session = $3 returning project",
+            key,
+          )
+        : await t.query(
+            `insert into session_drafts as d (machine, project, session, run, n, text, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7)
+             on conflict (machine, project, session) do update
+               set run = excluded.run, n = excluded.n, text = excluded.text, updated_at = excluded.updated_at
+               where (d.run, d.n, d.text) is distinct from (excluded.run, excluded.n, excluded.text)
+             returning project`,
+            [...key, a.run, a.n, storedText(a.text), now],
+          );
+    const stale = await t.query(
+      `delete from session_drafts where updated_at < $1::timestamptz - make_interval(days => $2)
+       returning project`,
+      [now, DRAFT_DAYS],
+    );
+    await notifyDrafts(t, [...changed, ...stale]);
+    return changed.length > 0;
+  });
+}
+
 /** The turn log's operations, by name (hub-ops.ts OPS): async (db, args) → a JSON value. */
 export const TURNS_OPS = {
   "turns.append": appendTurns,
   "turns.last": lastTurn,
+  "turns.draft": draftTurn,
 };

@@ -36,6 +36,7 @@ export function createReader(query) {
     console_activity: () => rows("console_activity", "v.machine, v.key"),
     session_tails: () => rows("session_tails", "v.machine, v.key"),
     session_turns: () => rows("session_turns", "v.seq"),
+    session_drafts: () => rows("session_drafts", "v.project, v.session, v.machine"),
     session_list: () => rows("session_list", "v.machine, v.key"),
   };
 }

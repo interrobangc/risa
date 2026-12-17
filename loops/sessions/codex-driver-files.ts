@@ -1,7 +1,7 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
 // and the control socket's path limit. Node built-ins only, so the runner (runner.ts) reads them without loading the
 // driver (codex-driver.ts) and what it imports.
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface DriverSpec {
@@ -96,4 +96,39 @@ export interface TurnLine {
 /** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
 export function appendTurn(file: string, turn: TurnLine): void {
   appendFileSync(file, JSON.stringify(turn) + "\n");
+}
+
+/** The session's draft file (offload-hub-turns-3): the agent message being written, its text so far. */
+export function codexDraftFile(dir: string, name: string): string {
+  return codexFileOf(dir, name, "draft.json");
+}
+
+/** The reply so far: the turn it will be (`run`, `n`) and its text. */
+export interface Draft {
+  run: string;
+  n: number;
+  text: string;
+  at: string;
+}
+
+/** Writes DRAFT to FILE whole, by rename (a reader never sees half of one). */
+export function writeDraft(file: string, draft: Draft): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(draft) + "\n");
+  try {
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Removes the draft FILE; none there is no error. */
+export function removeDraft(file: string): void {
+  try {
+    unlinkSync(file);
+  } catch (e) {
+    // fallback: no draft written (a message with no deltas); anything else is raised
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
 }
