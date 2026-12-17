@@ -44,7 +44,7 @@ function start(cues = [], spec = {}) {
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
   const ask = (req) => driverRequest(full.socket, req);
-  return { spec: full, record, cue, exited, state, sent, ask };
+  return { spec: full, record, cue, exited, state, sent, ask, child };
 }
 
 const wait = (cond) =>
@@ -104,6 +104,51 @@ describe("codex-driver", () => {
     });
     expect(d.sent("turn/steer")).toHaveLength(1);
     expect(d.sent("turn/start")).toHaveLength(2);
+  });
+
+  it("fails the input, starting no turn, when the steer is refused for any other reason", async () => {
+    const d = start([{ on: "turn/steer", error: { code: -32602, message: "invalid params: input" } }]);
+    await wait(() => d.state()?.status === "running");
+    expect(await d.ask({ op: "input", text: "mail is waiting" })).toMatchObject({ ok: false });
+    expect(d.sent("turn/steer")).toHaveLength(1);
+    expect(d.sent("turn/start")).toHaveLength(1);
+    expect(d.state()).toMatchObject({ status: "running", turnId: "turn-1" });
+  });
+
+  it("interrupts a running turn before closing app-server when sent SIGTERM", async () => {
+    const d = start([{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }]);
+    await wait(() => d.state()?.status === "running");
+    d.child.kill("SIGTERM");
+    expect(await d.exited).toBe(143);
+    // The fake exits when its stdin closes: a recorded interrupt came before the close.
+    expect(d.sent("turn/interrupt")[0]?.params).toMatchObject({ turnId: "turn-1" });
+    expect(d.state().status).toBe("ended");
+  });
+
+  it("kills app-server's process tree, tools in their own groups too, when app-server won't close", async () => {
+    const d = start([
+      { on: "turn/start", grandchild: true },
+      { on: "turn/interrupt", send: [completed("turn-1", "interrupted")] },
+      { on: "close", stay: true },
+    ]);
+    await wait(() => fakeRecord(d.record).some((m) => m.grandchild));
+    const { grandchild } = fakeRecord(d.record).find((m) => m.grandchild);
+    const { pid: server } = fakeRecord(d.record).find((m) => m.argv);
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      expect(await d.ask({ op: "stop" })).toMatchObject({ ok: true });
+      expect(await d.exited).toBe(0);
+      await wait(() => !alive(grandchild) && !alive(server));
+    } finally {
+      for (const pid of [grandchild, server]) if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
   });
 
   it("resumes the spec's thread, never starting one", async () => {
