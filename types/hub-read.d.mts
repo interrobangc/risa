@@ -250,6 +250,23 @@ export interface SessionTurnRow {
   added_at: string;
 }
 
+/**
+ * A Codex session's reply so far (`fleet_read.session_drafts`), one row per session while it
+ * replies: N the turn number the finished item will take in RUN, TEXT at most 64 KB (cut with a
+ * marker), UPDATED_AT when the hub last took it (about once a second; notifies channel `drafts`
+ * with the project). Gone once turn N of RUN is in `session_turns`, or after a day unchanged;
+ * never kept as history. Claude sessions have none.
+ */
+export interface SessionDraftRow {
+  machine: string;
+  project: string;
+  session: string;
+  run: string;
+  n: number;
+  text: string;
+  updated_at: string;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -271,6 +288,7 @@ export interface HubReader {
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
   session_tails(): Promise<SessionTailRow[]>;
   session_turns(): Promise<SessionTurnRow[]>;
+  session_drafts(): Promise<SessionDraftRow[]>;
   session_list(): Promise<SessionListRow[]>;
 }
 

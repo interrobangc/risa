@@ -1,11 +1,11 @@
 // The turn log on the hub (loops/store/hub-turns.ts, the turns.* operations in hub-ops.ts), on
 // one freshHub for the file. Each test has a project of its own; projects, machines, sessions
-// and runs are fictional. The HubOld test lowers the hub's schema, so it runs last.
+// and runs are fictional. The HubOld tests lower the hub's schema, so they run last.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubOld, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
-import { TEXT_MAX, turnsSchema } from "./hub-turns.ts";
+import { TEXT_MAX, draftsSchema, turnsSchema } from "./hub-turns.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -45,6 +45,10 @@ function session(project = `orchard-${p++}`) {
     }),
     append: (/** @type {any[]} */ turns, now = T0) =>
       OPS["turns.append"](db, { machine: "galley", turns, now }),
+    draft: (/** @type {number} */ n, /** @type {string | null} */ text, now = T0) =>
+      OPS["turns.draft"](db, { machine: "galley", ...where, n, text, now }),
+    drafts: () =>
+      db.query("select run, n, text from fleet_read.session_drafts where project = $1", [project]),
     last: (run = "run-a") => OPS["turns.last"](db, { machine: "galley", ...where, run }),
     rows: () =>
       db.query("select n, role, text, at from fleet_read.session_turns where project = $1 order by seq", [
@@ -115,6 +119,81 @@ describe("the turns channel", () => {
     } finally {
       await stop();
     }
+  });
+});
+
+/** LISTEN on CHANNEL for PROJECTS: what it heard, settle() after a change, stop(). */
+async function listener(/** @type {string} */ channel, /** @type {string[]} */ projects) {
+  const mine = new Set(projects);
+  /** @type {string[]} */
+  const heard = [];
+  const stop = await db.listen(channel, (/** @type {string} */ p) => mine.has(p) && heard.push(p));
+  const settle = async () => {
+    await db.query("select 1");
+    await new Promise((r) => setTimeout(r, 200));
+  };
+  return { heard, settle, stop };
+}
+
+describe("turns.draft", () => {
+  it("stores a session's draft, replaces its text, and removes it on text null", async () => {
+    const s = session();
+    expect(await s.draft(1, "so far")).toBe(true);
+    expect(await s.draft(1, "so far, and more")).toBe(true);
+    expect(await s.drafts()).toEqual([{ run: "run-a", n: 1, text: "so far, and more" }]);
+    expect(await s.draft(1, null)).toBe(true);
+    expect(await s.drafts()).toEqual([]);
+  });
+
+  it("is removed by an append of its run's turn n, not one below it", async () => {
+    const s = session();
+    await s.append([s.turn(0)]);
+    await s.draft(2, "half a reply");
+    await s.append([s.turn(1), s.turn(1, { run: "run-b", n: 2 })]);
+    expect((await s.drafts()).map((/** @type {any} */ d) => d.n)).toEqual([2]);
+    await s.append([s.turn(2)]);
+    expect(await s.drafts()).toEqual([]);
+  });
+
+  it("deletes drafts not updated for a day on the next turns.draft", async () => {
+    const s = session();
+    await s.draft(1, "left behind");
+    await db.query("update session_drafts set updated_at = $2 where project = $1", [
+      s.project,
+      new Date(Date.parse(T0) - 2 * DAY).toISOString(),
+    ]);
+    const other = session();
+    await other.draft(1, "fresh");
+    expect(await s.drafts()).toEqual([]);
+    expect(await other.drafts()).toHaveLength(1);
+  });
+});
+
+describe("the drafts channel", () => {
+  it("notifies the project on a change and a removal by append, nothing on an unchanged repeat", async () => {
+    const s = session();
+    const l = await listener("drafts", [s.project]);
+    try {
+      await s.draft(1, "so far");
+      await l.settle();
+      expect(l.heard).toEqual([s.project]);
+      expect(await s.draft(1, "so far")).toBe(false);
+      await l.settle();
+      expect(l.heard).toEqual([s.project]);
+      await s.append([s.turn(1)]);
+      await l.settle();
+      expect(l.heard).toEqual([s.project, s.project]);
+    } finally {
+      await l.stop();
+    }
+  });
+});
+
+describe("a hub below the session-drafts migration", () => {
+  it("answers HubOld to turns.draft", async () => {
+    await db.query("delete from schema_migrations where n >= $1", [draftsSchema()]);
+    const s = session();
+    await expect(s.draft(1, "so far")).rejects.toThrow(HubOld);
   });
 });
 

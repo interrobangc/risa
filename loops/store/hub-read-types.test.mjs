@@ -32,6 +32,7 @@ const ROW_TYPES = {
   asks_needs_user: "AsksNeedsUserRow",
   session_tails: "SessionTailRow",
   session_turns: "SessionTurnRow",
+  session_drafts: "SessionDraftRow",
   session_list: "SessionListRow",
 };
 
@@ -361,6 +362,17 @@ const EXPECTED = {
       added_at: T1,
     },
   ],
+  session_drafts: [
+    {
+      machine: "galley",
+      project: "bakery",
+      session: "bakery-backlog",
+      run: "run-1",
+      n: 1,
+      text: "the oven is",
+      updated_at: T1,
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -374,6 +386,7 @@ const TIMES = [
   "needs_user_at",
   "console_sent_at",
   "added_at",
+  "updated_at",
 ];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
@@ -464,6 +477,15 @@ describe("the hub read types and reader", () => {
           at: T0,
         },
       ],
+      now: T1,
+    });
+    await OPS["turns.draft"](db, {
+      machine: "galley",
+      project: "bakery",
+      session: "bakery-backlog",
+      run: "run-1",
+      n: 1,
+      text: "the oven is",
       now: T1,
     });
   });
