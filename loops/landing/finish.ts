@@ -408,10 +408,12 @@ function worktreeList(main: string) {
 /** BRANCH's landing in JOURNAL as facts: the record's step, or on JournalDown the error (journal null). */
 export function journalFacts(
   branch: string,
-  journal: Journal,
+  journal: () => Journal,
 ): { journal: { branch: string; step?: string } | null; journalError?: string } {
   try {
-    const record = journal.list().find((r) => r.branch === branch);
+    const record = journal()
+      .list()
+      .find((r) => r.branch === branch);
     return { journal: record ? { branch, step: record.step } : null };
   } catch (e) {
     if (e instanceof JournalDown) return { journal: null, journalError: e.message };
@@ -530,7 +532,7 @@ export function gatherFinish(
       }).filter((p) => !pids.has(p))
     : [];
 
-  const journal = journalFacts(branch, opts.journal ?? journalOf({ env, root: loops }));
+  const journal = journalFacts(branch, () => opts.journal ?? journalOf({ env, root: loops }));
   const idleMin = Number(env.RISA_FINISH_IDLE_MIN);
 
   return {
