@@ -13,14 +13,17 @@
 //   moves past it; only an older, unnumbered line is numbered by its place.
 //   so a restarted tender, its cursors fresh, sends nothing twice. New turns go to `turns.append`
 //   as one call per read; the cursor moves only after it succeeds, so a failed call sends them
-//   again at the next scan. A file shorter than its cursor is read afresh. A source no row names
-//   this scan (its session gone, RISA-4231) is read once more from its cursor, which keeps the
+//   again at the next scan. A file shorter than its cursor is read afresh. A cursor of a project
+//   missing from SCANNED (its scan failed) is neither live nor gone (RISA-4304). A source no row
+//   names in its scanned project (its session gone, RISA-4231) is read once more from its cursor, which keeps the
 //   source beside it, and its cursor dropped only after that send succeeds. A gone Codex
 //   source's turns file is first renamed aside (`<name>.codex.turns.aside-<stamp>.jsonl`), so a
-//   line the driver appends after it lands in a fresh turns file, and its draft file removed;
+//   line the driver appends after it lands in a fresh turns file, its draft file removed and its
+//   cursor, with its sent draft, moved to the aside file, before any hub call;
 //   each scan, before the live sources, every aside file in DIRS's `.headless` folders (and
-//   any a cursor names) is read from its cursor and removed after a good send, kept for the
-//   next scan otherwise (RISA-4223). A line the driver had begun writing into the file at the
+//   any a cursor names) is read from its cursor, its sent draft cleared (`text: null`) unless a
+//   live source holds its session, and removed after both succeed, kept for the next scan
+//   otherwise (RISA-4223, RISA-4307). A line the driver had begun writing into the file at the
 //   rename is still read: the read goes on until the file stops growing. A source's failure is
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
 //   failed }.
@@ -28,7 +31,7 @@
 // - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns, its
 //   draft file (codexDraftFile) is read; a text differing from the cursor's last sent draft goes to
 //   `turns.draft` and is remembered; a draft file gone after one was sent sends `text: null`, as
-//   does a gone session with one sent. A failed send is logged and tried again next scan. Claude
+//   does the aside pass for a gone session with one sent. A failed send is logged and tried again next scan. Claude
 //   sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -190,8 +193,9 @@ function asidePath(file: string, session: string): string {
 }
 
 /**
- * A gone Codex session's turns file renamed aside, its cursor moved with it, and its draft file
- * removed; a missing turns file leaves only the cursor to drop.
+ * A gone Codex session's turns file renamed aside, its cursor (with its sent draft) moved with it,
+ * and its draft file removed; a missing turns file leaves only the cursor to drop, or, with a sent
+ * draft, to move. No hub call.
  */
 function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): void {
   const source = cursor.source!;
@@ -206,9 +210,10 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
   }
   rmSync(codexDraftFile(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
-  if (moved) {
+  // With no file, a sent draft still needs its clear: the cursor names the aside path for the aside pass.
+  if (moved || cursor.draft) {
     const asideSource = { ...source, file: aside, aside: true };
-    cursors.set(keyOf(asideSource), { ...cursor, draft: undefined, source: asideSource });
+    cursors.set(keyOf(asideSource), { ...cursor, source: asideSource });
   }
 }
 
@@ -275,6 +280,8 @@ export async function publishTurns({
     }
   };
 
+  // A project missing from SCANNED (its scan failed) is neither live nor gone this round (RISA-4304).
+  const projects = new Set(scanned.map(([project]) => project));
   const live = new Map<string, Source>();
   for (const [project, rows] of scanned)
     for (const row of rows) {
@@ -287,19 +294,38 @@ export async function publishTurns({
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
     const source = cursor.source;
+    if (source && !projects.has(source.project)) continue;
     if (!source) cursors.delete(key);
     else if (source.format === "claude") gone.push(source);
     else
       await attempt(source, async () => {
-        await publishDraft(source, true, deps);
         setAside(key, cursor, cursors);
         return 0;
       });
   }
 
+  // Each aside file's turns sent, then its sent draft cleared unless a live session holds its name
+  // (the hub keeps one draft per session); a failure at either keeps the file and cursor (RISA-4307).
+  const liveSessions = new Set([...live.values()].map((s) => `${s.project}\u0000${s.session}`));
   for (const source of asides(dirs, cursors))
     await attempt(source, async () => {
       const n = await publishOne(source, deps);
+      const cursor = cursors.get(keyOf(source));
+      const draft = cursor?.draft;
+      if (draft) {
+        // An unscanned project's live sessions are unknown: its draft waits for a scan.
+        if (!projects.has(source.project)) return n;
+        if (!liveSessions.has(`${source.project}\u0000${source.session}`))
+          await call("turns.draft", {
+            machine,
+            project: source.project,
+            session: source.session,
+            run: draft.run,
+            n: draft.n,
+            text: null,
+          });
+        cursor.draft = undefined;
+      }
       rmSync(source.file, { force: true });
       cursors.delete(keyOf(source));
       return n;
