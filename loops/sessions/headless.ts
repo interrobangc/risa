@@ -290,25 +290,23 @@ export function settingsFor(
 /** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
 export const INBOX_MARK = "RISA_INBOX_ACCEPT";
 
-/**
- * The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh.
- * Its copy, not a read of that file at launch: a launch from a copy of the scripts without the
- * JSON must still start (context.test.mjs holds the two equal).
- */
-export const CONTEXT_HOOK_COMMAND =
-  '[ -n "$RISA_CONTEXT_HOOK" ] && sh "${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true';
+/** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
+const contextHookCommand = (): string =>
+  JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8")).hooks.UserPromptSubmit[0]
+    .hooks[0].command;
 
 /**
  * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks
  * (hotfix, recovery, coordinator, tender: host.ts settingsFor gives them none): UserPromptSubmit,
  * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
  * the recorder (inbox-record.ts), which does nothing else. Settings with hooks are returned as
- * they are: their own hook records it. A new object. Pure.
+ * they are: their own hook records it. A new object; pure but for reading context-settings.json.
  */
 export function withInboxHook(settings: Record<string, unknown>): Record<string, unknown> {
   const hooks = settings.hooks;
   if (hooks && typeof hooks === "object" && Object.keys(hooks).length) return settings;
-  const entry = { hooks: [{ type: "command", command: CONTEXT_HOOK_COMMAND, timeout: 10 }] };
+  const command = contextHookCommand();
+  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
   const env = typeof settings.env === "object" && settings.env ? settings.env : {};
   return {
     ...settings,
