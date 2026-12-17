@@ -33,7 +33,8 @@
 //                    ceiling stays green,
 //                    each such tier a warning in time.breaches (test-times.mjs's
 //                    tierBreaches; RISA-2888); no map or no table: the check doesn't
-//                    run, and the writer says so
+//                    run, and the writer says so. On a failed run, each shard the table
+//                    reads as starved (starvedShards) is in `starved` (RISA-4240)
 //   VERDICT_QUARANTINE the reports of shard 1's runs of the quarantined files (up to
 //                    three, each its own file; RISA-3608): each listed test's outcome
 //                    there (broken when it failed every run), reported, never failing
@@ -50,7 +51,7 @@ import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
 import { VERDICT_VERSION } from "./ci-runs.mjs";
-import { TABLE_FILE, speedText, tierBreaches, tierMap } from "./test-times.mjs";
+import { STARVED_SPEED, TABLE_FILE, shardSpeed, speedText, tierBreaches, tierMap } from "./test-times.mjs";
 
 /** Failed tests named before the rest are left to the run's log. */
 export const MAX_TESTS = 50;
@@ -271,6 +272,26 @@ function timeBreaches(report, check, root) {
 }
 
 /**
+ * The shards of a failed run that ran on a starved runner: each report (one per shard)
+ * whose speed against TABLE (shardSpeed) is STARVED_SPEED or more, with its speed to a
+ * tenth and its files, so blame names their timeouts as the runner's (RISA-4240).
+ * @param {any[]} reports
+ * @param {import("./test-times.mjs").Table} table
+ * @param {string} root
+ * @returns {{ speed: number, files: string[] }[]}
+ */
+export function starvedShards(reports, table, root) {
+  /** @type {{ speed: number, files: string[] }[]} */ const out = [];
+  for (const report of reports.filter(Boolean)) {
+    const times = fileSeconds(report, root);
+    const speed = shardSpeed(table, times);
+    if (speed !== null && speed >= STARVED_SPEED)
+      out.push({ speed: Math.round(speed * 10) / 10, files: Object.keys(times) });
+  }
+  return out;
+}
+
+/**
  * Several vitest JSON reports (one per shard) as one: their test files in turn.
  * One report is itself; none is null.
  * @param {any} reports a report, or a list of them
@@ -359,6 +380,10 @@ export function buildVerdict({
   const after = base === "file" && rerun ? failuresOf(rerun, job, root) : null;
   const flake = !unnamed && !!after && !after.files.length && isFlake(found, passedOf(rerun, root));
   const breaches = base === "green" && tierCheck ? timeBreaches(report, tierCheck, root) : [];
+  const starved =
+    base === "file" && tierCheck && Array.isArray(reports)
+      ? starvedShards(reports, tierCheck.table, root)
+      : [];
   const kind = flake ? "flake" : base;
   const quarantineList = quarantine == null ? [] : parseQuarantine(quarantine, ids);
   return {
@@ -388,6 +413,7 @@ export function buildVerdict({
       ...(crash ? { crash } : {}),
     },
     time: { jobs: breaches.length ? ["test"] : [], breaches, off: tierCheckOff },
+    starved,
     browser: null,
     secondZone: null,
     quarantined: quarantinedOf(report, quarantineList, root, quarantineRuns),
