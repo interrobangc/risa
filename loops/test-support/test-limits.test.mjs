@@ -3,13 +3,14 @@ import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadScale } from "../check-budget.ts";
+import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,
   fileLimits,
   followLoad,
   peakLoad,
+  REF_LOAD,
   scaledWait,
   SPEED_KEPT_MS,
   START_LIMITS,
@@ -59,6 +60,12 @@ describe("testLimits", () => {
     for (const load of [20, 22.5, 30, 38])
       expect(testScale(load)).toBeCloseTo(1 + STEEP.slope * (loadScale(load) - 1));
     for (const load of [20, 38, 90]) expect(testScale(load)).toBeGreaterThan(loadScale(load));
+  });
+
+  it("starts above the check budget's own reference load", () => {
+    expect(REF_LOAD).toBe(DEFAULTS.refLoad);
+    for (const load of [16, 22.5, 38])
+      expect(testScale(load)).toBeCloseTo(1 + STEEP.slope * (loadScale(load, undefined, Infinity) - 1));
   });
 
   it("leaves the check budget's own scale as it is", () => {

@@ -66,7 +66,7 @@ const reporting = report
 const load = testLoad();
 const { testTimeout, hookTimeout } = testLimits({ load, speed: testSpeed() });
 // Each file reads the load again as it starts, and its limits rise with it from these, never below
-// (loops/test-support/test-setup.mjs, test-limits.mjs fileLimits; RISA-4294).
+// (loops/test-support/test-setup.mjs, test-load.ts fileLimits; RISA-4294).
 const provide = { [START_LIMITS]: { testTimeout, hookTimeout } };
 // CI's test job sets RISA_TEST_WORKERS (the runner's cores less one), read only here: the lease's
 // slot count (RISA_CHECK_SLOTS) stays unset, as tests spawning loops/lease.sh inherit it.
