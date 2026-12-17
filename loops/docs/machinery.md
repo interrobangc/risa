@@ -28,7 +28,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_
 
 ## Recorded sessions
 
-Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session (claimed; a failed hand-over releases it); a live Claude session's: the pickup posts to its `inboxSocket`, else the hook or `--wait`; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
+Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session (claimed; a failed hand-over releases it); a live Claude session's: only the sweep posts it, to its `inboxSocket` (moved: its pid's); hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** all background (`claude --bg`, no isolation) through `runner.ts` (`runnerFor`); `claude -p` one-shots stay out. Recordless starts count toward `MAX_REOPENS`.
 
