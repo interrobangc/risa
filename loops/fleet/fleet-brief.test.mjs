@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import {
   BRIEF_FILE,
@@ -20,11 +20,15 @@ import {
   briefPrompt,
   parseBrief,
   renderBrief,
+  writeBrief,
 } from "./fleet-brief.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
 import { markStalled } from "../cost/usage.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { HubDown } from "../store/hub-db.ts";
+import { listHubRecords } from "../store/hub-kinds.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -384,5 +388,84 @@ describe("risa fleet brief", () => {
 
   it("a bad option is a usage error", () => {
     expect(brief(["--bogus"]).status).toBe(2);
+  });
+});
+
+describe("the brief on the hub", () => {
+  const hroot = realpathSync(tempDir("fleet-brief-hub-"));
+  let url = "";
+  let drop = async () => {};
+  let oldUrl = "";
+  let dropOld = async () => {};
+  const bare = join(hroot, "store.git");
+  const hubEnv = (/** @type {string} */ hub) => ({
+    ...base,
+    HOME: join(hroot, "home"),
+    GIT_AUTHOR_NAME: "Fleet Test",
+    GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+    GIT_COMMITTER_NAME: "Fleet Test",
+    GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+    RISA_HUB_URL: hub,
+    RISA_MACHINE_NAME: "mac-h",
+    RISA_INBOX_STORE: join(hroot, "clones"),
+  });
+  const fleet = { store: bare, projects: { bakery: digest("bakery") }, outside: [], problems: [] };
+  const go = (/** @type {Record<string, string>} */ env, force = false) =>
+    writeBrief({
+      fleet: /** @type {any} */ (fleet),
+      main: hroot,
+      env,
+      now: NOW,
+      force,
+      run: () => "## Needs you\n\nNothing.\n",
+      drain: { state: "normal", why: "" },
+    });
+  const gitRead = (/** @type {string[]} */ a) => execFileSync("git", a, { encoding: "utf8" }); // raw-child: one-shot git read
+  const tip = () => gitRead(["-C", bare, "rev-parse", "main"]).trim();
+
+  beforeAll(async () => {
+    ({ url, drop } = await freshHub(join(hroot, "hub")));
+    ({ url: oldUrl, drop: dropOld } = await freshHub(join(hroot, "old-hub"), undefined, { migrate: false }));
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]); // raw-child: one-shot git init
+  });
+  afterAll(async () => {
+    await drop();
+    await dropOld();
+    removeTemp(hroot);
+  });
+
+  it("writes the brief as a hub record with no store commit, and deletes an old store file once", () => {
+    const env = hubEnv(url);
+    const store = storeFor(bare, { env });
+    store.write(BRIEF_FILE, () => "{}\n", "old brief", { log: () => {} });
+    const before = tip();
+    const first = go(env);
+    expect(first.wrote).toBe(true);
+    const afterFirst = tip();
+    expect(afterFirst).not.toBe(before); // the one deletion of the old file
+    expect(store.read(BRIEF_FILE)).toBe(null);
+    const [row] = listHubRecords({ kind: "fleet-brief", env });
+    expect(row.key).toBe("fleet");
+    expect(parseBrief(JSON.stringify(row.record))).toMatchObject({ text: first.text });
+    expect(row.record.basis).toMatch(/^[0-9a-f]{64}$/);
+    // Reads back, with its basis and text, through the writer's own reader.
+    const again = go(env);
+    expect(again.wrote).toBe(false);
+    expect(again.text).toContain("Nothing.");
+    const forced = go(env, true);
+    expect(forced.wrote).toBe(true);
+    expect(tip()).toBe(afterFirst); // no store commit, the file not touched again
+  });
+
+  it("a hub without the records table throws (its HubOld, as hub-kinds throws it: HubDown)", () => {
+    expect(() => go(hubEnv(oldUrl))).toThrow(HubDown);
+  });
+
+  it("with no hub configured, the brief is the store file as today", () => {
+    const env = { ...hubEnv(""), RISA_MACHINE_CONFIG: join(hroot, "none.json") };
+    writeFileSync(env.RISA_MACHINE_CONFIG, JSON.stringify({ repos: [] }));
+    const r = go(env, true);
+    expect(r.wrote).toBe(true);
+    expect(parseBrief(storeFor(bare, { env }).read(BRIEF_FILE))?.text).toContain("Nothing.");
   });
 });

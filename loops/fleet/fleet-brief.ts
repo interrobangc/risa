@@ -29,6 +29,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { REMOVE } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
@@ -39,9 +40,11 @@ import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
 import { machineName } from "./home.ts";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
+import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
+import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
 
-/** The stored brief's file. */
+/** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
 /** The records the brief weighs (their files arrive with the ranks and the ledger). */
 export const RANKS_FILE = "fleet-ranks.json";
@@ -108,6 +111,16 @@ export function parseBrief(text: string | null): Brief | null {
   if (typeof raw.text !== "string" || typeof raw.basis !== "string")
     throw new BriefError(`${BRIEF_FILE}: has no text or basis`);
   return raw;
+}
+
+/** The hub record's kind and key for the brief (a hub-configured machine). */
+export const BRIEF_KIND = "fleet-brief";
+export const BRIEF_KEY = "fleet";
+
+/** Whether a hub is configured here (machine.ts hubUrlOf: RISA_HUB_URL, else `hub.url`). */
+function hubConfigured(env: Record<string, string | undefined>) {
+  const e = env as NodeJS.ProcessEnv;
+  return Boolean(hubUrlOf(loadMachineConfig({ env: e }), e));
 }
 
 /** The stored brief's file text. Pure. */
@@ -372,8 +385,18 @@ export function writeBrief({
   const store = storeFor(fleet.store, { env });
   const notes: string[] = [];
   let stored: Brief | null = null;
+  const onHub = hubConfigured(env);
   try {
-    stored = parseBrief(store.read(BRIEF_FILE, { fetch: false }));
+    // On the hub the brief is a record (a down hub throws); parseBrief's checks apply to it.
+    stored = onHub
+      ? parseBrief(
+          ((r) => (r ? JSON.stringify(r.record) : null))(
+            listHubRecords({ kind: BRIEF_KIND, env: env as NodeJS.ProcessEnv }).find(
+              (r) => r.key === BRIEF_KEY,
+            ),
+          ),
+        )
+      : parseBrief(store.read(BRIEF_FILE, { fetch: false }));
   } catch (e) {
     if (!(e instanceof BriefError)) throw e;
     notes.push(`the stored brief doesn't read (${e.message})`);
@@ -421,15 +444,27 @@ export function writeBrief({
   text = `${text.trim()}\n`;
   const machine = machineName(env);
   const at = new Date(now).toISOString();
+  const record: Brief = { v: BRIEF_V, at, machine, model: MODEL, basis, text };
+  // On the hub a down hub throws (putHubRecord's HubDown), never a file fallback.
+  if (onHub) putHubRecord({ kind: BRIEF_KIND, key: BRIEF_KEY, record, at, env: env as NodeJS.ProcessEnv });
   try {
-    store.write(
-      BRIEF_FILE,
-      () => renderBrief({ v: BRIEF_V, at, machine, model: MODEL, basis, text }),
-      `fleet: the brief (${due})`,
-      {
+    if (onHub) {
+      // The store's old brief file goes once, with the first hub write; a failure waits for the next.
+      try {
+        if (store.read(BRIEF_FILE, { fetch: false }) !== null)
+          store.writeFiles(
+            [BRIEF_FILE],
+            () => ({ [BRIEF_FILE]: REMOVE }),
+            "fleet: the brief moved to the hub",
+            { log: () => {} },
+          );
+      } catch (e) {
+        notes.push(`the old brief file stays in the store (${e instanceof Error ? e.message : e})`);
+      }
+    } else
+      store.write(BRIEF_FILE, () => renderBrief(record), `fleet: the brief (${due})`, {
         log: () => {},
-      },
-    );
+      });
   } catch (e) {
     return {
       text,
