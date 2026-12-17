@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **HubReader gained session_records and jobs:** the typed reader (types/hub-read.d.mts) has two new functions over the new views `fleet_read.session_records` (every session record on each machine, live, rotating or ended: role, model, ended, the record without its command and with its pending claim) and `fleet_read.jobs` (every job record: state, started, owner, label, the record without its log), `db/migrations/024-fleet-read-records.sql`, so a project's own fake HubReader adds both; real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-1533)
+
 - Mail reaches a session directly: the pickup posts a live Claude session's message to its inbox socket (background sessions now accept posted messages), and a Codex driver steers or starts a turn with it; the PostToolUse hook and `--wait` stay the fallback, and a failed hand-over releases its claim (RISA-4086)
 
 ## v0.26.3

@@ -22,6 +22,8 @@ const ROW_TYPES = {
   machines: "MachineRow",
   answers: "AnswerRow",
   sessions: "SessionRow",
+  session_records: "SessionRecordRow",
+  jobs: "JobRow",
   accounts: "AccountRow",
   console_replies: "ConsoleReplyRow",
   console_sends: "ConsoleSendRow",
@@ -87,6 +89,23 @@ const presence = {
   store: "bakery",
   presence: "working",
   since: T1,
+};
+const sessionRecord = {
+  project: "bakery",
+  name: "bakery-backlog",
+  role: "backlog",
+  model: "opus",
+  rotating: true,
+  ended: T1,
+  pending: null,
+};
+const job = {
+  project: "bakery",
+  id: "j1",
+  state: "done",
+  started: T0,
+  owner: "bakery-backlog",
+  label: "slice check",
 };
 const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
 
@@ -193,6 +212,31 @@ const EXPECTED = {
       started_at: T0,
       seen_at: "seen",
       fact: session,
+    },
+  ],
+  session_records: [
+    {
+      machine: "galley",
+      project: "bakery",
+      name: "bakery-backlog",
+      role: "backlog",
+      model: "opus",
+      ended: T1,
+      seen_at: "seen",
+      fact: sessionRecord,
+    },
+  ],
+  jobs: [
+    {
+      machine: "galley",
+      project: "bakery",
+      id: "j1",
+      state: "done",
+      started: T0,
+      owner: "bakery-backlog",
+      label: "slice check",
+      seen_at: "seen",
+      fact: job,
     },
   ],
   accounts: [
@@ -399,6 +443,8 @@ describe("the hub read types and reader", () => {
       facts: [
         { kind: "session", key: "4242", fact: session },
         { kind: "account", key: "crew", fact: account },
+        { kind: "session-record", key: "bakery/bakery-backlog", fact: sessionRecord },
+        { kind: "job", key: "bakery/j1", fact: job },
         { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
         { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
         { kind: "presence", key: "bakery/bakery-backlog", fact: presence },
