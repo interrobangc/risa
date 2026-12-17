@@ -148,6 +148,24 @@ export interface ConsoleSendRow {
   dropped_at: string | null;
 }
 
+/**
+ * Each console send's delivery state (`fleet_read.console_delivery`): box and num are null
+ * until it is filed; state is dropped, else read, else delivered (taken), else queued.
+ */
+export interface ConsoleDeliveryRow {
+  console_id: string | null;
+  project: string;
+  box: string | null;
+  num: number | null;
+  seq: number;
+  sent_at: string;
+  taken_at: string | null;
+  shown_at: string | null;
+  read_at: string | null;
+  dropped_at: string | null;
+  state: "queued" | "delivered" | "read" | "dropped";
+}
+
 /** A session's activity a machine's state tender published (`fleet_read.console_activity`, unexpired). */
 export interface ConsoleActivityRow {
   machine: string;
@@ -170,6 +188,25 @@ export interface SessionTailRow {
   seen_at: string;
 }
 
+/**
+ * One turn of a session's run (`fleet_read.session_turns`, kept 30 days): SEQ the cursor, N the
+ * turn's order within RUN (the tool's own session or thread id) from 0, TEXT at most 64 KB (cut
+ * with a marker), AT the transcript's time. The reader's function reads every row; a console
+ * paging one session queries `where project = … and session = … and seq > …` itself.
+ */
+export interface SessionTurnRow {
+  seq: number;
+  machine: string;
+  project: string;
+  session: string;
+  run: string;
+  n: number;
+  role: "user" | "assistant";
+  text: string;
+  at: string | null;
+  added_at: string;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -184,9 +221,11 @@ export interface HubReader {
   accounts(): Promise<AccountRow[]>;
   console_replies(): Promise<ConsoleReplyRow[]>;
   console_sends(): Promise<ConsoleSendRow[]>;
+  console_delivery(): Promise<ConsoleDeliveryRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
   session_tails(): Promise<SessionTailRow[]>;
+  session_turns(): Promise<SessionTurnRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

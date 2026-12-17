@@ -29,8 +29,10 @@ export function createReader(query) {
     accounts: () => rows("accounts", "v.machine, v.name"),
     console_replies: () => rows("console_replies", "v.seq"),
     console_sends: () => rows("console_sends", "v.seq"),
+    console_delivery: () => rows("console_delivery", "v.seq"),
     asks_needs_user: () => rows("asks_needs_user", "v.project, v.asked_at, v.id"),
     console_activity: () => rows("console_activity", "v.machine, v.key"),
     session_tails: () => rows("session_tails", "v.machine, v.key"),
+    session_turns: () => rows("session_turns", "v.seq"),
   };
 }

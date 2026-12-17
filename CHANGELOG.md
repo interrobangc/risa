@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **HubReader gained session_turns:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.session_turns` (every session turn, kept 30 days, `db/migrations/021-session-turns.sql`), so a project's own fake HubReader adds session_turns(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4085)
+- **HubReader gained console_delivery:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.console_delivery` (each console send's delivery state, queued, delivered, read or dropped, with its stamps; `db/migrations/022-console-delivery.sql`, which also notifies channel `console` with the project when a console send's stamp changes), so a project's own fake HubReader adds console_delivery(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4085)
+
 ## v0.26.2
 
 ### Changes a project may need to act on
