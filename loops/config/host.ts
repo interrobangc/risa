@@ -21,8 +21,9 @@
 //                  claude gets: claudeChoiceFor, claudeEnv), the project
 //                  transcripts and the trusted folders (hasConversation,
 //                  folderTrusted), the session settings (settingsFor, sessionSettings: with
-//                  what a managed session drops, dropsFor, and auto memory off for a
-//                  project that retired it, memoryOff), and
+//                  what a managed session drops, dropsFor, auto memory off for a
+//                  project that retired it, memoryOff, and ready to take posted mail,
+//                  acceptingInbox), and
 //                  the shape it hands a hook or status line (claudeInput)
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (osascript, when it is there)
@@ -38,8 +39,8 @@
 //       nothing names one, leave it as it is), then the settings its kind runs with
 //       as one line of JSON (sessionSettings, a side's with its job result Stop hook and
 //       the context settings' hooks and status line, `autoMemoryEnabled: false` when
-//       MAIN's project retired its memory: memoryOff;
-//       empty: none), then `hooks` when they
+//       MAIN's project retired its memory: memoryOff,
+//       and acceptingInbox's keys), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. DIR: where the session runs, which
 //       it first records trusted in that account's .claude.json (trustFolder, RISA-2675), a
@@ -1092,10 +1093,49 @@ export function mainOf(dir: string) {
   return r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") || null : null;
 }
 
+/** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
+export const INBOX_MARK = "RISA_INBOX_ACCEPT";
+
+/** The hook events that record the inbox socket (context.ts recordInbox): a turn's start, each finished call, its end. */
+export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
+
+/** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
+const contextHookCommand = (): string =>
+  JSON.parse(readFileSync(join(HERE, "../context-settings.json"), "utf8")).hooks.UserPromptSubmit[0].hooks[0]
+    .command;
+
+/**
+ * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks
+ * (hotfix, recovery, coordinator, tender: settingsFor gives them none): UserPromptSubmit,
+ * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
+ * the recorder (sessions/inbox-record.ts), which does nothing else. Settings with hooks are
+ * returned as they are: their own hook records it. A new object; pure but for reading
+ * context-settings.json.
+ */
+export function withInboxHook(settings: Record<string, unknown>): Record<string, unknown> {
+  const hooks = settings.hooks;
+  if (hooks && typeof hooks === "object" && Object.keys(hooks).length) return settings;
+  const command = contextHookCommand();
+  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
+  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
+  return {
+    ...settings,
+    hooks: Object.fromEntries(INBOX_EVENTS.map((e) => [e, [entry]])),
+    env: { ...env, RISA_CONTEXT_HOOK: join(HERE, "../sessions/inbox-record.ts") },
+  };
+}
+
+/** SETTINGS ready to take posts: `crossSessionInbound: "accept"`, the env's INBOX_MARK and withInboxHook's hook. */
+export function acceptingInbox(settings: Record<string, unknown>): Record<string, unknown> {
+  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
+  return withInboxHook({ ...settings, crossSessionInbound: "accept", env: { ...env, [INBOX_MARK]: "1" } });
+}
+
 /**
  * The settings a session of KIND named SESSION runs with, as one line of JSON (claude
- * --settings takes it as is), or "": its kind's settings file (settingsFor) with what its
- * role drops (dropsFor) on its claude's ENV, and auto memory off when MEMORYOFF.
+ * --settings takes it as is): its kind's settings file (settingsFor) with what its
+ * role drops (dropsFor) on its claude's ENV, auto memory off when MEMORYOFF, and ready to
+ * take posted mail (acceptingInbox, offload-last-hop-4: a session opened in a terminal too).
  */
 export function sessionSettings(
   kind: string,
@@ -1121,7 +1161,7 @@ export function sessionSettings(
     };
   }
   settings = withSettings(settings, memoryOffSettings(off));
-  return settings ? JSON.stringify(settings) : "";
+  return JSON.stringify(acceptingInbox(settings ?? {}));
 }
 
 /** A side session's Stop hook (RISA-1202): the job's result writer, which never fails the hook. */

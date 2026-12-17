@@ -184,8 +184,10 @@ describe("session.sh names the session for the outside", () => {
     const old = `prd-t (${PROJECT}) · Captain Sisko`;
     expect(startName({ name: "prd-t", kind: "prd", remote: old, project: PROJECT }).display).toBe(old);
     const eq = wrap("hotfix-trim", [`--remote-control=hotfix-trim (${PROJECT})`, "x"]);
-    // A fresh hotfix leads with the conversation id it records (RISA-1186).
-    expect(eq.args).toEqual([
+    // A fresh hotfix leads with the conversation id it records (RISA-1186), after its settings
+    // (the inbox keys, offload-last-hop-4).
+    expect(eq.args.slice(0, 1)).toEqual(["--settings"]);
+    expect(eq.args.slice(2)).toEqual([
       "--session-id",
       record("hotfix-trim").session,
       "--permission-mode",

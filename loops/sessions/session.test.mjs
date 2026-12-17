@@ -190,7 +190,8 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
       env,
     });
   const rec = () => JSON.parse(readFileSync(join(project, ".loops/.sessions/hotfix-trim.json"), "utf8"));
-  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+  // After its settings (the inbox keys, offload-last-hop-4), which lead every start.
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n").slice(2);
 
   it("gives a fresh hotfix an id and records it; --continue keeps it, --resume <id> records that one", () => {
     expect(hotfix(["--model", "opus", "a prompt"]).status).toBe(0);
@@ -678,7 +679,9 @@ describe("session.sh's node starts (RISA-3588)", () => {
     expect(rec.release).toBeUndefined();
     expect(rec.ended).toBeTruthy();
     const given = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(given.slice(0, 2)).toEqual(["--session-id", rec.session]);
+    // After its settings (the inbox keys, offload-last-hop-4).
+    expect(given.slice(0, 1)).toEqual(["--settings"]);
+    expect(given.slice(2, 4)).toEqual(["--session-id", rec.session]);
     expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto", "--agents"]));
     expect(given).toContain(`Lcdr ${personaFor("hotfix", name)?.name} · ${name} (project)`);
     // The claim went with the record's write.

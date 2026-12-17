@@ -555,9 +555,10 @@ export class EndedSliceError extends MessageError {
  * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
  * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
  * IDLE (RISA-3762): a live headless slice record's idle start (sliceIdle) and its restart
- * command, else null.
+ * command, else null; null too for one that takes posted mail (an `inboxSocket`, or a Codex
+ * record: a live one is its driver's, offload-last-hop-4).
  */
-function addressFacts(main: string, own: boolean, env: Env) {
+export function addressFacts(main: string, own: boolean, env: Env) {
   const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
   const now = Date.now();
   const read = readRecords(sessions);
@@ -578,7 +579,10 @@ function addressFacts(main: string, own: boolean, env: Env) {
   const ended = (name: string) => headlessSlice(name, false)?.restart ?? null;
   const idle = (name: string) => {
     const s = headlessSlice(name, true);
-    const quiet = s && sliceIdle(sessions, name, s.record);
+    // Mail reaches it unread, idle or not (offload-last-hop-4): posted into its recorded inbox
+    // socket by the sweep, or steered into a live Codex driver.
+    const reached = s && (s.record.inboxSocket || s.record.cli === "codex");
+    const quiet = s && !reached && sliceIdle(sessions, name, s.record);
     return quiet ? { since: quiet.since, restart: s.restart } : null;
   };
   const topics = () => {
