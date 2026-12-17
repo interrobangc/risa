@@ -28,6 +28,8 @@ export interface DriverSpec {
   threadId?: string;
   /** Each request's deadline, ms (default 60 s). */
   requestMs?: number;
+  /** The `initialize` handshake's deadline, ms (default requestMs): app-server's spawn counts against it. */
+  initializeMs?: number;
   /** How often an idle driver looks at the session's mailbox, ms (default 5 s). */
   mailPollMs?: number;
   /** How long a stop waits for the interrupted turn to end, ms (default 10 s). */
