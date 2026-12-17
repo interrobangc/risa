@@ -815,11 +815,8 @@ describe("config get", () => {
     ];
     expect(kinds.every(Boolean), String(kinds)).toBe(true);
     // One child: a shell running `get` once per kind.
-    const script = kinds.map((key) => `"$0" "$1" get ${key}; echo "rc=$?"`).join("; ");
-    const r = spawnSync("sh", ["-c", script, process.execPath, join(HERE, "config/config.ts")], {
-      encoding: "utf8",
-      env: env(),
-    });
+    const get = `"${process.execPath}" "${join(HERE, "config/config.ts")}" get`;
+    const r = bash(kinds.map((key) => `${get} ${key}; echo "rc=$?"`).join("; "));
     const want = kinds.map((key) => {
       const out = getOutput(config, key);
       return `${out.stdout}rc=${out.code}\n`;
