@@ -24,6 +24,12 @@
 // session's usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
+// Turns and the draft: each completed user or agent message is appended to the turns file (codex-driver-files.ts
+// appendTurn), numbered per run. Each `item/agentMessage/delta` adds to its item's text, and the text so far is
+// written to the draft file (writeDraft: `{run, n, text, at}`, `n` the turn it will be) at most every DRAFT_MS,
+// each write waking the state tender (tender-wake.ts wakeTender); the agent message's completion appends its turn
+// and removes the draft. A draft or turn that fails to write is logged; the session goes on.
+//
 // Waking and mail: every few seconds (the spec's mailPollMs) the driver looks at the session's own mailbox
 // (messages.ts sessionMailbox) for messages not yet delivered, not shown to this session and not handed over
 // before. It claims them (messages.ts markDelivered: of the hook, a watch and this look, only the claimer hands a
@@ -69,10 +75,14 @@ import { writeCodexSize } from "./context.ts";
 import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
 import { terminateTree } from "./runner.ts";
+import { wakeTender } from "../fleet/tender-wake.ts";
 import {
   SOCKET_PATH_MAX,
   appendTurn,
+  codexDraftFile,
   codexTurnsFile,
+  removeDraft,
+  writeDraft,
   readDriverState,
   type DriverSpec,
   type DriverState,
@@ -80,6 +90,7 @@ import {
 import {
   connect,
   type AccountRateLimitsUpdatedNotification,
+  type AgentMessageDeltaNotification,
   type CodexRpc,
   type ItemCompletedNotification,
   type GetAccountRateLimitsResponse,
@@ -107,6 +118,9 @@ export const MAIL_RETRY_MAX_MS = 5 * 60_000;
 /** The wait before the next hand-over after FAILURES failed ones in a row: POLLMS doubled each time, capped. Pure. */
 export const mailRetryMs = (failures: number, pollMs: number, maxMs: number = MAIL_RETRY_MAX_MS): number =>
   failures <= 0 ? 0 : Math.min(pollMs * 2 ** Math.min(failures - 1, 30), maxMs);
+
+/** The least time between two writes of the draft file, ms. */
+export const DRAFT_MS = 250;
 
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
@@ -279,6 +293,73 @@ export async function drive(spec: DriverSpec): Promise<void> {
     }
   };
   const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
+  /** The next turn number of RUN: the state's counter, seeded on first use from the file's lines for the run. */
+  const nextN = (run: string): number => {
+    const kept = state.nextN?.[run];
+    if (kept !== undefined) return kept;
+    const seeded = existsSync(turnsFile)
+      ? readFileSync(turnsFile, "utf8")
+          .split("\n")
+          .filter((l: string) => {
+            if (!l.trim()) return false;
+            try {
+              return (JSON.parse(l) as { run?: string }).run === run;
+            } catch {
+              // fallback: a torn line is no turn of this run
+              return false;
+            }
+          }).length
+      : 0;
+    // Kept in memory (saved with the next turn), so the drafts before it don't read the file again.
+    state.nextN = { ...state.nextN, [run]: seeded };
+    return seeded;
+  };
+
+  // The draft (the header's): each agent item's text so far; the one last added to is written.
+  const draftFile = codexDraftFile(dirname(spec.state), spec.session);
+  const drafts = new Map<string, string>();
+  let draftItem = "";
+  let draftRun = "";
+  let draftAt = 0;
+  let draftTimer: NodeJS.Timeout | null = null;
+  let draftFailed = "";
+  const flushDraft = () => {
+    draftTimer = null;
+    const text = drafts.get(draftItem);
+    if (text === undefined) return;
+    draftAt = Date.now();
+    try {
+      writeDraft(draftFile, { run: draftRun, n: nextN(draftRun), text, at: new Date(draftAt).toISOString() });
+      draftFailed = "";
+    } catch (e) {
+      // fallback: no draft this time; the finished turn still lands, and the next delta tries again
+      const error = (e as Error).message;
+      if (error !== draftFailed) log("draft not stored", { error });
+      draftFailed = error;
+      return;
+    }
+    wakeTender(env);
+  };
+  const storeDelta = (p: AgentMessageDeltaNotification) => {
+    if (typeof p?.itemId !== "string" || typeof p.delta !== "string") return;
+    drafts.set(p.itemId, (drafts.get(p.itemId) ?? "") + p.delta);
+    draftItem = p.itemId;
+    draftRun = p.threadId ?? state.threadId ?? "";
+    if (!draftTimer) draftTimer = setTimeout(flushDraft, Math.max(0, draftAt + DRAFT_MS - Date.now()));
+  };
+  /** Drops ITEM's draft, and the draft file once it is done with. */
+  const endDraft = (item: string) => {
+    drafts.delete(item);
+    if (item !== draftItem) return;
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = null;
+    try {
+      removeDraft(draftFile);
+    } catch (e) {
+      log("draft not removed", { error: (e as Error).message });
+    }
+  };
+
   /** Appends a completed user or agent message to the turns file; a failed write is logged, never fatal. */
   const storeTurn = (p: ItemCompletedNotification) => {
     const item = p?.item;
@@ -296,22 +377,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     } else return;
     try {
       const run = p.threadId ?? state.threadId ?? "";
-      // Seeded on first use: the lines the file already holds for this run.
-      const seeded = (): number =>
-        existsSync(turnsFile)
-          ? readFileSync(turnsFile, "utf8")
-              .split("\n")
-              .filter((l: string) => {
-                if (!l.trim()) return false;
-                try {
-                  return (JSON.parse(l) as { run?: string }).run === run;
-                } catch {
-                  // fallback: a torn line is no turn of this run
-                  return false;
-                }
-              }).length
-          : 0;
-      const n: number = state.nextN?.[run] ?? seeded();
+      const n = nextN(run);
       appendTurn(turnsFile, {
         run,
         n,
@@ -323,6 +389,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }
+    if (role === "assistant") endDraft(item.id);
   };
   const storeLimits = (snapshot: RateLimitSnapshot | null | undefined) => {
     const dir = usageDirOf(env);
@@ -598,6 +665,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       if (p.turn.id === state.turnId) toIdle();
     });
     rpc.on<ItemCompletedNotification>("item/completed", storeTurn);
+    rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", storeDelta);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", storeSize);
     rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>
       storeLimits(p?.rateLimits),
