@@ -113,7 +113,7 @@ describe("tenderFacts activity", () => {
     expect(lines[0]).toContain("sessions folder unreadable");
   });
 
-  it("publishes null limits for a repo whose config won't load, and logs it", () => {
+  it("publishes null limits and the project's name as store for a repo whose config won't load, and logs both", () => {
     const { home, machine } = machineWithTwoRepos();
     writeFileSync(join(home, "sample", "risa.json"), "{ not json");
     const lines = [];
@@ -133,8 +133,10 @@ describe("tenderFacts activity", () => {
     expect(configs.get("sample")).toBeNull();
     expect(got[0].fact.context).toEqual({ size: 130_000, limit: null, hard: null, over: null, note: null });
     expect(got[1].fact.context).toEqual(context);
-    expect(lines).toHaveLength(1);
+    expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("sample");
     expect(lines[0]).toContain("context limits published null");
+    expect(lines[1]).toContain("sample");
+    expect(lines[1]).toContain("presence facts publish store sample");
   });
 });

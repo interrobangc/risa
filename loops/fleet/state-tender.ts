@@ -387,8 +387,8 @@ export function tenderFacts({
     try {
       const file = configIn(repos.get(project) ?? "");
       if (file) store = storeNameOf(loadConfig({ path: file, env }).config);
-    } catch {
-      // fallback: the project's name, as its store name is by default
+    } catch (e) {
+      log(`config of ${project} failed to load, its presence facts publish store ${project}: ${message(e)}`);
     }
     return presenceFacts(rows, project, {
       machine: name,
