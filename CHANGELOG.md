@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- Mail reaches a session directly: the pickup posts a live Claude session's message to its inbox socket (background sessions now accept posted messages), and a Codex driver steers or starts a turn with it; the PostToolUse hook and `--wait` stay the fallback, and a failed hand-over releases its claim (RISA-4086)
+
 ## v0.26.3
 
 ### Changes a project may need to act on

@@ -1,4 +1,4 @@
-// codex-driver.ts's wake of an idle thread (mail, timer, its record's end) against the fake app-server as `codex`
+// codex-driver.ts's wake of an idle thread (the timer, its record's end; mail: codex-driver.test.mjs) against the fake app-server as `codex`
 // on PATH; and the two Codex prefaces' turn line (agent-cli.ts codexPreface).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -6,13 +6,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { createMessage, sessionMailbox } from "../asks/messages.ts";
 import { ONE_SHOT_TURN_LINE, codexPreface } from "./agent-cli.ts";
-import { CARRY_ON_TEXT, MAIL_WAKE_TEXT, readDriverState } from "./codex-driver.ts";
+import { CARRY_ON_TEXT, readDriverState } from "./codex-driver.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 const NAME = "slice-fable-1";
-const SECRET = "the orchestrator's private words";
 
 /** A driver on the fake whose turns end at once (CUES: the fake's script lines), waking every WAKEMS. */
 function start({ wakeMs = 60_000, cues = [{ on: "turn/start", send: [completed("turn-1")] }] } = {}) {
@@ -67,14 +65,7 @@ function start({ wakeMs = 60_000, cues = [{ on: "turn/start", send: [completed("
         ...fields,
       }),
     );
-  const mail = (text) =>
-    createMessage(sessionMailbox(main, NAME), {
-      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
-      to: "risa",
-      text,
-      session: NAME,
-    });
-  return { exited, state, turns, appServerPid, writeRecord, mail };
+  return { exited, state, turns, appServerPid, writeRecord };
 }
 
 function completed(turnId) {
@@ -102,22 +93,6 @@ const alive = (pid) => {
 };
 
 describe("codex-driver wake", () => {
-  it("wakes an idle thread on new mail with one turn naming `risa messages`, never the message's text", async () => {
-    const d = start();
-    await wait(() => d.state()?.status === "idle");
-    d.writeRecord();
-    d.mail(SECRET);
-    await wait(() => d.turns().length === 2);
-    const text = d.turns()[1].params.input[0].text;
-    expect(text).toBe(MAIL_WAKE_TEXT);
-    expect(text).toContain("risa messages");
-    expect(text).not.toContain(SECRET);
-    expect(d.turns()[1].params.threadId).toBe("thread-fake-1");
-    // The woken turn runs (the fake ends only turn-1): the same mail wakes nothing more.
-    await sleep(300);
-    expect(d.turns()).toHaveLength(2);
-  });
-
   it("starts a carry-on turn on an idle thread with no mail once the wake interval passes", async () => {
     const d = start({ wakeMs: 200 });
     await wait(() => d.state()?.status === "idle");
@@ -126,11 +101,10 @@ describe("codex-driver wake", () => {
     expect(d.turns()[1].params.input[0].text).toBe(CARRY_ON_TEXT);
   });
 
-  it("gives a running thread no wake turn, mail or timer", async () => {
+  it("gives a running thread no carry-on turn", async () => {
     const d = start({ wakeMs: 100, cues: [] });
     await wait(() => d.state()?.status === "running");
     d.writeRecord();
-    d.mail(SECRET);
     await sleep(600);
     expect(d.turns()).toHaveLength(1);
     expect(d.state().status).toBe("running");
