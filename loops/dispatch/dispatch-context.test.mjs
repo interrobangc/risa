@@ -558,7 +558,8 @@ describe("the tick", () => {
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
-    copyLoops(main);
+    // The settings a headless launch reads its hook command from (headless.ts withInboxHook).
+    copyLoops(main, { extra: ["context-settings.json"] });
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
     writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
     writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
