@@ -106,7 +106,7 @@ A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 co
 
 `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host <hub URL's db> fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
-The views (`db/migrations/`): `007` (`sessions`, `accounts`); `016` (`asks_needs_user`); `console_sends`; `019` (`session_tails`); `021` (`session_turns`, 30 d; channel `turns`); `022` (`console_delivery`; channel `console`); `023` (`session_list`, id `<machine>/<project>/<name>`; channel `sessions`); `024` (`session_records`, `jobs`).
+The views (`db/migrations/`): `007` (`sessions`, `accounts`); `016` (`asks_needs_user`); `console_sends`; `019` (`session_tails`); `021` (`session_turns`, 30 d, each run's last row kept; channel `turns`); `022` (`console_delivery`; channel `console`); `023` (`session_list`, id `<machine>/<project>/<name>`; channel `sessions`); `024` (`session_records`, `jobs`); `027` (`session_drafts`: a Codex session's reply so far, gone once its turn is in `session_turns`; channel `drafts`).
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view. The inside of `record`, `fact`, `applied` isn't promised.
 
