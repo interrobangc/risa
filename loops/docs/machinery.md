@@ -16,7 +16,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **Stuck watch:** one ask per stuck orchestrator (quiet 30m, unhandled action, notice unread 10m).
 - **Fleet,** home: answers, ranks, budget, claims shape picks; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume.
 - **The service** (`risa autostart install` installs it, `remove` undoes it, `status` reports it; never on its own): a login service per project, `com.<name>.dispatcher` (launchd, or a systemd user unit), restarted only after a failure, throttled 30 s. `--service` is the unit's own flag: a `--stop` mark or a held lock exits 0, so a stop survives a reboot and a loose dispatcher starts no loop. With it installed, `--restart` and a plain start unload then load it, never a loose copy; `--stop` takes it down. `autostart install` never reloads a loaded unit.
-- **A start's account:** most headroom. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); gone unmarked: crashed.
+- **A start's account:** most headroom, logged in (a logged-out one, Codex too: passed over, its lanes moved, one question with the login line). **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); gone unmarked: crashed.
 
 ## The route table
 

@@ -97,6 +97,8 @@ import {
 } from "./steps.ts";
 import type { Tell } from "./steps.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
+import { LOGIN_SESSION, loggedInEnv, loginAsks, startHeld } from "./login-check.ts";
+import type { Logins } from "./login-check.ts";
 import { syncPause } from "./dispatch-pause.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinStep } from "./resume.ts";
 import {
@@ -161,6 +163,34 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
     console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
+}
+
+/** Files a login question (login-check.ts loginAsks) that waits for its answer, and pushes it. Its ask id, or null. */
+function fileLoginAsk(
+  p: ReturnType<typeof pathsOf>,
+  text: string,
+  options: string[],
+  o: { env: NodeJS.ProcessEnv; logins: Logins; limited: boolean; out: (l: string) => void },
+): string | null {
+  const env = loggedInEnv(o.env, o.logins);
+  const args = ["ask", "--topic", "login", "--question", text, "--session", LOGIN_SESSION, "--waits"];
+  for (const x of options) args.push("--option", x);
+  const r = run("node", [releaseAsk(launchBin({ main: p.main, env })), ...args], {
+    cwd: p.main,
+    env: { ...o.env, RISA_ASKS_DIR: p.asks },
+  });
+  const id = r.ok ? r.out.split("\n")[0].trim() : "";
+  if (!/^a\d+$/.test(id)) {
+    o.out(`login: filing the question failed: ${resultOf(r)}`);
+    return null;
+  }
+  const push = pushLineOf(r.out);
+  if (push === null) o.out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
+  else if (!o.limited) {
+    const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
+    if (!helper.ok) o.out(`  ${HELPER_SESSION} didn't start (ignored): ${resultOf(helper)}`);
+  }
+  return id;
 }
 
 // ---- one tick --------------------------------------------------------------------
@@ -439,6 +469,34 @@ function tickOnce(
 
   // The usage limits: the drain decision and the account swap (limitsOf).
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
+  // The logins (login-check.ts, RISA-4269): with no logged-in account to open on, nothing starts.
+  const { logins } = acct;
+  try {
+    const why = startHeld(logins, () => startAccountOf(p, { fleet, env, now, acct }));
+    if (why && facts.drain?.state !== "limited") facts.drain = { state: "draining", why, allow: null };
+    if (logins && !dryRun)
+      loginAsks(logins, {
+        asks: p.asks,
+        env,
+        now,
+        machine: thisMachine(env),
+        sessions: (l) =>
+          records
+            .filter(({ live, record: r }) =>
+              !live
+                ? false
+                : l.dir === undefined
+                  ? r.cli === "codex"
+                  : r.cli !== "codex" && ((logins.follows && r.account) || logins.current) === l.name,
+            )
+            .map((r) => r.name),
+        file: (text, options) => fileLoginAsk(p, text, options, { env, logins, limited, out }),
+        tell: tellTo(),
+        out,
+      });
+  } catch (e) {
+    out(`login: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // The account state as this tick read it: a keep-alive open checks it again (RISA-2574).
   const keepFacts = { accountAt: accountStateAt(env) };
   // The home (home.ts, a project with `inbox` only): another machine's stops this one.
@@ -862,7 +920,7 @@ function tickOnce(
 
   // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
   try {
-    if (!limited && pushStep(p, g, { dryRun, env, out })) watched = true;
+    if (!limited && pushStep(p, g, { dryRun, env: loggedInEnv(env, logins), out })) watched = true;
   } catch (e) {
     out(`push: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -912,7 +970,12 @@ function tickOnce(
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
     // topic work, not the standing sessions (RISA-2867).
-    held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
+    held:
+      drain.state !== "normal"
+        ? `usage is ${drain.state}: ${drain.why}`
+        : logins?.currentOut
+          ? `the Claude account ${logins.current} is logged out`
+          : null,
     off: env.RISA_KEEP_SESSIONS === "off",
     now,
     work: facts.work,
@@ -1173,7 +1236,8 @@ function tickOnce(
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
       // included, takes the record's (host.ts claudeChoiceFor). None: today's choice.
-      if (choice.action === "start") accountOfStart(topic);
+      // A plan takes the current account, unless that one is logged out (RISA-4269).
+      if (choice.action === "start" || logins?.currentOut) accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
       // A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why.
       // So is the urgent start a go turned from a lone item's hotfix into a wave (RISA-1659).

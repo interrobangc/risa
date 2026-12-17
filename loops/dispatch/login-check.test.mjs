@@ -1,0 +1,240 @@
+// The dispatcher's login check (login-check.ts, RISA-4269): a logged-out account is passed over,
+// its lanes leave it, and one question a machine asks for the login. Every account, session and
+// topic is fictional; `claude` and `codex` are stubs.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
+import { headroomAccount, laneAccountStep, usableTarget } from "../config/account.ts";
+import { laneAccountsTick, startAccountOf } from "./lanes.ts";
+import { LOGGED_IN, forgetLogins, loggedInEnv, loginAsks, loginsOf, startHeld } from "./login-check.ts";
+import { childEnv } from "../test-support/test-env.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+
+const NOW = Date.parse("2026-03-04T12:00:00Z");
+const ACCOUNTS = [
+  { name: "harbor", dir: "/acct/harbor" },
+  { name: "lantern", dir: "/acct/lantern" },
+];
+
+describe("the account choice with one logged out", () => {
+  const loggedOut = new Set(["lantern"]);
+
+  it("passes it over for a start, a lane and an automatic swap", () => {
+    const start = headroomAccount({ accounts: ACCOUNTS, loggedOut, now: NOW });
+    expect(start?.account.name).toBe("harbor");
+    expect(start?.why).toContain("lantern logged out");
+    expect(
+      headroomAccount({ accounts: ACCOUNTS, loggedOut: new Set(["harbor", "lantern"]), now: NOW }),
+    ).toBeNull();
+    const swap = { accounts: ACCOUNTS, current: ACCOUNTS[0], drains: {}, state: null, now: NOW };
+    expect(usableTarget(swap)?.name).toBe("lantern");
+    expect(usableTarget({ ...swap, loggedOut })).toBeNull();
+  });
+
+  it("moves its lanes off, and leaves the others", () => {
+    const lanes = [
+      { name: "prd-dawn", account: "lantern" },
+      { name: "prd-dusk", account: "harbor" },
+    ];
+    const r = laneAccountStep({ lanes, accounts: ACCOUNTS, loggedOut, swapLine: 99, now: NOW });
+    expect(r.changes.map((c) => [c.name, c.account])).toEqual([["prd-dawn", "harbor"]]);
+    expect(r.lines[0]).toContain("lantern logged out");
+  });
+});
+
+/** A machine of the two accounts (LOGINS: each folder's answer, changed in place) and Codex for orchestrators. */
+function world(/** @type {Record<string, any>} */ config = {}) {
+  const root = testTempDir("login-check-");
+  const main = join(root, "repo");
+  const p = /** @type {any} */ ({
+    main,
+    usage: join(root, "usage"),
+    sessions: join(root, "sessions"),
+    asks: join(root, "asks"),
+  });
+  for (const d of [main, p.usage, p.sessions, p.asks, join(root, "home")]) mkdirSync(d, { recursive: true });
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS, ...config }));
+  const env = /** @type {any} */ (
+    childEnv({
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      RISA_CONFIG: process.env.RISA_CONFIG,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: join(root, "account.json"),
+      RISA_LOGIN_CHECK: "",
+    })
+  );
+  const logins = /** @type {Record<string, boolean>} */ ({ "/acct/harbor": true, "/acct/lantern": true });
+  const codex = { out: "Logged in using ChatGPT", status: 0 };
+  const read = (/** @type {number} */ now = NOW) => {
+    forgetLogins();
+    const r = loginsOf(main, {
+      env,
+      now,
+      run: ({ env: e }) => JSON.stringify({ loggedIn: logins[e.CLAUDE_CONFIG_DIR ?? ""] }),
+      runCodex: () => codex,
+    });
+    if (!r) throw new Error("the check is off");
+    return r;
+  };
+  const record = (/** @type {string} */ name, /** @type {Record<string, any>} */ extra) =>
+    writeFileSync(join(p.sessions, `${name}.json`), JSON.stringify({ managed: true, ...extra }));
+  const accountOf = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(p.sessions, `${name}.json`), "utf8")).account;
+  return { root, main, p, env, logins, codex, read, record, accountOf };
+}
+
+describe("the logins of a tick", () => {
+  it("says which accounts are out, the one sessions open on, and Codex's only when a role runs on it", () => {
+    const w = world();
+    w.logins["/acct/harbor"] = false;
+    const r = w.read();
+    expect([[...r.loggedOut], r.current, r.currentOut, r.follows, r.codexOut]).toEqual([
+      ["harbor"],
+      "harbor",
+      true,
+      true,
+      false,
+    ]);
+    expect(r.all.map((l) => l.name)).toEqual(["harbor", "lantern"]);
+
+    const c = world({ agents: { orchestrator: { cli: "codex", model: "gpt-test" } } });
+    Object.assign(c.codex, { out: "Not logged in", status: 1 });
+    expect([c.read().codexOut, c.read().currentOut]).toEqual([true, false]);
+  });
+
+  it("checks the default account of a machine that names none, and nothing when off", () => {
+    const w = world({ accounts: undefined });
+    const run = () => JSON.stringify({ loggedIn: false });
+    forgetLogins();
+    const r = loginsOf(w.main, { env: w.env, now: NOW, run });
+    expect([r?.current, r?.currentOut, r?.follows]).toEqual(["default", true, false]);
+    expect(loginsOf(w.main, { env: { ...w.env, RISA_LOGIN_CHECK: "off" }, now: NOW, run })).toBeNull();
+  });
+
+  it("opens a start on the logged-in account, and holds it when there is none", () => {
+    const w = world();
+    w.logins["/acct/harbor"] = false;
+    const start = () => {
+      const logins = w.read();
+      const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
+      const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
+      return [opens()?.account.name, startHeld(logins, opens), loggedInEnv(w.env, logins)];
+    };
+    const [name, held, helper] = start();
+    expect([name, held, helper.RISA_CLAUDE_CONFIG_DIR]).toEqual(["lantern", null, "/acct/lantern"]);
+    w.logins["/acct/lantern"] = false;
+    const [none, why] = start();
+    expect(none).toBeUndefined();
+    expect(why).toContain("CLAUDE_CONFIG_DIR=/acct/harbor claude auth login");
+  });
+
+  it("machine-locked holds the start rather than leave the machine's account", () => {
+    const w = world({ accountMode: "machine-locked" });
+    w.logins["/acct/harbor"] = false;
+    const logins = w.read();
+    const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
+    const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
+    expect(startHeld(logins, opens)).toContain("harbor is logged out");
+  });
+
+  it("moves the dead lanes and planners on it too, one with no account of its own included", () => {
+    const w = world();
+    const dead = { pid: 999_999, started: "2026-01-01T00:00:00Z", ended: "2026-01-01T01:00:00Z" };
+    w.record("prd-dawn", { ...dead, kind: "prd", topic: "dawn", account: "harbor" });
+    w.record("plan-dusk", { ...dead, kind: "plan", topic: "dusk" });
+    w.record("prd-noon", { ...dead, kind: "prd", topic: "noon", account: "lantern" });
+    w.record("backlog", { ...dead, kind: "backlog" });
+    const move = () =>
+      laneAccountsTick(w.p, {
+        fleet: null,
+        env: w.env,
+        now: NOW,
+        acct: /** @type {any} */ ({ account: "/acct/harbor", logins: w.read() }),
+        dryRun: false,
+      });
+    expect(move()).toEqual([]);
+    w.logins["/acct/harbor"] = false;
+    expect(move()).toHaveLength(2);
+    expect(["prd-dawn", "plan-dusk", "prd-noon", "backlog"].map(w.accountOf)).toEqual([
+      "lantern",
+      "lantern",
+      "lantern",
+      undefined,
+    ]);
+    expect(move()).toEqual([]);
+  });
+});
+
+describe("the login question", () => {
+  /** One dispatcher's step over W; its asks in the folder ASKS. */
+  const stepper = (/** @type {ReturnType<typeof world>} */ w, asks = w.p.asks) => {
+    const told = /** @type {string[]} */ ([]);
+    const filed = /** @type {string[]} */ ([]);
+    let fails = false;
+    mkdirSync(asks, { recursive: true });
+    const step = (/** @type {number} */ now = NOW) =>
+      loginAsks(w.read(now), {
+        asks,
+        env: w.env,
+        now,
+        machine: "quay",
+        sessions: (l) => (l.name === "harbor" ? ["prd-dawn"] : []),
+        file: (text, options) => {
+          if (fails) return null;
+          const { id } = createAsk(asks, { kind: "question", topic: "login", text, options, waits: true });
+          filed.push(id);
+          return id;
+        },
+        tell: (t) => told.push(t),
+        out: () => {},
+      });
+    return { step, told, filed, asks, fail: (/** @type {boolean} */ v) => (fails = v) };
+  };
+
+  it("is asked once a machine, names the login line and the stuck sessions, and closes itself", () => {
+    const w = world();
+    w.logins["/acct/harbor"] = false;
+    const one = stepper(w);
+    const two = stepper(w, join(w.root, "asks-two"));
+    one.step();
+    one.step();
+    two.step();
+    expect([one.filed.length, one.told.length, two.filed.length]).toEqual([1, 1, 0]);
+    const ask = getAsk(one.asks, one.filed[0]);
+    expect(ask?.text).toContain("CLAUDE_CONFIG_DIR=/acct/harbor claude auth login");
+    expect(ask?.text).toContain("prd-dawn");
+    // The other project's dispatcher finds it logged in first: it closes the first one's question.
+    w.logins["/acct/harbor"] = true;
+    two.step();
+    expect(getAsk(one.asks, one.filed[0])?.doneAt).toBeTruthy();
+    // A new incident is a new question.
+    w.logins["/acct/harbor"] = false;
+    one.step();
+    expect(one.filed).toHaveLength(2);
+  });
+
+  it("is asked again when the answer says logged in and the account still isn't", () => {
+    const w = world();
+    w.logins["/acct/harbor"] = false;
+    const s = stepper(w);
+    s.step();
+    answerAsk(s.asks, s.filed[0], LOGGED_IN);
+    for (let i = 0; i < 3; i++) s.step();
+    expect(s.filed).toHaveLength(2);
+  });
+
+  it("that couldn't be filed is tried again at the next tick", () => {
+    const w = world();
+    w.logins["/acct/harbor"] = false;
+    const s = stepper(w);
+    s.fail(true);
+    s.step();
+    expect([s.filed, s.told]).toEqual([[], []]);
+    s.fail(false);
+    s.step();
+    expect(s.filed).toHaveLength(1);
+  });
+});

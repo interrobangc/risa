@@ -2,13 +2,7 @@
 // lists, for the state tender to publish. Pure over injected readers: the `claude`
 // command (`run`), the clock (`now`), the environment (`env`) and a cache the caller keeps.
 //
-// - The login: `claude auth status --json` run with CLAUDE_CONFIG_DIR set to the account's
-//   folder (unset for Claude Code's default, `~/.claude`), with a 10 s limit. Asked again
-//   when the folder's `.claude.json` changes, or after LOGIN_TTL_MS; a failed, slow or
-//   unparsable call keeps the last answer (all nulls with none) and never stops a scan.
-// - The fingerprint: the first 16 hex of SHA-256 over the lower-cased email, a newline and
-//   the organisation id; null when either is missing (logged out). The email itself is
-//   never returned, kept or logged.
+// - The login and its fingerprint: config/login.ts loginOf (cached; a failed call never stops a scan).
 // - The usage: every configured repo's readings (`<main checkout>/.loops/.usage`), merged
 //   for the account by usage.ts mergeReadings, as the dispatcher merges them. `readAt` is
 //   the newest reading's time for the account even when the merge calls it stale.
@@ -21,118 +15,12 @@
 //   fiveHour, sevenDay: { percent, resetsAt (ISO or null) } or null; plan: the plan as the
 //   dispatcher reads it (planOf's key), else the login's subscription type; sessions: the
 //   given session facts under the account's name.
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
 import { join } from "node:path";
 import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
-import { accountKey, claudeState } from "../config/host.ts";
+import { accountKey } from "../config/host.ts";
+import { loginOf, runClaude, type Account, type Run } from "../config/login.ts";
 import { accountsOf } from "../config/machine.ts";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../cost/usage.ts";
-
-/** How long a login answer holds while its `.claude.json` doesn't change. */
-export const LOGIN_TTL_MS = 5 * 60_000;
-/** The time limit on one `claude auth status` call. */
-export const LOGIN_LIMIT_MS = 10_000;
-
-export type Login = { loggedIn: boolean | null; fingerprint: string | null; plan: string | null };
-export type Account = { name: string; dir: string };
-export type Run = (opts: { env: Record<string, string | undefined>; limitMs: number }) => string;
-
-const UNKNOWN: Login = Object.freeze({ loggedIn: null, fingerprint: null, plan: null });
-
-const text = (v: unknown) => (typeof v === "string" && v ? v : null);
-
-/** The login's fingerprint: 16 hex of SHA-256 over "email\norgId"; null when either is missing. Pure. */
-export function fingerprintOf({ email, orgId }: { email?: unknown; orgId?: unknown } = {}) {
-  const e = text(email);
-  const o = text(orgId);
-  if (!e || !o) return null;
-  return createHash("sha256").update(`${e.toLowerCase()}\n${o}`).digest("hex").slice(0, 16);
-}
-
-/** `claude auth status --json`'s output as a login, or null when it isn't one. Pure. */
-export function parseLogin(out: string) {
-  let j;
-  try {
-    j = JSON.parse(out);
-  } catch {
-    return null;
-  }
-  if (!j || typeof j !== "object" || typeof j.loggedIn !== "boolean") return null;
-  const loggedIn = j.loggedIn;
-  return {
-    loggedIn,
-    fingerprint: loggedIn ? fingerprintOf({ email: j.email, orgId: j.orgId }) : null,
-    plan: loggedIn ? (text(j.subscriptionType) ?? text(j.planTier)) : null,
-  };
-}
-
-/** The environment `claude` runs with for ACCOUNT: its folder, or none for the default. */
-function accountEnv(account: Account, env: Record<string, string | undefined>) {
-  const built = { ...env };
-  const key = accountKey(account.dir, env);
-  if (key) built.CLAUDE_CONFIG_DIR = key;
-  else delete built.CLAUDE_CONFIG_DIR;
-  return built;
-}
-
-/** ACCOUNT's `.claude.json` modification time, null when it is missing. */
-function stateTime(account: Account, env: Record<string, string | undefined>) {
-  try {
-    return statSync(claudeState(accountEnv(account, env))).mtimeMs;
-  } catch {
-    return null;
-  }
-}
-
-/** The real `claude auth status --json`: its output, even on a non-zero exit; throws on a failed start or the limit. */
-export const runClaude: Run = ({ env, limitMs }) => {
-  const r = spawnSync("claude", ["auth", "status", "--json"], {
-    env: env as NodeJS.ProcessEnv,
-    encoding: "utf8",
-    timeout: limitMs,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  if (r.error) throw r.error;
-  if (r.signal) throw new Error(`claude auth status stopped by ${r.signal}`);
-  return r.stdout;
-};
-
-/**
- * ACCOUNT's login: asked of `claude` when CACHE has no answer, the folder's `.claude.json`
- * changed since, or the answer is LOGIN_TTL_MS old; a failed, slow or unparsable call
- * returns the cached answer (all nulls with none) and waits as long to ask again.
- */
-export function loginOf(
-  account: Account,
-  {
-    run = runClaude,
-    cache = new Map(),
-    now = Date.now(),
-    env = process.env,
-  }: {
-    run?: Run;
-    cache?: Map<string, { login: Login; mtime: number | null; at: number }>;
-    now?: number;
-    env?: Record<string, string | undefined>;
-  } = {},
-): Login {
-  const built = accountEnv(account, env);
-  const id = accountKey(account.dir, env) ?? "~/.claude";
-  const mtime = stateTime(account, env);
-  const hit = cache.get(id);
-  if (hit && hit.mtime === mtime && now - hit.at < LOGIN_TTL_MS) return { ...hit.login };
-  let login: Login | null;
-  try {
-    login = parseLogin(String(run({ env: built, limitMs: LOGIN_LIMIT_MS })));
-  } catch {
-    login = null;
-  }
-  const kept = login ?? hit?.login ?? UNKNOWN;
-  cache.set(id, { login: kept, mtime, at: now });
-  return { ...kept };
-}
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 

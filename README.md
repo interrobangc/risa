@@ -236,6 +236,13 @@ The optional `accountMode` is `"balanced"` (unset means this: orchestrators open
 account with the most headroom) or `"machine-locked"`: every start opens on the current
 account, and `risa account use <name>` moves new starts there; live sessions stay.
 
+The dispatcher reads every account's login (`claude auth status`, and `codex login status` when
+a role runs on Codex) at most every five minutes. Nothing starts on a logged-out one, its
+orchestrators and planners move to a logged-in account (with none, they wait), and one question
+a machine, pushed, gives the command that logs it in; it closes itself once that has worked. A
+background launch on a logged-out account is refused with the same command.
+`RISA_LOGIN_CHECK=off` turns this off.
+
 To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set
 to its folder (that makes the folder: setup refuses a missing one), then run
 `risa account setup <name>` (it links the main folder's shared settings, skills, commands

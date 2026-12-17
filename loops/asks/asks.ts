@@ -126,7 +126,13 @@ export const FOR = ["tender", "coordinator"];
 export const NEVER_DEFAULT =
   "money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance";
 /** The dispatcher's own sessions: code, so their questions need no skeptic (the honor system). */
-export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-keep", "dispatch-stuck"];
+export const DISPATCHER_SESSIONS = [
+  "dispatch",
+  "dispatch-context",
+  "dispatch-keep",
+  "dispatch-stuck",
+  "dispatch-login",
+];
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */

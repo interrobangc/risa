@@ -98,7 +98,6 @@
   "loops/fleet/fleet.ts": 2,
   "loops/fleet/home.ts": 1,
   "loops/fleet/peers.ts": 1,
-  "loops/fleet/state-accounts.ts": 3,
   "loops/fleet/state-scan.ts": 2,
   "loops/fleet/state-tender.ts": 9,
   "loops/importer-tests.ts": 1,

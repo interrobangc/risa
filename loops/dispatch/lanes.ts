@@ -234,6 +234,15 @@ function accountFactsOf(
         lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
         if (own && dir === p.sessions) lanes.push({ name, account: own });
       }
+  // A logged-out account's orchestrators and planners (RISA-4269), dead ones too and those with
+  // no account of their own: their next open leaves it.
+  const loggedOut = acct.logins?.loggedOut;
+  if (loggedOut?.size && acct.logins?.follows)
+    for (const { name, record } of readRecords(p.sessions)) {
+      if (record?.managed !== true || (record.kind !== "prd" && record.kind !== "plan")) continue;
+      const account = typeof record.account === "string" ? record.account : current;
+      if (loggedOut.has(account) && !lanes.some((l) => l.name === name)) lanes.push({ name, account });
+    }
   let fleetRecords = {};
   let budgets = null;
   const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
@@ -248,6 +257,7 @@ function accountFactsOf(
     lanes,
     fleet: fleetRecords,
     budgets,
+    loggedOut,
     mode: accountModeOf(m),
     current,
   };
@@ -255,7 +265,7 @@ function accountFactsOf(
 
 /**
  * The account a start opens on (account.ts headroomAccount, RISA-1194), from the account
- * facts (accountFactsOf). Null with none, or no usable account.
+ * facts (accountFactsOf). Null with none, or no usable account (a logged-out one isn't).
  */
 export function startAccountOf(
   p: ReturnType<typeof pathsOf>,
@@ -266,14 +276,16 @@ export function startAccountOf(
   const { mod, lanes: _lanes, mode, current, ...facts } = f;
   if (mode === "machine-locked") {
     const account = f.accounts.find((a) => a.name === current);
-    return account ? { account, why: "machine-locked: the machine's default account" } : null;
+    return account && !f.loggedOut?.has(account.name)
+      ? { account, why: "machine-locked: the machine's default account" }
+      : null;
   }
   return mod.headroomAccount({ ...facts, now: opts.now });
 }
 
 /**
  * The lane's account (account.ts laneAccountStep, RISA-1194): each of this repo's live
- * managed lanes whose record account is at the swap line or stalled moves to the best other
+ * managed lanes whose record account is at the swap line, stalled or logged out moves to the best other
  * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
  * and the context hook tells the session to hand off. Its lines.
  */
