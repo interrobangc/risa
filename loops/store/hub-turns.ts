@@ -9,7 +9,8 @@
 // - turns.append({ machine, turns, now? }): in one transaction inserts each turn not yet stored,
 //   in TURNS' order (so seq follows it), its text cut to TEXT_MAX bytes with a marker; notifies
 //   the channel `turns` with each project that gained a row; deletes the rows added over
-//   KEEP_DAYS days before NOW. Returns how many it added.
+//   KEEP_DAYS days before NOW, but never a run's highest-n row (turns.last answers from it, so a
+//   restarted tender never re-sends a trimmed run, RISA-4230). Returns how many it added.
 // - turns.last({ machine, project, session, run }): the highest n stored for that run,
 //   -1 with none (a restarted tender resumes after it).
 //
@@ -89,10 +90,13 @@ async function appendTurns(db: Db, a: any) {
       : [];
     for (const project of new Set(rows.map((r) => r.project)))
       await t.query("select pg_notify('turns', $1)", [project]);
-    await t.query(`delete from session_turns where added_at < $1::timestamptz - make_interval(days => $2)`, [
-      now,
-      KEEP_DAYS,
-    ]);
+    await t.query(
+      `delete from session_turns s
+       where s.added_at < $1::timestamptz - make_interval(days => $2)
+         and s.n < (select max(k.n) from session_turns k where k.machine = s.machine
+           and k.project = s.project and k.session = s.session and k.run = s.run)`,
+      [now, KEEP_DAYS],
+    );
     return rows.length;
   });
 }

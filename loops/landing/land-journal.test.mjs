@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { decide, listRecords, LOCAL_STEPS, main, PR_STEPS, readRecord, recordStep } from "./land-journal.ts";
+import { listRecords, readRecord, recordStep } from "./journal-files.ts";
+import { decide, LOCAL_STEPS, main, PR_STEPS } from "./land-journal.ts";
 
 const TIP = "a".repeat(40);
 const OTHER = "b".repeat(40);
