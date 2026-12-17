@@ -2091,3 +2091,59 @@ describe("a job that failed outside any test (RISA-1624)", () => {
     expect(w.lines.join("\n")).not.toContain("partial");
   });
 });
+
+describe("a starved shard's timeouts are the runner's (RISA-4240)", () => {
+  // Six files of 10 s in the table: the slow shard ran each 7 times slower, the other at the table's speed.
+  const files = Array.from({ length: 6 }, (_, i) => `scripts/loops/s${i}.test.mjs`);
+  const table = { ceiling: 120, files: Object.fromEntries(files.map((f) => [f, 10])) };
+  const TIMEOUT = "Test timed out in 20000ms.";
+  const shard = (/** @type {string[]} */ names, /** @type {number} */ seconds, failed = "") => ({
+    testResults: names.map((name) => ({
+      name,
+      startTime: 0,
+      endTime: seconds * 1000,
+      status: name === failed ? "failed" : "passed",
+      assertionResults: [
+        name === failed
+          ? { fullName: "one", status: "failed", failureMessages: [TIMEOUT] }
+          : { fullName: "one", status: "passed", failureMessages: [] },
+      ],
+    })),
+  });
+
+  it("the verdict lists only the shard that ran past the starved speed, with its speed and files", () => {
+    const v = buildVerdict({
+      commit: SHA,
+      runId: "11",
+      tier: "unit",
+      jobs: ["check"],
+      outcome: "failure",
+      staticOutcome: "success",
+      shards: 2,
+      report: [shard(files.slice(0, 5), 70, files[0]), shard(files.slice(1), 10.5)],
+      tierCheck: { table, map: {} },
+    });
+    expect(v.starved).toEqual([{ speed: 7, files: files.slice(0, 5) }]);
+  });
+
+  it("names a timeout there as the runner's and exits infra; another failure there stays unknown", async () => {
+    const timedOut = { job: "test", file: UNIT, name: "one", message: TIMEOUT };
+    const starved = [{ speed: 7, files: [UNIT, UNIT2] }];
+    // The branch touched neither file and the trunk passed both: unknown before RISA-4240.
+    const w = world({ branchVerdict: { ...verdict({ tests: [timedOut] }), starved }, diff: "" });
+    expect(await run(w)).toBe(EXIT.infra);
+    expect(w.lines.some((l) => l.startsWith("  runner: ") && l.includes(UNIT) && l.includes("7x"))).toBe(
+      true,
+    );
+    expect(w.lines.some((l) => l.includes("gh run rerun 1 --failed"))).toBe(true);
+    expect(w.lines.some((l) => l.includes("unknown:"))).toBe(false);
+
+    const asserted = { job: "test", file: UNIT2, name: "two", message: "expected 1 to be 2" };
+    const mixed = world({
+      branchVerdict: { ...verdict({ tests: [timedOut, asserted] }), starved },
+      diff: "",
+    });
+    expect(await run(mixed)).toBe(EXIT.unknown);
+    expect(mixed.lines.some((l) => l.includes("unknown:") && l.includes(UNIT2))).toBe(true);
+  });
+});
