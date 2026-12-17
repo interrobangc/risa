@@ -418,11 +418,13 @@ describe("the brief on the hub", () => {
       run: () => "## Needs you\n\nNothing.\n",
       drain: { state: "normal", why: "" },
     });
+  // raw-child: a one-shot git read in a temp folder
   const tip = () => execFileSync("git", ["-C", bare, "rev-parse", "main"], { encoding: "utf8" }).trim();
 
   beforeAll(async () => {
     ({ url, drop } = await freshHub(join(hroot, "hub")));
     ({ url: oldUrl, drop: dropOld } = await freshHub(join(hroot, "old-hub"), undefined, { migrate: false }));
+    // raw-child: a one-shot git init in a temp folder
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
   });
   afterAll(async () => {

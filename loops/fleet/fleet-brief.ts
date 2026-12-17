@@ -119,13 +119,8 @@ export const BRIEF_KEY = "fleet";
 
 /** Whether a hub is configured here (machine.ts hubUrlOf: RISA_HUB_URL, else `hub.url`). */
 function hubConfigured(env: Record<string, string | undefined>) {
-  let url: string | null = null;
-  try {
-    url = hubUrlOf(loadMachineConfig({ env: env as NodeJS.ProcessEnv }), env as NodeJS.ProcessEnv);
-  } catch {
-    url = null;
-  }
-  return Boolean(url);
+  const e = env as NodeJS.ProcessEnv;
+  return Boolean(hubUrlOf(loadMachineConfig({ env: e }), e));
 }
 
 /** The stored brief's file text. Pure. */
@@ -463,7 +458,9 @@ export function writeBrief({
             "fleet: the brief moved to the hub",
             { log: () => {} },
           );
-      } catch {}
+      } catch (e) {
+        notes.push(`the old brief file stays in the store (${e instanceof Error ? e.message : e})`);
+      }
     } else
       store.write(BRIEF_FILE, () => renderBrief(record), `fleet: the brief (${due})`, {
         log: () => {},
