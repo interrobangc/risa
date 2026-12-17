@@ -35,6 +35,10 @@
 //   run --brief <file> [--out <file>]                      run the brief as the skeptic role's
 //                                                          one-shot (skeptic-run.ts) and print
 //                                                          its answer
+//   move                                                   once per machine, on a hub-backed project:
+//                                                          this machine's old folder to the hub
+//                                                          (skeptic-move.ts), each renumbered id and
+//                                                          the count printed
 //   gate <topic>                                           exit 0: the design review is retired, so
 //                                                          nothing waits on it (`risa start`'s call stays)
 //
@@ -61,12 +65,14 @@ import {
   codeRoundRefusal,
   blockerLines,
   formatRecords,
+  hubProject,
   listRecords,
   parseFindings,
   readRules,
   recordVerdict,
 } from "./skeptics.ts";
 import { briefParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
+import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { Finding } from "./skeptics.ts";
 
@@ -226,6 +232,16 @@ function run(argv: string[]) {
   const { opts, rest } = parse(argv, ["brief", "out"]);
   if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
   process.stdout.write(`${runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() }).trimEnd()}\n`);
+}
+
+/** This machine's old records to the project's hub (skeptic-move.ts). */
+function move(argv: string[]) {
+  const { rest } = parse(argv, []);
+  if (rest.length) fail(`usage: ${toolCmd.prd} skeptic move`);
+  const dir = dirOf();
+  const project = hubProject({ dir });
+  if (!project) fail(`this project's skeptic records aren't on the hub: they stay in ${dir}; nothing moved`);
+  console.log(formatMove(moveSkeptics({ dir, project })));
 }
 
 /** The design review is retired: every topic may start by it (`risa start` still calls this). */
@@ -428,6 +444,7 @@ try {
   else if (cmd === "brief") brief(argv);
   else if (cmd === "run") run(argv);
   else if (cmd === "list") list(argv);
+  else if (cmd === "move") move(argv);
   else if (cmd === "gate") gate(argv);
   else if (cmd === "checklist") checklist(argv);
   else list(process.argv.slice(2));

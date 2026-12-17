@@ -1,10 +1,9 @@
-// The review rates, from this machine's skeptic records (skeptics.ts's listRecords):
+// The review rates, from the project's skeptic records (skeptics.ts's listRecords):
 // since a date, the plan topics, those that took a second plan pass and the rate (its
 // alarm past one in ten), and the code-review overrides counted per ISO week.
-// Pure over the records; readSkepticRates reads a record folder.
-import { existsSync } from "node:fs";
-
+// Pure over the records; readSkepticRates reads a project's (its folder's, or its hub's).
 import { listRecords } from "../asks/skeptics.ts";
+import type { SkepticDir } from "../asks/skeptics.ts";
 
 /** The day skeptic-placement landed: earlier records came from the older reviews. */
 export const RATES_SINCE = "2026-12-06";
@@ -58,9 +57,9 @@ export function skepticRates(
   return { since, planTopics, secondPass, rate, alarm: rate !== null && rate > ALARM_RATE, overridesByWeek };
 }
 
-/** The rates over a record folder; a missing folder has no records. */
-export function readSkepticRates(dir: string, options?: { since?: string }) {
-  return skepticRates(existsSync(dir) ? listRecords(dir) : [], options);
+/** The rates over DIR's project's records; a missing folder has none of its own. */
+export function readSkepticRates(dir: SkepticDir, options?: { since?: string }) {
+  return skepticRates(listRecords(dir), options);
 }
 
 const pct = (r: number | null) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);

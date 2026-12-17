@@ -1,16 +1,18 @@
-// The skeptic's records on the hub (asks/skeptics.ts with `hub: true`, store/hub-skeptics.ts): the
-// real hub call (a child process) on a migrated hub (freshHub). Projects, topics and machines are
-// fictional.
+// The skeptic's records on the hub (asks/skeptics.ts of a hub-backed project: its store's
+// marker lists claims; store/hub-skeptics.ts): the real hub call (a child process) on a migrated hub
+// (freshHub). Projects, topics and machines are fictional.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
-import { connect } from "../store/hub-db.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
   checkRecord,
   codeRecordsSince,
@@ -25,11 +27,7 @@ import {
 } from "./skeptics.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
-const CONFIG = {
-  ...loadConfig({ path: FIXTURE_CONFIG, env: {} }).config,
-  inbox: { repo: "/nowhere/store.git" },
-};
-const PROJECT = storeNameOf(CONFIG);
+const FIXTURE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const NO_RETRY = { delays: [], log: () => {} };
 const TIP = "a".repeat(40);
 const SKEPTICS = pathToFileURL(join(import.meta.dirname, "skeptics.ts")).href;
@@ -58,11 +56,17 @@ describe("skeptic records on the hub", () => {
   let root = "";
   let url = "";
   let drop = async () => {};
-  const envFor = (hubUrl) => ({ ...process.env, RISA_HUB_URL: hubUrl, RISA_MACHINE_NAME: "galley" });
+  let config = FIXTURE;
+  let clones = "";
+  const envFor = (hubUrl) => ({
+    ...process.env,
+    RISA_HUB_URL: hubUrl,
+    RISA_INBOX_STORE: clones,
+    RISA_MACHINE_NAME: "galley",
+  });
   const placeOf = (dir, hubUrl = url) => ({
     dir,
-    hub: true,
-    config: CONFIG,
+    config,
     env: envFor(hubUrl),
     retry: NO_RETRY,
   });
@@ -70,6 +74,16 @@ describe("skeptic records on the hub", () => {
   beforeAll(async () => {
     root = tempDir("skeptics-hub-");
     ({ url, drop } = await freshHub(join(root, "hub")));
+    const store = join(root, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
+    clones = join(root, "clones");
+    storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
+      [MARKER_FILE],
+      () => ({ [MARKER_FILE]: markerText(["claims"]) }),
+      "the marker",
+      { log: () => {} },
+    );
+    config = { ...FIXTURE, inbox: { repo: store } };
   });
   afterAll(async () => {
     await drop();
@@ -96,6 +110,30 @@ describe("skeptic records on the hub", () => {
     let code = null;
     try {
       useRecord(place, r.id, wantLand());
+    } catch (e) {
+      code = e.code;
+    }
+    expect(code).toBe("used");
+  });
+
+  it("a use whose answer was lost is the caller's own when retried, and still no one else's", () => {
+    const place = placeOf(join(testTempDir("skeptics-hub-lost-"), ".skeptic"));
+    const r = recordVerdict(place, land());
+    const real = defaultHub(place.env);
+    let uses = 0;
+    const call = (op, args) => {
+      const answer = real(op, args);
+      if (op === "skeptic.use" && ++uses === 1) throw new HubDown("the hub call skeptic.use took over 30 s");
+      return answer;
+    };
+    const lossy = { ...place, call, retry: { delays: [0], log: () => {} } };
+    expect(useRecord(lossy, r.id, wantLand()).usedAt).toBe(getRecord(place, r.id).usedAt);
+    expect(uses).toBe(2);
+    // A caller that read the record before it was spent: only the mark's token can refuse it.
+    const stale = (op, args) => (op === "skeptic.get" ? r : real(op, args));
+    let code = null;
+    try {
+      useRecord({ ...place, call: stale }, r.id, wantLand());
     } catch (e) {
       code = e.code;
     }
@@ -176,7 +214,9 @@ catch (e) { console.log(e.code ?? e.message); }
       usedAt: null,
     };
     const imp = (records) =>
-      onDb(url, (db) => OPS["skeptic.import"](db, { project: PROJECT, machine: "brig", records }));
+      onDb(url, (db) =>
+        OPS["skeptic.import"](db, { project: storeNameOf(config), machine: "brig", records }),
+      );
     expect(await imp([old])).toEqual({ imported: ["s1500"], same: [], clashes: [] });
     expect(await imp([old])).toEqual({ imported: [], same: ["s1500"], clashes: [] });
     expect(await imp([{ ...old, why: "another verdict" }])).toEqual({
@@ -185,6 +225,12 @@ catch (e) { console.log(e.code ?? e.message); }
       clashes: ["s1500"],
     });
     expect(getRecord(place, "s1500")).toMatchObject({ topic: "quay", why: "the tip is sound" });
+    // The same record, spent since: its use mark comes over, and a later import never moves it.
+    const usedAt = "2026-11-01T09:30:00.000Z";
+    expect(await imp([{ ...old, usedAt }])).toMatchObject({ same: ["s1500"] });
+    await imp([{ ...old, usedAt: "2026-11-02T09:30:00.000Z" }]);
+    await imp([old]);
+    expect(getRecord(place, "s1500").usedAt).toBe(usedAt);
     expect(await imp([{ ...old, id: "s200000" }])).toMatchObject({ imported: ["s200000"] });
     const next = recordVerdict(place, land("quay"));
     expect(num(next.id)).toBeGreaterThan(200000);
