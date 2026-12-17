@@ -1,12 +1,13 @@
 // The state tender's activity facts (state-tender.ts tenderFacts): one `activity` fact
 // per session of each configured repo, keyed `<project>/<name>`, and a repo whose scan
 // throws dropping only its own rows, and one whose config won't load publishing null limits. The repos, sessions and machine are fictional.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { limitsFor } from "../sessions/context.ts";
 import { repoActivity, tenderFacts } from "./state-tender.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -149,8 +150,8 @@ describe("tenderFacts activity", () => {
 
   it("loads each repo's config once a pass, with the tender's env, for both the activity limit and the presence store", () => {
     const { home, machine } = machineWithTwoRepos();
-    const own = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "risa.json"), "utf8"));
-    writeFileSync(join(home, "sample", "risa.json"), JSON.stringify({ ...own, name: "sample" }));
+    // The sample project's fictional config (named `sample`), never the checkout's own.
+    copyFileSync(SAMPLE_CONFIG, join(home, "sample", "risa.json"));
     // Keys only the tender's env carries: the file names neither the store nor the limit.
     const env = { HOME: home, SAMPLE_INBOX: "sample-inbox.md", SAMPLE_SOFT: "77000" };
     const loads = [];
