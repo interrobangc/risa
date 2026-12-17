@@ -75,11 +75,12 @@ export function headings(text: string | null): string[] {
   const out: string[] = [];
   let fence: string | null = null;
   for (const line of (text ?? "").split("\n")) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (f) {
       const mark = f[1] as string;
-      if (fence === null) fence = mark[0] as string;
-      else if (mark[0] === fence) fence = null;
+      // A fence closes on its own character, at least as long, with nothing after it (CommonMark).
+      if (fence === null) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length && !(f[2] as string).trim()) fence = null;
       continue;
     }
     if (fence !== null) continue;

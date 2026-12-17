@@ -139,7 +139,7 @@ describe("backlog plans", () => {
   });
 
   it("refuses a save that cuts the plan's tail, naming each lost section and leaving the store (RISA-4306)", () => {
-    const full = `${PLAN}\nslice 1's text\n\n## Rules\n\n- one\n\n\`\`\`\n## not a heading\n\`\`\`\n\n### Slice 2\n`;
+    const full = `${PLAN}\nslice 1's text\n\n## Rules\n\n- one\n\n\`\`\`\`\n\`\`\`\n## not a heading\n\`\`\`\n\`\`\`\`\n\n### Slice 2\n`;
     elsewhere().writeFiles(["sample/t-plan.md"], () => ({ "sample/t-plan.md": full }), "full", {
       log: () => {},
     });
