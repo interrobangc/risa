@@ -810,6 +810,17 @@ export function getValue(config: Config, key: string): { known: boolean; value?:
   return { known: true, value: Array.isArray(at) ? at.map(String) : String(at) };
 }
 
+/**
+ * What `config.ts get KEY` prints and its exit code: the value (a list one item a line)
+ * and 0; `not set` on stderr and 1; `no key` on stderr and 2.
+ */
+export function getOutput(config: Config, key: string): { code: 0 | 1 | 2; stdout: string; stderr: string } {
+  const got = getValue(config, key);
+  if (!got.known) return { code: 2, stdout: "", stderr: `${CONFIG_NAME}: no key ${key}\n` };
+  if (got.value === undefined) return { code: 1, stdout: "", stderr: `${CONFIG_NAME}: ${key} is not set\n` };
+  return { code: 0, stdout: `${[got.value].flat().join("\n")}\n`, stderr: "" };
+}
+
 /** The default line limit for a code file (checks.lineLimit). */
 export const LINE_LIMIT = 600;
 
@@ -1070,15 +1081,9 @@ if (isMain()) {
     DRIFT_SKIP_KEYS.forEach((k, i) => console.log(`_driftSkipKeys.${i}=${k}`));
     for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
   } else if (verb === "get") {
-    const got = getValue(loaded.config, key);
-    if (!got.known) {
-      console.error(`${CONFIG_NAME}: no key ${key}`);
-      exit(2);
-    }
-    if (got.value === undefined) {
-      console.error(`${CONFIG_NAME}: ${key} is not set`);
-      exit(1);
-    }
-    console.log(Array.isArray(got.value) ? got.value.join("\n") : got.value);
+    const out = getOutput(loaded.config, key);
+    process.stdout.write(out.stdout);
+    process.stderr.write(out.stderr);
+    if (out.code) exit(out.code);
   } else console.log(`config ok: ${loaded.path}`);
 }
