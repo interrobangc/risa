@@ -32,6 +32,7 @@ import {
   sizeFromTranscript,
   withInbox,
 } from "./context.ts";
+import { markSettingsFile, withInboxHook } from "./headless.ts";
 import {
   consoleSig,
   createMessage,
@@ -52,6 +53,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
+const RECORDER = new URL("./inbox-record.ts", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
 // 2^22), so `--all` never finds a real process behind it.
 const PID = 99_999_999;
@@ -1625,19 +1627,33 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
 describe("the session's inbox socket (RISA-4086)", () => {
   const SOCKET = "/fictional/run/claude-inbox-1.sock";
+  // The env mark of a session Risa started accepting posts (offload-last-hop-4).
+  const MARK = { RISA_INBOX_ACCEPT: "1" };
   const recordFile = () => join(sessions, "prd-t.json");
   const record = () => JSON.parse(readFileSync(recordFile(), "utf8"));
-  const call = (socket) =>
+  const call = (socket, input = {}, extra = MARK) =>
     turn(
-      { transcript_path: transcript },
-      socket === undefined ? {} : { CLAUDE_CODE_MESSAGING_SOCKET: socket },
+      { transcript_path: transcript, ...input },
+      { ...extra, ...(socket === undefined ? {} : { CLAUDE_CODE_MESSAGING_SOCKET: socket }) },
     );
   beforeEach(() => writeFileSync(transcript, assistant(100, 50_000, 0)));
 
   it("the hook as a command records it in the session record", () => {
-    const r = hook({ transcript_path: transcript }, { CLAUDE_CODE_MESSAGING_SOCKET: SOCKET });
+    const r = hook({ transcript_path: transcript }, { ...MARK, CLAUDE_CODE_MESSAGING_SOCKET: SOCKET });
     expect(r.status).toBe(0);
     expect(record().inboxSocket).toBe(SOCKET);
+  });
+
+  it("is recorded when a turn starts, after a call and when a turn ends; never on a call's start", () => {
+    const before = record();
+    for (const event of ["UserPromptSubmit", "PostToolUse", "Stop"]) {
+      writeFileSync(recordFile(), JSON.stringify(before));
+      call(SOCKET, { hook_event_name: event, session_id: "s1" });
+      expect([event, record().inboxSocket]).toEqual([event, SOCKET]);
+    }
+    writeFileSync(recordFile(), JSON.stringify(before));
+    call(SOCKET, { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read", tool_input: {} });
+    expect(record()).toEqual(before);
   });
 
   it("is set, kept unwritten while unchanged, and removed when the env names none", () => {
@@ -1657,6 +1673,17 @@ describe("the session's inbox socket (RISA-4086)", () => {
     expect(record()).not.toHaveProperty("inboxSocket");
   });
 
+  it("records none without the session's mark, nor into a Codex record", () => {
+    const before = record();
+    call(SOCKET, {}, {});
+    call(SOCKET, {}, { RISA_INBOX_ACCEPT: "" });
+    expect(record()).toEqual(before);
+    const codex = { ...before, cli: "codex" };
+    writeFileSync(recordFile(), JSON.stringify(codex));
+    call(SOCKET);
+    expect(record()).toEqual(codex);
+  });
+
   it("leaves an ended record and a missing one alone", () => {
     const ended = {
       pid: PID,
@@ -1666,12 +1693,14 @@ describe("the session's inbox socket (RISA-4086)", () => {
     };
     writeFileSync(recordFile(), JSON.stringify(ended));
     recordInbox({
+      ...MARK,
       RISA_SESSIONS_DIR: sessions,
       RISA_SESSION_NAME: "prd-t",
       CLAUDE_CODE_MESSAGING_SOCKET: SOCKET,
     });
     expect(record()).toEqual(ended);
     recordInbox({
+      ...MARK,
       RISA_SESSIONS_DIR: sessions,
       RISA_SESSION_NAME: "prd-gone",
       CLAUDE_CODE_MESSAGING_SOCKET: SOCKET,
@@ -1686,6 +1715,46 @@ describe("the session's inbox socket (RISA-4086)", () => {
     expect(set).toEqual({ pid: 1, kind: "slice", inboxSocket: SOCKET });
     expect(withInbox(r, {})).toEqual({ pid: 1, kind: "slice" });
     expect(r).toEqual({ pid: 1, kind: "slice", inboxSocket: "/old.sock" });
+  });
+
+  it("withInboxHook gives settings with no hooks the recorder alone, and leaves a kind's own hooks be", () => {
+    const own = JSON.parse(readFileSync(new URL("../context-settings.json", import.meta.url), "utf8"));
+    const command = own.hooks.UserPromptSubmit[0].hooks[0].command;
+    const bare = {
+      model: "opus",
+      env: { RISA_CONTEXT_HOOK: "/fictional/context.ts", RISA_SESSION_NAME: "x" },
+    };
+    const got = withInboxHook(bare);
+    expect(Object.keys(got.hooks).sort()).toEqual(["PostToolUse", "Stop", "UserPromptSubmit"]);
+    for (const entries of Object.values(got.hooks))
+      expect(entries.flatMap((e) => e.hooks.map((h) => h.command))).toEqual([command]);
+    expect(got.env).toEqual({ RISA_CONTEXT_HOOK: RECORDER, RISA_SESSION_NAME: "x" });
+    expect(got).not.toHaveProperty("permissions");
+    expect(got.model).toBe("opus");
+    expect(withInboxHook({ ...bare, hooks: {} }).env.RISA_CONTEXT_HOOK).toBe(RECORDER);
+    const hooked = { hooks: own.hooks, env: { RISA_CONTEXT_HOOK: "/fictional/context.ts" } };
+    const kept = withInboxHook(hooked);
+    expect(kept.hooks).toEqual(own.hooks);
+    expect(kept.env.RISA_CONTEXT_HOOK).toBe("/fictional/context.ts");
+  });
+
+  it("the recorder as a command records the socket and prints nothing", () => {
+    const r = runGroup(process.execPath, [RECORDER, "hook"], {
+      input: JSON.stringify({ hook_event_name: "Stop", session_id: "s1" }),
+      encoding: "utf8",
+      env: { ...baseEnv(), ...MARK, CLAUDE_CODE_MESSAGING_SOCKET: SOCKET },
+    });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(record().inboxSocket).toBe(SOCKET);
+  });
+
+  it("a reopen's settings file it can't parse is one warning, never a throw", () => {
+    const file = join(root, "broken.settings.json");
+    writeFileSync(file, "{ not json");
+    const warned = [];
+    markSettingsFile(file, (l) => warned.push(l));
+    expect(warned).toHaveLength(1);
+    expect(readFileSync(file, "utf8")).toBe("{ not json");
   });
 });
 

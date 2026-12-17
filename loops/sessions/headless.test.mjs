@@ -438,6 +438,14 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
 describe("session.sh --headless --resume", () => {
   it("wakes a dead headless record with only --bg --resume <sessionId> <prompt>, under its folder", () => {
     const dead = /** @type {number} */ (spawnSync("true").pid);
+    // A settings file from before the inbox mark (offload-last-hop-4): the reopen marks it first.
+    const settingsFile = join(root, "plan-T.settings.json");
+    const before = {
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "true" }] }] },
+      worktree: { bgIsolation: "none" },
+      env: { RISA_SESSION_NAME: "plan-T", RISA_CONTEXT_HOOK: "/fictional/context.ts" },
+    };
+    writeFileSync(settingsFile, JSON.stringify(before));
     writeRecord(sessions, "plan-T", {
       kind: "plan",
       topic: "T",
@@ -447,13 +455,18 @@ describe("session.sh --headless --resume", () => {
       sessionId: SESSION_ID,
       bgId: "cefb5bdd",
       configDir: "/acct/record",
-      settingsFile: "/fictional/plan-T.settings.json",
+      settingsFile,
       model: "opus",
       remote: "plan-T",
     });
     const r = session(["plan-T", "--headless", "--resume", "--", "carry on"], { STUB_PID: String(pidB) });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
+    expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({
+      ...before,
+      crossSessionInbound: "accept",
+      env: { ...before.env, RISA_INBOX_ACCEPT: "1" },
+    });
     const bg = calls().filter((c) => c.args[0] === "--bg");
     expect(bg).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], configDir: "/acct/record" }]);
     expect(
@@ -468,7 +481,7 @@ describe("session.sh --headless --resume", () => {
       sessionId: SESSION_ID,
       bgId: "cefb5bdd",
       configDir: "/acct/record",
-      settingsFile: "/fictional/plan-T.settings.json",
+      settingsFile,
       model: "opus",
       remote: "plan-T",
     });
