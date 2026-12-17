@@ -160,7 +160,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
     const record = JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8"));
     expect(record).toMatchObject({ cli: "codex", headless: "true", kind: "prd" });
     const [run] = codexRuns();
-    expect(run.argv[0]).toBe("app-server");
+    expect(run.argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     expect(run.model).toBe("gpt-test");
     expect(run.text).toContain("the prompt on codex");
     expect(openCalls()).toEqual([]);

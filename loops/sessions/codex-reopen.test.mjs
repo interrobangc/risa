@@ -247,7 +247,7 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     const next = calls().find((c) => c.pid === rec.pid);
     expect(next).toBeTruthy();
     const { argv, model, prompt } = next;
-    expect(argv[0]).toBe("app-server");
+    expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     expect(model).toBe("gpt-plan");
     expect(prompt).toContain("## Brief from the session before");
     expect(prompt).toContain("Slice 3's rows are half cut");

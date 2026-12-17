@@ -217,7 +217,7 @@ describe("slice builders on Codex", () => {
     const r = launcher(["start", "t", "2"]);
     expect(r.status, r.out).toBe(0);
     const [call] = codexCalls();
-    expect(call.argv[0]).toBe("app-server");
+    expect(call.argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     expect(call.thread).toMatchObject({ model: "gpt-test", cwd: worktree });
     expect(call.text).toContain("PROMPT slice t 2 HEADLESS=no");
     expect(record()).toMatchObject({ kind: "slice", cli: "codex", sessionId: THREADS[0], headless: "true" });

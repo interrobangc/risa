@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.1
+
+### Other changes
+
+- **Codex sessions start again:** Every Codex session failed to start because codex 0.177.4 takes `--dangerously-bypass-hook-trust` only before the subcommand and exits 2 when it comes after `app-server`. The driver now spawns `codex --dangerously-bypass-hook-trust app-server <hookArgs>`, and `-c` stays app-server's own. The fake app-server used in tests now refuses a global option after the subcommand as codex does, its late-flag check is typed, and the driver test asserts the spawned argv in order (RISA-4354)
+
 ## v0.27.0
 
 ### Changes a project may need to act on

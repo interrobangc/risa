@@ -246,11 +246,9 @@ export async function drive(spec: DriverSpec): Promise<void> {
   if (Buffer.byteLength(spec.socket) > SOCKET_PATH_MAX)
     return finish(1, `codex driver: the socket path is over ${SOCKET_PATH_MAX} bytes: ${spec.socket}`);
 
-  const args = [
-    "app-server",
-    ...spec.hookArgs,
-    ...(spec.hookArgs.includes(HOOK_TRUST_BYPASS) ? [] : [HOOK_TRUST_BYPASS]),
-  ];
+  // The trust bypass is a global option: codex takes it only before the subcommand (0.177.4 exits 2 on it
+  // after `app-server`); `-c` is app-server's own and follows it.
+  const args = [HOOK_TRUST_BYPASS, "app-server", ...spec.hookArgs.filter((a) => a !== HOOK_TRUST_BYPASS)];
   const child = spawn(CODEX, args, {
     cwd: spec.cwd,
     env: { ...process.env, ...spec.env },

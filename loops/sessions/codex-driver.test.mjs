@@ -127,8 +127,8 @@ describe("codex-driver", () => {
     await wait(() => d.state()?.status === "running");
     expect(d.state()).toMatchObject({ threadId: "thread-fake-1", turnId: "turn-1" });
     const argv = fakeRecord(d.record).find((m) => m.argv).argv;
-    expect(argv[0]).toBe("app-server");
-    expect(argv).toEqual(expect.arrayContaining(d.spec.hookArgs));
+    // The trust bypass is a global option: before the subcommand, never after it (RISA-4354).
+    expect(argv).toEqual(["--dangerously-bypass-hook-trust", "app-server", "-c", "hooks={ Stop = [] }"]);
     const [threadStart] = d.sent("thread/start");
     expect(threadStart.params).toMatchObject({ model: "gpt-fake", cwd: d.spec.cwd, approvalPolicy: "never" });
     expect(threadStart.params.config["sandbox_workspace_write.writable_roots"]).toEqual(d.spec.writable);
