@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
 import { driverRequest, readDriverState } from "./codex-driver.ts";
 import { codexFileOf, codexTurnsFile } from "./codex-driver-files.ts";
 
@@ -24,7 +25,6 @@ function start(cues = [], spec = {}) {
   const full = {
     session: "slice-fable-1",
     cwd: dir,
-    env: { FAKE_CODEX_RECORD: record, FAKE_CODEX_SCRIPT: script },
     model: "gpt-fake",
     prompt: "build the slice",
     hookArgs: ["-c", "hooks={ Stop = [] }", "--dangerously-bypass-hook-trust"],
@@ -33,6 +33,7 @@ function start(cues = [], spec = {}) {
     state: join(dir, "state.json"),
     socket: join(dir, "d.sock"),
     ...spec,
+    env: { FAKE_CODEX_RECORD: record, FAKE_CODEX_SCRIPT: script, ...spec.env },
   };
   const specFile = join(dir, "spec.json");
   writeFileSync(specFile, JSON.stringify(full));
@@ -44,7 +45,36 @@ function start(cues = [], spec = {}) {
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
   const ask = (req) => driverRequest(full.socket, req);
-  return { spec: full, record, cue, exited, state, sent, ask };
+  return { spec: full, dir, record, cue, exited, state, sent, ask };
+}
+
+const NAME = "slice-fable-1";
+const STARTED = "2026-12-16T00:00:00Z";
+
+/** A driver on the fake with CUES, its session record and mailbox; mail(text) files a message for it. */
+function mailDriver(cues = []) {
+  const main = join(testTempDir("cm-"), "m");
+  const sessions = join(main, ".loops", ".sessions");
+  mkdirSync(sessions, { recursive: true });
+  const d = start(cues, {
+    mailPollMs: 50,
+    env: { RISA_SESSIONS_DIR: sessions, RISA_CODEX_WAKE_MS: "600000" },
+  });
+  const writeRecord = () =>
+    writeFileSync(
+      join(sessions, `${NAME}.json`),
+      JSON.stringify({ kind: "slice", cli: "codex", pid: d.state().pid, started: STARTED }),
+    );
+  const box = sessionMailbox(main, NAME);
+  const mail = (text) =>
+    createMessage(box, {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text,
+      session: NAME,
+    });
+  const message = (id) => listMessages(box).find((m) => m.id === id);
+  return { ...d, writeRecord, mail, message };
 }
 
 const wait = (cond) =>
@@ -54,6 +84,8 @@ const wait = (cond) =>
       cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
     tick();
   });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const completed = (turnId, status = "completed") => ({
   method: "turn/completed",
@@ -171,5 +203,69 @@ describe("codex-driver", () => {
     await d.ask({ op: "input", text: "go" });
     await wait(() => existsSync(d.spec.log) && readFileSync(d.spec.log, "utf8").includes("turn not stored"));
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("codex-driver mail", () => {
+  const SECRET = "the orchestrator's private words";
+  const shown = (m) => (m.shownTo ?? []).some((w) => w.session === NAME && w.started === STARTED);
+  const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
+
+  it("steers a message filed while a turn runs into it, then marks it delivered and shown, once", async () => {
+    const d = mailDriver();
+    await wait(() => d.state()?.status === "running");
+    d.writeRecord();
+    const { id } = d.mail(SECRET);
+    await wait(() => d.sent("turn/steer").length === 1);
+    expect(d.sent("turn/steer")[0].params.expectedTurnId).toBe("turn-1");
+    expect(texts(d.sent("turn/steer"))[0]).toContain(SECRET);
+    await wait(() => shown(d.message(id)));
+    expect(d.message(id).deliveredAt).toBeTruthy();
+    await sleep(300);
+    expect(d.sent("turn/steer")).toHaveLength(1);
+    expect(d.sent("turn/start")).toHaveLength(1);
+  });
+
+  it("starts a turn carrying a message filed while idle", async () => {
+    const d = mailDriver([{ on: "turn/start", send: [completed("turn-1")] }]);
+    // Idle once the prompt's turn ended (the thread is idle a moment before it starts).
+    await wait(() => d.state()?.turnId === "turn-1" && d.state().status === "idle");
+    d.cue([]);
+    d.writeRecord();
+    const { id } = d.mail(SECRET);
+    await wait(() => d.sent("turn/start").length === 2);
+    expect(texts(d.sent("turn/start"))[1]).toContain(SECRET);
+    await wait(() => shown(d.message(id)));
+    await sleep(300);
+    expect(d.sent("turn/start")).toHaveLength(2);
+    expect(d.sent("turn/steer")).toHaveLength(0);
+  });
+
+  it("starts a turn with the message when its steer is refused", async () => {
+    const d = mailDriver([{ on: "turn/steer", error: { code: -32600, message: "no active turn" } }]);
+    await wait(() => d.state()?.status === "running");
+    d.writeRecord();
+    const { id } = d.mail(SECRET);
+    await wait(() => d.sent("turn/start").length === 2);
+    expect(texts(d.sent("turn/start"))[1]).toContain(SECRET);
+    await wait(() => shown(d.message(id)));
+  });
+
+  it("leaves a message it failed to hand over delivered but unshown, and hands it over no more", async () => {
+    const d = mailDriver();
+    await wait(() => d.state()?.status === "running");
+    const refused = { error: { code: -32600, message: "refused" } };
+    d.cue([
+      { on: "turn/steer", ...refused },
+      { on: "turn/start", ...refused },
+    ]);
+    d.writeRecord();
+    const { id } = d.mail(SECRET);
+    await wait(() => d.sent("turn/start").length === 2);
+    await sleep(300);
+    expect(d.message(id).deliveredAt).toBeTruthy();
+    expect(shown(d.message(id))).toBe(false);
+    expect(d.sent("turn/steer")).toHaveLength(1);
+    expect(d.sent("turn/start")).toHaveLength(2);
   });
 });
