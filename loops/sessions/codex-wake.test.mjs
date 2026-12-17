@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { ONE_SHOT_TURN_LINE, codexPreface } from "./agent-cli.ts";
-import { CARRY_ON_TEXT, readDriverState } from "./codex-driver.ts";
+import { CARRY_ON_TEXT } from "./codex-driver.ts";
+import { readDriverState } from "./codex-driver-files.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 const NAME = "slice-fable-1";
