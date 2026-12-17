@@ -20,6 +20,7 @@ import { isMain } from "../shared/is-main.mjs";
 import {
   contextDirOf,
   hookDecision,
+  inboxEvent,
   kilo,
   recordInbox,
   sessionSize,
@@ -66,14 +67,16 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
     // The heartbeat never hurts the size watch: it says what failed and the watch goes on.
     console.error(`slice-context: the heartbeat failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (c.event !== null && c.event !== "PostToolUse") return "";
-  try {
-    recordInbox(env);
-  } catch (e) {
-    console.error(
-      `slice-context: the inbox socket wasn't recorded: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  if (inboxEvent(input)) {
+    try {
+      recordInbox(env);
+    } catch (e) {
+      console.error(
+        `slice-context: the inbox socket wasn't recorded: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
+  if (c.event !== null && c.event !== "PostToolUse") return "";
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";
   // A Codex slice's size is its driver's live number (context.ts sessionSize).
