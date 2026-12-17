@@ -28,7 +28,9 @@
 # A live headless record (RISA-438: a Claude Code background session, named or
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
-# its end. A dead one isn't running.
+# its end. A dead one isn't running. So is a background session with no record
+# (CLAUDE_JOB_DIR, its claude the ancestor: the dispatcher's push helper): `claude stop
+# <job id>`, since a TERM to it took the daemon and every background session down (RISA-4249).
 #
 # An ended session's mailbox folder (.loops/.messages-to/<name>) goes once empty (RISA-2726).
 #
@@ -106,7 +108,7 @@ stop_headless() {
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $twins ]]; then
@@ -168,6 +170,17 @@ else
     caller=$(node "$bin/sessions/sessions.ts" caller 2>/dev/null || true)
     [[ -z $caller ]] || mark_self "${caller%%$'\t'*}"
     if [[ -n $caller ]] && headless "${caller%%$'\t'*}"; then stop_headless "${caller%%$'\t'*}"; fi
+    # A background session with no record (claude --bg: the dispatcher's push helper) is never
+    # signalled either: Claude Code stops it by its job's id. A TERM to its claude took the
+    # background daemon down, and every background session on the machine with it (RISA-4249).
+    if [[ -n ${CLAUDE_JOB_DIR:-} && ${CLAUDE_PID:-} == "$pid" ]]; then
+      job=${CLAUDE_JOB_DIR%/}
+      job=${job##*/}
+      # Say it first: stopping the caller's own session may take this output with it.
+      echo "Ending this shell's claude (background session $job, through claude stop)."
+      "${RISA_CLAUDE_BIN:-claude}" stop "$job" > /dev/null || die "end: claude stop $job failed"
+      exit 0
+    fi
     name="this shell's claude" how="the calling shell's ancestor"
   fi
 fi
