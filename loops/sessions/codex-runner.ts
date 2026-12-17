@@ -170,6 +170,7 @@ function socketOf(record: { codexSpec?: unknown }): string | null {
   try {
     return String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "") || null;
   } catch {
+    // fallback: an unreadable spec names no socket; the caller skips the removal
     return null;
   }
 }
