@@ -14,7 +14,7 @@ import {
   localSeconds,
   timeBySteps,
 } from "./check-budget.ts";
-import { runShort, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -504,7 +504,7 @@ describe("timeBySteps (RISA-4217)", () => {
   it("is the CLI's --spent, a missing scripts file read as none", () => {
     const dir = tempDir("check-budget-spent-");
     writeFileSync(join(dir, "times"), "70 static\n21 unit\n");
-    const r = spawnSync(
+    const r = runGroup(
       process.execPath,
       [
         join(HERE, "check-budget.ts"),
@@ -517,7 +517,7 @@ describe("timeBySteps (RISA-4217)", () => {
         "--total",
         "600",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf8", limit: 60 },
     );
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/static 70 s; unit 21 s; tooling 509 s, stopped in it/);
