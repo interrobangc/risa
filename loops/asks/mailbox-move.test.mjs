@@ -52,6 +52,7 @@ afterAll(async () => {
   removeTemp(root);
 });
 beforeEach(() => {
+  started = [];
   project = `pantry-${n++}`;
   main = join(root, project);
   box = mailboxDir(main);
@@ -92,8 +93,16 @@ const file = (/** @type {string} */ dir, /** @type {string} */ text, more = {}) 
     sentAt: new Date(Date.parse(ANNA.started) + minute++ * 60_000).toISOString(),
     ...more,
   });
+/** @type {string[]} */ let started = [];
 const move = (/** @type {any} */ opts = {}) =>
-  moveMail({ main, log: () => {}, table: () => new Map(), pollMs: 20, ...opts });
+  moveMail({
+    main,
+    log: () => {},
+    table: () => new Map(),
+    pollMs: 20,
+    start: (/** @type {string} */ at) => void started.push(at),
+    ...opts,
+  });
 const texts = (/** @type {string} */ dir) => listMessages(dir).map((m) => `${m.id} ${m.text}`);
 /** The checkout's mailbox files, those set aside included. */
 const files = () =>
@@ -176,12 +185,12 @@ describe("risa messages --move", () => {
     expect(files()).toEqual(before);
   });
 
-  it("leaves the sweep to a live watcher of this release, and says what is left when it doesn't come", async () => {
+  it("leaves the sweep to a reader's pass holding the lock, and says what is left when it doesn't come", async () => {
     file(box, "patience");
     const holder = spawnGroup("sleep", ["600"], { stdio: "ignore" });
     try {
       writeFileSync(watchLockOf(main), `${holder.pid}\n`);
-      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} watch --main ${main}`;
+      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} pass --main ${main}`;
       const table = () => new Map([[Number(holder.pid), { ppid: 1, args }]]);
       const late = await move({ table, waitMs: 50 });
       expect(late).toMatchObject({ moved: 0, left: ["m1 of the project's mailbox"] });
@@ -196,6 +205,29 @@ describe("risa messages --move", () => {
       expect(readFileSync(watchLockOf(main), "utf8")).toBe(`${holder.pid}\n`);
     } finally {
       holder.stopGroup();
+    }
+  });
+
+  it("stops a live watcher with no dispatcher, moves the mail under its lock, and starts a watcher after", async () => {
+    file(box, "carried over");
+    const watcher = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    try {
+      writeFileSync(watchLockOf(main), `${watcher.pid}\n`);
+      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} watch --main ${main} --auto`;
+      const table = () => new Map([[Number(watcher.pid), { ppid: 1, args }]]);
+      /** @type {number[]} */ const killed = [];
+      const kill = (/** @type {number} */ pid) => {
+        killed.push(pid);
+        process.kill(pid, "SIGTERM");
+      };
+      const r = await move({ table, kill, waitMs: scaledWait(20_000) });
+      expect(r).toEqual({ moved: 1, left: [] });
+      expect(killed).toEqual([Number(watcher.pid)]);
+      expect(texts(box)).toEqual(["m1 carried over"]);
+      expect(existsSync(watchLockOf(main))).toBe(false);
+      expect(started).toEqual([main]);
+    } finally {
+      watcher.stopGroup();
     }
   });
 

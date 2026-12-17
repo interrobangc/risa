@@ -86,7 +86,7 @@
 // (soft), RISA_CONTEXT_URGENT_LIMIT (urgent, kept between soft and hard), RISA_CONTEXT_HARD_LIMIT
 // (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
 // backlog, inbox, tender and coordinator sessions; a subagent's limits are constants.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import {
   closeSync,
@@ -144,13 +144,13 @@ import {
   movedBox,
   notedLast,
   ownMailbox,
-  passDue,
   readConsoleKey,
   reportWindowEnd,
   sayDownDue,
   sessionMailbox,
   speakerOf,
 } from "../asks/messages.ts";
+import { hookStartWatch } from "../asks/watch-start.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
 
@@ -860,7 +860,7 @@ export function sizeNote(
 // this session any more; a hub that can't serve gives no mail and moves nothing. A done mark that
 // didn't reach the hub is tried again ASK_AGAIN_MS later, whatever the note says by then (a shown
 // message is no longer in it). A failure here is one stderr line (sayOf: a hub that is down, once a
-// minute for the checkout), never the call's. A missing or stale note starts one pickup in the background (startPass); its mail shows at a later call.
+// minute for the checkout), never the call's.
 
 /** How many waiting messages one call adds. */
 export const MESSAGES_PER_CALL = 3;
@@ -1139,21 +1139,6 @@ function tenderLiveAt(sessions: string, now: number) {
   }
 }
 
-/**
- * Start one pickup for MAIN in the background when it has moved and its note is missing or stale
- * (messages.ts passDue: at most one a minute), so mail arrives with the dispatcher stopped.
- */
-function startPass(main: string, env: NodeJS.ProcessEnv, now: number) {
-  if (!passDue(mailboxDir(main), now)) return;
-  const args = [join(HERE, "..", "asks", "message-pickup.ts"), "pass", "--main", main];
-  const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
-  child.on(
-    "error",
-    (e: Error) => void process.stderr.write(`context: no pickup was started: ${e.message}\n`),
-  );
-  child.unref();
-}
-
 /** Say on stderr, in one line (context-link.sh shows it), that WHAT failed with E. */
 const say = (what: string, e: unknown) =>
   void process.stderr.write(
@@ -1268,12 +1253,6 @@ function waitingMessages(
   const coordinator = session.kind === "coordinator" && name === "coordinator";
   // The sessions folder is <main>/.loops/.sessions.
   const main = dirname(dirname(sessions));
-  try {
-    startPass(main, env, now);
-  } catch (e) {
-    // fallback: a pickup that can't be started never keeps this call from the mail already here
-    process.stderr.write(`context: no pickup was started: ${e instanceof Error ? e.message : String(e)}\n`);
-  }
   if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now, pid, who, limit);
   if (backlog) {
     const own = backlogFolderMessages(sessions, env, now, who, limit);
@@ -1549,6 +1528,8 @@ export function hookTurn(
       say("the inbox socket wasn't recorded", e); // it never hurts the size watch
     }
   }
+  // No watcher running (a drained dispatcher): this session's turn starts one (offload-last-hop-4).
+  hookStartWatch(input, sessions, env, now);
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.

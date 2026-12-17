@@ -144,7 +144,11 @@ import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { sweepInboxes } from "./inbox-sweep.ts";
+import { liveHolder, watchLockOf } from "./watch-start.ts";
 import type { Backoff } from "./inbox-sweep.ts";
+
+// The lock's readers live in watch-start.ts, which every session hook loads: kept light.
+export { liveHolder, watchLockOf };
 
 type Env = Record<string, string | undefined>;
 /** A hub call: an op and its args, its answer (or a promise of it). */
@@ -1120,27 +1124,6 @@ const markerKinds = (store: {
   }
 };
 
-/** Whether a pid is a live process. */
-const alive = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-/** The live pid a lock file names, or null (missing, unreadable, dead). */
-export function liveHolder(file: string): number | null {
-  try {
-    const pid = Number(readFileSync(file, "utf8").trim());
-    return alive(pid) ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Takes LOCK for this process: true, or false when a live process holds it. A dead
  * holder's lock is taken over under a guard directory (`<lock>.takeover`, made
@@ -1196,9 +1179,6 @@ export const releaseWatchLock = (lock: string): void => {
     /* gone */
   }
 };
-
-/** MAIN's pickup watcher's lock file: its pid while it runs. */
-export const watchLockOf = (main: string): string => join(main, ".loops", ".messages-watch.lock");
 
 /** Whether MAIN's pickup watcher is live (its lock names a live pid). */
 export const watcherLive = (main: string): boolean => liveHolder(watchLockOf(main)) !== null;

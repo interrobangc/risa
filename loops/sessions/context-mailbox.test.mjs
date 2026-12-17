@@ -7,9 +7,10 @@
 import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { publicKeyOf, signEnvelope } from "../asks/envelope.ts";
+import { liveHolder, watchLockOf } from "../asks/watch-start.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import {
   ASK_AGAIN_MS,
@@ -447,9 +448,16 @@ describe("the hook in a moved checkout", () => {
   });
 
   it(
-    "starts one pickup for a stale note, not two in a minute, and gives what it filed",
+    "starts one watcher with none running, not two in a minute, and gives what its pickup filed",
     async () => {
       record("prd-tarts", "prd");
+      onTestFinished(async () => {
+        const pid = liveHolder(watchLockOf(main));
+        if (pid) process.kill(pid, "SIGTERM");
+        await vi.waitFor(() => expect(liveHolder(watchLockOf(main))).toBeNull(), {
+          timeout: scaledWait(10_000),
+        });
+      });
       for (const [k, v] of Object.entries({
         GIT_AUTHOR_NAME: "Fleet Test",
         GIT_AUTHOR_EMAIL: "fleet@example.invalid",
@@ -457,6 +465,7 @@ describe("the hook in a moved checkout", () => {
         GIT_COMMITTER_EMAIL: "fleet@example.invalid",
         RISA_MACHINE_NAME: "alpha",
         RISA_MESSAGES_WATCH: "",
+        RISA_WATCH_START: "",
         RISA_INBOX_STORE: join(main, "clones"),
       }))
         vi.stubEnv(k, v);
