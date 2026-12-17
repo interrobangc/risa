@@ -1070,6 +1070,11 @@ export function markPushed(
   );
 }
 
+/** Gives an open question nobody is to push (`push` null) to the dispatcher's push step. */
+export function queuePush(dir: string, id: string): void {
+  changeAsk(dir, id, (a) => (awaitsUser(a) && !a.push && !a.pushedAt ? { ...a, push: "dispatcher" } : null));
+}
+
 /** How long a go-between has to relay a question before its asker pushes it (RISA_ASK_RELAY_MIN). */
 export const RELAY_MIN = 10;
 /** How recently the user typed to the go-between to count as there (RISA_ASK_IDLE_MIN). */

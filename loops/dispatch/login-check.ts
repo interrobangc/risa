@@ -3,8 +3,9 @@
 // LOGIN_TTL_MS), and
 //   - loginsOf's facts pass a logged-out account over: a start or plan opens on another
 //     (lanes.ts startAccountOf), and the lanes on it, dead or live, move (laneAccountsTick),
-//     so a reopen or rotation leaves it. With no other account startHeld makes the drain hold
-//     starts, plans and reopens; a logged-out Codex holds its own the same way;
+//     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
+//     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out Codex
+//     holds its own as a drain does;
 //   - loginAsks files one pushed question per account and incident, never defaulting, with the
 //     line that logs it in, and tells the coordinator's mailbox. It closes the question itself
 //     once the account is logged in.
@@ -16,7 +17,14 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountStatePath } from "../config/account.ts";
-import { CODEX, CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
+import {
+  CODEX,
+  CONFIG_DIR_VAR,
+  accountKey,
+  claudeAccount,
+  claudeChoiceFor,
+  roleOfKind,
+} from "../config/host.ts";
 import { claudeLoginLine, codexLoginLine, codexLoginOf, loginCheckOff, loginOf } from "../config/login.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { dismissAsk, getAsk } from "../asks/asks.ts";
@@ -35,17 +43,20 @@ const FILING_MS = 10 * 60_000;
 /** One login read: its name, its Claude folder (null: the default; undefined: Codex) and the line that logs it in. */
 export type Login = { name: string; dir?: string | null; loggedIn: boolean | null; line: string };
 /**
- * A tick's logins. loggedOut: the Claude accounts, by name; current: the account a session with
- * none of its own opens on; follows: a session record's own account counts (no folder is pinned).
+ * The account a session of one kind opens on when its record names none (a repo may pin each
+ * role's): its name, whether it is logged out, and whether a record's own account counts over
+ * it (no folder is pinned).
  */
+export type Opens = { name: string; out: boolean; follows: boolean };
+/** A tick's logins. loggedOut: the Claude accounts, by name; of: a session kind's account. */
 export type Logins = {
   all: Login[];
   loggedOut: ReadonlySet<string>;
-  current: string;
-  currentOut: boolean;
-  follows: boolean;
+  of: (kind: string) => Opens;
   codexOut: boolean;
 };
+/** The kinds the dispatcher opens, each checked on its own role's account. */
+const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
 
 // The answers, kept for the dispatcher's life.
 const claudeCache: NonNullable<Parameters<typeof loginOf>[1]>["cache"] = new Map();
@@ -64,11 +75,15 @@ export function loginsOf(
 ): Logins | null {
   if (loginCheckOff(env)) return null;
   const machine = loadMachineConfig({ env });
-  const choice = claudeChoiceFor({ main, role: "orchestrator", env });
-  const key = choice ? choice.dir : claudeAccount(env);
   const accounts: { name: string; dir: string | null }[] = [...accountsOf(machine)];
-  let own = accounts.find((a) => accountKey(a.dir, env) === key);
-  if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
+  const opens = new Map<string, { name: string; follows: boolean }>();
+  for (const kind of KINDS) {
+    const choice = claudeChoiceFor({ main, role: roleOfKind(kind), env });
+    const key = choice ? choice.dir : claudeAccount(env);
+    let own = accounts.find((a) => accountKey(a.dir, env) === key);
+    if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
+    opens.set(kind, { name: own.name, follows: choice?.from.startsWith("the current account") ?? false });
+  }
   const all = accounts.map((a): Login => {
     const account = { name: a.name, dir: a.dir ?? "~/.claude" };
     const { loggedIn } = loginOf(account, { run, cache: claudeCache, now, env });
@@ -84,26 +99,32 @@ export function loginsOf(
   return {
     all,
     loggedOut,
-    current: own.name,
-    currentOut: loggedOut.has(own.name),
-    follows: choice?.from.startsWith("the current account") ?? false,
+    of: (kind) => {
+      const o = (opens.get(kind) ?? opens.get("prd")) as { name: string; follows: boolean };
+      return { ...o, out: loggedOut.has(o.name) };
+    },
     codexOut: all.some((l) => l.dir === undefined && l.loggedIn === false),
   };
 }
 
 /**
- * Why no start, plan or reopen may open, or null: the account they open on is logged out and
- * OTHER (startAccountOf) finds no logged-in one to take instead.
+ * Why no session of KIND may open, or null: the account it opens on is logged out and OTHER
+ * (startAccountOf; none for a kind that never takes another) finds no logged-in one instead.
  */
-export function startHeld(logins: Logins | null | undefined, other: () => unknown): string | null {
-  if (!logins?.currentOut || (logins.follows && other())) return null;
-  return `the Claude account ${logins.current} is logged out and no other can take a start (${lineOf(logins, logins.current)})`;
+export function startHeld(
+  logins: Logins | null | undefined,
+  kind: string,
+  other: () => unknown = () => null,
+): string | null {
+  const o = logins?.of(kind);
+  if (!logins || !o?.out || (o.follows && other())) return null;
+  const line = logins.all.find((l) => l.name === o.name)?.line;
+  return `the Claude account ${o.name} is logged out (${line})`;
 }
-const lineOf = (logins: Logins, name: string) => logins.all.find((l) => l.name === name)?.line;
 
-/** ENV for a claude the dispatcher opens itself (the push helper): on a logged-in account when the current one isn't. */
+/** ENV for the push helper: on a logged-in account when its own isn't. */
 export function loggedInEnv(env: NodeJS.ProcessEnv, logins: Logins | null | undefined): NodeJS.ProcessEnv {
-  if (!logins?.currentOut || env[CONFIG_DIR_VAR]) return env;
+  if (!logins?.of("helper").out || env[CONFIG_DIR_VAR]) return env;
   const other = logins.all.find((l) => l.dir !== undefined && l.loggedIn === true);
   return other ? { ...env, [CONFIG_DIR_VAR]: other.dir ?? "~/.claude" } : env;
 }

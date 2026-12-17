@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../config/account.ts";
+import { pick } from "./dispatch-pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
 import { LOGGED_IN, forgetLogins, loggedInEnv, loginAsks, loginsOf, startHeld } from "./login-check.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -91,7 +92,7 @@ describe("the logins of a tick", () => {
     const w = world();
     w.logins["/acct/harbor"] = false;
     const r = w.read();
-    expect([[...r.loggedOut], r.current, r.currentOut, r.follows, r.codexOut]).toEqual([
+    expect([[...r.loggedOut], r.of("prd").name, r.of("prd").out, r.of("prd").follows, r.codexOut]).toEqual([
       ["harbor"],
       "harbor",
       true,
@@ -102,7 +103,7 @@ describe("the logins of a tick", () => {
 
     const c = world({ agents: { orchestrator: { cli: "codex", model: "gpt-test" } } });
     Object.assign(c.codex, { out: "Not logged in", status: 1 });
-    expect([c.read().codexOut, c.read().currentOut]).toEqual([true, false]);
+    expect([c.read().codexOut, c.read().of("prd").out]).toEqual([true, false]);
   });
 
   it("checks the default account of a machine that names none, and nothing when off", () => {
@@ -110,7 +111,7 @@ describe("the logins of a tick", () => {
     const run = () => JSON.stringify({ loggedIn: false });
     forgetLogins();
     const r = loginsOf(w.main, { env: w.env, now: NOW, run });
-    expect([r?.current, r?.currentOut, r?.follows]).toEqual(["default", true, false]);
+    expect(r?.of("prd")).toEqual({ name: "default", out: true, follows: false });
     expect(loginsOf(w.main, { env: { ...w.env, RISA_LOGIN_CHECK: "off" }, now: NOW, run })).toBeNull();
   });
 
@@ -121,7 +122,7 @@ describe("the logins of a tick", () => {
       const logins = w.read();
       const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
       const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
-      return [opens()?.account.name, startHeld(logins, opens), loggedInEnv(w.env, logins)];
+      return [opens()?.account.name, startHeld(logins, "prd", opens), loggedInEnv(w.env, logins)];
     };
     const [name, held, helper] = start();
     expect([name, held, helper.RISA_CLAUDE_CONFIG_DIR]).toEqual(["lantern", null, "/acct/lantern"]);
@@ -131,13 +132,36 @@ describe("the logins of a tick", () => {
     expect(why).toContain("CLAUDE_CONFIG_DIR=/acct/harbor claude auth login");
   });
 
+  it("judges each role by the account the repo pins it to", () => {
+    const w = world();
+    const pins = { orchestrator: "/acct/harbor", planner: "/acct/lantern" };
+    const repos = [{ path: w.main, claudeConfigDir: pins }];
+    writeFileSync(w.env.RISA_MACHINE_CONFIG, JSON.stringify({ repos, accounts: ACCOUNTS }));
+    w.logins["/acct/harbor"] = false;
+    const logins = w.read();
+    // A pinned role takes no other account.
+    expect(startHeld(logins, "prd", () => ACCOUNTS[1])).toContain("harbor is logged out");
+    expect(startHeld(logins, "plan")).toBeNull();
+    const row = (/** @type {string} */ state) => ({
+      topic: "dawn",
+      state,
+      flags: [],
+      after: [],
+      hot: [],
+      waiting: 1,
+    });
+    const facts = { sessions: [], worktrees: [], asks: [], loginHeld: { prd: "harbor is logged out" } };
+    expect(pick(/** @type {any} */ ({ ...facts, rows: [row("to-write")] })).action).toBe("plan");
+    expect(pick(/** @type {any} */ ({ ...facts, rows: [row("planned")] })).action).toBe("none");
+  });
+
   it("machine-locked holds the start rather than leave the machine's account", () => {
     const w = world({ accountMode: "machine-locked" });
     w.logins["/acct/harbor"] = false;
     const logins = w.read();
     const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
     const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
-    expect(startHeld(logins, opens)).toContain("harbor is logged out");
+    expect(startHeld(logins, "prd", opens)).toContain("harbor is logged out");
   });
 
   it("moves the dead lanes and planners on it too, one with no account of its own included", () => {

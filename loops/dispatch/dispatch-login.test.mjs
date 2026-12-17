@@ -83,6 +83,14 @@ exec "${fixtureEnv.RISA_CLAUDE_BIN}" "$@"
     expect(calls("new")).toEqual([]);
     expect(r.lines.join("\n")).toContain("harbor is logged out");
     expect(loginAsks()).toHaveLength(2);
+    // No account could push them: they wait for one.
+    expect(loginAsks().map((a) => [a.push, Boolean(a.pushedAt)])).toEqual([
+      ["dispatcher", false],
+      ["dispatcher", false],
+    ]);
+    setRows([]);
+    await tickOnce(["/acct/harbor"]);
+    expect(loginAsks().find((a) => a.text.includes("harbor"))?.pushedAt).toBeTruthy();
   });
 
   it("moves a dead lane's record off it, so its reopen leaves it", async () => {

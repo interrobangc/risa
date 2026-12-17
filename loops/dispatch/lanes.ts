@@ -237,9 +237,10 @@ function accountFactsOf(
   // A logged-out account's orchestrators and planners (RISA-4269), dead ones too and those with
   // no account of their own: their next open leaves it.
   const loggedOut = acct.logins?.loggedOut;
-  if (loggedOut?.size && acct.logins?.follows)
+  if (loggedOut?.size)
     for (const { name, record } of readRecords(p.sessions)) {
       if (record?.managed !== true || (record.kind !== "prd" && record.kind !== "plan")) continue;
+      if (!acct.logins?.of(record.kind).follows) continue;
       const account = typeof record.account === "string" ? record.account : current;
       if (loggedOut.has(account) && !lanes.some((l) => l.name === name)) lanes.push({ name, account });
     }

@@ -537,6 +537,7 @@ export function gather(
       // Codex's drain (limitsOf), and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it.
       codexDrain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
       codexKinds: [] as string[],
+      loginHeld: undefined as Record<string, string> | undefined,
     },
   };
   // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;

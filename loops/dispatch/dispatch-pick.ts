@@ -233,6 +233,8 @@ export type PickFacts = {
   /** Codex's drain, and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it, not `drain`. */
   codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
   codexKinds?: string[];
+  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on Claude: its account is logged out (login-check.ts). */
+  loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
@@ -697,10 +699,13 @@ export function pick(facts: PickFacts): Pick {
   const onCodex = (kind: DrainKind) => kind !== "hotfix" && !!facts.codexKinds?.includes(kind);
   const heldOf = (kind: DrainKind) => {
     const d = onCodex(kind) ? facts.codexDrain : facts.drain;
-    return d && d.state !== "normal" ? d : null;
+    const login = onCodex(kind) ? undefined : facts.loginHeld?.[kind];
+    if (login && d?.state !== "limited") return { state: "draining", why: login, allow: null, login: true };
+    return d && d.state !== "normal" ? { ...d, login: false } : null;
   };
   const whyOfHeld = (kind: DrainKind) => {
     const h = heldOf(kind);
+    if (h?.login) return h.why;
     return h ? `${onCodex(kind) ? "Codex " : ""}usage is ${h.state}: ${h.why}` : "";
   };
   // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
