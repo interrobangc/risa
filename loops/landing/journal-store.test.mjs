@@ -96,6 +96,31 @@ describe("the journal on the hub", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
+  it("a marker that can't be read or parsed throws JournalDown and writes no file", () => {
+    const dir = testTempDir("journal-marker-");
+    const env = envFor(url, dir);
+    const throws = {
+      read: () => {
+        throw new Error("store fetch failed");
+      },
+    };
+    const garbled = { read: (f) => (f === MARKER_FILE ? "{ not json" : null) };
+    for (const store of [throws, garbled]) {
+      expect(() => journalOf({ config: CONFIG, store, env, hub: true, retry: NO_RETRY })).toThrow(
+        JournalDown,
+      );
+    }
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("a store with no marker gives the folder journal", () => {
+    const dir = testTempDir("journal-no-marker-");
+    const j = journalOf({ config: CONFIG, store: { read: () => null }, env: envFor(url, dir), hub: true });
+    expect(j.hub).toBe(false);
+    j.step("slice/harbour/4", "merge");
+    expect(existsSync(join(dir, "slice-harbour-4.json"))).toBe(true);
+  });
+
   // Last: it takes the journal's migration off this file's hub.
   it("a hub below the journal's migration throws JournalDown", async () => {
     await onDb(url, async (db) => {
