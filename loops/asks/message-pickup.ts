@@ -319,7 +319,7 @@ export async function postDelivered({
       if (!claimed.length) continue;
       const r = await post(record.inboxSocket, inboxText(claimed, penv, now));
       if (!r.ok) {
-        out(`pickup: ${session}'s inbox: ${r.reason}`);
+        out(`pickup: ${session}'s inbox: ${(r as { reason: string }).reason}`);
         continue;
       }
       await markShown(dir, claimed, { session, started: record.started }, now, hubOpts);
