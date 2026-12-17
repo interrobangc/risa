@@ -194,22 +194,24 @@ function claudeTurns(line: string, fallback: string): RunTurn[] {
     .map((text) => ({ run, role: value.type, text, at }));
 }
 
-/** A turns file's line as a turn; null for one that isn't (LOG told of an empty run). */
+/** A turns file's line as a turn; null, told to LOG, for one that isn't. */
 function codexTurn(line: string, log: (line: string) => void, where: string): RunTurn | null {
+  const skip = (why: string) => {
+    log(`transcript turns: ${where}: ${why}, skipped`);
+    return null;
+  };
   let v: any;
   try {
     v = JSON.parse(line);
   } catch {
-    // fallback: a line that isn't JSON is no turn
-    return null;
+    // fallback: a whole line that isn't JSON is no turn, and logged
+    return skip("a line that isn't JSON");
   }
-  if (!v || typeof v !== "object" || (v.role !== "user" && v.role !== "assistant")) return null;
-  if (typeof v.text !== "string" || !v.text.trim()) return null;
-  if (typeof v.run !== "string" || !v.run) {
-    // An empty run is a line the driver wrote before it had a thread (RISA-4224): never sent.
-    log(`transcript turns: ${where}: a turn with no run skipped`);
-    return null;
-  }
+  if (!v || typeof v !== "object") return skip("a line that isn't an object");
+  if (v.role !== "user" && v.role !== "assistant") return skip(`a turn with role ${JSON.stringify(v.role)}`);
+  if (typeof v.text !== "string" || !v.text.trim()) return skip("a turn with no text");
+  // An empty run is a line the driver wrote before it had a thread (RISA-4224): never sent.
+  if (typeof v.run !== "string" || !v.run) return skip("a turn with no run");
   return { run: v.run, role: v.role, text: clean(v.text), at: typeof v.at === "string" ? v.at : null };
 }
 

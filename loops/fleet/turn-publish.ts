@@ -17,6 +17,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { codexTurnsFile } from "../sessions/codex-driver-files.ts";
+import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
 import type { RunTurn } from "../sessions/transcript-tail.ts";
 
@@ -25,12 +26,9 @@ export type Cursor = { offset: number; runs: Map<string, { next: number; stored:
 
 type Call = (op: string, args: any) => Promise<any>;
 
-/** The most bytes read from one source a scan (more only for one longer line). */
-const READ_MAX = 8 * 1024 * 1024;
-
 /** A row's turn source: its file and format, or null when it has none. */
 function sourceOf(row: any, sessions: string | undefined) {
-  if (row?.cli === "codex") {
+  if (isCodex(row)) {
     if (!sessions || typeof row.name !== "string") return null;
     return { file: codexTurnsFile(join(sessions, ".headless"), row.name), format: "codex" as const };
   }
@@ -64,11 +62,11 @@ async function publishOne(
   let sent = 0;
   for (;;) {
     let cursor = cursors.get(key) ?? { offset: 0, runs: new Map() };
-    let got = read(file, { from: cursor.offset, format, maxBytes: READ_MAX, log });
+    let got = read(file, { from: cursor.offset, format, log });
     if (got.end === cursor.offset && cursor.offset > 0 && shrunk(file, cursor.offset)) {
       // The file was replaced by a shorter one: read it afresh, its stored turns skipped.
       cursor = { offset: 0, runs: new Map() };
-      got = read(file, { from: 0, format, maxBytes: READ_MAX, log });
+      got = read(file, { from: 0, format, log });
     }
     if (got.end === cursor.offset) return sent;
     const runs = new Map([...cursor.runs].map(([r, v]) => [r, { ...v }]));
@@ -93,13 +91,14 @@ async function publishOne(
   }
 }
 
-/** Whether FILE is now shorter than OFFSET (a missing file isn't: it may come back). */
+/** Whether FILE is now shorter than OFFSET (a missing file isn't: it may come back); any other stat error throws. */
 function shrunk(file: string, offset: number): boolean {
   try {
     return statSync(file).size < offset;
-  } catch {
-    // fallback: no stat: leave the cursor
-    return false;
+  } catch (e) {
+    // fallback: a missing file leaves the cursor; the source's failure is logged by the caller otherwise
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
   }
 }
 
