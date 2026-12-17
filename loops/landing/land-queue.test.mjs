@@ -271,6 +271,11 @@ describe("landing.edit and landing.list on PGlite", () => {
     expect(await edit("bakery", "leave", { id: a.id }, 1000)).toEqual({ left: true });
     expect(await rows()).toEqual(["prd/spelt"]);
   });
+
+  it("refuses a landing op called with no project", async () => {
+    await expect(OPS["landing.list"](db, {})).rejects.toThrow(/no project/);
+    await expect(OPS["landing.edit"](db, { edit: "join", args: {} })).rejects.toThrow(/no project/);
+  });
 });
 
 describe("the landing operations on a hub below the landing-queue migration", () => {
