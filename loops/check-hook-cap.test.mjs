@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { sampleData } from "./sample-project/repo.mjs";
 import { hookAt, hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
-import { copyFixture, removeTemp, runShort } from "./test-support/test-temp.mjs";
+import { copyFixture, removeTemp, runShort, tempDir } from "./test-support/test-temp.mjs";
 
 const { root } = hookBox("check-hook.sh");
 
@@ -483,5 +483,38 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     const r = await on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "0" });
     expect(r.status, r.err).toBe(0);
     expect(r.affected).toEqual(["src/hub.mjs", "src/new.test.mjs"]);
+  });
+});
+
+describe("hookAsync's run outliving its case (RISA-4241)", () => {
+  // A hook (loops/h.sh in AT) run in ROOT, a folder its case removes; the case's end is ours to call.
+  const run = (/** @type {string} */ body) => {
+    const at = tempDir("check-hook-at-");
+    const root = tempDir("check-hook-gone-");
+    mkdirSync(join(at, "loops"));
+    writeFileSync(join(at, "loops/h.sh"), `#!/bin/bash\n${body}\n`);
+    /** @type {(() => void)[]} */
+    const ends = [];
+    const done = hookAt("h.sh", root).hookAsync([], { ROOT: root }, at, at, (fn) => ends.push(fn));
+    const end = () => {
+      for (const fn of ends) fn();
+      removeTemp(root);
+    };
+    return { done, end, at };
+  };
+
+  it("settles quietly when the hook exits after its case has ended and its folder is gone", async () => {
+    const { done, end, at } = run("sleep 30");
+    end();
+    const r = await done;
+    removeTemp(at);
+    expect(r.ran).toEqual([]);
+  });
+
+  it("still fails the case when the hook's folder goes while the case runs", async () => {
+    const { done, end, at } = run('rm -rf "$ROOT"; exit 1');
+    await expect(done).rejects.toThrow(/ENOENT/);
+    end();
+    removeTemp(at);
   });
 });
