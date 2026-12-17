@@ -32,7 +32,7 @@ import {
   sizeFromTranscript,
   withInbox,
 } from "./context.ts";
-import { markSettingsFile, withInboxHook } from "./headless.ts";
+import { CONTEXT_HOOK_COMMAND, markSettingsFile, withInboxHook } from "./headless.ts";
 import {
   consoleSig,
   createMessage,
@@ -1720,6 +1720,8 @@ describe("the session's inbox socket (RISA-4086)", () => {
   it("withInboxHook gives settings with no hooks the recorder alone, and leaves a kind's own hooks be", () => {
     const own = JSON.parse(readFileSync(new URL("../context-settings.json", import.meta.url), "utf8"));
     const command = own.hooks.UserPromptSubmit[0].hooks[0].command;
+    // headless.ts keeps its own copy of the command, so a launch never reads the JSON.
+    expect(CONTEXT_HOOK_COMMAND).toBe(command);
     const bare = {
       model: "opus",
       env: { RISA_CONTEXT_HOOK: "/fictional/context.ts", RISA_SESSION_NAME: "x" },
