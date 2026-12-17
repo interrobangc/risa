@@ -102,7 +102,7 @@ async function releaseLeft(main: string, out: Out, hubOpts: object): Promise<voi
   const dir = claimsDirOf(main);
   let names: string[];
   try {
-    names = readdirSync(dir).filter((f) => f.endsWith(".json"));
+    names = readdirSync(dir).filter((f: string) => f.endsWith(".json"));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
     out(`inbox: the claims in ${dir} can't be read: ${why(e)}`);
