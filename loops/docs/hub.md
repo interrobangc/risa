@@ -22,7 +22,7 @@ Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); 
 
 ## The state tender
 
-One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or sooner when a session's hook (`Stop`, `UserPromptSubmit`, `PostToolUse`) touches its wake file (`fleet/tender-wake.ts`; at most once a second), publishing `tender`, `session`, `account`, `tail` (last 30 turns) facts to `machine_facts` on a change and every 20 s (60 s life). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or sooner when a session's hook (`Stop`, `UserPromptSubmit`, `PostToolUse`) touches its wake file (`fleet/tender-wake.ts`; at most once a second), publishing `tender`, `session`, `account`, `tail` (last 30 turns) facts to `machine_facts` on a change and every 20 s (60 s life). Each connected round it also sends new turns (`fleet/turn-publish.ts`): a Codex session's turns file, any other's transcript, numbered per run from `turns.last`, a cursor per file moved only after a good `turns.append`. `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 
