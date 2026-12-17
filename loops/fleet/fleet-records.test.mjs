@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -257,7 +257,8 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
   );
   const config = join(root, name, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
-  const env = childEnv({
+  const env = toolChildEnv({
+    RISA_CONFIG: SAMPLE_CONFIG,
     PATH: process.env.PATH ?? "",
     HOME: join(root, name, "home"),
     // The store's commits need a git identity: the temp HOME hides the user's (and CI's

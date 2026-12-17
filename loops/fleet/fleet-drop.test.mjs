@@ -13,7 +13,7 @@ import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../sto
 import { OPS, recordsSchema } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -118,7 +118,7 @@ function checkout(/** @type {string} */ name, /** @type {string[]} */ kinds, /**
   );
   const config = join(base, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
-  const env = childEnv({
+  const env = toolChildEnv({
     PATH: process.env.PATH ?? "",
     HOME: join(base, "home"),
     ...IDENTITY,

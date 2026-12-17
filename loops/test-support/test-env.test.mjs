@@ -18,11 +18,13 @@ import {
   dropCallerRepoVars,
   hermeticEnv,
   scratchEnvLines,
+  toolChildEnv,
 } from "./test-env.mjs";
 import { GIT_IDENTITY, gitInit } from "./git-init.mjs";
 import { runGroup, runShort, tempDir, testTempDir } from "./test-temp.mjs";
 
 const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.ts", import.meta.url));
+const CONFIG_TS = fileURLToPath(new URL("../config/config.ts", import.meta.url));
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -368,6 +370,21 @@ describe("childEnv", () => {
       encoding: "utf8",
     });
     expect(r.stdout.trim()).toBe(GIT_IDENTITY.GIT_AUTHOR_EMAIL);
+  });
+});
+
+describe("toolChildEnv", () => {
+  it("gives a child of the checkout's tool the fixture project's config, never the checkout's own (RISA-4212)", () => {
+    const code = `import { configPath } from ${JSON.stringify(CONFIG_TS)}; console.log(configPath());`;
+    const read = (/** @type {Record<string, string | undefined>} */ named, from = process.env) =>
+      runShort(process.execPath, ["--input-type=module", "-e", code], {
+        env: toolChildEnv({ PATH: process.env.PATH, ...named }, from),
+        encoding: "utf8",
+      }).stdout.trim();
+    expect(read({})).toBe(FIXTURE_CONFIG);
+    expect(read({ RISA_CONFIG: "" })).toBe(FIXTURE_CONFIG);
+    expect(read({}, { ...process.env, RISA_CONFIG: "" })).toBe(FIXTURE_CONFIG);
+    expect(read({ RISA_CONFIG: "/work/orchard/risa.json" })).toBe("/work/orchard/risa.json");
   });
 });
 
