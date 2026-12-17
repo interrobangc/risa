@@ -6,7 +6,11 @@
 // receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
 // `{"on":…,"exit":<code>}` makes it exit on that method without replying; `{"on":…,"raw":[<lines>]}` writes those
 // text lines (garbled replies, log lines) in place of the reply (`"raw":[]`: no reply at all);
-// `{"on":…,"error":{code,message}}` replies with that error (a refused steer).
+// `{"on":…,"error":{code,message}}` replies with that error (a refused steer). `{"on":…,"grandchild":true}` spawns
+// a process in a group of its own (detached) that ignores SIGTERM, a tool outliving its turn, recording
+// `{"grandchild":<pid>}`; `{"on":"close","stay":true}`, cued before it starts, keeps the fake running through
+// SIGTERM and its stdin closing (an app-server that won't close).
+import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,6 +74,8 @@ function run() {
         return {};
     }
   };
+  const stays = () => cues().some((c: any) => c.on === "close" && c.stay);
+  if (stays()) process.on("SIGTERM", () => {});
   let buf = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk: string) => {
@@ -87,13 +93,24 @@ function run() {
       if (quit) process.exit(quit.exit);
       const raw = hit.find((c: any) => Array.isArray(c.raw));
       const refuse = hit.find((c: any) => c.error !== undefined);
+      if (hit.some((c: any) => c.grandchild)) {
+        const g = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1e3)"], {
+          detached: true,
+          stdio: "ignore",
+        });
+        g.unref();
+        rec({ grandchild: g.pid });
+      }
       if (raw) for (const l of raw.raw) process.stdout.write(l + "\n");
       else if (refuse && msg.id !== undefined) send({ id: msg.id, error: refuse.error });
       else if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
       for (const cue of hit) for (const m of cue.send ?? []) send(m);
     }
   });
-  process.stdin.on("end", () => process.exit(0));
+  process.stdin.on("end", () => {
+    if (stays()) setInterval(() => {}, 1e3);
+    else process.exit(0);
+  });
 }
 
 if (isMain(import.meta.url)) run();

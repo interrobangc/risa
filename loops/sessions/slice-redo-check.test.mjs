@@ -24,7 +24,7 @@ import {
 } from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { gitInit, GIT_IDENTITY } from "../test-support/git-init.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 
@@ -169,7 +169,7 @@ else {
     const said = () =>
       afterCheck({
         ...{ main, worktree, log, branch: "slice/t/2", model: () => "sonnet" },
-        env: childEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }),
+        env: toolChildEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }),
       });
     return { worktree, ran, said };
   };
@@ -225,7 +225,7 @@ process.exit(ok ? 0 : 1);
   const setup = () => {
     const main = tempDir("slice-base-");
     const worktree = join(main, ".loops", "t-2");
-    const env = { ...childEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }), ...GIT_IDENTITY };
+    const env = { ...toolChildEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }), ...GIT_IDENTITY };
     gitInit(["-q", "-b", "prd/t", worktree]);
     const git = (...args) => {
       const r = runGroup("git", ["-C", worktree, ...args], { encoding: "utf8", env });

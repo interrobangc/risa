@@ -144,13 +144,7 @@ beforeEach(() => {
     RISA_SIGNAL: "off",
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${BOUND_IMPORT}`.trim(),
   };
-  for (const k of [
-    "RISA_SESSION_NAME",
-    "RISA_SESSION",
-    "RISA_ASK_NOTIFY",
-    "RISA_MESSAGES_DIR",
-    "RISA_CONFIG",
-  ])
+  for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY", "RISA_MESSAGES_DIR"])
     delete env[k];
 });
 afterEach(() => {

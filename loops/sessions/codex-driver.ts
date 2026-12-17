@@ -5,10 +5,14 @@
 //
 // It starts the thread (or resumes it), starts the first turn with the prompt, writes the state file (DriverState)
 // on each change and appends every line app-server writes to the log. On the control socket it takes one JSON
-// line and answers one: `input` steers the running turn (a steer refused because the turn just ended starts a
-// new turn) or starts a turn when idle; `stop` interrupts a running turn, waits for its end up to a grace, closes
-// app-server, removes the socket and exits; `state` answers the state. App-server exiting under it ends it, the
-// state file saying so. Every request it sends has a deadline: one past it fails loudly, never waits forever.
+// line and answers one: `input` steers the running turn or starts a turn when idle; a steer refused because the
+// turn ended (app-server's "no active turn" refusal, or a `turn/completed` for that turn already in) starts a new
+// turn, and any other refusal fails the input, starting none, so no turn starts over a live one; `stop` interrupts
+// a running turn, waits for its end up to a grace, closes app-server, removes the socket and exits; `state` answers
+// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first. App-server that won't
+// close in 2 s is SIGKILLed with its process tree, walked by ppid (runner.ts terminateTree), so tool processes in
+// groups of their own go too. App-server exiting under it ends it, the state file saying so. Every request it
+// sends has a deadline: one past it fails loudly, never waits forever.
 //
 // Live readings: each `thread/tokenUsage/updated` stores the session's context size (the larger of the last
 // turn's input and cached input tokens) through context.ts writeCodexSize, in the context folder beside
@@ -17,14 +21,20 @@
 // usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
-// Waking: while the thread is idle the driver looks at the session's own mailbox (messages.ts sessionMailbox) every
-// few seconds (the spec's mailPollMs) and, on a message no session was shown yet and it hasn't woken for, starts a
-// turn saying new mail is waiting, to read with `risa messages` (the text stays the hook's to deliver); with no
-// mail, it starts a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before
-// each wake it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
-// start's slack, it ends itself, closing app-server. A wake runs in the control requests' order and only on a
-// thread still idle with no stop asked: one finding the thread running does nothing. With no RISA_SESSIONS_DIR
-// there is no record to read and nothing wakes.
+// Waking and mail: every few seconds (the spec's mailPollMs) the driver looks at the session's own mailbox
+// (messages.ts sessionMailbox) for messages not yet delivered, not shown to this session and not handed over
+// before. It claims them (messages.ts markDelivered: of the hook, a watch and this look, only the claimer hands a
+// message over), hands their text, as the hook shows session mail (inbox-post.ts inboxText), to `input` (a steer
+// while a turn runs, a start while idle), then marks them shown to the session (its record's name and start). A
+// hand-over that fails releases the claim (messages.ts releaseDelivered, on the hub for a moved mailbox): the hook
+// or a watch delivers them, or a later look, which waits a back-off (mailRetryMs: mailPollMs, doubled on each
+// failure in a row up to MAIL_RETRY_MAX_MS); the first failure of a run is logged, the run's end too. With no
+// mail, it starts
+// a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
+// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
+// start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
+// runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
+// RISA_SESSIONS_DIR there is no record to read and nothing wakes.
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -37,16 +47,29 @@ import {
 } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname } from "node:path";
-import { listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
+import {
+  isShownTo,
+  listMessages,
+  markDelivered,
+  markShown,
+  mayHold,
+  releaseDelivered,
+  sessionMailbox,
+  type Who,
+} from "../asks/messages.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
 import { snapshotLimits } from "../cost/codex-log.ts";
 import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
+import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
+import { terminateTree } from "./runner.ts";
 import {
   SOCKET_PATH_MAX,
+  appendTurn,
+  codexTurnsFile,
   readDriverState,
   type DriverSpec,
   type DriverState,
@@ -60,6 +83,7 @@ import {
   connect,
   type AccountRateLimitsUpdatedNotification,
   type CodexRpc,
+  type ItemCompletedNotification,
   type GetAccountRateLimitsResponse,
   type RateLimitSnapshot,
   type SandboxPolicy,
@@ -79,13 +103,19 @@ type Conn = {
 /** How long an idle thread waits for mail before its carry-on turn, ms (RISA_CODEX_WAKE_MS overrides). */
 export const WAKE_MS = 15 * 60_000;
 
-/** A mail wake's turn: it names the command, never a message's text. */
-export const MAIL_WAKE_TEXT =
-  "New messages are waiting for you. Read them with `risa messages`, act on them, then carry on with your work; end your turn again to wait.";
+/** The longest wait before a look hands over mail again after failed hand-overs, ms. */
+export const MAIL_RETRY_MAX_MS = 5 * 60_000;
+
+/** The wait before the next hand-over after FAILURES failed ones in a row: POLLMS doubled each time, capped. Pure. */
+export const mailRetryMs = (failures: number, pollMs: number, maxMs: number = MAIL_RETRY_MAX_MS): number =>
+  failures <= 0 ? 0 : Math.min(pollMs * 2 ** Math.min(failures - 1, 30), maxMs);
 
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
   "No new messages arrived while you waited. Carry on with your work where you left off; if you are still waiting on something, check it, then end your turn again to wait.";
+
+/** App-server's refusal of a steer on a turn that has ended (any other refusal leaves the turn maybe live). */
+const TURN_ENDED = /no active turn/i;
 
 /** A request that got no reply by its deadline. */
 class Deadline extends Error {}
@@ -163,7 +193,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
     if (rpc && child.exitCode === null && child.signalCode === null) {
       rpc.close();
       const gone = await Promise.race([rpc.exited.then(() => true), sleep(2_000).then(() => false)]);
-      if (!gone) child.kill("SIGKILL");
+      if (!gone) {
+        // Its tree first, walked while app-server still holds it: tools in groups of their own go too.
+        const left = child.pid ? terminateTree(child.pid, undefined, "SIGKILL") : null;
+        if (left) log("app-server's tree not killed", { error: left });
+        child.kill("SIGKILL");
+      }
     }
     process.exit(code);
   };
@@ -214,6 +249,33 @@ export async function drive(spec: DriverSpec): Promise<void> {
       writeCodexSize(env.RISA_SESSIONS_DIR, spec.session, { pid: process.pid, size });
     } catch (e) {
       log("size not stored", { error: (e as Error).message });
+    }
+  };
+  const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
+  /** Appends a completed user or agent message to the turns file; a failed write is logged, never fatal. */
+  const storeTurn = (p: ItemCompletedNotification) => {
+    const item = p?.item;
+    let role: "user" | "assistant";
+    let text: string;
+    if (item?.type === "userMessage") {
+      role = "user";
+      text = ((item as { content?: { type: string; text?: string }[] }).content ?? [])
+        .filter((c) => c?.type === "text" && typeof c.text === "string")
+        .map((c) => c.text)
+        .join("\n");
+    } else if (item?.type === "agentMessage") {
+      role = "assistant";
+      text = String((item as { text?: unknown }).text ?? "");
+    } else return;
+    try {
+      appendTurn(turnsFile, {
+        run: p.threadId ?? state.threadId ?? "",
+        role,
+        text,
+        at: new Date().toISOString(),
+      });
+    } catch (e) {
+      log("turn not stored", { error: (e as Error).message });
     }
   };
   const storeLimits = (snapshot: RateLimitSnapshot | null | undefined) => {
@@ -273,9 +335,15 @@ export async function drive(spec: DriverSpec): Promise<void> {
         log("steered", { turnId });
         return { via: "steer", turnId };
       } catch (e) {
-        if (e instanceof Deadline || finishing) throw e;
+        const error = (e as Error).message;
+        const ended = !(e instanceof Deadline) && (completed.has(turnId) || TURN_ENDED.test(error));
+        if (finishing || !ended) {
+          // The turn may still be live: a turn started now would run over it.
+          log("steer failed", { turnId, error });
+          throw e;
+        }
         // The turn ended as the steer went: the input starts a turn of its own.
-        log("steer refused", { turnId, error: (e as Error).message });
+        log("steer refused", { turnId, error });
       }
     }
     return { via: "start", turnId: await startTurn(text) };
@@ -311,21 +379,26 @@ export async function drive(spec: DriverSpec): Promise<void> {
   let stopping = false;
   const wakeMs = Number(env.RISA_CODEX_WAKE_MS) > 0 ? Number(env.RISA_CODEX_WAKE_MS) : WAKE_MS;
   const sessions = env.RISA_SESSIONS_DIR || "";
-  const woken = new Set<string>();
+  const handed = new Set<string>();
   let mailFailed = "";
-  /** The ids of the session's messages no session was shown and no wake named yet. */
-  const newMail = (): string[] => {
-    // The sessions folder is <main>/.loops/.sessions.
-    const dir = sessionMailbox(dirname(dirname(sessions)), spec.session, env);
-    if (!mayHold(dir)) return [];
+  const pollMs = Math.min(spec.mailPollMs ?? 5_000, wakeMs);
+  // Failed hand-overs in a row, and when a look may hand over again (mailRetryMs).
+  let handFailures = 0;
+  let handAgainAt = 0;
+  // The sessions folder is <main>/.loops/.sessions.
+  const mailbox = () => sessionMailbox(dirname(dirname(sessions)), spec.session, env);
+  /** The session's messages not delivered, not shown to WHO and not handed over before. */
+  const newMail = (who: Who | null): any[] => {
     try {
-      const ids = listMessages(dir)
-        .filter((m) => !m.deliveredAt && !woken.has(String(m.id)))
-        .map((m) => String(m.id));
+      const dir = mailbox();
+      if (!mayHold(dir)) return [];
+      const list = listMessages(dir).filter(
+        (m) => !m.deliveredAt && !isShownTo(m, who) && !handed.has(String(m.id)),
+      );
       mailFailed = "";
-      return ids;
+      return list;
     } catch (e) {
-      // fallback: mail that can't be read now wakes a later look, or the timer does
+      // fallback: mail that can't be read now is handed over by a later look, or shown by the hook
       const error = (e as Error).message;
       if (error !== mailFailed) log("mail not read", { error });
       mailFailed = error;
@@ -333,11 +406,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
     }
   };
   /**
-   * The session's record against this driver: `mine` while it names it; `unsure` when it can't be read, or isn't
-   * written yet in the start's slack (no wake then); else why the driver is to end.
+   * The session's record against this driver: `mine` (with who it names) while it names it; `unsure` when it
+   * can't be read, or isn't written yet in the start's slack (no wake then); else why the driver is to end.
    */
-  const recordSays = (): "mine" | "unsure" | { end: string } => {
-    let record: { pid?: unknown; ended?: unknown } | null;
+  const recordSays = (): { mine: Who | null } | "unsure" | { end: string } => {
+    let record: { pid?: unknown; ended?: unknown; started?: unknown } | null;
     try {
       record = readRecordStrict(sessions, spec.session);
     } catch (e) {
@@ -348,28 +421,78 @@ export async function drive(spec: DriverSpec): Promise<void> {
       return process.uptime() * 1000 > START_SLACK_MS ? { end: "the session's record is gone" } : "unsure";
     if (record.ended) return { end: "the session's record is ended" };
     if (Number(record.pid) !== process.pid) return { end: `the session's record names pid ${record.pid}` };
-    return "mine";
+    return {
+      mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
+    };
+  };
+  /** Claims MAIL, hands its text to the thread, then marks it shown to WHO; a failure releases the claim. */
+  const handOver = async (mail: any[], who: Who | null): Promise<void> => {
+    const dir = mailbox();
+    let claimed: any[];
+    try {
+      claimed = await markDelivered(dir, mail);
+    } catch (e) {
+      log("mail not claimed", { error: (e as Error).message });
+      return;
+    }
+    if (!claimed.length) return;
+    const ids = claimed.map((m) => String(m.id));
+    for (const id of ids) handed.add(id);
+    let via: string;
+    try {
+      const text = inboxText(claimed, env);
+      via = (await input(text)).via;
+    } catch (e) {
+      // fallback: the claim goes, so the hook, a watch or a later look (after a back-off) delivers them
+      handFailures++;
+      const retryMs = mailRetryMs(handFailures, pollMs);
+      handAgainAt = Date.now() + retryMs;
+      if (handFailures === 1)
+        log("mail not handed over", { messages: ids, error: (e as Error).message, retryMs });
+      try {
+        const released = ((await releaseDelivered(dir, claimed)) as any[]).map((m) => String(m.id));
+        for (const id of released) handed.delete(id);
+        if (released.length < ids.length)
+          log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
+      } catch (r) {
+        log("mail claim not released", { messages: ids, error: (r as Error).message });
+      }
+      return;
+    }
+    log("mail handed over", { messages: ids, via, ...(handFailures ? { after: handFailures } : {}) });
+    handFailures = 0;
+    handAgainAt = 0;
+    try {
+      await markShown(dir, claimed, who);
+    } catch (e) {
+      log("mail not marked shown", { messages: ids, error: (e as Error).message });
+    }
   };
   let looking = false;
   const look = async () => {
-    if (looking || finishing || stopping || state.status !== "idle" || !sessions) return;
+    if (looking || finishing || stopping || !sessions) return;
     looking = true;
     try {
-      const mail = newMail();
-      if (!mail.length && Date.now() - idleSince < wakeMs) return;
+      const idle = state.status === "idle";
+      // Who the mail is shown to waits for the record; a first pass with no one filters by delivery alone.
+      if (!newMail(null).length && !(idle && Date.now() - idleSince >= wakeMs)) return;
       const says = recordSays();
       if (says === "unsure") return;
-      if (says !== "mine") {
+      if (!("mine" in says)) {
+        if (state.status !== "idle") return;
         log("woke to an end", { why: says.end });
         return void finish(0);
       }
+      const who = says.mine;
       await serial(async () => {
-        // A request that came first may have started a turn, or asked a stop.
-        if (finishing || stopping || state.status !== "idle") return;
-        for (const id of mail) woken.add(id);
-        log("wake", { why: mail.length ? "mail" : "timer", ...(mail.length ? { messages: mail } : {}) });
+        // A request that came first may have started or ended a turn, or asked a stop.
+        if (finishing || stopping) return;
+        const mail = newMail(who);
+        if (mail.length) return Date.now() < handAgainAt ? undefined : handOver(mail, who);
+        if (state.status !== "idle" || Date.now() - idleSince < wakeMs) return;
+        log("wake", { why: "timer" });
         try {
-          await startTurn(mail.length ? MAIL_WAKE_TEXT : CARRY_ON_TEXT);
+          await startTurn(CARRY_ON_TEXT);
         } catch (e) {
           failed("wake", e);
           // The next timer wake waits a whole interval, never a hot loop of failing turns.
@@ -406,8 +529,16 @@ export async function drive(spec: DriverSpec): Promise<void> {
     });
   };
 
-  process.on("SIGTERM", () => void finish(143, "codex driver: SIGTERM"));
-  process.on("SIGINT", () => void finish(130, "codex driver: SIGINT"));
+  /** A signal's stop: a running turn is interrupted (stop's path) before app-server closes. */
+  const onSignal = (code: number, name: string) => async () => {
+    if (stopping || finishing) return;
+    stopping = true;
+    log("signalled", { signal: name });
+    await serial(stop).catch((e: unknown) => log("interrupt failed", { error: (e as Error).message }));
+    await finish(code, `codex driver: ${name}`);
+  };
+  process.on("SIGTERM", onSignal(143, "SIGTERM"));
+  process.on("SIGINT", onSignal(130, "SIGINT"));
 
   try {
     rpc = await bounded(connect(child, { version: "risa" }), requestMs, "initialize");
@@ -417,6 +548,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("turn completed", { turnId: p.turn.id, status: p.turn.status });
       if (p.turn.id === state.turnId) toIdle();
     });
+    rpc.on<ItemCompletedNotification>("item/completed", storeTurn);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", storeSize);
     rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>
       storeLimits(p?.rateLimits),
@@ -461,7 +593,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       (e: Error) => log("rate limits not read", { error: e.message }),
     );
     if (spec.prompt) await serial(() => startTurn(spec.prompt!));
-    setInterval(() => void look(), Math.min(spec.mailPollMs ?? 5_000, wakeMs));
+    setInterval(() => void look(), pollMs);
   } catch (e) {
     return finish(1, failed("codex driver start", e));
   }

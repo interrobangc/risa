@@ -27,7 +27,8 @@
 //
 // Pure parts:
 //   settingsFor(kind, base, env)  the session's settings: BASE (the kind's
-//       settings file from the host layer, parsed) plus an `env` block of
+//       settings file from the host layer, parsed), `crossSessionInbound: "accept"` over
+//       BASE's (a posted message is taken unattended, offload-last-hop-3), plus an `env` block of
 //       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
 //       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them,
@@ -84,7 +85,7 @@
 //       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
 //       and its own Stop commands (a slice's hand-off writer) as Codex hooks, the outbox and the
 //       main checkout's .loops and .git as writable folders, and the log, state file and control
-//       socket beside it (runner.ts codexFiles). The runner starts the driver detached in its own
+//       socket beside it (codex-runner.ts codexFiles). The runner starts the driver detached in its own
 //       process group, its output to <name>.codex.log, and waits (RISA_HEADLESS_WAIT) for its
 //       state file to name the thread; it prints pid (the driver's), started (the pid's start),
 //       sessionId (the thread's), launchId and cli=codex, with bgId, configDir and
@@ -145,7 +146,8 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, codexFiles, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
+import { codexFiles } from "./codex-runner.ts";
+import { Refusal, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
 
 // The CLI's spawns and the daemon's rows live in runner.ts (offload-runner-0); daemonPid in
 // sessions.ts (liveState's, RISA-3329); importers keep this path.
@@ -260,7 +262,9 @@ export function settingsFor(
     ...(typeof base?.worktree === "object" && base.worktree ? base.worktree : {}),
     bgIsolation: "none",
   };
-  if (!own) return { ...(base ?? {}), worktree, env: { ...baseEnv, ...block } };
+  // A posted message is taken unattended, never held for an approval no one sees (offload-last-hop-3).
+  const crossSessionInbound = "accept";
+  if (!own) return { ...(base ?? {}), worktree, crossSessionInbound, env: { ...baseEnv, ...block } };
   if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts"); // session.sh preloads ts-hook.mjs
   const hooks = (base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}) as Record<
     string,
@@ -271,6 +275,7 @@ export function settingsFor(
     ...(base ?? {}),
     hooks: { ...hooks, Stop: [...stop, own] },
     worktree,
+    crossSessionInbound,
     env: { ...baseEnv, ...block },
   };
 }

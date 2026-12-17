@@ -14,7 +14,7 @@ import {
   worktreeOfCwd,
   worktreesIn,
 } from "./heartbeat.ts";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
 const LOOPS = "/fixture/main/.loops";
@@ -507,7 +507,7 @@ describe("the hook as a command", () => {
     runGroup("node", [CONTEXT, "hook"], {
       input: typeof input === "string" ? input : JSON.stringify(input),
       encoding: "utf8",
-      env: childEnv({
+      env: toolChildEnv({
         PATH: process.env.PATH,
         RISA_SESSIONS_DIR: sessions,
         RISA_SESSION_NAME: "prd-topic",
@@ -691,7 +691,7 @@ describe("standing sessions tag their Claude ids", () => {
     for (const r of roots) removeTemp(r);
   });
   const env = (name, extra = {}) =>
-    childEnv({
+    toolChildEnv({
       PATH: process.env.PATH,
       RISA_SESSIONS_DIR: sessions,
       RISA_SESSION_NAME: name,

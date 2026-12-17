@@ -26,7 +26,7 @@ import {
 import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -221,7 +221,8 @@ const racer = (/** @type {string} */ name) =>
       const r = claimIn(storeFor(${JSON.stringify(raceRemote)}), { project: "orchard", topic: "cider-press", machine: ${JSON.stringify(name)} });
       console.log(JSON.stringify(r.holder));`;
     const child = spawn("node", ["--input-type=module", "-e", code], {
-      env: childEnv({
+      env: toolChildEnv({
+        RISA_CONFIG: SAMPLE_CONFIG,
         PATH: process.env.PATH ?? "",
         HOME: join(root, name, "home"),
         ...IDENTITY,
@@ -339,7 +340,8 @@ writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
 const fleet = (/** @type {string[]} */ args) =>
   spawnSync("node", [FLEET, "--main", dir, ...args], {
     encoding: "utf8",
-    env: childEnv({
+    env: toolChildEnv({
+      RISA_CONFIG: SAMPLE_CONFIG,
       PATH: process.env.PATH ?? "",
       HOME: join(root, "mac-a-checkout", "home"),
       ...IDENTITY,

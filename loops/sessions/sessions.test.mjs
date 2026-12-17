@@ -212,6 +212,18 @@ describe("the pure part", () => {
     // The starting process itself isn't a candidate; nothing above 200 runs claude.
     expect(ancestorClaude(200, table, "claude")).toBeNull();
     expect(ancestorClaude(500, table, "claude-stub")).toBeNull();
+    // Claude Code's background service is never a session: the walk ends there (RISA-4249).
+    const bg = new Map([
+      [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
+      [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
+      [30, { ppid: 20, args: "claude bg-spare --bg-spare /x/claim.sock" }],
+      [40, { ppid: 30, args: "/bin/bash -c risa end" }],
+      [50, { ppid: 20, args: "/Users/x/.local/share/claude/versions/2.1.351 --resume s" }],
+      [60, { ppid: 50, args: "/bin/bash -c risa end" }],
+    ]);
+    expect(ancestorClaude(40, bg, "claude")).toBe(30);
+    expect(ancestorClaude(60, bg, "claude")).toBeNull();
+    expect(ancestorClaude(20, bg, "claude")).toBeNull();
     // A loop in the table ends the walk.
     expect(
       ancestorClaude(
@@ -418,6 +430,8 @@ describe("which process pnpm prd end ends (B-810)", () => {
 // STUB_MODE says.
 const STUB = `#!/usr/bin/env bash
 mkdir -p "$STUB_STATE"
+# \`claude stop <id>\`: recorded, nothing else.
+[[ \${1:-} != stop ]] || { echo "$*" > "$STUB_STATE/stop"; exit 0; }
 echo "$$" > "$STUB_STATE/pid"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 pwd -P > "$STUB_STATE/cwd"
@@ -427,6 +441,7 @@ case \${STUB_MODE:-exit} in
   exit) exit "\${STUB_EXIT:-0}" ;;
   ancestor) bash -c 'node "$SESSIONS_MJS" ancestor; echo "exit $?"' > "$STUB_STATE/ancestor" ;;
   end) "$NODE" "$FRONT" end > "$STUB_STATE/end.out" 2>&1; sleep 5 ;;
+  end-bg) CLAUDE_PID=$$ "$NODE" "$FRONT" end > "$STUB_STATE/end.out" 2>&1; echo "exit $?" >> "$STUB_STATE/end.out" ;;
   wait) touch "$STUB_STATE/ready"; for i in $(seq "\${STUB_TICKS:-100}"); do sleep 0.1; done ;;
   stubborn) trap '' TERM; touch "$STUB_STATE/ready"; for i in $(seq "\${STUB_TICKS:-100}"); do sleep 0.1; done ;;
 esac
@@ -584,6 +599,9 @@ async function setup({ onTestFinished }) {
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: "",
     RISA_END_WAIT: "",
+    // A background session's marks (claude --bg), set only by the case that wants them.
+    CLAUDE_JOB_DIR: "",
+    CLAUDE_PID: "",
     STUB_STATE: state,
     SESSIONS_MJS: scripts("sessions/sessions.ts"),
     FRONT: scripts("commands/cli.ts"),
@@ -1056,6 +1074,37 @@ describe.concurrent("pnpm prd end", () => {
     expect(readFileSync(join(state, "end.out"), "utf8")).toMatch(
       new RegExp(`Ending this shell's claude \\(pid ${stubPid()}, from the calling shell's ancestor\\)`),
     );
+  });
+
+  // RISA-4249: a TERM to a background session's claude took the background daemon down, and
+  // every background session on the machine with it.
+  it("with no name and no record, stops a background session's own claude through claude stop, never signalling it", async (context) => {
+    const { root, state, stub, start } = await setup(context);
+    const s = start(stub, [], { STUB_MODE: "end-bg", CLAUDE_JOB_DIR: join(root, "jobs", "c50cd7df") });
+    const { status, signal } = await s.done;
+    expect(signal).toBe(null);
+    expect(status).toBe(0);
+    expect(readFileSync(join(state, "stop"), "utf8").trim()).toBe("stop c50cd7df");
+    const out = readFileSync(join(state, "end.out"), "utf8");
+    expect(out).toMatch(/background session c50cd7df, through claude stop/);
+    expect(out).toMatch(/^exit 0$/m);
+  });
+
+  // RISA-4249: a restarted background session's claude isn't named claude, so the walk found the
+  // daemon above it; it finds none now, and the session is still stopped through claude stop.
+  it("with no name, no record and no claude above, stops the background session it runs under", async (context) => {
+    const { root, state, start } = await setup(context);
+    const s = start(
+      "bash",
+      [
+        "-c",
+        'mkdir -p "$STUB_STATE"; CLAUDE_PID=$$ "$NODE" "$FRONT" end > "$STUB_STATE/end.out" 2>&1; echo "exit $?" >> "$STUB_STATE/end.out"',
+      ],
+      { CLAUDE_JOB_DIR: join(root, "jobs", "78b9fb3a") },
+    );
+    expect((await s.done).status).toBe(0);
+    expect(readFileSync(join(state, "stop"), "utf8").trim()).toBe("stop 78b9fb3a");
+    expect(readFileSync(join(state, "end.out"), "utf8")).toMatch(/^exit 0$/m);
   });
 
   it("kills a session that ignores TERM after the wait", async (context) => {

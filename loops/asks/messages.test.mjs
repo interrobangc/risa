@@ -38,7 +38,7 @@ import { age } from "./asks.ts";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
 import { readEnv, recordOf, runStop } from "./wait-stop.ts";
 import { alive, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { childEnv, toolChildEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -360,7 +360,7 @@ describe("console messages", () => {
         {
           input,
           encoding: "utf8",
-          env: childEnv({ PATH: process.env.PATH, RISA_MESSAGES_DIR: mail }),
+          env: toolChildEnv({ PATH: process.env.PATH, RISA_MESSAGES_DIR: mail }),
         },
       );
       expect(r.status).toBe(1);

@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { createAsk, getAsk, supersededLanding } from "./asks.ts";
 import { retireReports } from "../dispatch/watchdog.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const T = Date.parse("2026-03-10T12:00:00Z");
@@ -131,7 +132,9 @@ describe("the watchdog's asks tidy (retireReports, RISA-1502)", () => {
     const r = runGroup(process.execPath, [join(HERE, "dispatch", "watchdog.ts"), "--main", main], {
       encoding: "utf8",
       limit: 60,
-      env: childEnv({
+      env: toolChildEnv({
+        // Its trunk is main, as the reports' text says.
+        RISA_CONFIG: SAMPLE_CONFIG,
         HOME: main,
         PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
         RISA_STATE_TENDER: "off",

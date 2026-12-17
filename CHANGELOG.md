@@ -4,6 +4,29 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- Mail reaches a session directly: the pickup posts a live Claude session's message to its inbox socket (background sessions now accept posted messages), and a Codex driver steers or starts a turn with it; the PostToolUse hook and `--wait` stay the fallback, and a failed hand-over releases its claim (RISA-4086)
+
+## v0.26.3
+
+### Changes a project may need to act on
+
+- **HubReader gained session_turns:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.session_turns` (every session turn, kept 30 days, `db/migrations/021-session-turns.sql`), so a project's own fake HubReader adds session_turns(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4085)
+- **HubReader gained console_delivery:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.console_delivery` (each console send's delivery state, queued, delivered, read or dropped, with its stamps; `db/migrations/022-console-delivery.sql`, which also notifies channel `console` with the project when a console send's stamp changes), so a project's own fake HubReader adds console_delivery(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4085)
+- **HubReader gained session_list:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.session_list` (one row per live session on each machine: its stable id, run, tool, model, account, context use, store and presence; `db/migrations/023-session-list.sql`; the tender's facts publish notifies channel `sessions` with the machine when one of its sessions is added, changed or removed), so a project's own fake HubReader adds session_list(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4085)
+
+## v0.26.2
+
+### Changes a project may need to act on
+
+- **Foreign `RISA_*_DIR` values give way to this project's:** any `RISA_*_DIR` of the form `<owner>/.loops/.<name>` whose owner is another configured project now takes this repo's `.loops/.<name>`, where before only `RISA_SESSIONS_DIR` was repointed. This fixes a caretook orchestrator started with tribble's `RISA_LANDING_DIR`, where `land` and `land --resume` read and wrote journals in tribble. A followed pin runs without each such variable, and the front door's notices folder reads the corrected env. A project does nothing. (RISA-4213)
+- **Fleet-acting commands refuse a real checkout under a test run:** under a test run (`VITEST` or `RISA_TEST_HOME`), `down`, `recover`, `dispatch` and the watchdog refuse a main checkout outside the run's temp folder (`RISA_TEST_TEMP`), so a stray test fails loudly. The check applies to `down.sh` and `recover.sh` (not `--dry-run`) through `refuse_live_under_test`, and to `dispatch` and the watchdog (not `--dry-run`) through `liveMainRefusal`. For `dispatch` the refusal is then narrowed to `stop`, `restart` and `start`, and it is kept for `--dry-run` beside `--stop` or `--restart`. A project does nothing outside a test run. (RISA-4205)
+
+### Other changes
+
+- **Test guard for the checkout's own config:** under the tests, `configPath` throws when a call given an env with no `RISA_CONFIG` would fall back to the checkout's own `risa.json`. The guard covers the test process only, not its children, through a global the test setup sets (`TEST_TOOL_ROOT_KEY`), named by its registry name with no crossing import. `lander-state.test.mjs` now reads the fixture's config instead of the checkout's. (RISA-4206)
+- **Tender wake no longer fires early:** the tender's wake re-reads its floor when the timer fires, never a ms early. (slice 211, RISA-4194)
+- **Rotate stub writes `rotate.code` whole:** the stub writes it to a temp file and then `mv`s it, so no reader sees it empty. (slice 212, RISA-4211)
+
 ## v0.26.1
 
 ### Changes a project may need to act on

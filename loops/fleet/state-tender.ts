@@ -19,11 +19,12 @@
 //   own config); a missing reading is null. fleet_read.console_activity carries `fact` whole.
 //   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default);
 //   its config failing to load logs it and publishes that repo's limits null. Then one `tail`
-//   fact per row with a transcript (tailFacts), keyed `<project>/<name>`: { project, session,
+//   fact per row with a transcript (tailFacts), after one `presence` fact per row (presence-facts.ts), keyed `<project>/<name>`: { project, session,
 //   turns } (sessions/transcript-tail.ts transcriptTail, at its own limits), CACHE
 //   keeping each file's turns by size and mtime so an unchanged transcript isn't reread; a
 //   file no row of any project names this pass is dropped from it, a removed repo's or a
-//   failed scan's too (RISA-3858).
+//   failed scan's too (RISA-3858). ONROWS, when given, is handed the scanned rows
+//   ([project, rows][]) and the project to main checkout map, for the turn publisher.
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
@@ -45,6 +46,9 @@
 //   the dumps folder's state file, it starts `store/db-dump.ts nightly` detached (START), the
 //   try's time written to the state file first, never awaiting it: a restarted tender reads the
 //   try from the file and starts no second run.
+//   Each round while connected, after the facts publish step, the default GATHER's rows go to
+//   the turn publisher (turn-publish.ts publishTurns, its cursors kept for the tender's life);
+//   a failure is logged once per change and never stops the tender or closes the hub.
 //
 //   node loops/fleet/state-tender.ts run
 import {
@@ -60,7 +64,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, loadConfig } from "../config/config.ts";
+import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -68,7 +72,7 @@ import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
 import { machineName } from "./home.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.ts";
+import { HUB_VAR, MACHINE_DIR, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
@@ -77,6 +81,9 @@ import { activityRows } from "../sessions/activity.ts";
 import { transcriptTail } from "../sessions/transcript-tail.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
+import { presenceFacts } from "./presence-facts.ts";
+import { publishTurns } from "./turn-publish.ts";
+import type { Cursor } from "./turn-publish.ts";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;
@@ -335,7 +342,7 @@ export function pruneTails(cache: Map<string, any>, seen: Set<string>) {
 
 /**
  * This machine's facts: the tender's, then one per session, then one per account, then
- * one per live recorded session's activity, then one per live session's transcript tail.
+ * one per live recorded session's activity, then one `presence` per activity row (presence-facts.ts), then one per live session's transcript tail.
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
  *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
  */
@@ -352,6 +359,7 @@ export function tenderFacts({
   log = (line) => console.error(line),
   hubNext = null,
   hubNow = null,
+  onRows,
 }: {
   machine?: Machine | null;
   env?: Record<string, string | undefined>;
@@ -365,12 +373,31 @@ export function tenderFacts({
   log?: (line: string) => void;
   hubNext?: string | null;
   hubNow?: string | null;
+  onRows?: (scanned: [string, any[]][], repos: Map<string, string>) => void;
 } = {}): Fact[] {
   const repos = reposOf(machine, env);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
   const scanned = repoRows(repos, now, activity, log);
+  onRows?.(scanned, repos);
   const seen = new Set<string>();
+  const name = machineName(env);
+  const presence = scanned.flatMap(([project, rows]) => {
+    let store = project;
+    try {
+      const file = configIn(repos.get(project) ?? "");
+      if (file) store = storeNameOf(loadConfig({ path: file, env }).config);
+    } catch (e) {
+      log(`config of ${project} failed to load, its presence facts publish store ${project}: ${message(e)}`);
+    }
+    return presenceFacts(rows, project, {
+      machine: name,
+      store,
+      sessions: found,
+      accounts: accountsOf(machine),
+      home: env.HOME || homedir(),
+    });
+  });
   const tails = scanned.flatMap(([project, rows]) =>
     tailFacts(rows, project, cache, log, transcriptTail, seen),
   );
@@ -381,6 +408,7 @@ export function tenderFacts({
       ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
       ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
       ...scanned.flatMap(([project, rows]) => activityFacts(rows, project)),
+      ...presence,
       ...tails,
     ],
     { hubNext, hubNow },
@@ -528,8 +556,15 @@ export async function run({
     return 0;
   }
   const cache = new Map();
+  // The default gather's last rows, for the turn publisher: null until a scan made them.
+  let rows: { scanned: [string, any[]][]; dirs: Map<string, string> } | null = null;
+  const keepRows = (scanned: [string, any[]][], repos: Map<string, string>) => {
+    rows = { scanned, dirs: new Map([...repos].map(([project, path]) => [project, sessionsDirOf(path)])) };
+  };
   const gather =
-    collect ?? (() => tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache, log }));
+    collect ??
+    (() =>
+      tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache, log, onRows: keepRows }));
   const machine = machineName(env);
 
   let db: any = null;
@@ -618,6 +653,29 @@ export async function run({
       tenderFault = line;
     }
   };
+  const cursors = new Map<string, Cursor>();
+  let turnsFault = "";
+  /** The scanned rows' new turns to the hub's turn log; never throws, never closes the hub. */
+  const sendTurns = async () => {
+    if (!db || !rows) return;
+    const hubDb = db;
+    const faults: string[] = [];
+    try {
+      await publishTurns({
+        ...rows,
+        machine,
+        cursors,
+        call: (op, args) => (OPS as Record<string, any>)[op](hubDb, args),
+        log: (line) => faults.push(line),
+      });
+    } catch (e) {
+      faults.push(`the turn publisher failed: ${message(e)}`);
+    }
+    // Once per change: a hub down or below the turns migration would say it every scan.
+    const line = faults.map(scrub).join("; ");
+    if (line && line !== turnsFault) log(line);
+    turnsFault = line;
+  };
   /** The facts published: the tender fact carrying the hub's fingerprints. */
   const shown = (f: Fact[] | null) => (f && !pinned ? withHubFacts(f, hub) : f);
 
@@ -674,6 +732,7 @@ export async function run({
           await close();
         }
       }
+      await sendTurns();
       if (round + 1 < rounds) await sleep(SCAN_SEC * 1000, began);
     }
   } finally {

@@ -228,6 +228,16 @@ describe("settingsFor's worktree isolation", () => {
   });
 });
 
+describe("settingsFor's inbound messages (offload-last-hop-3)", () => {
+  it("accepts posted messages with or without its own Stop hook, over a base's hold", () => {
+    expect(settingsFor("plan", null, {}).crossSessionInbound).toBe("accept");
+    expect(settingsFor("slice", null, {}).crossSessionInbound).toBe("accept");
+    const hold = { crossSessionInbound: "hold" };
+    expect(settingsFor("plan", hold, {}).crossSessionInbound).toBe("accept");
+    expect(settingsFor("side", hold, {}).crossSessionInbound).toBe("accept");
+  });
+});
+
 describe("parseBg", () => {
   it("reads the spike's line, and returns null on others", () => {
     const out = [

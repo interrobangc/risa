@@ -148,6 +148,16 @@ export interface Repo {
 }
 
 /**
+ * The project folder OWNER when KEY is a `RISA_*_DIR` whose VALUE is `<owner>/.loops/.<name>`
+ * (a project's own folder: sessions, landing journals, asks), else null (RISA-4213).
+ */
+export function foreignOwner(key: string, value: string | undefined): string | null {
+  if (!/^RISA_\w+_DIR$/.test(key) || !value) return null;
+  const m = /^(.+)\/\.loops\/\.[^/]+$/.exec(value);
+  return m ? m[1] : null;
+}
+
+/**
  * `find_repo` with no folder: from HERE (the folder the command runs in) and ENV, the
  * repo's main checkout and `.loops` folder, with `RISA_MAIN`, and `RISA_CONFIG` with its
  * mark `RISA_CONFIG_FOUND`, set in a copy of ENV as `lib.sh` exports them. LOOPS is the
@@ -198,18 +208,16 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
       out.RISA_CONFIG_FOUND = own;
     }
   }
-  // lib.sh's rule (RISA-1910): with the repo found from here, another project's
-  // `.loops/.sessions` (its owner holds a project config) gives way to this repo's.
-  const sessions = out.RISA_SESSIONS_DIR ?? "";
-  const owner = sessions.slice(0, -"/.loops/.sessions".length);
-  if (
-    from &&
-    main &&
-    sessions.endsWith("/.loops/.sessions") &&
-    (isFile(join(owner, "risa.json")) || isFile(join(owner, ".risa", "config.json"))) &&
-    !sameFile(sessions, `${main}/.loops/.sessions`)
-  )
-    out.RISA_SESSIONS_DIR = `${main}/.loops/.sessions`;
+  // lib.sh's rule (RISA-1910, every RISA_*_DIR since RISA-4213): with the repo found from
+  // here, another project's `.loops/.<name>` (its owner holds a project config) gives way
+  // to this repo's.
+  if (from && main)
+    for (const [key, value] of Object.entries(out)) {
+      const owner = foreignOwner(key, value);
+      if (!owner || sameFile(owner, main)) continue;
+      if (isFile(join(owner, "risa.json")) || isFile(join(owner, ".risa", "config.json")))
+        out[key] = `${main}/.loops/${basename(value!)}`;
+    }
   return { main, loops: `${main}/.loops`, env: out };
 }
 
@@ -327,13 +335,15 @@ export function here(pwd: string, env: Env, loops: string = LOOPS_DIR): Here {
   return { ...repo, dir: gone.dir, config, prefixes: prefixesOf(config) };
 }
 
-/** The variables `lib.sh` exports, in order. */
+/** The variables `lib.sh` exports, in order (the folders: two of every RISA_*_DIR it sets). */
 export const EXPORTS = [
   "RISA_MAIN",
   "RISA_CONFIG",
   "RISA_CONFIG_FOUND",
   "RISA_GONE_CWD",
   "RISA_SESSIONS_DIR",
+  "RISA_LANDING_DIR",
+  "RISA_ASKS_DIR",
 ] as const;
 
 /** One fact's printed lines for the command (none: empty). */

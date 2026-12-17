@@ -33,7 +33,7 @@ export type Inputs = {
   /** The lookup's route; undefined for an unknown word. */
   route: Route | undefined;
   nodeMajor: number;
-  /** Variables a followed pin's command runs without (foreignSessions). */
+  /** Variables a followed pin's command runs without (foreignDirs). */
   unset?: string[];
 };
 
@@ -121,6 +121,27 @@ export function foreignSessions(
   return here !== o && !here.startsWith(`${o}/`);
 }
 
+/**
+ * The RISA_*_DIR variables in ENV that are another project's folders (RISA-4213): each
+ * `<owner>/.loops/.<name>` foreignSessions' rule finds foreign (a launching shell's
+ * landing journals or asks, not only its sessions). A followed pin's command runs
+ * without them, so it takes its own project's.
+ */
+export function foreignDirs(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  hasConfig?: (owner: string) => boolean,
+): string[] {
+  return Object.keys(env)
+    .filter((k) => /^RISA_\w+_DIR$/.test(k))
+    .filter((k) => {
+      const v = env[k] ?? "";
+      const m = /^(.+)\/\.loops\/(\.[^/]+)$/.exec(v);
+      return m ? foreignSessions(`${m[1]}/.loops/.sessions`, cwd, hasConfig) : false;
+    })
+    .sort();
+}
+
 /** The pin's answer for a pinned release not installed: its version and the folder it runs from. */
 export type Missing = { kind: "missing"; line: string; version: string; root: string };
 
@@ -206,7 +227,7 @@ async function launch(argv: string[]): Promise<void> {
   // Said only for a line that takes its route: an unknown word, `--root` and `db migrate`
   // print what they run prints and nothing more.
   if (warning && route && !isDbMigrate(args)) process.stderr.write(warning);
-  const unset = foreignSessions(process.env.RISA_SESSIONS_DIR, process.cwd()) ? ["RISA_SESSIONS_DIR"] : [];
+  const unset = foreignDirs(process.env, process.cwd());
   const plan = decide({
     args,
     root,

@@ -24,7 +24,7 @@ import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
@@ -143,7 +143,7 @@ describe("machine records with machines on the hub", () => {
       const fleet = (/** @type {string} */ url, /** @type {string[]} */ args) =>
         spawnSync(process.execPath, [FLEET, "--main", main, "machines", ...args], {
           encoding: "utf8",
-          env: childEnv({
+          env: toolChildEnv({
             PATH: process.env.PATH ?? "",
             HOME: testTempDir("hub-machines-cli-home-"),
             ...IDENTITY,

@@ -25,7 +25,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../sessions/sessions.ts";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
@@ -110,7 +110,7 @@ esac
   write(pnpm, "#!/bin/sh\nexit 0\n");
   chmodSync(pnpm, 0o755);
   /** @type {Record<string, string | undefined>} */
-  const env = childEnv({
+  const env = toolChildEnv({
     HOME: h,
     PATH: `${join(h, "stubs")}:${process.env.PATH}`,
     RISA_SERVICES_DIR: join(h, "services"),

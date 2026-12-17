@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { landedDir, readLanded, request, wait } from "./service-landed.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -92,7 +93,7 @@ beforeEach(() => {
   env = {
     ...rest,
     HOME: join(root, "home"),
-    RISA_CONFIG: "",
+    ...FOUND_FIXTURE,
     RISA_SERVICES_CONFIG: servicesFile,
     RISA_SERVICES_DIR: join(root, "services"),
     RISA_HOST_AUTOSTART: "launchd",

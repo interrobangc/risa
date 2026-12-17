@@ -58,7 +58,8 @@ Stack: no · Reads: none · Tests: unit
 export const MERGED = "| 1 | 1 | merged (opus) | abc |\n| 2 | 1 | **landed** in `dev` | def |";
 
 // The stub: `--bg`, `agents` and `stop` go to BG_STUB; else it records its pid, args and
-// the record it sees at start, then behaves as STUB_MODE says.
+// the record it sees at start, then behaves as STUB_MODE says. rotate.code is written whole (a
+// temp file, then mv): readers wait for it to exist, and `>` makes it empty before the write (RISA-4211).
 const STUB = `#!/usr/bin/env bash
 case \${1:-} in --bg | agents | stop) exec node "$(dirname "$0")/claude-bg.cjs" "$@" ;; esac
 mkdir -p "$STUB_STATE"
@@ -71,12 +72,12 @@ case \${STUB_MODE:-exit} in
     trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term"; exit 143' TERM
     touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
   stubborn) trap '' TERM; touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
-  rotate) "$NODE" "$FRONT" rotate > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code" ;;
+  rotate) "$NODE" "$FRONT" rotate > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code.part"; mv "$STUB_STATE/rotate.code.part" "$STUB_STATE/rotate.code" ;;
   self)
     # The rotate-into rotate --self starts ends this session (TERM) while rotate --self may still
     # run: the trap waits for it, so its exit code is kept, then the session ends.
     trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; termed=1' TERM
-    "$NODE" "$FRONT" rotate --self \${STUB_ARGS:-} > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code"
+    "$NODE" "$FRONT" rotate --self \${STUB_ARGS:-} > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code.part"; mv "$STUB_STATE/rotate.code.part" "$STUB_STATE/rotate.code"
     [[ -z \${termed:-} ]] || exit 143
     [[ -n \${STUB_STAY:-} ]] || exit 0
     trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; exit 143' TERM

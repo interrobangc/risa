@@ -567,7 +567,31 @@ export function configPath(
     const found = root && configIn(root);
     if (found) return found;
   }
+  refuseTestEscape(toolRoot);
   return configIn(toolRoot) ?? join(toolRoot, CONFIG_NAME);
+}
+
+/**
+ * The global the tests' setup (test-support/test-setup.mjs) puts the checkout they run from
+ * under, in the test process; its children carry the same root as RISA_TEST_TOOL_ROOT
+ * (test-env.mjs hermeticEnv and childEnv, RISA-4212). The global wins when set: a test that
+ * turns the guard off sets it to "".
+ */
+export const TEST_TOOL_ROOT_KEY = Symbol.for("risa.testToolRoot");
+
+/**
+ * Under the tests (TEST_TOOL_ROOT_KEY in the test process, RISA_TEST_TOOL_ROOT in a child's
+ * env), throws when the config would be the checkout's own: a call or a child of the tool
+ * with no RISA_CONFIG would read the real project's config, and through it the real hub, main
+ * checkout and dispatcher (RISA-4206, RISA-4212). A temp copy of loops/ is another root, its
+ * config its fixture's. Pure path tests set the global to "".
+ */
+function refuseTestEscape(toolRoot: string): void {
+  const own = (globalThis as Record<symbol, unknown>)[TEST_TOOL_ROOT_KEY] ?? process.env.RISA_TEST_TOOL_ROOT;
+  if (typeof own !== "string" || !own || real(toolRoot) !== real(own)) return;
+  throw new ConfigError([
+    `${join(toolRoot, CONFIG_NAME)}: a test reached the checkout's own config through an env with no RISA_CONFIG; pass the test's env (process.env) or a RISA_CONFIG of its own (RISA-4206)`,
+  ]);
 }
 
 interface LoadOptions {

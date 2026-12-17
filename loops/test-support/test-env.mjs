@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { GIT_IDENTITY } from "./git-init.mjs";
 
@@ -28,6 +29,12 @@ export const NO_TAILSCALE = join(dirname(FIXTURE_CONFIG), "no-tailscale", "tails
  * checkout is at (RISA-3656).
  */
 export const MAIN_IN_HOME = "no-main";
+
+/**
+ * The checkout the tests run from (hermeticEnv's and childEnv's RISA_TEST_TOOL_ROOT): config.ts
+ * configPath refuses its own config to a child of its tool with no RISA_CONFIG (RISA-4212).
+ */
+export const TEST_TOOL_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
@@ -79,6 +86,12 @@ export const GIT_REPO_VARS = [
 export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
 
 /**
+ * A Claude Code background session's variables (its job folder and claude's pid): under them, a
+ * test's bare `end` stops the session running the tests through `claude stop` (RISA-4249).
+ */
+export const CLAUDE_SESSION_VARS = ["CLAUDE_JOB_DIR", "CLAUDE_PID"];
+
+/**
  * A running check's variables (check-run.sh's state folder and counts file, lease.sh run's
  * held lease and its queued mark), which a check hands its tests: with them, a test's queued
  * lease take beats into the outer check's lease-wait file, so the check's wait line names
@@ -113,14 +126,14 @@ export const CHECK_VARS = [
 
 /**
  * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS,
- * JOB_VARS and CHECK_VARS, so a test file that spreads process.env (lease.test.mjs's
+ * JOB_VARS, CHECK_VARS and CLAUDE_SESSION_VARS, so a test file that spreads process.env (lease.test.mjs's
  * fixture env) never hands an outer check's state to its lease takes (RISA-3610). The
  * global setup (test-global-setup.mjs) runs it before anything spawns; a test that needs
  * a check's state sets its own.
  * @param {Record<string, string | undefined>} env
  */
 export function dropCallerRepoVars(env) {
-  for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS]) delete env[name];
+  for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS, ...CLAUDE_SESSION_VARS]) delete env[name];
 }
 
 /**
@@ -216,12 +229,14 @@ function gitConfigIn(home, identity) {
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
- * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
+ * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); RISA_TEST_TOOL_ROOT
+ * the checkout's root (TEST_TOOL_ROOT), so a child of its tool with no RISA_CONFIG throws rather
+ * than read the checkout's own config (config.ts configPath, RISA-4212); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store-write.ts storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. No git repository variable
- * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
+ * (GIT_REPO_VARS), no job's (JOB_VARS) and no background session's (CLAUDE_SESSION_VARS). With `home`, RISA_TEST_HOME is that folder (a
  * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.ts
  * cacheDir (the outbox, the hub outage state and its marks) is under it, never the machine's
  * ~/.risa; without it, an inherited value is dropped. An inherited RISA_MAIN is dropped too;
@@ -247,7 +262,13 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
-    if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name) || CHECK_VARS.includes(name)) continue;
+    if (
+      GIT_REPO_VARS.includes(name) ||
+      JOB_VARS.includes(name) ||
+      CHECK_VARS.includes(name) ||
+      CLAUDE_SESSION_VARS.includes(name)
+    )
+      continue;
     if (name === "RISA_INBOX_STORE" || name === "RISA_TEST_HOME") continue;
     out[name] = value;
   }
@@ -258,6 +279,7 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   out.RISA_SERVICES_CONFIG = "";
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
+  out.RISA_TEST_TOOL_ROOT = TEST_TOOL_ROOT;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
   if (home) {
     out.RISA_TEST_HOME = home;
@@ -287,7 +309,8 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
  * folder test-temp.mjs's tempDir uses) as RISA_TEST_TEMP: the child's TMPDIR is unset, so
  * without it session.sh's stand-in claude guard (RISA-2310) measures against /tmp and refuses
  * a temp repo's records folder under a session's own TMPDIR (RISA-3983). With FROM's
- * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997). Throws
+ * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997); with
+ * FROM's RISA_TEST_TOOL_ROOT, the child carries it, so it refuses the checkout's own config (RISA-4212). Throws
  * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
@@ -301,9 +324,36 @@ export function childEnv(named, from = process.env) {
   const out = { RISA_HUB_URL: "", RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir() };
   for (const name of CHILD_KEYS) out[name] = from[name];
   if (from.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = from.RISA_TEST_COMPILE_CACHE;
+  if (from.RISA_TEST_TOOL_ROOT) out.RISA_TEST_TOOL_ROOT = from.RISA_TEST_TOOL_ROOT;
   if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };
 }
+
+/**
+ * childEnv for a child of the checkout's own tool: RISA_CONFIG is NAMED's, else FROM's (the
+ * fixture project's: hermeticEnv), else FIXTURE_CONFIG, never empty, so the child reads a
+ * fictional project's config, never the checkout's own risa.json, which a child with no
+ * RISA_CONFIG falls back to (config.ts configPath, RISA-4212). A test whose child must find a
+ * temp repo's own config passes that file as NAMED's RISA_CONFIG.
+ * @param {Record<string, string | undefined>} named
+ * @param {Record<string, string | undefined>} [from]
+ * @returns {Record<string, string | undefined>}
+ */
+export function toolChildEnv(named, from = process.env) {
+  const config = named.RISA_CONFIG || from.RISA_CONFIG || FIXTURE_CONFIG;
+  return childEnv({ ...named, RISA_CONFIG: config }, from);
+}
+
+/**
+ * The config keys for a child that finds its cwd's checkout's config: the fixture project's,
+ * marked found (RISA_CONFIG_FOUND), so config.ts configPath gives way to the cwd checkout's own
+ * (ownConfigElsewhere) and falls back to the fixture's, never the checkout's own risa.json, which
+ * an empty RISA_CONFIG reaches from a child of the checkout's tool (RISA-4212).
+ */
+export const FOUND_FIXTURE = Object.freeze({
+  RISA_CONFIG: FIXTURE_CONFIG,
+  RISA_CONFIG_FOUND: FIXTURE_CONFIG,
+});
 
 /**
  * The index just past the bracket that closes the one at OPEN in SOURCE (its end when none does).

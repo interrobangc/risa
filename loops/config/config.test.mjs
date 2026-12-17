@@ -26,6 +26,7 @@ import {
   SHAPE,
   configIn,
   configPath,
+  TEST_TOOL_ROOT_KEY,
   configProblems,
   CI_LIST_KEYS,
   DRIFT_SKIP_KEYS,
@@ -39,10 +40,24 @@ import {
 } from "./config.ts";
 import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
+
+/** RUN's value with the tests' guard off (configPath's RISA-4206 refusal), then on again. */
+function withoutGuard(run) {
+  const g = /** @type {Record<symbol, unknown>} */ (globalThis);
+  const was = g[TEST_TOOL_ROOT_KEY];
+  g[TEST_TOOL_ROOT_KEY] = "";
+  try {
+    return run();
+  } finally {
+    g[TEST_TOOL_ROOT_KEY] = was;
+  }
+}
 /** The fixture project: today's names, every path it names its own. */
 const FIXTURE_PROJECT = join(HERE, "fixture-project", CONFIG_NAME);
 /** The config these tests read: the fixture project's, never this checkout's. */
@@ -166,8 +181,30 @@ describe("the loader", () => {
   });
 
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
-    expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
+    expect(withoutGuard(() => configPath({}))).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a test the checkout's own config through an env with no RISA_CONFIG (RISA-4206)", () => {
+    expect(() => configPath({})).toThrow(/a test reached the checkout's own config.*RISA-4206/);
+    expect(() => loadConfig({ env: {} })).toThrow(ConfigError);
+    // Another tool root (a temp copy of loops/) and a named config stand.
+    expect(configPath({}, ROOT, join(ROOT, "no-such-tool"))).toBe(join(ROOT, "no-such-tool", CONFIG_NAME));
+    expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a child of the checkout's tool with the tests' marker and no RISA_CONFIG the checkout's config (RISA-4212)", () => {
+    const code = `import { configPath } from ${JSON.stringify(join(HERE, "config/config.ts"))}; console.log(configPath());`;
+    const run = (/** @type {Record<string, string>} */ named) =>
+      runGroup(process.execPath, ["--input-type=module", "-e", code], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: childEnv({ PATH: process.env.PATH, ...named }),
+      });
+    const marked = run({});
+    expect(marked.status).not.toBe(0);
+    expect(marked.stderr).toMatch(/a test reached the checkout's own config/);
+    expect(run({ RISA_TEST_TOOL_ROOT: "" }).stdout.trim()).toBe(join(ROOT, CONFIG_NAME));
   });
 
   it("else, for an installed package, at the root of the current directory's checkout when it has one", () => {
@@ -194,7 +231,7 @@ describe("the loader", () => {
       expect(configPath({}, tmp, pkg)).toBe(join(pkg, CONFIG_NAME));
       // Not a package (a checkout): its own, wherever it runs from.
       expect(configPath({}, project, join(tmp, "tool"))).toBe(join(tmp, "tool", CONFIG_NAME));
-      expect(configPath({}, project)).toBe(join(ROOT, CONFIG_NAME));
+      expect(withoutGuard(() => configPath({}, project))).toBe(join(ROOT, CONFIG_NAME));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -755,15 +792,20 @@ describe("config get", () => {
   const { config } = loadConfig({ path: FILE });
   const keys = SHAPE.map(([key]) => key).filter((key) => !key.includes("*"));
 
-  it("prints what the loader holds, for every key of the shape", () => {
-    for (const key of keys) {
-      const { value } = getValue(config, key);
-      const r = cli(["get", key]);
-      if (value === undefined)
-        expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
-      else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
-    }
-  });
+  // One node start per key: ~17 s alone under load, past the default 20 s in a busy check.
+  it(
+    "prints what the loader holds, for every key of the shape",
+    () => {
+      for (const key of keys) {
+        const { value } = getValue(config, key);
+        const r = cli(["get", key]);
+        if (value === undefined)
+          expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
+        else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("exits 2 on a key the shape doesn't have, a config that doesn't load, and a wrong call", () => {
     expect(cli(["get", "paths.nope"])).toMatchObject({

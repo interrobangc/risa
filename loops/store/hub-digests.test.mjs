@@ -17,7 +17,7 @@ import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -86,7 +86,7 @@ function fixture(/** @type {string[] | null} */ kinds) {
   fetchReader();
   const head = () => execFileSync("git", ["rev-parse", "main"], { cwd: remote, encoding: "utf8" }).trim();
   const envFor = (/** @type {string} */ url) =>
-    childEnv({
+    toolChildEnv({
       PATH: process.env.PATH ?? "",
       ...IDENTITY,
       HOME: join(root, `home-${n}`),

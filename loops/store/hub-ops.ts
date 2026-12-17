@@ -43,6 +43,8 @@
 // - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
 //   message rows (loops/store/hub-mailbox.ts MAILBOX_OPS), each answering HubOld on a hub
 //   below the mailbox migration.
+// - turns.append, turns.last: the turn log of every session's turns (loops/store/hub-turns.ts
+//   TURNS_OPS), each answering HubOld on a hub below the session-turns migration.
 // - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
 //   the same key again { published: false }; a different one refused naming the machine and
 //   `risa db keys --replace` (replacing a key takes the user's word).
@@ -180,6 +182,7 @@ import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
+import { TURNS_OPS } from "./hub-turns.ts";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
 import type { QueueEdit, QueueEntry } from "../landing/land-queue.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
@@ -1508,6 +1511,7 @@ export const OPS = {
   "messages.sent": sentMessages,
   "messages.thread": threadMessages,
   ...MAILBOX_OPS,
+  ...TURNS_OPS,
   "keys.publish": publishKey,
   "keys.get": getKeys,
   "keys.replace": replaceKey,
