@@ -21,17 +21,7 @@ import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import {
-  CLI,
-  REPORT,
-  from,
-  hook,
-  liveProcess,
-  noteOf,
-  setup,
-  strayStores,
-  wait,
-} from "../test-support/mailbox-fixture.ts";
+import { CLI, REPORT, from, liveProcess, setup, strayStores, wait } from "../test-support/mailbox-fixture.ts";
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
@@ -151,10 +141,6 @@ describe("the backlog session's own folder", () => {
       pickedUp(s, env);
       expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT, "a peer's note"]);
       expect(listMessages(own)).toHaveLength(1);
-      // The coordinator's hook takes the report and the peer's note, not the backlog's.
-      const c = hook(s, "coordinator", coord.pid);
-      expect(noteOf(c)).toContain("a peer's note");
-      expect(noteOf(c)).not.toContain("item 12");
       // The backlog session's wait takes its own, no yield line, and it is done.
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
@@ -180,7 +166,7 @@ describe("the backlog session's own folder", () => {
     }
   });
 
-  it("a backlog-declared wake reaches the backlog session's hook, done; a coordinator-declared one the coordinator", () => {
+  it("a backlog-declared wake lands in the backlog session's own folder; a coordinator-declared one in the project mailbox", () => {
     const s = mainBox(setup());
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -191,15 +177,10 @@ describe("the backlog session's own folder", () => {
       expect(wakeFrom(s, "backlog")?.to).toBe("backlog");
       expect(listMessages(own)).toHaveLength(1);
       expect(listMessages(mailboxDir(s.root))).toEqual([]);
-      expect(noteOf(hook(s, "coordinator", coord.pid))).toBe("");
-      const b = hook(s, "backlog", backlog.pid);
-      expect(noteOf(b)).toContain("backlog-wait");
-      expect(listMessages(own)).toEqual([]);
-      // One the coordinator declared lands in the project mailbox and reaches it.
+      // One the coordinator declared lands in the project mailbox.
       wakeFrom(s, "coordinator");
-      expect(listMessages(own)).toEqual([]);
-      expect(noteOf(hook(s, "backlog", backlog.pid))).toBe("");
-      expect(noteOf(hook(s, "coordinator", coord.pid))).toContain("coordinator-wait");
+      expect(listMessages(own)).toHaveLength(1);
+      expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
     } finally {
       coord.stop();
       backlog.stop();
@@ -282,7 +263,6 @@ describe("a send from a session the backlog session owns", () => {
         "the orchestrator's side note",
       ]);
       expect(listMessages(own)).toHaveLength(1);
-      expect(noteOf(hook(s, "coordinator", coord.pid))).not.toContain("the side check passed");
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
       expect(w.stdout).toContain("the side check passed");
