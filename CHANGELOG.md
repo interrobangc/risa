@@ -14,6 +14,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - Mail reaches a session directly: the pickup posts a live Claude session's message to its inbox socket (background sessions now accept posted messages), and a Codex driver steers or starts a turn with it; the PostToolUse hook and `--wait` stay the fallback, and a failed hand-over releases its claim (RISA-4086)
+- The landing journal reads the store's marker strictly: no marker is the folder journal, a marker that can't be read or parsed stops the landing (JournalDown) instead of quietly writing `.landing/`; the drain and `finish` build the journal inside their JournalDown catch; the journal's record-file helpers leave the CLI module, `landingArgs` refuses through `textArg`, and the drain test is split (RISA-4200, RISA-4201, RISA-4202, RISA-4187, RISA-4181, RISA-4195)
 
 ## v0.26.3
 
