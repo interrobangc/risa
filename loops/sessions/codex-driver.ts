@@ -297,19 +297,24 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const nextN = (run: string): number => {
     const kept = state.nextN?.[run];
     if (kept !== undefined) return kept;
+    let torn = 0;
+    let first = 0;
     const seeded = existsSync(turnsFile)
       ? readFileSync(turnsFile, "utf8")
           .split("\n")
-          .filter((l: string) => {
+          .filter((l: string, i: number) => {
             if (!l.trim()) return false;
             try {
               return (JSON.parse(l) as { run?: string }).run === run;
             } catch {
               // fallback: a torn line is no turn of this run
+              if (!torn) first = i + 1;
+              torn++;
               return false;
             }
           }).length
       : 0;
+    if (torn) log("turns line torn", { file: turnsFile, run, torn, first });
     // Kept in memory (saved with the next turn), so the drafts before it don't read the file again.
     state.nextN = { ...state.nextN, [run]: seeded };
     return seeded;
