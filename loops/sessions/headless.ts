@@ -85,7 +85,7 @@
 //       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
 //       and its own Stop commands (a slice's hand-off writer) as Codex hooks, the outbox and the
 //       main checkout's .loops and .git as writable folders, and the log, state file and control
-//       socket beside it (runner.ts codexFiles). The runner starts the driver detached in its own
+//       socket beside it (codex-runner.ts codexFiles). The runner starts the driver detached in its own
 //       process group, its output to <name>.codex.log, and waits (RISA_HEADLESS_WAIT) for its
 //       state file to name the thread; it prints pid (the driver's), started (the pid's start),
 //       sessionId (the thread's), launchId and cli=codex, with bgId, configDir and
@@ -146,7 +146,8 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, codexFiles, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
+import { codexFiles } from "./codex-runner.ts";
+import { Refusal, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
 
 // The CLI's spawns and the daemon's rows live in runner.ts (offload-runner-0); daemonPid in
 // sessions.ts (liveState's, RISA-3329); importers keep this path.
