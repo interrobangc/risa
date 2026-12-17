@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { driverRequest, readDriverState } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, readDriverState } from "./codex-driver.ts";
 import { codexFileOf, codexTurnsFile } from "./codex-driver-files.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
@@ -271,5 +271,24 @@ describe("codex-driver mail", () => {
     d.writeRecord();
     await wait(() => shown(d.message(id)));
     expect(texts(d.sent("turn/steer")).at(-1)).toContain(SECRET);
+  });
+
+  it("logs a run of failed hand-overs once and backs off between them, doubling up to its cap", async () => {
+    expect([0, 1, 2, 3].map((n) => mailRetryMs(n, 50))).toEqual([0, 50, 100, 200]);
+    expect(mailRetryMs(40, 5_000)).toBe(MAIL_RETRY_MAX_MS);
+    const d = mailDriver();
+    await wait(() => d.state()?.status === "running");
+    const refused = { error: { code: -32600, message: "refused" } };
+    d.cue([
+      { on: "turn/steer", ...refused },
+      { on: "turn/start", ...refused },
+    ]);
+    d.writeRecord();
+    const { id } = d.mail(SECRET);
+    await wait(() => d.sent("turn/steer").length >= 3);
+    const log = () => readFileSync(d.spec.log, "utf8");
+    expect(log().split("mail not handed over").length - 1).toBe(1);
+    d.cue([]);
+    await wait(() => shown(d.message(id)));
   });
 });

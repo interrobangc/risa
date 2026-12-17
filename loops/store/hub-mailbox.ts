@@ -15,6 +15,10 @@
 //   row still at the stamp count GEN its caller listed (null: any) and not yet shown to WHO
 //   ({ session, started }; null: not yet shown at all); returns the stamped records. One
 //   statement, so of two readers that listed one count, one stamps.
+// - mailbox.release({ project, machine, box, entries: [{ num, gen }] }): undoes a claim (a
+//   shown stamp with no session): clears shown_at on each row still at the stamp count GEN
+//   (null: any), stamped and shown to no session, counting the stamp up; returns the released
+//   records. One statement, as mailbox.shown, so a reader that stamped since keeps its stamp.
 // - mailbox.done({ project, machine, box, num, now? }): stamps read_at; { record }, or
 //   { missing: true } for a number the box lacks or one already done.
 // - mailbox.move({ project, machine, floors?: { [box]: num }, entries: [{ id, box, record }],
@@ -177,14 +181,19 @@ async function listMail(db: any, a: any) {
   return rows.map(mailOf);
 }
 
+/** NAME's stamp entries, each a message number and the stamp count its caller listed (null: any). */
+function stampEntries(name: string, a: any): { num: number; gen: number | null }[] {
+  return (Array.isArray(a.entries) ? a.entries : []).map((e: any) => {
+    if (!isNum(e?.num)) throw new Error(`${name}: not a message number: ${e?.num}`);
+    if (e.gen != null && !isNum(e.gen)) throw new Error(`${name}: not a stamp count: ${e.gen}`);
+    return { num: e.num, gen: e.gen ?? null };
+  });
+}
+
 async function showMail(db: any, a: any) {
   const { project, machine } = await ownerOf(db, "mailbox.shown", a);
   const box = boxOf("mailbox.shown", a.box);
-  const entries = (Array.isArray(a.entries) ? a.entries : []).map((e: any) => {
-    if (!isNum(e?.num)) throw new Error(`mailbox.shown: not a message number: ${e?.num}`);
-    if (e.gen != null && !isNum(e.gen)) throw new Error(`mailbox.shown: not a stamp count: ${e.gen}`);
-    return { num: e.num, gen: e.gen ?? null };
-  });
+  const entries = stampEntries("mailbox.shown", a);
   if (a.who && !(isText(a.who.session) && isText(a.who.started)))
     throw new Error("mailbox.shown: who needs its session and started");
   if (!entries.length) return [];
@@ -198,6 +207,24 @@ async function showMail(db: any, a: any) {
        and case when $7::boolean then not m.shown_to @> $6::text::jsonb else m.shown_at is null end
      returning ${COLUMNS}`,
     [project, machine, box, JSON.stringify(entries), nowOf(a), JSON.stringify(who), who.length > 0],
+  );
+  return rows.sort((x: any, y: any) => x.num - y.num).map(mailOf);
+}
+
+async function releaseMail(db: any, a: any) {
+  const { project, machine } = await ownerOf(db, "mailbox.release", a);
+  const box = boxOf("mailbox.release", a.box);
+  const entries = stampEntries("mailbox.release", a);
+  if (!entries.length) return [];
+  const rows = await db.query(
+    `update messages m
+     set shown_at = null, shown = m.shown + 1
+     from jsonb_to_recordset($4::text::jsonb) as e(num int, gen int)
+     where m.to_project = $1 and m.box_machine = $2 and m.box = $3 and m.num = e.num
+       and m.dropped_at is null and (e.gen is null or m.shown = e.gen)
+       and m.shown_at is not null and coalesce(jsonb_array_length(m.shown_to), 0) = 0
+     returning ${COLUMNS}`,
+    [project, machine, box, JSON.stringify(entries)],
   );
   return rows.sort((x: any, y: any) => x.num - y.num).map(mailOf);
 }
@@ -339,6 +366,7 @@ export const MAILBOX_OPS = {
   "mailbox.file": fileMail,
   "mailbox.list": listMail,
   "mailbox.shown": showMail,
+  "mailbox.release": releaseMail,
   "mailbox.done": doneMail,
   "mailbox.move": moveMail,
   "mailbox.summary": mailSummary,

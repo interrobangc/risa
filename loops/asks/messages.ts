@@ -374,15 +374,20 @@ function stampOnHub(
   now: number,
   opts: HubOpts | undefined,
 ): any[] {
+  const entries = hubEntries(listed);
+  if (!entries.length) return [];
+  return onMailbox(at, "mailbox.shown", { entries, who, now: new Date(now).toISOString() }, opts);
+}
+
+/** LISTED as a hub stamp's entries: each number with the stamp count its record shows (a bare id: any). */
+function hubEntries(listed: (string | any)[]): { num: number | null; gen: number | null }[] {
   const gens = new Map<number | null, number | null>(
     listed.map((x): [number | null, number | null] =>
       typeof x === "string" ? [numOf(x), null] : [numOf(x?.id), stampGen(x)],
     ),
   );
   gens.delete(null);
-  if (!gens.size) return [];
-  const entries = [...gens].map(([num, gen]) => ({ num, gen }));
-  return onMailbox(at, "mailbox.shown", { entries, who, now: new Date(now).toISOString() }, opts);
+  return [...gens].map(([num, gen]) => ({ num, gen }));
 }
 
 /** The longest local id: an outbox file's name, and a drop notice's after it, fit in 255 bytes. */
@@ -980,10 +985,20 @@ export function markDelivered(
 /**
  * Release the claims markDelivered made on the named messages (an entry as markDelivered returned it):
  * `deliveredAt` cleared on those no reader has shown or stamped since, so the hook, a watch or a later look
- * delivers them; returns those it released. A moved mailbox (the hub's) releases none: its stamps are the hub's.
+ * delivers them; returns those it released. A moved mailbox's go through the hub (mailbox.release), by
+ * HUBOPTS as markDelivered's.
  */
-export function releaseDelivered(dir: string, ids: (string | any)[], now: number = Date.now()): any[] {
-  if (movedBox(dir)) return [];
+export function releaseDelivered(
+  dir: string,
+  ids: (string | any)[],
+  now: number = Date.now(),
+  hubOpts?: HubOpts,
+): any[] {
+  const moved = movedBox(dir);
+  if (moved) {
+    const entries = hubEntries(ids);
+    return entries.length ? onMailbox(moved, "mailbox.release", { entries }, hubOpts) : [];
+  }
   return stampListed(
     dir,
     ids,
