@@ -9,7 +9,7 @@
 // writes the marker (messages.ts writeMarker), and the rest is done under the watcher's lock, so
 // the note keeps one writer: with the lock free this process takes it, sweeps the open files up
 // (message-pickup.ts sweepFiles) and writes the note. A live watcher holding it (by the process
-// table: dispatch/watcher.ts watchHolder's rule) is stopped with TERM and the lock taken once it
+// table: watch-start.ts WATCHER_ARGS, watchHolder's rule) is stopped with TERM and the lock taken once it
 // has gone; any other holder (a reader's pass) is waited for, its pickup doing both, up to
 // WAIT_MS. After the lock is free again a watcher is started (watch-start.ts startWatch, past its
 // once-a-minute stamp: offload-last-hop-4), so a move cuts off no session's mail. Run again it
@@ -33,7 +33,7 @@ import {
   watchLockOf,
 } from "./message-pickup.ts";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
-import { startWatch } from "./watch-start.ts";
+import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
 import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -66,8 +66,6 @@ function otherRelease(args: string, what: RegExp): string | null {
   return script && realOr(dirname(script)) !== realOr(join(LOOPS, "asks")) ? script : null;
 }
 const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.(?:mjs|ts))(?=\s|$)/;
-/** A watcher's command line (dispatch/watcher.ts watchHolder's rule). */
-const WATCHER = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 const WAIT = /(?:^|\s)(\S*\/message\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
 
 /**
@@ -244,7 +242,7 @@ export async function moveMail({
         }
       }
       const holder = liveHolder(lock);
-      if (stopped === null && holder && WATCHER.test(table().get(holder)?.args ?? "")) {
+      if (stopped === null && holder && WATCHER_ARGS.test(table().get(holder)?.args ?? "")) {
         try {
           kill(holder);
         } catch {

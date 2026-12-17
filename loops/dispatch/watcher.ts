@@ -1,11 +1,11 @@
 // The dispatcher's message watcher (moved from loops/dispatch.mjs): its lock and inbox
 // record, the decision, and the real watcher started and stopped.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { HERE } from "./base.ts";
 import { lockHolder } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 import { recordWatchedInbox } from "../asks/watch-record.ts";
+import { WATCHER_ARGS, spawnWatcher } from "../asks/watch-start.ts";
 
 export { WATCH_INBOX, inboxKey, recordWatchedInbox, watchedInbox } from "../asks/watch-record.ts";
 
@@ -25,7 +25,7 @@ export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watch
   if (!pid) return null;
   const r = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
   if (r.error) console.error(`watcher.ts: ps can't say what pid ${pid} runs: ${r.error.message}`);
-  return { pid, watcher: /message-pickup\.(?:mjs|ts) watch(\s|$)/.test(r.stdout ?? "") };
+  return { pid, watcher: WATCHER_ARGS.test(r.stdout ?? "") };
 }
 
 /**
@@ -55,32 +55,12 @@ export type Watcher = {
 };
 
 /**
- * The real watcher, for the long-running loop alone: `message-pickup.ts watch` started
- * detached by path (never imported here), without RISA_MESSAGES_DIR (the mailbox is the
- * main checkout's own), with `--away` in away mode; stopped with TERM.
+ * The real watcher, for the long-running loop alone: watch-start.ts spawnWatcher (detached by
+ * path, never imported here; without RISA_MESSAGES_DIR: the mailbox is the main checkout's own),
+ * with `--away` in away mode; stopped with TERM.
  */
 export const realWatcher: Watcher = {
-  spawn: (main, env, { away = false } = {}) => {
-    const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
-    const args = [
-      join(HERE, "asks", "message-pickup.ts"),
-      "watch",
-      "--main",
-      main,
-      ...(away ? ["--away"] : []),
-    ];
-    const child = spawn(process.execPath, args, {
-      cwd: main,
-      detached: true,
-      stdio: "ignore",
-      env: rest,
-    });
-    child.on("error", (e: Error) =>
-      console.error(`watcher.ts: the message watcher didn't start in ${main}: ${e.message}`),
-    );
-    child.unref();
-    return child.pid;
-  },
+  spawn: (main, env, { away = false } = {}) => spawnWatcher(main, env, { away }),
   kill: (pid) => process.kill(pid, "SIGTERM"),
 };
 

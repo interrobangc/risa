@@ -15,15 +15,17 @@ import { recordInbox } from "./context.ts";
 
 /** The hook for RAW, its input: records the socket, then starts a watcher when its event does. */
 export function runInboxHook(raw: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()) {
-  let input: any = null;
-  try {
-    input = JSON.parse(raw);
-  } catch {
-    // fallback: an unreadable input still records the socket; it starts no watcher
-  }
   try {
     recordInbox(env);
   } finally {
+    let input: any = null;
+    try {
+      input = JSON.parse(raw);
+    } catch (e) {
+      console.error(
+        `inbox-record: the hook input isn't JSON, so no message watcher was started: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
     if (input && env.RISA_SESSIONS_DIR) hookStartWatch(input, env.RISA_SESSIONS_DIR, env, now);
   }
 }

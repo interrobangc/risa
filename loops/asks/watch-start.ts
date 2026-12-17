@@ -69,24 +69,37 @@ export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
-/** Starts the watcher for MAIN detached under ENV: its pid (undefined: no spawn). */
-export type Launch = (main: string, env: NodeJS.ProcessEnv) => number | undefined;
+/** A message watcher's command line, as `ps` gives it (dispatch/watcher.ts watchHolder, mailbox-move.ts). */
+export const WATCHER_ARGS = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 
-const launchWatcher: Launch = (main, env) => {
-  const child = spawn(process.execPath, [PICKUP, "watch", "--main", main, "--auto"], {
+/**
+ * The one start of a message watcher, the dispatcher's (dispatch/watcher.ts realWatcher) and a
+ * hook's: `message-pickup.ts watch --main MAIN` detached by path under watcherEnv(ENV), with
+ * `--away` (AWAY) or `--auto` (AUTO); its pid. A start that fails is said on stderr, naming MAIN.
+ */
+export function spawnWatcher(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  { away = false, auto = false }: { away?: boolean; auto?: boolean } = {},
+): number | undefined {
+  const args = [PICKUP, "watch", "--main", main, ...(away ? ["--away"] : []), ...(auto ? ["--auto"] : [])];
+  const child = spawn(process.execPath, args, {
     cwd: main,
     detached: true,
     stdio: "ignore",
-    env,
+    env: watcherEnv(env),
   });
-  child.on(
-    "error",
-    (e: Error) =>
-      void process.stderr.write(`watch-start: the message watcher didn't start in ${main}: ${e.message}\n`),
+  child.on("error", (e: Error) =>
+    console.error(`watch-start: the message watcher didn't start in ${main}: ${e.message}`),
   );
   child.unref();
   return child.pid;
-};
+}
+
+/** Starts the watcher for MAIN detached under ENV: its pid (undefined: no spawn). */
+export type Launch = (main: string, env: NodeJS.ProcessEnv) => number | undefined;
+
+const launchWatcher: Launch = (main, env) => spawnWatcher(main, env, { auto: true });
 
 /** Whether MAIN's stamp says a start was made less than START_EVERY_MS before NOW. */
 function startedLately(stamp: string, now: number): boolean {
@@ -118,7 +131,7 @@ export function startWatch(
   mkdirSync(loops, { recursive: true });
   writeFileSync(stamp, `${process.pid}\n`);
   utimesSync(stamp, now / 1000, now / 1000);
-  return launch(main, watcherEnv(env)) ?? null;
+  return launch(main, env) ?? null;
 }
 
 /**

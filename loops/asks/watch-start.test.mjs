@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { liveHolder, watchLockOf } from "./message-pickup.ts";
-import { START_EVERY_MS, START_STAMP, startWatch } from "./watch-start.ts";
+import { START_EVERY_MS, START_STAMP, startWatch, watcherEnv } from "./watch-start.ts";
 import { hookTurn } from "../sessions/context.ts";
 import { runInboxHook } from "../sessions/inbox-record.ts";
 import { runSliceHook } from "../sessions/slice-context.ts";
@@ -51,7 +51,7 @@ function recorder() {
 describe("startWatch", () => {
   const T = Date.parse("2026-12-17T09:00:00.000Z");
 
-  it("starts one without the mailbox folder or the session's own name and socket", () => {
+  it("starts one, its env without the mailbox folder or the session's own name and socket", () => {
     const main = checkout();
     const { calls, launch } = recorder();
     const env = {
@@ -61,7 +61,8 @@ describe("startWatch", () => {
       CLAUDE_CODE_MESSAGING_SOCKET: "/fictional/inbox.sock",
     };
     expect(startWatch(main, env, T, { launch })).toBe(4242);
-    expect(calls).toEqual([{ main, env: { PATH: "/usr/bin" } }]);
+    expect(calls).toEqual([{ main, env }]);
+    expect(watcherEnv(env)).toEqual({ PATH: "/usr/bin" });
   });
 
   it("starts none while a live pid holds the lock, and one once it has gone", async () => {
