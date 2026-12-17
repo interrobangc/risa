@@ -32,7 +32,7 @@ Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release
 
 **Starts:** all background (`claude --bg`, no isolation) through `runner.ts` (`runnerFor`); `claude -p` one-shots stay out. A start writing no record counts toward `MAX_REOPENS`.
 
-**Codex:** `codex-runner.ts` → `codex-driver.ts` on `codex app-server`; `headless.ts resume` steers a live one, else `thread/resume`; reopen resumes, rotate is fresh; stop or signal: interrupt, then kill app-server's tree; mail (5 s poll) steers or starts a turn; idle with none: `RISA_CODEX_WAKE_MS` (15 min).
+**Codex:** `codex-runner.ts` → `codex-driver.ts` (`codex app-server`; refuses a socket that answers); `headless.ts resume` steers a live one (marks kept), else `thread/resume`; rotate is fresh; stop, signal: interrupt, kill its tree; mail (5 s poll) steers or starts a turn; idle with none: `RISA_CODEX_WAKE_MS` (15 min).
 
 **`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
 
