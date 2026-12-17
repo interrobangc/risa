@@ -43,8 +43,9 @@
 // - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
 //   message rows (loops/store/hub-mailbox.ts MAILBOX_OPS), each answering HubOld on a hub
 //   below the mailbox migration.
-// - turns.append, turns.last: the turn log of every session's turns (loops/store/hub-turns.ts
-//   TURNS_OPS), each answering HubOld on a hub below the session-turns migration.
+// - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
+//   text so far (loops/store/hub-turns.ts TURNS_OPS), each answering HubOld on a hub below its
+//   migration (session-turns; turns.draft session-drafts).
 // - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
 //   the same key again { published: false }; a different one refused naming the machine and
 //   `risa db keys --replace` (replacing a key takes the user's word).
