@@ -40,7 +40,7 @@ export function postToInbox(
       return;
     }
     conn.on("connect", () => {
-      conn.write(inboxLine(text), (err) => {
+      conn.write(inboxLine(text), (err?: Error | null) => {
         if (err) return;
         written = true;
         conn.end();
