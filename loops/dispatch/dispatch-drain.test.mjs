@@ -1,4 +1,4 @@
-// The dispatcher's drain and the resume after a limit: dispatch.mjs on
+// The dispatcher's drain (the resume after a limit is dispatch-drain-resume.test.mjs): dispatch.mjs on
 // dispatch-fixture.mjs's throwaway repo, with usage readings of its own.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
