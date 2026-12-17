@@ -625,7 +625,8 @@ export const claudeEnvPrefix = (choice: ClaudeChoice | null) =>
   !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${shWord(choice.dir)} ` : `env -u ${CLAUDE_DIR} `;
 
 /** A word safe in a shell line as is, else single-quoted. */
-const shWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+export const shWord = (s: string) =>
+  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The config folder a claude with ENV uses. */
 export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");

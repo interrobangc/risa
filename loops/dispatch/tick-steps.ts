@@ -30,6 +30,7 @@ import {
   watcherAction,
 } from "./watcher.ts";
 import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
+import { loginsOf } from "./login-check.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
@@ -282,6 +283,11 @@ export function limitsOf(
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
+  try {
+    acct.logins = loginsOf(p.main, { env, now: facts.now });
+  } catch (e) {
+    out(`login: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // The automatic swap (account.ts autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
@@ -294,6 +300,9 @@ export function limitsOf(
   // Codex's own drain, and the kinds whose role runs on Codex: judged by it, not Claude's.
   const codex = drainOf(p, g, env, acct.account, false, "codex");
   facts.codexDrain = { state: codex.state, why: codex.why, allow: codex.allow ?? null };
+  // A logged-out Codex holds its kinds as a drain does (RISA-4269).
+  if (acct.logins?.codexOut && codex.state !== "limited")
+    facts.codexDrain = { state: "draining", why: "Codex is logged out (run codex login)", allow: null };
   let machine = null;
   try {
     machine = loadMachineConfig({ env });

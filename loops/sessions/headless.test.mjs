@@ -82,6 +82,8 @@ if (a[0] === "--bg") {
     rows.push(row);
   }
   console.log(JSON.stringify(rows));
+} else if (a[0] === "auth") {
+  console.log(JSON.stringify({ loggedIn: process.env.STUB_LOGIN !== "out" }));
 } else if (a[0] === "stop") {
   if (process.env.STUB_STOP === "fail") { console.error("no such session " + a[1]); process.exit(1); }
   fs.rmSync(rowFile, { force: true });
@@ -548,5 +550,25 @@ describe("headless.ts stop and attach-line", () => {
     writeRecord(sessions, "plan-T", { kind: "plan", pid: pidA });
     expect(headless(["stop", "plan-T"]).status).toBe(1);
     expect(headless(["attach-line", "plan-T"]).stderr).toMatch(/no headless record/);
+  });
+});
+
+describe("a launch on a logged-out account (RISA-4269)", () => {
+  const start = (/** @type {Record<string, string>} */ extra) => {
+    rmSync(state, { recursive: true, force: true });
+    mkdirSync(state, { recursive: true });
+    rmSync(sessions, { recursive: true, force: true });
+    const r = session(["plan-T", "--headless", "--managed", "--", "hello"], {
+      RISA_LOGIN_CHECK: "",
+      ...extra,
+    });
+    return { status: r.status, err: r.stderr, launched: calls().some((c) => c.args[0] === "--bg") };
+  };
+
+  it("is refused with the line that logs it in, and starts once it is logged in", () => {
+    const out = start({ STUB_LOGIN: "out" });
+    expect([out.status === 0, out.launched]).toEqual([false, false]);
+    expect(out.err).toContain("CLAUDE_CONFIG_DIR=/acct/project claude auth login");
+    expect(start({})).toMatchObject({ status: 0, launched: true });
   });
 });

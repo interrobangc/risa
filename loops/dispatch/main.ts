@@ -262,6 +262,11 @@
 // new one. A record's own account keeps it out of the machine's swap (autoSwapOf, swapOf).
 // RISA_FLEET_PLACEMENT=off or RISA_CLAUDE_CONFIG_DIR: none.
 //
+// The logins (login-check.ts, RISA-4269): each tick reads whether each Claude account, and Codex
+// when a role runs on it, is logged in (cached five minutes). A logged-out one takes no start and
+// its lanes move as above; with no other, starts, plans, reopens and the keep-alive wait. One
+// pushed question a machine asks for the login and closes itself. RISA_LOGIN_CHECK=off: none.
+//
 // The claims and the offer (fleet-claims.ts, RISA-1194): at home, the store's claims (last
 // fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
 // running claim is a running row, its landed claim a done one); the pick's start claims

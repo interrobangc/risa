@@ -194,6 +194,8 @@ export type PickSession = {
   selfEnded?: string | boolean;
   selfEndItems?: string[];
   bye?: number | string | null;
+  /** Why its reopen can't open on Claude, judged on its own account (null: it can); unset: its kind's loginHeld. */
+  loginHeld?: string | null;
 };
 export type PickAsk = {
   id: string;
@@ -233,6 +235,8 @@ export type PickFacts = {
   /** Codex's drain, and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it, not `drain`. */
   codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
   codexKinds?: string[];
+  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on Claude: its account is logged out (login-check.ts). */
+  loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
@@ -695,23 +699,29 @@ export function pick(facts: PickFacts): Pick {
   // item's hotfix (`hotfix`) is an interactive role, on Claude: always Claude's.
   type DrainKind = "prd" | "plan" | "hotfix";
   const onCodex = (kind: DrainKind) => kind !== "hotfix" && !!facts.codexKinds?.includes(kind);
-  const heldOf = (kind: DrainKind) => {
+  const heldOf = (kind: DrainKind, s?: PickSession) => {
     const d = onCodex(kind) ? facts.codexDrain : facts.drain;
-    return d && d.state !== "normal" ? d : null;
+    const login = onCodex(kind)
+      ? undefined
+      : s?.loginHeld !== undefined
+        ? s.loginHeld
+        : facts.loginHeld?.[kind];
+    if (login && d?.state !== "limited") return { state: "draining", why: login, allow: null, login: true };
+    return d && d.state !== "normal" ? { ...d, login: false } : null;
   };
-  const whyOfHeld = (kind: DrainKind) => {
-    const h = heldOf(kind);
+  const whyOfHeld = (kind: DrainKind, s?: PickSession) => {
+    const h = heldOf(kind, s);
+    if (h?.login) return h.why;
     return h ? `${onCodex(kind) ? "Codex " : ""}usage is ${h.state}: ${h.why}` : "";
   };
   // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
   const heldKind =
     (["prd", "plan", ...(loneUrgent(facts) ? (["hotfix"] as const) : [])] as const).find((k) => heldOf(k)) ??
     null;
-  const heldWhy = whyOfHeld("prd");
   const planHeldWhy = whyOfHeld("plan");
   // Whether the drain holds TOPIC's KIND: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
-  const holds = (topic: string, kind: DrainKind = "prd"): boolean => {
-    const h = heldOf(kind);
+  const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
+    const h = heldOf(kind, s);
     return !!h && !(h.state === "draining" && h.allow && h.allow === topic);
   };
   // The work switch (rule 9): off, nothing new starts or is planned in this repo.
@@ -800,7 +810,8 @@ export function pick(facts: PickFacts): Pick {
       else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
       else if (s.stalled)
         why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
-      else if (holds(w.topic)) why = `its wave is done; ${what} isn't reopened while ${heldWhy}`;
+      else if (holds(w.topic, "prd", s))
+        why = `its wave is done; ${what} isn't reopened while ${whyOfHeld("prd", s)}`;
       else {
         why = `its wave is done: ${what} comes back to close it`;
         reopen ??= {
@@ -828,8 +839,8 @@ export function pick(facts: PickFacts): Pick {
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
     else if (s.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS))
       why = `${what} is being rotated`;
-    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd"))
-      why = `${what} died; not reopened while ${w.kind === "plan" ? planHeldWhy : heldWhy}`;
+    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
+      why = `${what} died; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
     else if (w.kind === "prd" && idleStanding(row))
       why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
     else if (
