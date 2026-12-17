@@ -47,14 +47,23 @@ export interface DriverState {
 /** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */
 export const SOCKET_PATH_MAX = 103;
 
-/** The state file FILE holds, or null when there is none yet (save writes it whole, by rename). */
+/**
+ * The state file FILE holds, or null when there is none yet (save writes it whole, by rename). One that isn't JSON
+ * raises an error naming the file.
+ */
 export function readDriverState(file: string): DriverState | null {
+  let text: string;
   try {
-    return JSON.parse(readFileSync(file, "utf8")) as DriverState;
+    text = readFileSync(file, "utf8");
   } catch (e) {
     // fallback: no state file yet (a driver starting or never run); anything else is raised
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
+  }
+  try {
+    return JSON.parse(text) as DriverState;
+  } catch (e) {
+    throw new Error(`codex driver: bad state file ${file}: ${(e as Error).message}`);
   }
 }
 
