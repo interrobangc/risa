@@ -69,6 +69,12 @@ describe("presenceFacts", () => {
     const [codex] = presenceFacts([{ ...ROWS[1], configDir: "/srv/elsewhere" }], "bakery", OPTS);
     expect(codex.fact.account).toBeNull();
   });
+
+  it("gives a null account for a Codex row with no config dir, even with a ~/.claude account", () => {
+    const opts = { ...OPTS, accounts: [{ name: "home", dir: "~/.claude" }] };
+    const [codex] = presenceFacts([{ ...ROWS[1], configDir: null }], "bakery", opts);
+    expect(codex.fact.account).toBeNull();
+  });
 });
 
 describe("fleet_read.session_list", () => {

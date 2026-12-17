@@ -8,7 +8,7 @@
 //   file name less `.jsonl` (null without one), as turn-publish.ts numbers runs; tool the row's
 //   cli or `claude`; account, for a Claude row, the `account` of the session fact (SESSIONS,
 //   scanSessions') with the row's pid, for a Codex row the name in ACCOUNTS whose folder is the
-//   row's configDir (state-scan.ts accountOf), else null; context the row's context use as
+//   row's configDir (state-scan.ts accountOf), else null (and null without one); context the row's context use as
 //   given; store STORE (the project's storeNameOf); presence and since the row's state and since.
 import { basename } from "node:path";
 import { homedir } from "node:os";
@@ -44,7 +44,8 @@ export function presenceFacts(
         : null;
     let account: string | null;
     if (codex) {
-      const found = accountOf(r.configDir ?? undefined, accounts, home);
+      // No config dir names no account: accountOf's default (~/.claude) is Claude's, not Codex's.
+      const found = r.configDir ? accountOf(r.configDir, accounts, home) : null;
       account = accounts.some((a) => a.name === found) ? found : null;
     } else account = sessions.find((s) => Number(s.pid) === Number(r.pid))?.account ?? null;
     return {
