@@ -1,7 +1,7 @@
 {
   "allowed": {
     "asks -> config": 29,
-    "asks -> dispatch": 1,
+    "asks -> dispatch": 2,
     "asks -> fleet": 10,
     "asks -> landing": 5,
     "asks -> prompts": 5,

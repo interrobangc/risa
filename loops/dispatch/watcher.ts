@@ -30,21 +30,24 @@ export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watch
 }
 
 /**
- * What the dispatcher does with the message watcher: start one when this machine holds
- * the project's home and none is live, stop the live one when it doesn't (or the project
- * has no inbox: holds false), restart the live one when its inbox store changed since
- * its start (RISA-1107), else nothing.
+ * What the dispatcher does with the message watcher: start one when it may run here (HOLDS:
+ * the home read, the watch on) and none is live, stop the live one only when the watch is
+ * switched OFF (offload-last-hop-4: a watcher stays up while any session is live, whatever the
+ * home or the inbox), restart the live one when its inbox store or mode changed since its start
+ * (RISA-1107) and it may run here, else nothing.
  */
 export const watcherAction = ({
   holds,
   alive,
   changed = false,
+  off = false,
 }: {
   holds: boolean;
   alive: boolean;
   changed?: boolean;
+  off?: boolean;
 }): "start" | "stop" | "restart" | "none" =>
-  holds && !alive ? "start" : !holds && alive ? "stop" : alive && changed ? "restart" : "none";
+  !alive ? (holds && !off ? "start" : "none") : off ? "stop" : holds && changed ? "restart" : "none";
 
 /**
  * An inbox store as the record keeps it: `{ repo, file }`, with `away: true` for a watcher
@@ -56,7 +59,7 @@ export const inboxKey = (s: any, away: boolean = Boolean(s?.away)) =>
     : null;
 
 /** The inbox store the live watcher's record names (inboxKey), or null: none recorded or unreadable. */
-export function watchedInbox(p: ReturnType<typeof pathsOf>) {
+export function watchedInbox(p: { loops: string }) {
   try {
     return inboxKey(JSON.parse(readFileSync(join(p.loops, WATCH_INBOX), "utf8")));
   } catch (e) {
@@ -70,7 +73,7 @@ export function watchedInbox(p: ReturnType<typeof pathsOf>) {
 }
 
 /** Records the inbox store a watcher was started on (KEY: inboxKey's), or removes the record (null). */
-export function recordWatchedInbox(p: ReturnType<typeof pathsOf>, key: string | null) {
+export function recordWatchedInbox(p: { loops: string }, key: string | null) {
   const file = join(p.loops, WATCH_INBOX);
   if (key !== null) return writeFileSync(file, `${key}\n`);
   try {

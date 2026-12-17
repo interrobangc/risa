@@ -53,7 +53,7 @@
 // machine's live sessions, never a backlog-addressed one, drops none (stale ones are the
 // home's) and never drains the outbox (but a moved checkout's, below).
 //
-//   node message-pickup.ts watch --main <main> [--away]
+//   node message-pickup.ts watch --main <main> [--away | --auto]
 //   node message-pickup.ts pass --main <main>             one pickupPass (below)
 //
 // A row marked `keep` (a same-machine kind: a console message, a wait's wake-up, Risa's own
@@ -75,10 +75,14 @@
 // session's, stays.
 //
 // Its lock is `.loops/.messages-watch.lock` (its pid, taken exclusively: a live
-// holder makes it exit 0), its log `.loops/.messages-watch.log`. It exits when the
-// dispatcher's lock (`.loops/.dispatch.lock`, read again each poll) is missing,
-// unreadable or names a dead pid, or on TERM; RISA_MESSAGES_WATCH=off makes it exit
-// at once. The pickup's one-writer rule (createMessage's storeId check is a scan
+// holder makes it exit 0), its log `.loops/.messages-watch.log`. It stays up while the
+// dispatcher's lock (`.loops/.dispatch.lock`, read again each poll) names a live pid or a
+// session recorded on this machine is live (liveSessions, read at most every SESSIONS_SEC while
+// the dispatcher is gone), so a drained dispatcher cuts off no session's mail; with neither it
+// exits, and on TERM; RISA_MESSAGES_WATCH=off makes it exit at once. With no inbox store it
+// neither picks up nor connects: it only sweeps. `--auto` (a watcher no dispatcher started)
+// works out home or away as pickupPass does, and records its inbox store and mode beside the
+// lock (dispatch/watcher.ts recordWatchedInbox), so a dispatcher that starts later leaves it. The pickup's one-writer rule (createMessage's storeId check is a scan
 // before the create) holds because only the lock's holder picks up.
 //
 // A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
@@ -137,6 +141,7 @@ import {
   writeNote,
 } from "./messages.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
+import { inboxKey, recordWatchedInbox } from "../dispatch/watcher.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { sweepInboxes } from "./inbox-sweep.ts";
 import type { Backoff } from "./inbox-sweep.ts";
@@ -163,6 +168,8 @@ export const PICKUP_DOWN_SEC = 15;
  */
 export const nextPassSec = (result: { hubDown?: boolean } | null | undefined) =>
   result?.hubDown ? PICKUP_DOWN_SEC : PICKUP_SEC;
+/** While the dispatcher is gone: seconds between the watcher's reads of the live sessions. */
+export const SESSIONS_SEC = 30;
 /** On the hub: seconds between fetches of the store (its head check). */
 export const HEAD_SEC = 30;
 /** On the hub: with all of these in the marker, the store is fetched only when it moved. */
@@ -1278,26 +1285,32 @@ export async function pickupPass({
 }
 
 /**
- * The watcher for MAIN's project: returns when the dispatcher's lock goes or names a
- * dead pid (TERM exits the process). CONNECT (default: hub-db.ts connect) opens the hub
+ * The watcher for MAIN's project: returns once neither the dispatcher's lock names a live pid
+ * nor a session recorded here is live (read every SESSIONS_SEC: SESSIONSSEC, for tests; TERM
+ * exits the process). CONNECT (default: hub-db.ts connect) opens the hub
  * the watcher listens on, given the URL hubEnv resolves; HUB (default: hubCall with that
  * URL) is the hub call its pickup and drain make. Both are injectable so a test runs them
  * on one in-process database. AWAY (a machine that isn't the project's home): its pickups
  * take only this machine's live sessions' entries (awayTake) and it drains the outbox only in a
- * moved checkout.
+ * moved checkout. AUTO works AWAY out as pickupPass does (a home that can't be read: away) and
+ * records the inbox store and mode beside the lock, as the dispatcher's start does.
  */
 export async function watch({
   main,
   env = process.env,
   connect = connectHub,
   hub,
-  away = false,
+  away: awayOpt = false,
+  auto = false,
+  sessionsSec = SESSIONS_SEC,
 }: {
   main: string;
   env?: Env;
   connect?: (url: string) => Promise<any>;
   hub?: HubCall;
   away?: boolean;
+  auto?: boolean;
+  sessionsSec?: number;
 }): Promise<void> {
   if (env.RISA_MESSAGES_WATCH === "off") return;
   const loops = join(main, ".loops");
@@ -1318,18 +1331,52 @@ export async function watch({
     process.exit(0);
   });
   const dispatchLock = join(loops, ".dispatch.lock");
+  const every = watchSec(env);
+  const procEnv = env as NodeJS.ProcessEnv;
+  const call = hub ?? defaultHub(procEnv);
+  /** When the live sessions were last read with the dispatcher gone (-Infinity: read at the next turn). */
+  let sessionsAt = -Infinity;
+  /** Whether to stay up: the dispatcher's lock is live, or (read at most every SESSIONSSEC) a session is. */
+  const stayUp = (): boolean => {
+    if (liveHolder(dispatchLock)) {
+      sessionsAt = -Infinity;
+      return true;
+    }
+    const now = Date.now();
+    if (now - sessionsAt < sessionsSec * 1000) return true;
+    sessionsAt = now;
+    if (liveSessions(main, now).size) return true;
+    log(
+      `the dispatcher's lock is gone or names a dead pid, and no session here is live: stopping, pid ${process.pid}`,
+    );
+    return false;
+  };
   const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
   const where = inboxStore(config);
+  const backoff: Backoff = new Map();
   if (!where) {
-    log(`${config.name} has no inbox store: nothing to watch`);
+    // No inbox store: no pickup and no hub to listen on, only the sweep of what is filed here.
+    if (auto) recordWatchedInbox({ loops }, null);
+    log(`${config.name} has no inbox store: sweeping this checkout's mailboxes only, pid ${process.pid}`);
+    while (stayUp()) {
+      await sweepInboxes({ main, env, out: log, hub: call, backoff });
+      await new Promise((resolve) => setTimeout(resolve, every * 1000));
+    }
     return;
   }
   const project = storeName(config);
   const store = storeFor(where.repo, { env });
   const storeId = storeIdOf(where.repo);
-  const every = watchSec(env);
-  const procEnv = env as NodeJS.ProcessEnv;
-  const call = hub ?? defaultHub(procEnv);
+  let away = awayOpt;
+  if (auto) {
+    try {
+      away = homeOf(store, project) !== machineName(procEnv);
+    } catch (e) {
+      away = true;
+      log(`the home can't be read (${e instanceof Error ? e.message : String(e)}): away mode`);
+    }
+    recordWatchedInbox({ loops }, inboxKey(where, away));
+  }
   const home = !away;
   log(
     `watching ${project}'s messages in ${where.repo} every ${every}s${away ? ", away: this machine's sessions only" : ""}, pid ${process.pid}`,
@@ -1423,7 +1470,6 @@ export async function watch({
   };
 
   let hubState: HubWatchState = {};
-  const backoff: Backoff = new Map();
   /** Whether MAIN's mailboxes are the hub's now; a marker that can't be read is said, and read as moved. */
   const onHub = () => {
     try {
@@ -1435,10 +1481,7 @@ export async function watch({
   };
   try {
     for (;;) {
-      if (!liveHolder(dispatchLock)) {
-        log(`the dispatcher's lock is gone or names a dead pid: stopping, pid ${process.pid}`);
-        return;
-      }
+      if (!stayUp()) return;
       const kinds = markerKinds(store);
       const quiet = QUIET_KINDS.every((k) => kinds.includes(k));
       const facts = {
@@ -1514,13 +1557,14 @@ if (isMain(import.meta.url)) {
     process.exit(0);
   }
   const away = rest.includes("--away");
-  const args = rest.filter((a: string) => a !== "--away");
+  const auto = rest.includes("--auto");
+  const args = rest.filter((a: string) => a !== "--away" && a !== "--auto");
   const at = args.indexOf("--main");
   const main = at >= 0 ? args[at + 1] : undefined;
-  if (verb !== "watch" || !main || args.length !== 2) {
-    console.error("usage: message-pickup.mjs watch --main <main> [--away]");
+  if (verb !== "watch" || !main || args.length !== 2 || (away && auto)) {
+    console.error("usage: message-pickup.mjs watch --main <main> [--away | --auto]");
     process.exit(2);
   }
-  await watch({ main, away });
+  await watch({ main, away, auto });
   process.exit(0);
 }
