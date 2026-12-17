@@ -129,6 +129,8 @@ const DECLINES: Record<string, object> = {
   execCommandApproval: { decision: "denied" },
   applyPatchApproval: { decision: "denied" },
   "mcpServer/elicitation/request": { action: "decline" },
+  // PermissionsRequestApprovalResponse: `permissions` is required; an empty profile grants nothing.
+  "item/permissions/requestApproval": { permissions: {} },
 };
 
 /** Speaks app-server's protocol over CHILD's stdio and completes the `initialize` handshake before returning. */
@@ -200,9 +202,10 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       try {
         msg = JSON.parse(line);
       } catch {
-        // A line that isn't JSON is reported; a pending request whose id it names fails with it.
+        // A line that isn't JSON is reported; a pending request whose id it names fails with it, unless the line
+        // carries a "method" (a server request or notification is never a reply).
         fault({ message: "a stdout line that isn't JSON", line });
-        const id = /"id"\s*:\s*(\d+)/.exec(line)?.[1];
+        const id = /"method"/.test(line) ? undefined : /"id"\s*:\s*(\d+)/.exec(line)?.[1];
         const p = id === undefined ? undefined : pending.get(Number(id));
         if (p) {
           pending.delete(Number(id));
