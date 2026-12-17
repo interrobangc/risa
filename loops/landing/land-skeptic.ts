@@ -21,10 +21,8 @@
 // A crash in any command exits 2 with one line naming it on stdout, apart from a
 // no-go's 1: land reads 2 as "the code gate couldn't be read" (RISA-2802).
 //
-// The mark is `.landed-<topic>` beside the records; the store's listing ignores it.
+// The landing mark is the skeptic module's (skeptics.ts markLanded, lastLanded), in the records' store.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
 import {
@@ -42,10 +40,13 @@ import {
   checkRecord,
   codeNextRound,
   getRecord,
+  lastLanded,
   listRecords,
+  markLanded,
 } from "../asks/skeptics.ts";
 
-const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
+/** The topic's landing mark (skeptics.ts keeps it, in the records' store). */
+export { lastLanded, markLanded };
 
 /**
  * The go that allows this action, from the ids given. A `no` on the same action
@@ -107,22 +108,6 @@ export function landCarriedGo(
 
 /** A land record's line in the report. */
 export const verdictLine = (r: any): string => `${r.id} ${r.verdict}: ${r.why}`;
-
-/** When the topic last landed (ms), or 0. */
-export function lastLanded(dir: string, topic: string): number {
-  try {
-    const at = Date.parse(readFileSync(markFile(dir, topic), "utf8").trim());
-    return Number.isFinite(at) ? at : 0;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw e;
-  }
-}
-
-export function markLanded(dir: string, topic: string, now: number = Date.now()) {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(markFile(dir, topic), new Date(now).toISOString() + "\n");
-}
 
 /** The topic's Codex-decline verdicts since its last landing, oldest first. */
 export function declinesSince(dir: string, topic: string): any[] {

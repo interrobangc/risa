@@ -40,6 +40,15 @@ const HERE = new URL("..", import.meta.url).pathname;
 const PREFIX = `${loadConfig({ path: FIXTURE_CONFIG }).config.name.toUpperCase().replace(/-/g, "_")}_`;
 const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith(PREFIX)));
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+// A child's stdin written and closed: a child that exits before reading it closes the pipe,
+// and the write's EPIPE is no fault of the run (its status tells), never an uncaught error
+// (RISA-4281); any other stdin error fails the run.
+const feedStdin = (child, input, fail) => {
+  child.stdin.on("error", (e) => {
+    if (e.code !== "EPIPE") fail(e);
+  });
+  child.stdin.end(input);
+};
 
 const PLAN = `# Plan: T
 
@@ -216,7 +225,7 @@ const lane = () => {
         child.stopGroup();
         resolve({ status, stdout, stderr });
       });
-      child.stdin.end(opts.input ?? "");
+      feedStdin(child, opts.input ?? "", reject);
     });
   const ok = async (script, args, opts) => {
     const r = await sh(script, args, opts);
@@ -271,6 +280,31 @@ const lane = () => {
   };
 };
 /** A lane's describe: its tests in order, beside the other lanes, each with twice the usual limit (five lanes share the machine). */
+describe("feedStdin (RISA-4281)", () => {
+  // Resolves on close with the status, or rejects on the first error fed to fail.
+  const run = (script, input, onStart = () => {}) =>
+    new Promise((resolve, reject) => {
+      const child = spawnGroup(process.execPath, ["-e", script]);
+      child.on("error", reject);
+      child.on("close", (status) => resolve(status));
+      feedStdin(child, input, reject);
+      onStart(child);
+    });
+
+  it("a child that exits before reading its stdin raises no uncaught error", async () => {
+    // More than a pipe holds, so the write is still pending when the child has gone.
+    const status = await run("process.exit(3)", "x".repeat(4 * 1024 * 1024));
+    expect(status).toBe(3);
+  });
+
+  it("any other stdin error still fails the run", async () => {
+    const boom = Object.assign(new Error("stdin broke"), { code: "EIO" });
+    await expect(
+      run("setTimeout(() => {}, 5000)", "", (child) => child.stdin.emit("error", boom)),
+    ).rejects.toBe(boom);
+  });
+});
+
 const inOrder = { concurrent: false, timeout: scaledWait(BASE.testTimeout * 2) };
 
 describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {

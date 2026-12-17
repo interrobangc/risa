@@ -214,6 +214,27 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     removeTemp(dir);
   });
 
+  it("stops a driver whose group holds only its unreaped zombie (RISA-4264)", () => {
+    const dir = realpathSync(tempDir("runner-sock-"));
+    const spec = driverSpec(dir);
+    const specFile = join(dir, "x.spec.json");
+    writeFileSync(specFile, JSON.stringify(spec));
+    writeFileSync(spec.socket, "");
+    // The race under load made certain: the driver dies before the group's signal, unreaped (this
+    // test holds the event loop), and macOS refuses a signal to a zombie-only group with EPERM.
+    const driver = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
+    process.kill(driver.pid, "SIGKILL");
+    const stat = () =>
+      runGroup("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" }).stdout.trim();
+    const until = Date.now() + 10_000;
+    while (!stat().startsWith("Z") && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const said = codexRunner.stop({ pid: driver.pid, codexSpec: specFile });
+    expect(said).toMatchObject({ ok: true });
+    expect(existsSync(spec.socket)).toBe(false);
+    removeTemp(dir);
+  });
+
   it("leaves the socket to a driver still running after the signal", () => {
     const dir = realpathSync(tempDir("runner-sock-"));
     const spec = driverSpec(dir);

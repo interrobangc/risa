@@ -482,6 +482,8 @@ function resume(name: string, rest: string[]) {
         reopened: record.reopened ?? "",
         command: record.command ?? "",
         rotating: record.rotating ?? "",
+        // The old stamp, so a reopen never renews the rotation's grace (RISA-4271).
+        rotatingAt: record.rotatingAt ?? "",
         lander: record.lander ?? "",
         removing: record.removing ?? "",
         bye: record.bye ?? "",

@@ -31,6 +31,7 @@ import {
   CI_LIST_KEYS,
   DRIFT_SKIP_KEYS,
   flatten,
+  getOutput,
   getValue,
   inboxStore,
   lineLimit,
@@ -41,7 +42,6 @@ import {
 import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -792,20 +792,38 @@ describe("config get", () => {
   const { config } = loadConfig({ path: FILE });
   const keys = SHAPE.map(([key]) => key).filter((key) => !key.includes("*"));
 
-  // One node start per key: ~17 s alone under load, past the default 20 s in a busy check.
-  it(
-    "prints what the loader holds, for every key of the shape",
-    () => {
-      for (const key of keys) {
-        const { value } = getValue(config, key);
-        const r = cli(["get", key]);
-        if (value === undefined)
-          expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
-        else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
-      }
-    },
-    scaledWait(60_000),
-  );
+  it("prints what the loader holds, for every key of the shape", () => {
+    // In-process for every key (getOutput is all `get` prints), then end to end for one
+    // key of each kind: a value, a list, and one not set.
+    const outs = keys.map((key) => [key, getOutput(config, key)]);
+    for (const [key, out] of outs) {
+      const { value } = getValue(config, key);
+      if (value === undefined)
+        expect([key, out]).toEqual([
+          key,
+          { code: 1, stdout: "", stderr: `${CONFIG_NAME}: ${key} is not set\n` },
+        ]);
+      else
+        expect([key, out]).toEqual([key, { code: 0, stdout: `${[value].flat().join("\n")}\n`, stderr: "" }]);
+    }
+    const kinds = [
+      keys.find((key) => typeof getValue(config, key).value === "string"),
+      keys.find(
+        (key) => Array.isArray(getValue(config, key).value) && getValue(config, key).value.length > 1,
+      ),
+      keys.find((key) => getValue(config, key).value === undefined),
+    ];
+    expect(kinds.every(Boolean), String(kinds)).toBe(true);
+    // One child: a shell running `get` once per kind.
+    const get = `"${process.execPath}" "${join(HERE, "config/config.ts")}" get`;
+    const r = bash(kinds.map((key) => `${get} ${key}; echo "rc=$?"`).join("; "));
+    const want = kinds.map((key) => {
+      const out = getOutput(config, key);
+      return `${out.stdout}rc=${out.code}\n`;
+    });
+    expect(r.stdout).toBe(want.join(""));
+    expect(r.stderr).toBe(kinds.map((key) => getOutput(config, key).stderr).join(""));
+  });
 
   it("exits 2 on a key the shape doesn't have, a config that doesn't load, and a wrong call", () => {
     expect(cli(["get", "paths.nope"])).toMatchObject({

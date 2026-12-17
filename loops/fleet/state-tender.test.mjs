@@ -2,7 +2,7 @@
 // with an injected collect and connect on one migrated in-memory PGlite for the file. The
 // machine, its home and its facts are fictional; no real hub or tender is reached.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
@@ -21,6 +21,8 @@ import {
   tenderStep,
 } from "./state-tender.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { OPS } from "../store/hub-ops.ts";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const sec = (n) => T0 + n * 1000;
@@ -149,6 +151,118 @@ describe("tenderFacts", () => {
       startedAt: "2026-12-01T08:00:00.000Z",
       scanSec: SCAN_SEC,
     });
+  });
+});
+
+describe("session and job records", () => {
+  /** A fictional repo "bakery" with two session records, a pending claim and two job records. */
+  const repo = () => {
+    const home = testTempDir("state-tender-records-");
+    const path = join(home, "bakery");
+    const sessions = join(path, ".loops", ".sessions");
+    const jobs = join(path, ".loops", ".jobs");
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(jobs, { recursive: true });
+    const put = (dir, file, v) => writeFileSync(join(dir, file), JSON.stringify(v));
+    put(sessions, "oven.json", {
+      pid: 999999991,
+      kind: "loop",
+      model: "opus",
+      role: "baker",
+      rotating: true,
+      ended: "2026-12-01T08:30:00.000Z",
+      command: "claude --prompt SECRET",
+    });
+    put(sessions, "oven.pending", { pid: 4242, started: "2026-12-01T08:00:00.000Z" });
+    put(sessions, "cool.json", { pid: 999999992, kind: "loop", model: "sonnet" });
+    put(jobs, "j1.json", {
+      id: "j1",
+      state: "running",
+      started: "2026-12-01T08:00:00.000Z",
+      cwd: path,
+      owner: "oven",
+    });
+    put(jobs, "j2.json", {
+      id: "j2",
+      state: "done",
+      started: "2026-12-01T08:05:00.000Z",
+      cwd: path,
+      owner: "cool",
+    });
+    return { home, path, jobs };
+  };
+  const collect = (home, path) =>
+    tenderFacts({
+      env: { HOME: home },
+      machine: { path: join(home, "machine.json"), repos: [{ path }] },
+      now: T0,
+      sessions: () => [SESSION("busy").fact],
+      accounts: () => [],
+      activity: () => [],
+      log: () => {},
+    });
+
+  it("publishes each session record without its command, with its pending claim, beside the unchanged session facts", () => {
+    const { home, path } = repo();
+    const facts = collect(home, path);
+    expect(facts.filter((f) => f.kind === "session")).toEqual([SESSION("busy")]);
+    const records = facts.filter((f) => f.kind === "session-record");
+    expect(records.map((f) => f.key)).toEqual(["bakery/cool", "bakery/oven"]);
+    const oven = records[1].fact;
+    expect(oven).toMatchObject({
+      model: "opus",
+      role: "baker",
+      rotating: true,
+      ended: "2026-12-01T08:30:00.000Z",
+    });
+    expect(oven).not.toHaveProperty("command");
+    expect(oven.pending).toEqual({ pid: 4242, started: "2026-12-01T08:00:00.000Z" });
+    expect(records[0].fact.pending).toBeNull();
+  });
+
+  it("publishes each job record keyed by project and id; a removed record's fact goes at the next pass", () => {
+    const { home, path, jobs } = repo();
+    const job = (facts) =>
+      facts.filter((f) => f.kind === "job").map((f) => [f.key, f.fact.state, f.fact.owner]);
+    expect(job(collect(home, path))).toEqual([
+      ["bakery/j1", "running", "oven"],
+      ["bakery/j2", "done", "cool"],
+    ]);
+    rmSync(join(jobs, "j1.json"));
+    expect(job(collect(home, path))).toEqual([["bakery/j2", "done", "cool"]]);
+  });
+
+  it("lists what was published through fleet_read.session_records and fleet_read.jobs, and drops a removed job", async () => {
+    const { home, path, jobs } = repo();
+    const root = testTempDir("state-tender-hub-");
+    const { url, drop } = await freshHub(join(root, "hub"));
+    const db = await connect(url);
+    try {
+      const publish = (facts) => OPS["facts.publish"](db, { machine: "galley", facts, ttlSec: 60 });
+      await publish(collect(home, path));
+      const rec = await db.query("select * from fleet_read.session_records order by name");
+      expect(rec.map((r) => [r.machine, r.project, r.name, r.role, r.model])).toEqual([
+        ["galley", "bakery", "cool", null, "sonnet"],
+        ["galley", "bakery", "oven", "baker", "opus"],
+      ]);
+      expect(rec[1].ended).toBe("2026-12-01T08:30:00.000Z");
+      const list = async () =>
+        (await db.query("select id, state, owner from fleet_read.jobs order by id")).map((r) => [
+          r.id,
+          r.state,
+          r.owner,
+        ]);
+      expect(await list()).toEqual([
+        ["j1", "running", "oven"],
+        ["j2", "done", "cool"],
+      ]);
+      rmSync(join(jobs, "j1.json"));
+      await publish(collect(home, path));
+      expect(await list()).toEqual([["j2", "done", "cool"]]);
+    } finally {
+      await db.end();
+      await drop();
+    }
   });
 });
 

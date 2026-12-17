@@ -169,6 +169,18 @@ describe("codex-driver", () => {
     expect(d.state().status).toBe("ended");
   });
 
+  it("logs a SIGTERM that comes while a socket stop waits on the interrupted turn, the stop going on", async () => {
+    // No cue ends the interrupted turn, so the stop waits out its grace.
+    const d = start([], { stopGraceMs: 1_000 });
+    await wait(() => d.state()?.status === "running");
+    const stopped = d.ask({ op: "stop" });
+    await wait(() => d.sent("turn/interrupt").length === 1);
+    d.child.kill("SIGTERM");
+    expect(await stopped).toMatchObject({ ok: true });
+    expect(await d.exited).toBe(0);
+    expect(d.logged().filter((l) => l.event === "signal ignored")).toMatchObject([{ signal: "SIGTERM" }]);
+  });
+
   it("kills app-server's process tree, tools in their own groups too, when app-server won't close", async () => {
     const d = start([
       { on: "turn/start", grandchild: true },
@@ -215,7 +227,8 @@ describe("codex-driver", () => {
   });
 
   it("fails a request app-server never answers at its deadline", async () => {
-    const d = start([{ on: "thread/start", raw: [] }], { requestMs: 300 });
+    // initialize gets its own roomy deadline: the fake's spawn under load can't stand in for thread/start's miss.
+    const d = start([{ on: "thread/start", raw: [] }], { requestMs: 300, initializeMs: 60_000 });
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/thread\/start/);

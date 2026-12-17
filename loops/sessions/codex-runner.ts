@@ -38,12 +38,31 @@ export function stopCodexRun(pid: number): string | null {
   try {
     process.kill(-pid, "SIGTERM");
   } catch (e) {
-    // A group already gone is stopped; any other failure is said.
-    if ((e as NodeJS.ErrnoException).code !== "ESRCH")
+    // A group already gone is stopped, as is one left only zombies (macOS says EPERM for those:
+    // the leader the tree's signal ended, not yet reaped; RISA-4264); any other failure is said.
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ESRCH" && !(code === "EPERM" && !liveInGroup(pid)))
       left.push(`signalling group ${pid} failed: ${(e as Error).message}`);
   }
   const said = left.filter(Boolean);
   return said.length ? said.join("; ") : null;
+}
+
+/** Whether process group PGID has a member that isn't a zombie (`ps -A -o pgid=,stat=`). */
+function liveInGroup(pgid: number): boolean {
+  const r = spawnSync("ps", ["-A", "-o", "pgid=", "-o", "stat="], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  // Unread, the group is taken as live: the EPERM stands.
+  if (r.status !== 0) return true;
+  return String(r.stdout)
+    .split("\n")
+    .some((l: string) => {
+      const m = /^\s*(\d+)\s+(\S+)/.exec(l);
+      return !!m && Number(m[1]) === pgid && !(m[2] as string).startsWith("Z");
+    });
 }
 
 /** The driver script a Codex session runs (`node codex-driver.ts <spec file>`). */
