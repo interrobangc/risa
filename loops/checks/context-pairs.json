@@ -49,7 +49,7 @@
     "fleet -> asks": 5,
     "fleet -> config": 23,
     "fleet -> cost": 2,
-    "fleet -> dispatch": 8,
+    "fleet -> dispatch": 9,
     "fleet -> prompts": 2,
     "fleet -> sessions": 13,
     "fleet -> store": 29,
