@@ -300,13 +300,11 @@ describe("codex-driver mail", () => {
     const d = mailDriver();
     await wait(() => d.state()?.status === "running");
     const refused = { error: { code: -32600, message: "refused" } };
-    d.cue([
-      { on: "turn/steer", ...refused },
-      { on: "turn/start", ...refused },
-    ]);
+    // A refusal on a live turn falls back to no start (RISA-4142): the steer alone fails the hand-over.
+    d.cue([{ on: "turn/steer", ...refused }]);
     d.writeRecord();
     const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/start").length >= 2);
+    await wait(() => d.sent("turn/steer").length >= 1);
     // An unreadable record stops the looks: the released message is left as the hook would find it.
     writeFileSync(join(d.sessions, `${NAME}.json`), "{");
     await sleep(300);
