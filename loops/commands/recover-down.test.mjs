@@ -139,6 +139,9 @@ describe("down and recover", () => {
     expect(args.slice(0, 4)).toEqual(["--remote-control", RECOVER, "--name", RECOVER]);
     expect(args[4]).toMatch(/^You are the recovery agent\./);
     expect(args.join("\n")).toMatch(/ListAgents/);
+    // Its settings take posted mail (RISA-4250).
+    const settings = JSON.parse(readFileSync(join(state, "agent-settings"), "utf8"));
+    expect(settings).toMatchObject({ crossSessionInbound: "accept", env: { RISA_INBOX_ACCEPT: "1" } });
     // Through the wrapper: recorded as a recovery session.
     const rec = JSON.parse(readFileSync(join(loops, ".sessions/recover.json"), "utf8"));
     expect(rec).toMatchObject({ kind: "recovery", exit: 0 });
