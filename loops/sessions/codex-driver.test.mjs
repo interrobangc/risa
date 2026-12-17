@@ -7,7 +7,13 @@ import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
 import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
-import { SOCKET_PATH_MAX, codexFileOf, codexTurnsFile, readDriverState } from "./codex-driver-files.ts";
+import {
+  SOCKET_PATH_MAX,
+  codexDraftFile,
+  codexFileOf,
+  codexTurnsFile,
+  readDriverState,
+} from "./codex-driver-files.ts";
 import { codexFiles } from "./codex-runner.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
@@ -97,6 +103,16 @@ const wait = (cond) =>
       cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
     tick();
   });
+
+/** The driver's turns file's lines ([] before there is one). */
+const turnLines = (d) => {
+  const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -321,12 +337,6 @@ describe("codex-driver", () => {
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
   });
 
-  const turnLines = (d) =>
-    readFileSync(codexTurnsFile(dirname(d.spec.state), d.spec.session), "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
-
   const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
   const stopIt = async (d, exited) => {
     d.cue(interrupt);
@@ -384,6 +394,73 @@ describe("codex-driver", () => {
     await wait(() => d.state()?.status === "running");
     await d.ask({ op: "input", text: "go" });
     await wait(() => existsSync(d.spec.log) && readFileSync(d.spec.log, "utf8").includes("turn not stored"));
+    expect(await d.ask({ op: "state" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("codex-driver draft", () => {
+  const user = {
+    method: "item/completed",
+    params: {
+      threadId: "thread-fake-1",
+      turnId: "turn-1",
+      item: { type: "userMessage", id: "u1", content: [{ type: "text", text: "go" }] },
+    },
+  };
+  const delta = (text) => ({
+    method: "item/agentMessage/delta",
+    params: { threadId: "thread-fake-1", turnId: "turn-1", itemId: "a1", delta: text },
+  });
+  const done = {
+    method: "item/completed",
+    params: {
+      threadId: "thread-fake-1",
+      turnId: "turn-1",
+      item: { type: "agentMessage", id: "a1", text: "on it" },
+    },
+  };
+  /** A driver whose first steer sends a user message and two deltas of agent item a1, its home under its dir. */
+  const draftDriver = () => {
+    const home = testTempDir("ch-");
+    mkdirSync(join(home, ".risa"));
+    const d = start([{ on: "turn/steer", send: [user, delta("on "), delta("it")] }], { env: { HOME: home } });
+    return { ...d, home, draft: codexDraftFile(dirname(d.spec.state), d.spec.session) };
+  };
+  const readDraft = (file) => {
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return null;
+    }
+  };
+
+  it("writes the joined text so far as the next turn's draft, then appends that turn and removes the draft", async () => {
+    const d = draftDriver();
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => readDraft(d.draft)?.text === "on it");
+    expect(readDraft(d.draft)).toMatchObject({ run: "thread-fake-1", n: 1, text: "on it" });
+    expect(existsSync(join(d.home, ".risa", "state-tender.wake"))).toBe(true);
+    d.cue([{ on: "turn/steer", send: [done] }]);
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => turnLines(d).length >= 2);
+    expect(turnLines(d).map((l) => [l.n, l.role, l.text])).toEqual([
+      [0, "user", "go"],
+      [1, "assistant", "on it"],
+    ]);
+    await wait(() => !existsSync(d.draft));
+  });
+
+  it("keeps running, the turn written, when the draft file cannot be written", async () => {
+    const d = draftDriver();
+    mkdirSync(d.draft);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.logged().some((l) => l.event === "draft not stored"));
+    d.cue([{ on: "turn/steer", send: [done] }]);
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => turnLines(d).length >= 2);
+    expect(turnLines(d)[1]).toMatchObject({ n: 1, role: "assistant", text: "on it" });
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true });
   });
 });
