@@ -69,13 +69,16 @@ echo "sleep $*" >> "$FAKE_LOG"
   // args, one per line, in $FAKE_STATE/agent-args. A probe (-p) fails
   // $FAKE_STATE/claude-fails times, then answers. The permission mode session.sh
   // leads with (RISA-1391) must be auto, and is dropped before the rest. --version answers
-  // the minimum session.sh's gate takes (RISA-2324): this stub is claude on PATH.
+  // the minimum session.sh's gate takes (RISA-2324): this stub is claude on PATH. The settings a
+  // foreground start leads with (inbox acceptance, RISA-4250) go to $FAKE_STATE/agent-settings.
   claude: `#!/usr/bin/env bash
 [[ $1 != --version ]] || { echo "${MIN_CLAUDE} (Claude Code)"; exit 0; }
+if [[ $1 == --settings ]]; then printf '%s\\n' "$2" > "$FAKE_STATE/agent-settings"; shift 2; fi
 if [[ $1 == --permission-mode ]]; then
   [[ $2 == auto ]] || { echo "claude: permission mode $2, not auto" >> "$FAKE_LOG"; exit 1; }
   shift 2
 fi
+if [[ $1 == --settings ]]; then printf '%s\\n' "$2" > "$FAKE_STATE/agent-settings"; shift 2; fi
 if [[ $1 == --bg ]]; then
   # A background start (the recovery agent, unattended): logs the same line and records its cwd and
   # args, lists a stand-in session as the daemon's row, and stops it on stop.

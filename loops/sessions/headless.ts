@@ -127,16 +127,18 @@ import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { codexPreface, outboxFolder } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
-import { INBOX_EVENTS } from "./context.ts";
 import {
   CLAUDE,
   CODEX,
+  INBOX_MARK,
+  acceptingInbox,
   dropsFor,
   mainOf,
   memoryOff,
   memoryOffSettings,
   roleOfKind,
   settingsFor as hostSettingsFor,
+  withInboxHook,
   withSettings,
 } from "../config/host.ts";
 import { loginRefusal } from "../config/login.ts";
@@ -287,39 +289,9 @@ export function settingsFor(
   };
 }
 
-/** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
-export const INBOX_MARK = "RISA_INBOX_ACCEPT";
-
-/** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
-const contextHookCommand = (): string =>
-  JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8")).hooks.UserPromptSubmit[0]
-    .hooks[0].command;
-
-/**
- * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks
- * (hotfix, recovery, coordinator, tender: host.ts settingsFor gives them none): UserPromptSubmit,
- * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
- * the recorder (inbox-record.ts), which does nothing else. Settings with hooks are returned as
- * they are: their own hook records it. A new object; pure but for reading context-settings.json.
- */
-export function withInboxHook(settings: Record<string, unknown>): Record<string, unknown> {
-  const hooks = settings.hooks;
-  if (hooks && typeof hooks === "object" && Object.keys(hooks).length) return settings;
-  const command = contextHookCommand();
-  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
-  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
-  return {
-    ...settings,
-    hooks: Object.fromEntries(INBOX_EVENTS.map((e) => [e, [entry]])),
-    env: { ...env, RISA_CONTEXT_HOOK: join(HERE, "inbox-record.ts") },
-  };
-}
-
-/** SETTINGS ready to take posts: `crossSessionInbound: "accept"`, the env's INBOX_MARK and withInboxHook's hook. */
-export function acceptingInbox(settings: Record<string, unknown>): Record<string, unknown> {
-  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
-  return withInboxHook({ ...settings, crossSessionInbound: "accept", env: { ...env, [INBOX_MARK]: "1" } });
-}
+// INBOX_MARK, withInboxHook and acceptingInbox are the host layer's (host.ts, offload-last-hop-4
+// slice 4: a session opened in a terminal takes them too), re-exported here.
+export { INBOX_MARK, acceptingInbox, withInboxHook };
 
 /**
  * Before a reopen: rewrites the settings FILE of a session started before INBOX_MARK

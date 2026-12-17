@@ -410,9 +410,10 @@ export function homeStepOf(
  * The message watcher (message-pickup.ts), after the home step and paused or not: a
  * message is not work. Only the long-running loop passes a real one; a dry run prints.
  * Home mode where this machine holds the home, away mode where the home is elsewhere or
- * unknown. A live one whose project has no inbox any more (no home step) is stopped, and
- * one whose inbox store or mode changed since its start (its record beside the lock)
- * restarted. Its lines go to HOMELINES.
+ * unknown. A live one is stopped only for RISA_MESSAGES_WATCH=off: one whose project has no
+ * inbox any more (no home step), or whose home couldn't be read, is left running (it stays up
+ * while any session is live, offload-last-hop-4); one whose inbox store or mode changed since its
+ * start (its record beside the lock) is restarted. Its lines go to HOMELINES.
  */
 export function watcherStep(
   p: ReturnType<typeof pathsOf>,
@@ -448,16 +449,12 @@ export function watcherStep(
       homeLines.push(`tick-steps: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
       inbox = undefined;
     }
-  const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
+  const off = env.RISA_MESSAGES_WATCH === "off";
+  const on = holds !== null && !off && (holds === true || homeRead);
   const was = live !== null ? watchedInbox(p) : null;
   const changed = live !== null && inbox !== undefined && inbox !== was;
-  const a = watcherAction({ holds: on, alive: live !== null, changed });
-  const why =
-    holds === null
-      ? "the project has no inbox any more"
-      : env.RISA_MESSAGES_WATCH === "off"
-        ? "RISA_MESSAGES_WATCH is off"
-        : "the home couldn't be read";
+  const a = watcherAction({ holds: on, alive: live !== null, changed, off });
+  const why = "RISA_MESSAGES_WATCH is off";
   /** Why a restart: the mode moved, or the store. */
   const moved =
     was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)

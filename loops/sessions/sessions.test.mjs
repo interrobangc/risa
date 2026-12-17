@@ -945,14 +945,15 @@ describe.concurrent("liveness", () => {
     ]);
   });
 
-  it("gives prd and plan sessions the context hook and a hotfix none, whatever it inherited", async (context) => {
+  it("gives prd and plan sessions the context hook and a hotfix the inbox recorder, whatever it inherited", async (context) => {
     const { root, state, scripts, record, run } = await setup(context);
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     // A prd's and a plan's settings: "records the session at start" and "records --managed" above.
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect((await run("sessions/session.sh", ["hotfix-t", "--", "go"], inherited)).status).toBe(0);
-    // Only the conversation id it records (RISA-1186): no settings.
-    expect(argsOf()).toEqual([
+    // Its settings (the inbox keys alone, offload-last-hop-4), then the conversation id it records (RISA-1186).
+    expect(argsOf()[0]).toBe("--settings");
+    expect(argsOf().slice(2)).toEqual([
       "--session-id",
       record("hotfix-t").session,
       "--permission-mode",
@@ -970,7 +971,9 @@ describe.concurrent("liveness", () => {
       (await run("sessions/session.sh", ["hotfix-t", "--", "go"], { ...inherited, RISA_CLAUDE_BIN: shown }))
         .status,
     ).toBe(0);
-    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe("none none");
+    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(
+      `hotfix-t ${scripts("sessions/inbox-record.ts")}`,
+    );
     expect((await run("sessions/session.sh", ["prd-t", "--", "go"], { RISA_CLAUDE_BIN: shown })).status).toBe(
       0,
     );
@@ -1352,8 +1355,11 @@ describe.concurrent("sessions start through the wrapper", () => {
       model: "sonnet",
       exit: 0,
     });
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    // A fresh hotfix leads with the conversation id it records (RISA-1186).
+    // After its settings (the inbox keys, offload-last-hop-4), a fresh hotfix leads with the
+    // conversation id it records (RISA-1186).
+    const all = readFileSync(join(state, "args"), "utf8").split("\n");
+    expect(all[0]).toBe("--settings");
+    const args = all.slice(2);
     expect(args.slice(0, 8)).toEqual([
       "--session-id",
       record("hotfix-trim").session,
