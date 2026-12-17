@@ -12,7 +12,8 @@
 //     past the last whole line read (a half-written last line is left for the next read; FROM
 //     when there is none). `claude`: a transcript, the entries transcriptTail keeps, one per
 //     text block, never joined, RUN the line's sessionId (else the file's name). `codex`: a
-//     turns file (codex-driver-files.ts), one per line; a line with an empty run is skipped and
+//     turns file (codex-driver-files.ts), one per line, with its line's `n` when it carries a
+//     whole number (offload-hub-turns-3); a line with an empty run is skipped and
 //     told to LOG. At most MAXBYTES are read a call (more when one line is longer); a missing
 //     file is no turns, END FROM. Any other read error throws.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
@@ -169,7 +170,13 @@ export function transcriptTail(
 }
 
 /** One turn of transcriptTurns: RUN the tool's own session or thread id. */
-export type RunTurn = { run: string; role: "user" | "assistant"; text: string; at: string | null };
+export type RunTurn = {
+  run: string;
+  role: "user" | "assistant";
+  text: string;
+  at: string | null;
+  n?: number;
+};
 
 export type TurnsOptions = {
   from?: number;
@@ -212,7 +219,15 @@ function codexTurn(line: string, log: (line: string) => void, where: string): Ru
   if (typeof v.text !== "string" || !v.text.trim()) return skip("a turn with no text");
   // An empty run is a line the driver wrote before it had a thread (RISA-4224): never sent.
   if (typeof v.run !== "string" || !v.run) return skip("a turn with no run");
-  return { run: v.run, role: v.role, text: clean(v.text), at: typeof v.at === "string" ? v.at : null };
+  const turn: RunTurn = {
+    run: v.run,
+    role: v.role,
+    text: clean(v.text),
+    at: typeof v.at === "string" ? v.at : null,
+  };
+  // The driver's own number (offload-hub-turns-3); an older line has none and is counted by position.
+  if (Number.isInteger(v.n) && v.n >= 0) turn.n = v.n;
+  return turn;
 }
 
 /** FILE's turns after byte offset FROM, and the offset just past the last whole line read. */
