@@ -73,6 +73,7 @@ import {
   SOCKET_PATH_MAX,
   appendTurn,
   codexTurnsFile,
+  readDriverState,
   type DriverSpec,
   type DriverState,
 } from "./codex-driver-files.ts";
@@ -182,7 +183,17 @@ export async function drive(spec: DriverSpec): Promise<void> {
     writeFileSync(tmp, JSON.stringify(state) + "\n");
     renameSync(tmp, spec.state);
   };
+  // A relaunch keeps the turn counters its predecessor saved; a state file it cannot read is only logged below.
+  let priorNextN: Record<string, number> | undefined;
+  let priorError = "";
+  try {
+    priorNextN = readDriverState(spec.state)?.nextN;
+  } catch (e) {
+    priorError = (e as Error).message;
+  }
+  if (priorNextN) state.nextN = priorNextN;
   save({});
+  if (priorError) log("state counters not read", { error: priorError });
 
   let rpc: CodexRpc | null = null;
   let server: ReturnType<typeof createServer> | null = null;
@@ -284,12 +295,31 @@ export async function drive(spec: DriverSpec): Promise<void> {
       text = String((item as { text?: unknown }).text ?? "");
     } else return;
     try {
+      const run = p.threadId ?? state.threadId ?? "";
+      let n = state.nextN?.[run];
+      if (n === undefined) {
+        // Seeded on first use: the lines the file already holds for this run.
+        n = existsSync(turnsFile)
+          ? readFileSync(turnsFile, "utf8")
+              .split("\n")
+              .filter((l) => {
+                if (!l.trim()) return false;
+                try {
+                  return (JSON.parse(l) as { run?: string }).run === run;
+                } catch {
+                  return false;
+                }
+              }).length
+          : 0;
+      }
       appendTurn(turnsFile, {
-        run: p.threadId ?? state.threadId ?? "",
+        run,
+        n,
         role,
         text,
         at: new Date().toISOString(),
       });
+      save({ nextN: { ...state.nextN, [run]: n + 1 } });
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }
