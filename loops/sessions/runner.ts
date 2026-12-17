@@ -326,12 +326,13 @@ export function processTable(): ProcTable {
 }
 
 /**
- * SIGTERM to PID and its descendants, from one process table walked down the ppid chain,
- * never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
+ * SIGNAL (SIGTERM by default) to PID and its descendants, from one process table walked down the
+ * ppid chain, never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
  */
 export function terminateTree(
   pid: number,
   table: () => Map<number, { ppid: number }> = processTable,
+  signal: NodeJS.Signals = "SIGTERM",
 ): string | null {
   let rows;
   try {
@@ -346,7 +347,7 @@ export function terminateTree(
     for (const c of children.get(tree[i] as number) ?? []) if (!tree.includes(c)) tree.push(c);
   for (const p of tree)
     try {
-      process.kill(p, "SIGTERM");
+      process.kill(p, signal);
     } catch (e) {
       // A process gone meanwhile is stopped; any other failure is said.
       if ((e as NodeJS.ErrnoException).code !== "ESRCH")
