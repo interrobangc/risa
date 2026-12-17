@@ -8,9 +8,11 @@
 //     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
 //     config's store name, the machine thisMachine (the one the landing queue's entries
 //     carry). Otherwise today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
-//     checkout's .loops), one <branch with / as ->.json each (land-journal.ts loadRecord,
+//     checkout's .loops), one <branch with / as ->.json each (journal-files.ts loadRecord,
 //     recordStep, noteRecord, listRecords). HUB false (the tests') takes the folder whatever
-//     the store. A config or store that can't be read throws JournalDown: no guess at which.
+//     the store. No marker in the store (a project not on the hub) is the folder; a config,
+//     store or marker that can't be read, or marker text that can't be parsed, throws
+//     JournalDown: no guess at which (servedFromHub strict, the journal's alone).
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
 //   note(branch, fields)         merges FIELDS, the step left as it is; returns the record
 //   get(branch)                  the record, or null; one there that can't be read throws
@@ -29,7 +31,7 @@ import { loadConfig } from "../config/config.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
-import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./land-journal.ts";
+import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./journal-files.ts";
 import { servedFromHub, unserved } from "./land-queue-wait.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */
@@ -88,11 +90,11 @@ export function journalOf({
     let onHub: boolean;
     try {
       cfg = config ?? loadConfig({ env }).config;
-      onHub = servedFromHub({ config: cfg, store, env });
+      onHub = servedFromHub({ config: cfg, store, env, strict: true });
     } catch (e) {
       // Which journal is the project's can't be told: never the folder's "no landing".
       throw new JournalDown(
-        `the landing journal's place can't be told: the config or its store can't be read (${
+        `the landing journal's place can't be told: the config, its store or its store marker can't be read (${
           e instanceof Error ? e.message : String(e)
         })`,
         { cause: e },

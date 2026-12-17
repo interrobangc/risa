@@ -8,7 +8,7 @@
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
 // no worktrees, branches, records, asks or dispatcher state, the clock at T0.
 // Nothing here starts a real claude, opens a tab or reads the real load.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -399,3 +399,62 @@ export function useDispatchRepo() {
     for (const f of ["claude-bg.calls", "claude-bg.row.json"]) rmSync(join(stubBin, f), { force: true });
   });
 }
+
+// The drain tests' shared helpers (dispatch-drain*.test.mjs): usage readings, live stand-in sessions, the drain's asks.
+/** The live stand-in sessions a test started, killed by killProcs. */
+export const procs = [];
+/** Each drain test starts with no usage readings or landing markers. */
+export const resetUsage = () => {
+  rmSync(usageDir(), { recursive: true, force: true });
+  rmSync(join(loops, ".landing"), { recursive: true, force: true });
+};
+export const killProcs = () => {
+  for (const c of procs)
+    try {
+      process.kill(-c.pid, "SIGKILL");
+    } catch {
+      // fallback: the group is already gone
+    }
+  procs.length = 0;
+};
+export const usageDir = () => join(loops, ".usage");
+export const on = { RISA_USAGE_WATCH: "" };
+/** A current reading (by the fake clock) of the 5-hour window, from a session of its own. */
+export const reading = (percent, resetSecs = T0 + 3600) => {
+  mkdirSync(usageDir(), { recursive: true });
+  writeFileSync(
+    join(usageDir(), "reader.json"),
+    JSON.stringify({
+      session: "reader",
+      windows: {
+        fiveHour: {
+          percent,
+          at: new Date(T0 * 1000).toISOString(),
+          resetsAt: new Date(resetSecs * 1000).toISOString(),
+        },
+      },
+    }),
+  );
+};
+export const readingOf = (name) => JSON.parse(readFileSync(join(usageDir(), `${name}.json`), "utf8"));
+/** A live session on a real process (a bash loop standing in for claude). */
+export const liveSession = (
+  name,
+  { managed = true, script = "while :; do sleep 0.2; done", ...extra } = {},
+) => {
+  const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
+  procs.push(child);
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(
+    join(sessions, `${name}.json`),
+    JSON.stringify({ pid: child.pid, managed, started: new Date().toISOString(), ...extra }),
+  );
+  return child;
+};
+export const gone = (child) => child.exitCode !== null || child.signalCode !== null;
+export const drainAsks = () =>
+  existsSync(asks)
+    ? readdirSync(asks)
+        .map((f) => askFile(f.replace(/\.json$/, "")))
+        .filter((a) => a.session === "dispatch-usage")
+    : [];

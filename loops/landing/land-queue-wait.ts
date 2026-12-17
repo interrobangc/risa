@@ -33,7 +33,7 @@ import { targetOf } from "../fleet/fleet-digest.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
-import { defaultHub, liveBackend } from "../store/live-backend.ts";
+import { MARKER_FILE, defaultHub, liveBackend, parseMarker } from "../store/live-backend.ts";
 
 /** The options every call takes: the project, and how to reach its queue. */
 export type QueueOpts = {
@@ -86,16 +86,23 @@ export function queueLive(opts: { config?: Record<string, any>; store?: any; env
 /**
  * Whether CONFIG's project store serves claims from the hub: the one test of a hub-backed
  * project, read by the landing queue and the landing journal (journal-store.ts).
+ * STRICT (the journal's alone): a store with no read function, or no marker, is not on the
+ * hub, but a marker read that throws or text that can't be parsed throws; not strict, both
+ * read as not on the hub (liveBackend).
  */
 export function servedFromHub({
   config,
   store,
   env = process.env,
-}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}): boolean {
+  strict = false,
+}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv; strict?: boolean } = {}): boolean {
   const cfg = config ?? loadConfig({ env }).config;
   const target = targetOf(cfg, env);
   if (!target) return false;
-  return liveBackend(store ?? target.store, "claims") === "hub";
+  const s = store ?? target.store;
+  if (!strict) return liveBackend(s, "claims") === "hub";
+  if (typeof s?.read !== "function") return false;
+  return parseMarker(s.read(MARKER_FILE, { fetch: false })).kinds.includes("claims");
 }
 
 /** The call by default: the file seam when RISA_LAND_QUEUE_FILE is set, else the hub. */
