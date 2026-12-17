@@ -101,13 +101,13 @@ A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 co
 
 `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host <hub URL's db> fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
-The views: `db/migrations/007-read-views.sql` (`sessions`, `accounts`: unexpired; JSON as text bar `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean)); `016-asks-needs-user.sql` (`asks_needs_user`); `console_sends` (the console's messages filed in a moved checkout: sent, shown, done); `019` (`session_tails`: live sessions' last turns).
+The views (`db/migrations/`): `007` (`sessions`, `accounts`: unexpired; JSON as text bar `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean)); `016` (`asks_needs_user`); `console_sends` (filed console messages); `019` (`session_tails`: live sessions' last turns); `021` (`session_turns`: all turns, 30 d; channel `turns`); `022` (`console_delivery`: console sends' state; channel `console`).
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view. The inside of `record`, `fact`, `applied` isn't promised.
 
 ## Rotating the password
 
-`risa db rotate [--wait <s>] [--without <machine>]…` (hub's machine, URL in `hub.url`, `machines` cut over) gives the hub role a new password, never shown: it stages the URL in `~/.risa/hub-url-next` (0600, kept) and a `hub-next` row, then waits `--wait` s (120) for each machine whose tender connected on a carrying release (on or off), or with a machine record, to stage it (`staged: <machine>`); else `waiting: <machine> (tender on <release>)`, `not rotated: …`, exit 1, no change. Then the row empties, the role alters, `rotated: <user> on <n> machines`, and `switched: <machine>` as each tender writes `hub.url`; a call refused for its password tries the staged URL.
+`risa db rotate [--wait <s>] [--without <machine>]…` (hub's machine, URL in `hub.url`, `machines` cut over) gives the hub role a new password, never shown: it stages the URL in `~/.risa/hub-url-next` (0600, kept) and a `hub-next` row, then waits `--wait` s (120) for each machine with a carrying tender or a machine record to stage it (`staged: <machine>`); else `waiting: <machine> (tender on <release>)`, `not rotated: …`, exit 1, no change. Then the row empties, the role alters, `rotated: <user> on <n> machines`, and `switched: <machine>` as each tender writes `hub.url`; a call refused for its password tries the staged URL.
 
 - **Tenders** run the autostart job's release (`risa autostart install` from a carrying one), not a pin. Off, never having run one: set `hub.url` by hand. One on `RISA_HUB_URL` is waited on till it uses `hub.url`.
 - **`--without`** retires a machine (one off: rerun when up) till its tender connects; set its `hub.url` from `~/.risa/hub-url-next`.
