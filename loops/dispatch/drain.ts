@@ -38,6 +38,7 @@ import type { MachineAccount } from "../config/machine.ts";
 import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../config/account.ts";
 import type { AccountDrain } from "../config/account.ts";
+import type { Logins } from "./login-check.ts";
 
 // ---- the drain -------------------------------------------------------------------
 
@@ -61,6 +62,8 @@ export type AccountsNow = {
     file: string;
     mod: typeof AccountModule;
   } | null;
+  /** The logins read this tick (login-check.ts loginsOf); none: unread. */
+  logins?: Logins | null;
 };
 
 /**
@@ -149,7 +152,8 @@ export function autoSwapOf(
       line: drainSettings(env, planOf(key, env)).drain,
     };
   }
-  const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now };
+  const loggedOut = acct.logins?.loggedOut;
+  const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut };
   const target = a.mod.usableTarget(facts);
   const decision = a.mod.autoSwapDecision({ ...facts, swapLine: a.mod.swapPercent(env) });
   const backup: Set<string | null> = new Set();

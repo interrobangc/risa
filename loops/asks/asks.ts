@@ -126,7 +126,13 @@ export const FOR = ["tender", "coordinator"];
 export const NEVER_DEFAULT =
   "money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance";
 /** The dispatcher's own sessions: code, so their questions need no skeptic (the honor system). */
-export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-keep", "dispatch-stuck"];
+export const DISPATCHER_SESSIONS = [
+  "dispatch",
+  "dispatch-context",
+  "dispatch-keep",
+  "dispatch-stuck",
+  "dispatch-login",
+];
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
@@ -1062,6 +1068,11 @@ export function markPushed(
     },
     { lockWaitMs },
   );
+}
+
+/** Gives an open question nobody is to push (`push` null) to the dispatcher's push step. */
+export function queuePush(dir: string, id: string): void {
+  changeAsk(dir, id, (a) => (awaitsUser(a) && !a.push && !a.pushedAt ? { ...a, push: "dispatcher" } : null));
 }
 
 /** How long a go-between has to relay a question before its asker pushes it (RISA_ASK_RELAY_MIN). */

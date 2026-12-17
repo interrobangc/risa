@@ -282,6 +282,8 @@ type SwapFacts = {
   drains: Record<string, AccountDrain | undefined>;
   state: AccountState | null;
   now: number;
+  /** The accounts logged out, by name (dispatch/login-check.ts): never moved to. */
+  loggedOut?: ReadonlySet<string>;
 };
 
 /** The stall error an account swap's end writes (dispatch/drain-core.ts SWAP_ERROR): no limit of its own. */
@@ -291,14 +293,21 @@ const SWAP_STALL = "swap";
  * The account an automatic swap may move to: swapTarget's rule (the other account with the
  * lowest reading, one with none counting as unused) over the usable ones only: its reading
  * under its own drain line, or unknown, with no rate-limit stall holding in it (whatever its
- * percent), and not one an automatic swap left (leftAccounts) before its reset. Null when
+ * percent), not logged out, and not one an automatic swap left (leftAccounts) before its reset. Null when
  * none is usable. Pure.
  */
-export function usableTarget({ accounts, current, drains, state, now }: SwapFacts): Account | null {
+export function usableTarget({
+  accounts,
+  current,
+  drains,
+  state,
+  now,
+  loggedOut,
+}: SwapFacts): Account | null {
   const left = leftAccounts(state, now);
   const usable = accounts.filter((a) => {
     if (a.name === current?.name) return false;
-    if (Object.hasOwn(left, a.name)) return false;
+    if (Object.hasOwn(left, a.name) || loggedOut?.has(a.name)) return false;
     const d = drains[a.name];
     const stalls = Array.isArray(d?.usage?.stalled) ? d.usage.stalled : [];
     if (stalls.some((s) => s?.error !== SWAP_STALL)) return false;
@@ -363,12 +372,14 @@ type HeadroomFacts = {
   budgets?: Budgets | null;
   lanesByAccount?: Record<string, number>;
   drains?: Record<string, number | AccountDrain | undefined>;
+  /** The accounts logged out, by name (dispatch/login-check.ts). */
+  loggedOut?: ReadonlySet<string>;
   now: number;
 };
 
 /**
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
- * (the machine config's, in its order), those stalled, at or over their drain line (DRAINS,
+ * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled, at or over their drain line (DRAINS,
  * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
  * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.ts) allows are passed
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
@@ -384,6 +395,7 @@ export function headroomAccount({
   budgets = null,
   lanesByAccount = {},
   drains = {},
+  loggedOut,
   now,
 }: HeadroomFacts): { account: Account; why: string } | null {
   if (!accounts?.length) return null;
@@ -395,7 +407,8 @@ export function headroomAccount({
     const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
     const budget = budgets?.budgets?.find((b) => b.account === a.name);
     const lanes = lanesByAccount[a.name] ?? 0;
-    if (r.stalled) passed.push(`${a.name} stalled`);
+    if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
+    else if (r.stalled) passed.push(`${a.name} stalled`);
     else if (line !== null && r.percent !== null && r.percent >= line)
       passed.push(`${a.name} at ${Math.round(r.percent)}%, at or over its drain line ${line}%`);
     else if (budget && lanes >= budget.lanes)
@@ -424,7 +437,7 @@ type LaneChange = { name: string; from: string; account: string; accountAt: stri
 /**
  * The lane's account (fleet-placement, RISA-1194): each live managed lane in LANES (its
  * session's name and its record's `account`) whose account, listed in ACCOUNTS, is at or
- * over SWAPLINE on a window not yet reset, or stalled (headroomReading: the local reading in
+ * over SWAPLINE on a window not yet reset, logged out (LOGGEDOUT), or stalled (headroomReading: the local reading in
  * READINGS, another machine's record in FLEET counting when newer), moves to the
  * headroomAccount pick among the other accounts (DRAINS, BUDGETS and the lanes on each:
  * LANESBYACCOUNT, else LANES' own count, each move counted); none moves with no usable
@@ -440,6 +453,7 @@ export function laneAccountStep({
   budgets = null,
   lanesByAccount,
   drains = {},
+  loggedOut,
   swapLine,
   now,
   onto,
@@ -459,7 +473,8 @@ export function laneAccountStep({
     if (!from) continue;
     const r = headroomReading(from.name, readings[from.name], fleet, now);
     const over = r.percent !== null && r.percent >= swapLine;
-    if (!over && !r.stalled) continue;
+    const out = loggedOut?.has(from.name) === true;
+    if (!over && !r.stalled && !out) continue;
     const pick = headroomAccount({
       accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
       readings,
@@ -467,6 +482,7 @@ export function laneAccountStep({
       budgets,
       lanesByAccount: count,
       drains,
+      loggedOut,
       now,
     });
     if (!pick) continue;
@@ -474,9 +490,11 @@ export function laneAccountStep({
     count[from.name] = Math.max(0, (count[from.name] ?? 0) - 1);
     count[to] = (count[to] ?? 0) + 1;
     changes.push({ name: lane.name, from: from.name, account: to, accountAt: new Date(now).toISOString() });
-    const why = r.stalled
-      ? `${from.name} stalled`
-      : `${from.name} at ${Math.round(r.percent as number)}%, at or over the swap line ${swapLine}%`;
+    const why = out
+      ? `${from.name} logged out`
+      : r.stalled
+        ? `${from.name} stalled`
+        : `${from.name} at ${Math.round(r.percent as number)}%, at or over the swap line ${swapLine}%`;
     lines.push(`${lane.name}: account ${from.name} -> ${to} (${why}; ${to} ${pick.why})`);
   }
   return { changes, lines };
@@ -506,6 +524,7 @@ export function autoSwapDecision({
   state,
   now,
   swapLine,
+  loggedOut,
 }: SwapFacts & { swapLine: number }): SwapDecision | null {
   if (!current || accounts.length < 2) return null;
   const usage = drains[current.name]?.usage;
@@ -522,7 +541,7 @@ export function autoSwapDecision({
       : [],
   );
   if (!over.length) return null;
-  const target = usableTarget({ accounts, current, drains, state, now });
+  const target = usableTarget({ accounts, current, drains, state, now, loggedOut });
   if (!target) return null;
   const { label: window, w } = over.reduce((a, b) => (b.w.percent > a.w.percent ? b : a));
   const resets = over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number");

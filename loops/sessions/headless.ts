@@ -124,6 +124,7 @@ import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { codexPreface, outboxFolder } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
+  CLAUDE,
   CODEX,
   dropsFor,
   mainOf,
@@ -133,6 +134,7 @@ import {
   settingsFor as hostSettingsFor,
   withSettings,
 } from "../config/host.ts";
+import { loginRefusal } from "../config/login.ts";
 import {
   daemonPid,
   defaultDir,
@@ -313,6 +315,7 @@ export function contextLink(here: string, path: string | undefined): string {
 
 /** A fresh headless session: the settings file, `--bg` and the row. */
 function launch(name: string, kind: string, display: string, rest: string[]) {
+  refuseLoggedOut(CLAUDE);
   const dir = defaultDir();
   // The launch's own id (launchId), the env's RISA_SESSION_ID; --bg picks the session's (RISA-3012).
   const launchId = randomUUID();
@@ -376,9 +379,16 @@ export const codexSpecFile = (dir: string, name: string): string => {
   return codexFiles(join(dir, ".headless"), name, "").specFile;
 };
 
+/** Refuses a launch on a logged-out account (config/login.ts, RISA-4269): its session could make no call. */
+function refuseLoggedOut(cli: string, dir?: string | null) {
+  const why = loginRefusal(cli, dir === undefined ? {} : { dir });
+  if (why) throw new Refusal(why);
+}
+
 /** A fresh headless Codex session: its driver's spec, the driver started, its thread's id and the record's fields. */
 function launchCodex(name: string, kind: string, rest: string[]) {
   const { model, prompt } = codexArgs(rest);
+  refuseLoggedOut(CODEX);
   const dir = defaultDir();
   const launchId = randomUUID();
   const env = {
@@ -483,6 +493,7 @@ function resume(name: string, rest: string[]) {
     // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
     const now = liveState(record);
     if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
+    refuseLoggedOut(CLAUDE, record.configDir || null);
     fields = runnerFor(record).resume(record, rest[0] as string, name);
   }
   return {
