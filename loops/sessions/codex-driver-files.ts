@@ -63,7 +63,7 @@ export function readDriverState(file: string): DriverState | null {
   try {
     return JSON.parse(text) as DriverState;
   } catch (e) {
-    throw new Error(`codex driver: bad state file ${file}: ${(e as Error).message}`);
+    throw new Error(`codex driver: bad state file ${file}: ${(e as Error).message}`, { cause: e });
   }
 }
 
