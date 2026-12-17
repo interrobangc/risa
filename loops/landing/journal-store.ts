@@ -8,7 +8,7 @@
 //     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
 //     config's store name, the machine thisMachine (the one the landing queue's entries
 //     carry). Otherwise today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
-//     checkout's .loops), one <branch with / as ->.json each (land-journal.ts loadRecord,
+//     checkout's .loops), one <branch with / as ->.json each (journal-files.ts loadRecord,
 //     recordStep, noteRecord, listRecords). HUB false (the tests') takes the folder whatever
 //     the store. A config or store that can't be read throws JournalDown: no guess at which.
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
@@ -29,7 +29,7 @@ import { loadConfig } from "../config/config.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
-import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./land-journal.ts";
+import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./journal-files.ts";
 import { servedFromHub, unserved } from "./land-queue-wait.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */

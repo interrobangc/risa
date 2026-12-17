@@ -46,6 +46,8 @@ export interface DriverState {
   status: DriverStatus;
   /** Why the driver ended, or the last request that failed. */
   error?: string;
+  /** The next turn number `n` per run (thread id), kept across relaunches; a run with none is seeded from the turns file. */
+  nextN?: Record<string, number>;
 }
 
 /** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */
@@ -84,6 +86,8 @@ export function codexTurnsFile(dir: string, name: string): string {
 /** One completed message of a session's turns file. */
 export interface TurnLine {
   run: string;
+  /** The turn's number within its run, from 0, counted by the driver. */
+  n: number;
   role: "user" | "assistant";
   text: string;
   at: string;

@@ -1370,8 +1370,7 @@ const entryValues = (e: QueueEntry) => [
 
 /** NAME's project and clock, the hub checked to hold the landing queue first. */
 async function landingArgs(db: Db, name: string, a: any) {
-  const project = a?.project;
-  if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  const project = textArg(name, a, "project");
   const now = a.now === undefined ? Date.now() : Date.parse(a.now);
   if (Number.isNaN(now)) throw new Error(`${name}: no time: ${a.now}`);
   const schema = await schemaOf(db);
