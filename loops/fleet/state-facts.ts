@@ -5,7 +5,8 @@
 // - publishFacts(db, { machine, facts: [{ kind, key, fact }], ttlSec, now? }): in one
 //   transaction, deletes every machine's expired rows, upserts each fact with seen_at = NOW
 //   and expires_at = NOW + TTLSEC, and deletes MACHINE's rows not in FACTS. Returns
-//   { written }, the count of facts upserted. An empty MACHINE, a fact with a missing or empty
+//   { written }, the count of facts upserted; it notifies channel `sessions` with MACHINE when any
+//   of MACHINE's `presence` rows was added, changed or removed. An empty MACHINE, a fact with a missing or empty
 //   kind or key, or a TTLSEC that isn't a positive number throws before anything is written.
 // - listFacts(db, { kind?, machine?, now? }): { ready, rows }: the rows unexpired at NOW
 //   ({ machine, kind, key, fact, seenAt, expiresAt }, times as ISO strings), ordered by
@@ -52,6 +53,16 @@ export async function publishFacts(
   const at = nowArg(now);
   return db.tx(async (t) => {
     await t.query(`delete from machine_facts where expires_at <= ${NOW}`, [at]);
+    const presence = async () =>
+      new Map<string, string>(
+        (
+          await t.query(
+            `select key, fact::text as fact from machine_facts where machine = $1 and kind = 'presence'`,
+            [machine],
+          )
+        ).map((r: any) => [r.key, r.fact] as [string, string]),
+      );
+    const before = await presence();
     for (const f of facts)
       await t.query(
         `insert into machine_facts (machine, kind, key, fact, seen_at, expires_at)
@@ -66,6 +77,9 @@ export async function publishFacts(
          where e->>'kind' = m.kind and e->>'key' = m.key)`,
       [machine, JSON.stringify(facts.map(({ kind, key }) => ({ kind, key })))],
     );
+    const after = await presence();
+    const moved = after.size !== before.size || [...after].some(([k, v]) => before.get(k) !== v);
+    if (moved) await t.query("select pg_notify('sessions', $1)", [machine]);
     return { written: facts.length };
   });
 }
