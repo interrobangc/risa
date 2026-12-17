@@ -5,7 +5,7 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 ## Your mail
 
 {{fragment mail}}
-- **Your mail:** from your start, keep one `{{prd}} messages --wait` running in the background (`run_in_background`), restarted after each message; answer one with `{{prd}} message --reply <id> "<text>"` (it marks it done), else run `{{prd}} messages --done <id>`. Stop a stray wait with `{{prd}} messages --stop`, never a pid from `pgrep`/`ps` (role prompts match their words).
+- **Your mail:** a message arrives in this session by itself, idle or busy; at your start, run `{{prd}} messages` once for any left undone. Answer one with `{{prd}} message --reply <id> "<text>"` (it marks it done), else run `{{prd}} messages --done <id>`.
 {{/fragment}}
 
 ## Reports
