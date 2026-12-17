@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { GIT_IDENTITY } from "./git-init.mjs";
 
@@ -28,6 +29,12 @@ export const NO_TAILSCALE = join(dirname(FIXTURE_CONFIG), "no-tailscale", "tails
  * checkout is at (RISA-3656).
  */
 export const MAIN_IN_HOME = "no-main";
+
+/**
+ * The checkout the tests run from (hermeticEnv's and childEnv's RISA_TEST_TOOL_ROOT): config.ts
+ * configPath refuses its own config to a child of its tool with no RISA_CONFIG (RISA-4212).
+ */
+export const TEST_TOOL_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
@@ -216,7 +223,9 @@ function gitConfigIn(home, identity) {
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
- * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
+ * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); RISA_TEST_TOOL_ROOT
+ * the checkout's root (TEST_TOOL_ROOT), so a child of its tool with no RISA_CONFIG throws rather
+ * than read the checkout's own config (config.ts configPath, RISA-4212); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store-write.ts storeRoot); without it, an inherited value is dropped
@@ -258,6 +267,7 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   out.RISA_SERVICES_CONFIG = "";
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
+  out.RISA_TEST_TOOL_ROOT = TEST_TOOL_ROOT;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
   if (home) {
     out.RISA_TEST_HOME = home;
@@ -287,7 +297,8 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
  * folder test-temp.mjs's tempDir uses) as RISA_TEST_TEMP: the child's TMPDIR is unset, so
  * without it session.sh's stand-in claude guard (RISA-2310) measures against /tmp and refuses
  * a temp repo's records folder under a session's own TMPDIR (RISA-3983). With FROM's
- * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997). Throws
+ * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997); with
+ * FROM's RISA_TEST_TOOL_ROOT, the child carries it, so it refuses the checkout's own config (RISA-4212). Throws
  * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
@@ -301,6 +312,7 @@ export function childEnv(named, from = process.env) {
   const out = { RISA_HUB_URL: "", RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir() };
   for (const name of CHILD_KEYS) out[name] = from[name];
   if (from.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = from.RISA_TEST_COMPILE_CACHE;
+  if (from.RISA_TEST_TOOL_ROOT) out.RISA_TEST_TOOL_ROOT = from.RISA_TEST_TOOL_ROOT;
   if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };
 }
@@ -319,6 +331,17 @@ export function toolChildEnv(named, from = process.env) {
   const config = named.RISA_CONFIG || from.RISA_CONFIG || FIXTURE_CONFIG;
   return childEnv({ ...named, RISA_CONFIG: config }, from);
 }
+
+/**
+ * The config keys for a child that finds its cwd's checkout's config: the fixture project's,
+ * marked found (RISA_CONFIG_FOUND), so config.ts configPath gives way to the cwd checkout's own
+ * (ownConfigElsewhere) and falls back to the fixture's, never the checkout's own risa.json, which
+ * an empty RISA_CONFIG reaches from a child of the checkout's tool (RISA-4212).
+ */
+export const FOUND_FIXTURE = Object.freeze({
+  RISA_CONFIG: FIXTURE_CONFIG,
+  RISA_CONFIG_FOUND: FIXTURE_CONFIG,
+});
 
 /**
  * The index just past the bracket that closes the one at OPEN in SOURCE (its end when none does).

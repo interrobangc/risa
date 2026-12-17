@@ -1,19 +1,22 @@
 // The line check on throwaway repos, through its CLI: a new code file over the limit
 // warns and passes, committed or not, as does an existing one pushed past it; one already
 // over is left alone, Markdown is not counted, a repo with no trunk skips, and follow-ups
-// names the new and pushed-past files, never one already over. The limit is the default 600 (Risa's own config, which
-// sets none).
+// names the new and pushed-past files, never one already over. The limit is the default 600 (the sample
+// project's config, which sets none; its trunk is main).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fileSplits } from "./line-limit.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./line-limit.ts", import.meta.url));
 const { RISA_CONFIG: _config, RISA_CONFIG_FOUND: _found, ...BASE_ENV } = process.env;
 const ENV = {
   ...BASE_ENV,
+  // A config of its own: a child of the checkout's tool with none refuses (RISA-4212).
+  RISA_CONFIG: SAMPLE_CONFIG,
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "T",

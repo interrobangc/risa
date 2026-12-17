@@ -40,6 +40,7 @@ import {
 } from "./config.ts";
 import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,7 +50,7 @@ const ROOT = join(HERE, "..");
 function withoutGuard(run) {
   const g = /** @type {Record<symbol, unknown>} */ (globalThis);
   const was = g[TEST_TOOL_ROOT_KEY];
-  delete g[TEST_TOOL_ROOT_KEY];
+  g[TEST_TOOL_ROOT_KEY] = "";
   try {
     return run();
   } finally {
@@ -189,6 +190,20 @@ describe("the loader", () => {
     // Another tool root (a temp copy of loops/) and a named config stand.
     expect(configPath({}, ROOT, join(ROOT, "no-such-tool"))).toBe(join(ROOT, "no-such-tool", CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a child of the checkout's tool with the tests' marker and no RISA_CONFIG the checkout's config (RISA-4212)", () => {
+    const code = `import { configPath } from ${JSON.stringify(join(HERE, "config/config.ts"))}; console.log(configPath());`;
+    const run = (/** @type {Record<string, string>} */ named) =>
+      spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: childEnv({ PATH: process.env.PATH, ...named }),
+      });
+    const marked = run({});
+    expect(marked.status).not.toBe(0);
+    expect(marked.stderr).toMatch(/a test reached the checkout's own config/);
+    expect(run({ RISA_TEST_TOOL_ROOT: "" }).stdout.trim()).toBe(join(ROOT, CONFIG_NAME));
   });
 
   it("else, for an installed package, at the root of the current directory's checkout when it has one", () => {

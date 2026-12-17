@@ -137,13 +137,7 @@ beforeEach(() => {
     RISA_JOB_KILL_GRACE: "2",
     RISA_SIGNAL: "off",
   };
-  for (const k of [
-    "RISA_SESSION_NAME",
-    "RISA_SESSION",
-    "RISA_ASK_NOTIFY",
-    "RISA_MESSAGES_DIR",
-    "RISA_CONFIG",
-  ])
+  for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY", "RISA_MESSAGES_DIR"])
     delete env[k];
 });
 afterEach(() => {

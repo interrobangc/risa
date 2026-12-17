@@ -18,7 +18,7 @@ import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { VERBS as FLEET_VERBS } from "../fleet/fleet.ts";
 import { dbMain } from "./db-cli.ts";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -423,7 +423,8 @@ describe("risa db clear", () => {
       join(dir, "risa.json"),
       JSON.stringify({ ...sample, name: "bakery", inbox: { repo: remote } }),
     );
-    const env = childEnv({
+    const env = toolChildEnv({
+      RISA_CONFIG: join(dir, "risa.json"),
       PATH: process.env.PATH ?? "",
       HOME: home,
       ...IDENTITY,

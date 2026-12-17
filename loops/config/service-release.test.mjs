@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { copies, portFor } from "./service-ports.ts";
 import { releaseWorktree } from "./service-release.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -61,7 +62,7 @@ beforeEach(() => {
     }),
   );
   const { RISA_CONFIG: _, RISA_CONFIG_FOUND: __, ...rest } = process.env;
-  env = { ...rest, HOME: join(root, "home"), RISA_SERVICES_CONFIG: servicesFile };
+  env = { ...rest, ...FOUND_FIXTURE, HOME: join(root, "home"), RISA_SERVICES_CONFIG: servicesFile };
 });
 
 describe("releaseWorktree", () => {
