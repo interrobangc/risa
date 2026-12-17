@@ -162,6 +162,9 @@ describe("the logins of a tick", () => {
     const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
     const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
     expect(startHeld(logins, "prd", opens)).toContain("harbor is logged out");
+    // A dead session reopens on its own account, whatever the machine's.
+    expect(startHeld(logins, "prd", opens, "lantern")).toBeNull();
+    expect(startHeld(logins, "prd", opens, "harbor")).toContain("harbor is logged out");
   });
 
   it("moves the dead lanes and planners on it too, one with no account of its own included", () => {

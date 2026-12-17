@@ -15,6 +15,7 @@ import {
   setClock,
   setRows,
   useDispatchRepo,
+  worktree,
 } from "./dispatch-fixture.mjs";
 import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
 
@@ -91,6 +92,16 @@ exec "${fixtureEnv.RISA_CLAUDE_BIN}" "$@"
     setRows([]);
     await tickOnce(["/acct/harbor"]);
     expect(loginAsks().find((a) => a.text.includes("harbor"))?.pushedAt).toBeTruthy();
+  });
+
+  it("machine-locked, reopens a session on its own logged-in account and no other", async () => {
+    setRows(["u", "v"].map((topic) => ({ topic, state: "running" })));
+    for (const t of ["u", "v"]) worktree(t, `prd/${t}`);
+    deadRecord("prd-u", { kind: "prd", topic: "u", account: "harbor" });
+    deadRecord("prd-v", { kind: "prd", topic: "v", account: "lantern" });
+    const r = await tickOnce(["/acct/harbor"], { accountMode: "machine-locked" });
+    expect([r.action, r.summary?.pick.session]).toEqual(["reopen", "prd-v"]);
+    expect(r.lines.join("\n")).toContain("not reopened while the Claude account harbor is logged out");
   });
 
   it("moves a dead lane's record off it, so its reopen leaves it", async () => {

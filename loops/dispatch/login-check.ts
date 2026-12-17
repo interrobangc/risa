@@ -110,16 +110,20 @@ export function loginsOf(
 /**
  * Why no session of KIND may open, or null: the account it opens on is logged out and OTHER
  * (startAccountOf; none for a kind that never takes another) finds no logged-in one instead.
+ * ACCOUNT: a session record's own, which its reopen takes first.
  */
 export function startHeld(
   logins: Logins | null | undefined,
   kind: string,
   other: () => unknown = () => null,
+  account: unknown = null,
 ): string | null {
-  const o = logins?.of(kind);
-  if (!logins || !o?.out || (o.follows && other())) return null;
-  const line = logins.all.find((l) => l.name === o.name)?.line;
-  return `the Claude account ${o.name} is logged out (${line})`;
+  if (!logins) return null;
+  const { name: opens, follows } = logins.of(kind);
+  const own = follows ? logins.all.find((l) => l.dir !== undefined && l.name === account) : undefined;
+  const name = own?.name ?? opens;
+  if (!logins.loggedOut.has(name) || (follows && other())) return null;
+  return `the Claude account ${name} is logged out (${logins.all.find((l) => l.name === name)?.line})`;
 }
 
 /** ENV for the push helper: on a logged-in account when its own isn't. */

@@ -476,6 +476,14 @@ function tickOnce(
       const why = startHeld(logins, kind, kind === "hotfix" ? undefined : other);
       if (why) facts.loginHeld = { ...facts.loginHeld, [kind]: why };
     }
+    // A reopen is judged on its session's own account.
+    if (logins)
+      for (const s of facts.sessions) {
+        const r = records.find((x) => x.name === s.name)?.record;
+        const kind = r?.kind;
+        if (s.live || (kind !== "prd" && kind !== "plan")) continue;
+        s.loginHeld = r?.cli === "codex" ? null : startHeld(logins, kind, other, r?.account);
+      }
     if (logins && !dryRun)
       loginAsks(logins, {
         asks: p.asks,
