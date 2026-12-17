@@ -119,7 +119,7 @@ const CASES = {
     expect(await count(db)).toBe(1);
   },
 
-  "publishes 2500 facts in a handful of statements, and a key given twice keeps its last fact": async (
+  "publishes 2500 facts in as many statements as one fact, and a key given twice keeps its last fact": async (
     db,
   ) => {
     let statements = 0;
@@ -131,8 +131,11 @@ const CASES = {
       fact: { n: i },
     }));
     const twice = [{ ...TENDER, fact: { old: true } }, ...many, TENDER];
+    await publish(counting, "galley", [TENDER], T0);
+    const forOne = statements;
+    statements = 0;
     expect(await publish(counting, "galley", twice, T0)).toEqual({ written: twice.length });
-    expect(statements).toBeLessThanOrEqual(6);
+    expect(statements).toBe(forOne);
     const { rows } = await list(db, { now: at(1) });
     expect(rows).toHaveLength(2501);
     expect(rows.find((r) => r.kind === "tender").fact).toEqual(TENDER.fact);
