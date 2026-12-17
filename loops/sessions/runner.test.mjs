@@ -5,7 +5,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { claudeRunner, codexRunner, runnerFor } from "./runner.ts";
+import { codexRunner } from "./codex-runner.ts";
+import { claudeRunner, runnerFor } from "./runner.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -166,5 +167,46 @@ describe("the Claude adapter", () => {
     expect(claudeRunner.attachLine({ bgId: "d4c3b2a1", configDir: dir })).toBe(
       `CLAUDE_CONFIG_DIR=${dir} ${stub} attach d4c3b2a1`,
     );
+  });
+});
+
+describe("the Codex adapter's stale sockets (RISA-4148)", () => {
+  const driverSpec = (dir, extra = {}) => ({
+    log: join(dir, "x.log"),
+    state: join(dir, "x.state.json"),
+    socket: join(dir, "x.sock"),
+    cwd: dir,
+    ...extra,
+  });
+
+  it("removes a leftover socket before the driver starts", () => {
+    const dir = realpathSync(tempDir("runner-sock-"));
+    const spec = driverSpec(dir, { cwd: join(dir, "missing") });
+    writeFileSync(spec.socket, "");
+    // The driver can't start (its folder is missing): the launch is refused, the socket already gone.
+    expect(() =>
+      codexRunner.launch({
+        name: "n",
+        spec,
+        specFile: join(dir, "x.spec.json"),
+        env: process.env,
+        running: () => false,
+      }),
+    ).toThrow();
+    expect(existsSync(spec.socket)).toBe(false);
+    removeTemp(dir);
+  });
+
+  it("leaves no socket after a stop that signalled a driver with no answer", () => {
+    const dir = realpathSync(tempDir("runner-sock-"));
+    const spec = driverSpec(dir);
+    const specFile = join(dir, "x.spec.json");
+    writeFileSync(specFile, JSON.stringify(spec));
+    writeFileSync(spec.socket, "");
+    const driver = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
+    const said = codexRunner.stop({ pid: driver.pid, codexSpec: specFile });
+    expect(said.ok).toBe(true);
+    expect(existsSync(spec.socket)).toBe(false);
+    removeTemp(dir);
   });
 });
