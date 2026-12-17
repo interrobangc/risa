@@ -3,13 +3,12 @@
 // real sleeping process of the test's, so `ps` has a start. The Codex adapter (the driver's launch
 // and stop) is headless-codex.test.mjs's.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { codexRunner } from "./codex-runner.ts";
 import { claudeRunner, runnerFor } from "./runner.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -208,7 +207,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     const said = codexRunner.stop({ pid: driver.pid, codexSpec: specFile });
     expect(said.ok).toBe(true);
     // Removed because the driver is gone: no `ps` stat, or a zombie not yet reaped.
-    const stat = spawnSync("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" });
+    const stat = runGroup("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" });
     expect(stat.stdout.trim().replace(/^Z.*/, "")).toBe("");
     expect(existsSync(spec.socket)).toBe(false);
     removeTemp(dir);
