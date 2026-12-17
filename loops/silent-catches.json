@@ -99,7 +99,7 @@
   "loops/fleet/home.ts": 1,
   "loops/fleet/peers.ts": 1,
   "loops/fleet/state-scan.ts": 2,
-  "loops/fleet/state-tender.ts": 9,
+  "loops/fleet/state-tender.ts": 8,
   "loops/importer-tests.ts": 1,
   "loops/package-diff.ts": 3,
   "loops/prd-commands.ts": 1,

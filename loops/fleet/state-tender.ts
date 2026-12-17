@@ -181,23 +181,44 @@ export function tenderStep(
 
 // ---- the facts ------------------------------------------------------------------
 
+/** One repo's project config, as the tender loads it each pass: with the tender's env. */
+type ConfigLoad = (path: string, env: Record<string, string | undefined>) => Record<string, any>;
+
+const loadRepoConfig: ConfigLoad = (path, env) => loadConfig({ path, env }).config;
+
 /**
- * The project name to main checkout map for the machine config's repos: each repo's
- * project config's name, else its folder's name.
+ * The project name to main checkout map for the machine config's repos (each repo's
+ * project config's name, else its folder's name), and each project's config, loaded once
+ * (LOAD, with ENV) for the pass: null with none, false when the load threw (logged once).
  */
-function reposOf(machine: Machine | null, env: Record<string, string | undefined>) {
+function reposOf(
+  machine: Machine | null,
+  env: Record<string, string | undefined>,
+  log: (line: string) => void,
+  load: ConfigLoad = loadRepoConfig,
+) {
   const repos = new Map<string, string>();
+  const configs = new Map<string, Record<string, any> | null | false>();
   for (const r of machine?.repos ?? []) {
-    let name;
+    let config: Record<string, any> | null | false = null;
+    let name: string | null = null;
     try {
       const path = configIn(r.path);
-      name = path ? loadConfig({ path, env }).config.name : null;
-    } catch {
-      name = null;
+      if (path) {
+        config = load(path, env);
+        name = config?.name ?? null;
+      }
+    } catch (e) {
+      config = false;
+      log(
+        `config of ${basename(r.path)} (${r.path}) failed to load, its context limits published null and its presence facts publish store ${basename(r.path)}: ${message(e)}`,
+      );
     }
-    repos.set(name || basename(r.path), r.path);
+    const project = name || basename(r.path);
+    repos.set(project, r.path);
+    configs.set(project, config);
   }
-  return repos;
+  return { repos, configs };
 }
 
 /** FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure. */
@@ -215,7 +236,16 @@ export function withHubFacts(
   });
 }
 
-type RepoScan = { project: string; path: string; now: number; log: (line: string) => void };
+type RepoScan = {
+  project: string;
+  path: string;
+  now: number;
+  log: (line: string) => void;
+  /** The repo's config as the tender loaded it this pass; null when none or unreadable. */
+  config: Record<string, any> | null;
+  /** The load threw: limits publish null. No config file is not a failure. */
+  failed?: boolean;
+};
 
 /**
  * One repo's activity rows (ROWS, activityRows, over its main checkout's sessions and jobs),
@@ -223,23 +253,15 @@ type RepoScan = { project: string; path: string; now: number; log: (line: string
  * and its rows' limits published null (with over and note, which read them), never defaults.
  */
 export function repoActivity(
-  { project, path, now, log }: RepoScan,
+  { path, now, config, failed = false }: RepoScan,
   rows: typeof activityRows = activityRows,
 ) {
-  const scan = (config: Record<string, any> | null) =>
-    rows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now, config });
-  let config;
-  try {
-    const file = configIn(path);
-    config = file ? loadConfig({ path: file }).config : null;
-  } catch (e) {
-    log(`config of ${project} (${path}) failed to load, its context limits published null: ${message(e)}`);
-    return scan(null).map((r: any) => ({
-      ...r,
-      context: { ...r.context, limit: null, hard: null, over: null, note: null },
-    }));
-  }
-  return scan(config);
+  const scan = rows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now, config });
+  if (!failed) return scan;
+  return scan.map((r: any) => ({
+    ...r,
+    context: { ...r.context, limit: null, hard: null, over: null, note: null },
+  }));
 }
 
 /**
@@ -255,13 +277,24 @@ const contextFact = (c: any) => {
 function repoRows(
   repos: Map<string, string>,
   now: number,
+  configs: Map<string, Record<string, any> | null | false>,
   activity: (repo: RepoScan) => any[],
   log: (line: string) => void,
 ): [string, any[]][] {
   const out: [string, any[]][] = [];
   for (const [project, path] of repos) {
     try {
-      out.push([project, activity({ project, path, now, log })]);
+      out.push([
+        project,
+        activity({
+          project,
+          path,
+          now,
+          log,
+          config: configs.get(project) || null,
+          failed: configs.get(project) === false,
+        }),
+      ]);
     } catch (e) {
       log(`activity scan of ${project} (${path}) failed, its sessions left out: ${message(e)}`);
     }
@@ -381,7 +414,9 @@ export function pruneTails(cache: Map<string, any>, seen: Set<string>) {
  * This machine's facts: the tender's, then one per session, then one per account, then
  * one per live recorded session's activity, then one `presence` per activity row (presence-facts.ts), then one per live session's transcript tail.
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
- *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
+ *   activityRows), for tests; log: where a repo's failed activity scan or config load is told;
+ *   loadConfig: one repo's config load (tests count it), once per repo per pass, its config
+ *   feeding both the activity limits and the presence store
  */
 export function tenderFacts({
   env = process.env,
@@ -397,6 +432,7 @@ export function tenderFacts({
   hubNext = null,
   hubNow = null,
   onRows,
+  loadConfig: load = loadRepoConfig,
 }: {
   machine?: Machine | null;
   env?: Record<string, string | undefined>;
@@ -411,22 +447,18 @@ export function tenderFacts({
   hubNext?: string | null;
   hubNow?: string | null;
   onRows?: (scanned: [string, any[]][], repos: Map<string, string>) => void;
+  loadConfig?: ConfigLoad;
 } = {}): Fact[] {
-  const repos = reposOf(machine, env);
+  const { repos, configs } = reposOf(machine, env, log, load);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
-  const scanned = repoRows(repos, now, activity, log);
+  const scanned = repoRows(repos, now, configs, activity, log);
   onRows?.(scanned, repos);
   const seen = new Set<string>();
   const name = machineName(env);
   const presence = scanned.flatMap(([project, rows]) => {
-    let store = project;
-    try {
-      const file = configIn(repos.get(project) ?? "");
-      if (file) store = storeNameOf(loadConfig({ path: file, env }).config);
-    } catch (e) {
-      log(`config of ${project} failed to load, its presence facts publish store ${project}: ${message(e)}`);
-    }
+    const config = configs.get(project);
+    const store = config ? storeNameOf(config) : project;
     return presenceFacts(rows, project, {
       machine: name,
       store,
