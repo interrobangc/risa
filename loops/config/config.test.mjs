@@ -41,7 +41,7 @@ import {
 import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
@@ -195,7 +195,7 @@ describe("the loader", () => {
   it("refuses a child of the checkout's tool with the tests' marker and no RISA_CONFIG the checkout's config (RISA-4212)", () => {
     const code = `import { configPath } from ${JSON.stringify(join(HERE, "config/config.ts"))}; console.log(configPath());`;
     const run = (/** @type {Record<string, string>} */ named) =>
-      spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+      runGroup(process.execPath, ["--input-type=module", "-e", code], {
         cwd: ROOT,
         encoding: "utf8",
         env: childEnv({ PATH: process.env.PATH, ...named }),
