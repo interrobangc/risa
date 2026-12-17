@@ -18,13 +18,13 @@
 // machine config, its own store or its own main sets its own.
 //
 // Then the file's test and hook limits, at the load as it starts, never under the run's
-// own (test-limits.mjs fileLimits, RISA-4294): the config reads the load once, and a load
+// own (test-load.ts fileLimits, RISA-4294; a leaf, so the step evaluates no module a file mocks): the config reads the load once, and a load
 // that rises during the run would hold later files to the start's limits. Vitest resets
 // vi.setConfig after each file; a file's own vi.setConfig, after this, still wins.
 import { fileURLToPath } from "node:url";
 import { inject, vi } from "vitest";
 import { hermeticEnv } from "./test-env.mjs";
-import { followLoad, START_LIMITS } from "./test-limits.mjs";
+import { followLoad, START_LIMITS } from "./test-load.ts";
 import { tempDir } from "./test-temp.mjs";
 
 const home = tempDir("test-home-");
