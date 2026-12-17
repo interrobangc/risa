@@ -55,14 +55,14 @@ describe("startWatch", () => {
     const main = checkout();
     const { calls, launch } = recorder();
     const env = {
-      PATH: "/usr/bin",
+      HOME: "/fictional/home",
       RISA_MESSAGES_DIR: join(main, "elsewhere"),
       RISA_SESSION_NAME: "backlog",
       CLAUDE_CODE_MESSAGING_SOCKET: "/fictional/inbox.sock",
     };
     expect(startWatch(main, env, T, { launch })).toBe(4242);
     expect(calls).toEqual([{ main, env }]);
-    expect(watcherEnv(env)).toEqual({ PATH: "/usr/bin" });
+    expect(watcherEnv(env)).toEqual({ HOME: "/fictional/home" });
   });
 
   it("starts none while a live pid holds the lock, and one once it has gone", async () => {
