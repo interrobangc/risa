@@ -58,7 +58,7 @@ describe("the drain: the resume after a limit", () => {
   const claimed = () => dstate().resume?.claimed ?? {};
   const hasChild = (child) => {
     try {
-      return execFileSync("pgrep", ["-P", String(child.pid)], { encoding: "utf8" }).trim() !== "";
+      return execFileSync("pgrep", ["-P", String(child.pid)], { encoding: "utf8" }).trim() !== ""; // raw-child: a one-shot pgrep read of a child count, no process left behind
     } catch {
       return false;
     }
