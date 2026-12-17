@@ -1196,6 +1196,9 @@ export const watchLockOf = (main: string): string => join(main, ".loops", ".mess
 /** Whether MAIN's pickup watcher is live (its lock names a live pid). */
 export const watcherLive = (main: string): boolean => liveHolder(watchLockOf(main)) !== null;
 
+/** The passes' back-off, kept across this process's passes (a reader's `--wait` runs many). */
+const passBackoff: Backoff = new Map();
+
 /**
  * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
  * null, running none, when a watcher (or another pass) holds the watcher's lock, the project
@@ -1258,7 +1261,7 @@ export async function pickupPass({
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     const r = await pickup({ main, project, out: err, env: penv, hub: call, stateDir, home });
-    await sweepInboxes({ main, env: penv, out: err, hub: call, stateDir });
+    await sweepInboxes({ main, env: penv, out: err, hub: call, stateDir, backoff: passBackoff });
     if (r.hubDown)
       err(
         `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
