@@ -42,4 +42,5 @@ Object.assign(process.env, env);
 /** @type {Record<symbol, unknown>} */ (globalThis)[Symbol.for("risa.testToolRoot")] = fileURLToPath(
   new URL("../..", import.meta.url),
 );
-followLoad(/** @type {any} */ (inject(/** @type {any} */ (START_LIMITS))), (limits) => vi.setConfig(limits));
+const provided = /** @type {(key: string) => any} */ (inject)(START_LIMITS);
+followLoad(provided, (limits) => vi.setConfig(limits));
