@@ -25,7 +25,7 @@
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
 //   failed }.
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { codexFileOf, codexTurnsFile } from "../sessions/codex-driver-files.ts";
 import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
