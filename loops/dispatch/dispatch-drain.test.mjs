@@ -200,7 +200,7 @@ describe("the drain", () => {
     const landing = landingSessions({
       sessions,
       table: new Map(),
-      journal,
+      journal: () => journal,
       out: (l) => lines.push(l),
       what: "usage limited",
     });
@@ -210,6 +210,25 @@ describe("the drain", () => {
     const acts = limitActions({ sessions, landing, stalls: {}, drain, now: T0 * 1000 });
     expect(acts.filter((a) => a.type === "end" || a.type === "kill")).toEqual([]);
     expect(acts.map((a) => a.session).sort()).toEqual(["plan-b", "prd-a"]);
+  });
+
+  it("a journal that can't be built (JournalDown from the thunk) counts every live session as landing, one line says why", () => {
+    const sessions = [
+      { name: "prd-a", pid: 101, live: true },
+      { name: "prd-c", pid: 103, live: false },
+    ];
+    const lines = [];
+    const landing = landingSessions({
+      sessions,
+      table: new Map(),
+      journal: () => {
+        throw new JournalDown("the config can't be read");
+      },
+      out: (l) => lines.push(l),
+      what: "usage limited",
+    });
+    expect([...landing]).toEqual(["prd-a"]);
+    expect(lines).toHaveLength(1);
   });
 
   it("limited on overage, and a session that ignores TERM is killed a tick later", async () => {
