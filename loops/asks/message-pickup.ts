@@ -91,6 +91,9 @@
 // try a failed connect again twice, 2 and 5 s later (store/hub-db.ts withRetry, RISA-3446), so one
 // failed connect never marks the hub down for the machine; after a `hubDown` pass the wait's
 // next pass comes PICKUP_DOWN_SEC later, not PICKUP_SEC (nextPassSec).
+//
+// The inbox sweep (inbox-sweep.ts sweepInboxes) posts each live session the mail it reads: after
+// a pass's pickup, after each of the watcher's, and at every turn of a watcher on files.
 import {
   appendFileSync,
   mkdirSync,
@@ -120,10 +123,7 @@ import {
   dropNotice,
   localId,
   mailboxDir,
-  markDelivered,
-  releaseDelivered,
   markReadSent,
-  markShown,
   movedBox,
   ownMailbox,
   readNote,
@@ -138,8 +138,8 @@ import {
 } from "./messages.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
-import { inboxText, postToInbox } from "../sessions/inbox-post.ts";
-import type { PostResult } from "../sessions/inbox-post.ts";
+import { sweepInboxes } from "./inbox-sweep.ts";
+import type { Backoff } from "./inbox-sweep.ts";
 
 type Env = Record<string, string | undefined>;
 /** A hub call: an op and its args, its answer (or a promise of it). */
@@ -253,87 +253,6 @@ export function liveSessions(main: string, now: number = Date.now()): Set<string
       .filter(({ record }: { record: any }) => recordLive(record, { now, probe }))
       .map(({ name }: { name: string }) => name),
   );
-}
-
-/** The time limit of the post step's stamps on a moved checkout's mailboxes. */
-const POST_HUB_MS = 10_000;
-
-/** The sessions whose mail the pickup never posts: theirs reaches them by today's paths. */
-const NOT_POSTED = new Set(["backlog", "coordinator"]);
-
-/**
- * The pickup's post step (offload-last-hop-3): RESULT's delivered entries for a session live on
- * this machine whose record names an `inboxSocket`, posted into that socket, so an idle Claude
- * session starts a turn on them. Per session: claim them (markDelivered, so the hook, `--wait`
- * and another poster never show one twice), post the claimed ones' note (inboxText) by POST,
- * then mark them shown to that session (its record's name and `started`). A failed post (or a
- * failure after the claim) is one OUT line, the claim released (releaseDelivered) so the hook
- * and `--wait` deliver them. A record with no
- * socket, an ended or dead one, and `backlog` and `coordinator` are left to today's paths.
- * HUB and STATEDIR reach a moved checkout's mailboxes. Never throws.
- */
-export async function postDelivered({
-  main,
-  result,
-  env = process.env,
-  out = (l) => console.log(l),
-  post = postToInbox,
-  hub,
-  stateDir,
-  now = Date.now(),
-}: {
-  main: string;
-  result: Pick<PickupResult, "delivered">;
-  env?: Env;
-  out?: Out;
-  post?: (socket: string, text: string) => Promise<PostResult>;
-  hub?: HubCall;
-  stateDir?: string;
-  now?: number;
-}): Promise<void> {
-  const bySession = new Map<string, any[]>();
-  for (const m of result.delivered as any[]) {
-    if (!forSession(m) || NOT_POSTED.has(m.session)) continue;
-    bySession.set(m.session, [...(bySession.get(m.session) ?? []), m]);
-  }
-  if (!bySession.size) return;
-  let records: { name: string; record: any }[];
-  try {
-    records = readRecords(join(main, ".loops", ".sessions"));
-  } catch (e) {
-    out(
-      `pickup: the session records can't be read for the inbox post: ${e instanceof Error ? e.message : String(e)}`,
-    );
-    return;
-  }
-  const probe = passProbe(records, now);
-  const penv = env as NodeJS.ProcessEnv;
-  // A time limit takes the call straight to the hub: a hub call that answers by a promise
-  // (the pickup's own) is awaited, not read through viaHub's state as a plain answer.
-  const hubOpts = { hub, stateDir, timeoutMs: POST_HUB_MS };
-  for (const [session, entries] of bySession) {
-    const record = records.find((r) => r.name === session)?.record;
-    if (!record?.inboxSocket || record.ended || !record.started) continue;
-    let dir = "";
-    let claimed: any[] = [];
-    try {
-      if (!recordLive(record, { now, probe })) continue;
-      dir = sessionMailbox(main, session, penv);
-      claimed = await markDelivered(dir, entries, now, hubOpts);
-      if (!claimed.length) continue;
-      const r = await post(record.inboxSocket, inboxText(claimed, penv, now));
-      if (!r.ok) throw new Error((r as { reason: string }).reason);
-      await markShown(dir, claimed, { session, started: record.started }, now, hubOpts);
-    } catch (e) {
-      out(`pickup: ${session}'s inbox: ${e instanceof Error ? e.message : String(e)}`);
-      // The claim released (on the hub for a moved mailbox), so the hook or `--wait` delivers them.
-      try {
-        if (claimed.length) await releaseDelivered(dir, claimed, now, hubOpts);
-      } catch (e2) {
-        out(`pickup: ${session}'s claim can't be released: ${e2 instanceof Error ? e2.message : String(e2)}`);
-      }
-    }
-  }
 }
 
 /**
@@ -1339,8 +1258,7 @@ export async function pickupPass({
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     const r = await pickup({ main, project, out: err, env: penv, hub: call, stateDir, home });
-    if (r.delivered.length)
-      await postDelivered({ main, result: r, env: penv, out: err, hub: call, stateDir });
+    await sweepInboxes({ main, env: penv, out: err, hub: call, stateDir });
     if (r.hubDown)
       err(
         `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
@@ -1502,6 +1420,16 @@ export async function watch({
   };
 
   let hubState: HubWatchState = {};
+  const backoff: Backoff = new Map();
+  /** Whether MAIN's mailboxes are the hub's now; a marker that can't be read is said, and read as moved. */
+  const onHub = () => {
+    try {
+      return movedBox(mailboxDir(main)) !== null;
+    } catch (e) {
+      log(`the mailbox's marker can't be read: ${e instanceof Error ? e.message : String(e)}`);
+      return true;
+    }
+  };
   try {
     for (;;) {
       if (!liveHolder(dispatchLock)) {
@@ -1533,8 +1461,7 @@ export async function watch({
       }
       if (step.pickup) {
         try {
-          const r = await pickup({ main, project, out: log, env, hub: call, home });
-          if (r.delivered.length) await postDelivered({ main, result: r, env, out: log, hub: call });
+          await pickup({ main, project, out: log, env, hub: call, home });
         } catch (e) {
           log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -1544,6 +1471,9 @@ export async function watch({
           log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // The inbox sweep after each pickup, and on files at every turn (a moved checkout's lists
+      // are hub calls: its mail comes by a pickup).
+      if (step.pickup || !onHub()) await sweepInboxes({ main, env, out: log, hub: call, backoff });
       if (step.connect && !listener) {
         await open();
         if (listener) continue;
