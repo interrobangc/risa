@@ -433,7 +433,7 @@ export function plans(
     sub === "pull"
       ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
       : sub === "save"
-        ? c.save(config, topic, dir, message)
+        ? c.save(config, topic, dir, message, { drop: Boolean(opts.drop) })
         : sub === "status"
           ? c.status(config, topic, dir)
           : sub === "show"

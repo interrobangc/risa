@@ -160,8 +160,10 @@
 //                                            a topic in neither the store nor the repo gets an empty base
 //                                            (a fixes-* one an unsaved plan skeleton);
 //                                            --keep: a copy that differs stays, an unsaved edit over the store's
-//   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
-//                                            when the store's copy changed since the pull
+//   backlog plans save <topic> [-m M|--message M] [--dir D] [--drop]   the changed files, one store commit;
+//                                            refuses when the store's copy changed since the pull, or when
+//                                            a heading of the store's copies is in none of the files after
+//                                            it (a dropped section; --drop: meant to go)
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //

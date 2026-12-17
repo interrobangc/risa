@@ -1,6 +1,6 @@
 // The turn publisher (loops/fleet/turn-publish.ts) on one freshHub for the file, its sources temp
 // files. Each test has a project of its own; projects, machines, sessions and runs are fictional.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
@@ -277,5 +277,88 @@ describe("publishTurns", () => {
     expect(await pr.scan([])).toEqual({ sent: 0, failed: 0 });
     expect(readdirSync(headless)).toEqual([]);
     expect(pr.cursors.size).toBe(0);
+  });
+
+  describe("drafts", () => {
+    const draftOf = async (/** @type {string} */ name) =>
+      (await db.query("select run, n, text from session_drafts where project = $1", [name])).map(
+        (/** @type {any} */ r) => `${r.run} ${r.n} ${r.text}`,
+      );
+    /** A call that counts its turns.draft calls. */
+    const counting = () => {
+      const calls = { n: 0 };
+      return {
+        calls,
+        call: async (/** @type {string} */ op, /** @type {any} */ args) => {
+          if (op === "turns.draft") calls.n++;
+          return call(op, args);
+        },
+      };
+    };
+    const setup = () => {
+      const pr = project();
+      const headless = join(pr.sessions, ".headless");
+      return {
+        pr,
+        headless,
+        turns: join(headless, "orchard-vine.codex.turns.jsonl"),
+        draft: join(headless, "orchard-vine.codex.draft.json"),
+        rows: [{ name: "orchard-vine", cli: "codex" }],
+        write: (/** @type {string} */ file, /** @type {number} */ n, /** @type {string} */ text) =>
+          writeFileSync(file, JSON.stringify({ run: "thr-1", n, text, at: at(n) }) + "\n"),
+      };
+    };
+
+    it("sends a changed draft once, replaces it when it grows, and clears it when its turn lands", async () => {
+      const { pr, turns, draft, rows, write } = setup();
+      const c = counting();
+      write(draft, 0, "Pru");
+      await pr.scan(rows, { call: c.call });
+      expect(await draftOf(pr.name)).toEqual(["thr-1 0 Pru"]);
+      await pr.scan(rows, { call: c.call });
+      expect(c.calls.n).toBe(1);
+      write(draft, 0, "Pruning the");
+      await pr.scan(rows, { call: c.call });
+      expect(await draftOf(pr.name)).toEqual(["thr-1 0 Pruning the"]);
+      // The turn lands and the driver removes the draft file.
+      writeFileSync(
+        turns,
+        JSON.stringify({ run: "thr-1", n: 0, role: "assistant", text: "Pruned.", at: at(1) }) + "\n",
+      );
+      rmSync(draft);
+      await pr.scan(rows, { call: c.call });
+      expect(await draftOf(pr.name)).toEqual([]);
+    });
+
+    it("clears the draft of a session that goes mid-draft", async () => {
+      const { pr, draft, rows, write } = setup();
+      write(draft, 0, "Half");
+      await pr.scan(rows);
+      expect(await draftOf(pr.name)).toEqual(["thr-1 0 Half"]);
+      await pr.scan([]);
+      expect(await draftOf(pr.name)).toEqual([]);
+    });
+
+    it("tries a failed draft send again at the next scan", async () => {
+      const { pr, draft, rows, write } = setup();
+      write(draft, 0, "Sap");
+      const failing = async (/** @type {string} */ op, /** @type {any} */ args) => {
+        if (op === "turns.draft") throw new Error("hub down");
+        return call(op, args);
+      };
+      expect(await pr.scan(rows, { call: failing })).toEqual({ sent: 0, failed: 1 });
+      expect(await pr.scan(rows)).toEqual({ sent: 0, failed: 0 });
+      expect(await draftOf(pr.name)).toEqual(["thr-1 0 Sap"]);
+    });
+
+    it("sends no draft for a Claude source", async () => {
+      const pr = project();
+      const file = join(pr.root, "run-f.jsonl");
+      writeFileSync(file, claude.prompt("run-f", "hello"));
+      writeFileSync(join(pr.sessions, ".headless", "orchard-claude.codex.draft.json"), "{}");
+      const c = counting();
+      await pr.scan([{ name: "orchard-claude", transcript: file }], { call: c.call });
+      expect(c.calls.n).toBe(0);
+    });
   });
 });
