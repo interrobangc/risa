@@ -113,7 +113,15 @@ import {
   claudeInput,
   roleOfKind,
 } from "../config/host.ts";
-import { defaultDir, processTable, readRecord, readRecords, recordLive, passProbe } from "./sessions.ts";
+import {
+  defaultDir,
+  processTable,
+  readRecord,
+  readRecords,
+  recordLive,
+  passProbe,
+  writeRecord,
+} from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age, tenderLive } from "../asks/asks.ts";
@@ -748,6 +756,36 @@ export function updateRecord(file: string, change: (r: any) => any) {
 export function sizeRecord(dir: string, name: string, pid: number) {
   const record = readJson(join(dir, `${name}.json`));
   return record?.pid === pid ? record : null;
+}
+
+/**
+ * RECORD with `inboxSocket` set to ENV's non-empty CLAUDE_CODE_MESSAGING_SOCKET, or without
+ * the field when ENV names none: a new object, every other field as it was. Pure.
+ */
+export function withInbox<T extends Record<string, unknown>>(record: T, env: NodeJS.ProcessEnv): T {
+  const socket = env.CLAUDE_CODE_MESSAGING_SOCKET;
+  const next: Record<string, unknown> = { ...record };
+  delete next.inboxSocket;
+  if (socket) next.inboxSocket = socket;
+  return next as T;
+}
+
+/**
+ * Records this Claude session's inbox socket (CLAUDE_CODE_MESSAGING_SOCKET) in its session
+ * record (RISA_SESSIONS_DIR/RISA_SESSION_NAME), so the pickup can post a message into it
+ * (RISA-4086). Writes only when the record exists, isn't ended and withInbox changes its
+ * `inboxSocket`; never while the record names another pid. A Codex session (no such env)
+ * never gains the field. Throws on a failed write: its callers log one line.
+ */
+export function recordInbox(env: NodeJS.ProcessEnv = process.env) {
+  const sessions = env.RISA_SESSIONS_DIR;
+  const name = env.RISA_SESSION_NAME;
+  if (!sessions || !name) return;
+  const record = readRecord(sessions, name);
+  if (!record || record.ended) return;
+  const next = withInbox(record, env);
+  if (next.inboxSocket === record.inboxSocket) return;
+  writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: record.pid });
 }
 
 /**
@@ -1505,6 +1543,11 @@ export function hookTurn(
   const c = claudeInput(input);
   if (!c) return quiet;
   if (c.event !== null && c.event !== "PostToolUse") return quiet;
+  try {
+    recordInbox(env);
+  } catch (e) {
+    say("the inbox socket wasn't recorded", e); // it never hurts the size watch
+  }
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.ts markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
