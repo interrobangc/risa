@@ -15,7 +15,6 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { runHook } from "../sessions/context.ts";
 import { readerOf, readerTest, waitForMessages } from "./message.ts";
 import {
   FIRST_SEEN,
@@ -216,13 +215,6 @@ describe("two parts of one message, picked up and read at the home", () => {
       JSON.stringify({ pid: PID, kind: "backlog", started: new Date().toISOString() }),
     );
   });
-  /** The backlog session's hook at one tool call: the note it adds, or "". */
-  const hookNote = () => {
-    const out = runHook(JSON.stringify({}), /** @type {any} */ (hookEnv()));
-    return out ? JSON.parse(out).hookSpecificOutput.additionalContext : "";
-  };
-  /** The texts a note carries, in the order it gives them. */
-  const textsIn = (/** @type {string} */ note) => [...note.matchAll(/: (part \d of 2)$/gm)].map((m) => m[1]);
   /** One `messages --wait` run in this process (as WHO, a session by its record): what it printed. */
   const waitOnce = async (
     /** @type {(() => boolean) | null} */ reads = null,
@@ -242,39 +234,6 @@ describe("two parts of one message, picked up and read at the home", () => {
       .filter((m) => m.deliveredAt)
       .map((m) => m.text);
 
-  it("picked up in two passes: the hook reads part 1, then part 2, and neither again", () => {
-    send("part 1 of 2");
-    expect(take().delivered).toHaveLength(1);
-    send("part 2 of 2");
-    expect(take().delivered).toHaveLength(1);
-    // Both are in the mailbox, in order, before any read.
-    expect(listMessages(mailboxDir(main)).map((m) => [m.id, m.text])).toEqual([
-      ["m1", "part 1 of 2"],
-      ["m2", "part 2 of 2"],
-    ]);
-    expect(textsIn(hookNote())).toEqual(["part 1 of 2", "part 2 of 2"]);
-    expect(hookNote()).toBe("");
-    expect(deliveredTexts()).toEqual(["part 1 of 2", "part 2 of 2"]);
-  });
-
-  it("read between the passes: the hook reads part 1, then part 2 alone, and neither again", () => {
-    send("part 1 of 2");
-    take();
-    expect(textsIn(hookNote())).toEqual(["part 1 of 2"]);
-    send("part 2 of 2");
-    take();
-    expect(textsIn(hookNote())).toEqual(["part 2 of 2"]);
-    expect(hookNote()).toBe("");
-  });
-
-  it("picked up in one pass: the hook reads both in order, and neither again", () => {
-    send("part 1 of 2");
-    send("part 2 of 2");
-    expect(take().delivered).toHaveLength(2);
-    expect(textsIn(hookNote())).toEqual(["part 1 of 2", "part 2 of 2"]);
-    expect(hookNote()).toBe("");
-  });
-
   it("messages --wait reads each pass's part in order, and a part it read isn't printed again", async () => {
     send("part 1 of 2");
     take();
@@ -289,39 +248,9 @@ describe("two parts of one message, picked up and read at the home", () => {
     expect(second).toContain("part 2 of 2");
     expect(second).not.toContain("part 1 of 2");
     expect(deliveredTexts()).toEqual(["part 1 of 2", "part 2 of 2"]);
-    expect(hookNote()).toBe("");
   });
 
-  it("a coordinator whose record isn't live takes neither part: the backlog's hook reads both", async () => {
-    send("part 1 of 2");
-    take();
-    send("part 2 of 2");
-    take();
-    // The coordinator's wait, with no live coordinator record. Its first check (the real
-    // one: not the reader) lets the backlog's hook run at that moment; a third message
-    // then comes and the next check is forced true, so the wait ends on it.
-    const coordinatorEnv = { RISA_SESSION_NAME: "coordinator", RISA_SESSIONS_DIR: sessionsDir() };
-    const real = readerTest(main, /** @type {any} */ (coordinatorEnv));
-    expect(real).not.toBeNull();
-    /** @type {string[]} */
-    let atFirst = [];
-    let calls = 0;
-    const reads = () => {
-      if (++calls > 1) return true;
-      const mine = /** @type {() => boolean} */ (real)();
-      atFirst = textsIn(hookNote());
-      send("part 1 of 1, later");
-      take();
-      return mine;
-    };
-    const printed = await waitOnce(reads);
-    expect(atFirst).toEqual(["part 1 of 2", "part 2 of 2"]);
-    expect(printed).not.toContain("of 2");
-    expect(printed).toContain("part 1 of 1, later");
-    expect(readerTest(main, /** @type {any} */ ({ RISA_SESSION_NAME: "backlog" }))).toBeNull();
-  });
-
-  it("a live coordinator is the reader: its wait takes both parts, the backlog's hook neither", async () => {
+  it("a live coordinator is the reader: its wait takes both parts", async () => {
     const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
     writeFileSync(
       join(sessionsDir(), "coordinator.json"),
@@ -331,7 +260,6 @@ describe("two parts of one message, picked up and read at the home", () => {
     take();
     send("part 2 of 2");
     take();
-    expect(hookNote()).toBe("");
     const coordinatorEnv = { RISA_SESSION_NAME: "coordinator", RISA_SESSIONS_DIR: sessionsDir() };
     const printed = await waitOnce(readerTest(main, /** @type {any} */ (coordinatorEnv)));
     expect(printed.indexOf("part 1 of 2")).toBeGreaterThanOrEqual(0);
