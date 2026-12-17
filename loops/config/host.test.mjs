@@ -20,6 +20,7 @@ import {
   claudeProjects,
   claudeState,
   SESSION_DROPS,
+  acceptingInbox,
   accountLoad,
   dropsFor,
   hasConversation,
@@ -627,7 +628,10 @@ describe("Claude Code's files", () => {
     expect(JSON.parse(prd[1] ?? "").hooks).toEqual(
       JSON.parse(readFileSync(settingsFor("prd") ?? "", "utf8")).hooks,
     );
-    expect(lines("hotfix").stdout).toBe("CLAUDE_CONFIG_DIR\n\n\n");
+    // No settings file: the inbox keys alone (offload-last-hop-4), and no hooks line.
+    const hotfix = lines("hotfix").stdout.split("\n");
+    expect([hotfix[0], hotfix[2], hotfix[3]]).toEqual(["CLAUDE_CONFIG_DIR", "", ""]);
+    expect(JSON.parse(hotfix[1] ?? "")).toEqual(acceptingInbox({}));
     const inbox = lines("inbox", { RISA_MACHINE_CONFIG: "", CLAUDE_CONFIG_DIR: empty }).stdout.split("\n");
     expect([inbox[0], inbox[2]]).toEqual(["", "hooks"]);
     expect(JSON.parse(inbox[1] ?? "").effortLevel).toBe("low");
@@ -800,7 +804,9 @@ describe("Claude Code's unused load (RISA-1323)", () => {
     }
     // The tender goes as the kind backlog, by its name.
     expect(JSON.parse(lines("backlog", ["tender"])[1] ?? "").disableBundledSkills).toBe(true);
-    expect(lines("hotfix")).toEqual([`CLAUDE_CONFIG_DIR=${home}`, "", "", ""]);
+    const hotfix = lines("hotfix");
+    expect([hotfix[0], hotfix[2], hotfix[3]]).toEqual([`CLAUDE_CONFIG_DIR=${home}`, "", ""]);
+    expect(JSON.parse(hotfix[1] ?? "")).toEqual(acceptingInbox({}));
     // Headless: the kind's settings with the drops over them, the env blocks merged.
     const merged = withSettings({ env: { RISA_X: "1" }, hooks: { Stop: [] } }, at("slice"));
     expect(merged?.env).toMatchObject({ RISA_X: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });

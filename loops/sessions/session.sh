@@ -109,7 +109,9 @@
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
 # RISA-1926) gets its job result Stop hook and the context watch's and usage hooks in its
-# settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK.
+# settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK. Every Claude kind's settings take
+# posted mail (host.ts acceptingInbox, offload-last-hop-4); a foreground kind with no settings
+# file of its own gets RISA_SESSION_NAME and the inbox recorder as RISA_CONTEXT_HOOK.
 # A side's host kind is its own (side), so no
 # account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
 # pid is the claude process itself: a shell that records its own pid, then

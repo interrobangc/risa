@@ -30,7 +30,8 @@
 //   shared/, copied beside them into DEST (the loops folder the site copies into). A
 //   -fixture.ts in a folder that qualifies is still copied: fixtures may import it.
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
-//   words it reads when code calls codeRead, which no import names.
+//   words it reads when code calls codeRead, which no import names; one that takes
+//   config/host.ts takes the loops/*-settings.json files it reads too.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
 //   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
@@ -122,6 +123,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   }
   const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
+  if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
   return {
     loops: [...new Set(files)].sort(),
     ci: underDir(reached, join(root, "ci")),
@@ -157,6 +159,14 @@ function spawnedBy(reached, root) {
 
 /** The prompt filler, and the folder of the Markdown it reads when code calls (codeRead). */
 const FILLER = "prompts/prompt-text.ts";
+// The host layer reads the session settings files (offload-last-hop-4: sessionSettings' inbox
+// hook takes its command from context-settings.json), which no import names.
+const HOST = "config/host.ts";
+
+/** The session settings files at LOOPS' top (`*-settings.json`, names), none where there are none. */
+function settingsFiles(/** @type {string} */ loops) {
+  return readdirSync(loops).filter((f) => f.endsWith("-settings.json"));
+}
 const CODE_READ = "prompts/code-read";
 
 /** The code-read Markdown under LOOPS (paths from it); none in a tree without the folder. */
@@ -251,6 +261,8 @@ export function copyLoopsFolders(dest, root = ROOT) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
       copyFileSync(join(from, e.name, f), join(dest, e.name, f));
     }
+    if (files.some((f) => `${e.name}/${f}` === HOST))
+      for (const f of settingsFiles(from)) copyFileSync(join(from, f), join(dest, f));
     done.push(e.name);
   }
   return done;

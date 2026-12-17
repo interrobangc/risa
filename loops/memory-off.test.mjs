@@ -9,7 +9,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH } from "../backlog/inbox-store-read.ts";
 import { storeFor } from "../backlog/inbox-store-write.ts";
-import { memoryOff, memoryOffSettings, sessionLines, sessionSettings } from "./config/host.ts";
+import {
+  acceptingInbox,
+  memoryOff,
+  memoryOffSettings,
+  sessionLines,
+  sessionSettings,
+} from "./config/host.ts";
 import { writeRecord } from "./sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -187,7 +193,7 @@ describe("the tab seam: session.sh's settings line", () => {
     fetchHere();
     const before = Object.fromEntries(kinds.map((k) => [k, linesOf(k)]));
     for (const k of kinds) expect(before[k], k).not.toContain("autoMemoryEnabled");
-    expect(settingsLine("hotfix")).toBe("");
+    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({}));
     retire();
     // Not fetched yet: the last fetched copy has no marker.
     expect(linesOf("backlog")).toBe(before.backlog);
@@ -200,12 +206,12 @@ describe("the tab seam: session.sh's settings line", () => {
       expect(JSON.parse(settings ?? ""), k).toEqual({ ...JSON.parse(was ?? ""), autoMemoryEnabled: false });
       expect(linesOf(k), k).not.toContain(VAR);
     }
-    // No settings file and no drops: the key alone.
-    expect(settingsLine("hotfix")).toBe(`{${OFF}}`);
+    // No settings file and no drops: the key beside the inbox keys alone.
+    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({ autoMemoryEnabled: false }));
     undo();
     fetchHere();
     for (const k of kinds) expect(linesOf(k), k).toBe(before[k]);
-    expect(settingsLine("hotfix")).toBe("");
+    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({}));
   });
 
   it("the CLI prints the key from the main checkout and from a worktree's folder; without a marker, the line it printed before", () => {
@@ -229,8 +235,10 @@ describe("the tab seam: session.sh's settings line", () => {
   it("pure: the key only when off, merged over the settings", () => {
     expect(memoryOffSettings(true)).toEqual({ autoMemoryEnabled: false });
     expect(memoryOffSettings(false)).toBeNull();
-    expect(sessionSettings("hotfix", env, null, { memoryOff: true })).toBe(`{${OFF}}`);
-    expect(sessionSettings("hotfix", env, null)).toBe("");
+    expect(JSON.parse(sessionSettings("hotfix", env, null, { memoryOff: true }))).toEqual(
+      acceptingInbox({ autoMemoryEnabled: false }),
+    );
+    expect(JSON.parse(sessionSettings("hotfix", env, null))).toEqual(acceptingInbox({}));
   });
 });
 
