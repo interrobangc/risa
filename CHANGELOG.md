@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.0
+
 ### Changes a project may need to act on
 
 - **Mail comes only by the sweep's post:** the PostToolUse hook no longer delivers mail and the prompts no longer keep a `risa messages --wait` running; a session started under an older release takes no posted mail until it is reopened or rotated, so rotate the live ones after installing (RISA-4250, RISA-4251)
