@@ -213,7 +213,8 @@ describe("session.sh --headless --cli codex", () => {
       .filter((m) => m.argv)
       .map((m) => m.argv);
     expect(argvs.length).toBeGreaterThan(0);
-    for (const argv of argvs) expect(argv[0]).toBe("app-server");
+    for (const argv of argvs)
+      expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     const [argv] = argvs;
     // The slice's own context hook and its hand-off writer, in the hooks app-server loads.
     const hooks = argv.find((a) => a.startsWith("hooks="));

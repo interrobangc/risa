@@ -1,4 +1,4 @@
-// A fake `codex app-server` (offload-codex-app-server-1), run as `codex app-server …` through a shim on PATH
+// A fake `codex app-server` (offload-codex-app-server-1), run as `codex [global options] app-server …` through a shim on PATH
 // (`codexShim`). JSON lines on stdio. It answers initialize, thread/start (thread id FAKE_THREAD_ID), thread/resume,
 // turn/start (turn ids turn-1, turn-2, …), turn/steer, turn/interrupt and account/rateLimits/read, and appends every
 // message it receives, and its argv, to the file FAKE_CODEX_RECORD (one JSON line each; the argv line is
@@ -36,6 +36,9 @@ export function fakeRecord(file: string): any[] {
     .map((l: string) => JSON.parse(l));
 }
 
+/** Options codex takes only before its subcommand (`codex --help` lists them, `codex app-server --help` doesn't). */
+const GLOBAL_ONLY = ["--dangerously-bypass-hook-trust"];
+
 function run() {
   const record = process.env.FAKE_CODEX_RECORD?.replace("%p", String(process.pid));
   const scriptFile = process.env.FAKE_CODEX_SCRIPT;
@@ -43,6 +46,13 @@ function run() {
   const rec = (v: unknown) => record && appendFileSync(record, JSON.stringify(v) + "\n");
   const send = (m: object) => process.stdout.write(JSON.stringify(m) + "\n");
   rec({ argv: process.argv.slice(2), pid: process.pid, ppid: process.ppid });
+  // As codex 0.177.4: a global option after the subcommand is refused, exit 2.
+  const sub = process.argv.indexOf("app-server");
+  const late = process.argv.slice(sub + 1).find((a) => GLOBAL_ONLY.includes(a));
+  if (sub >= 0 && late) {
+    process.stderr.write(`error: unexpected argument '${late}' found\n`);
+    process.exit(2);
+  }
   let turns = 0;
   const cues = () =>
     scriptFile && existsSync(scriptFile)
