@@ -37,14 +37,18 @@ const wait = (cond) =>
 
 describe("codex-rpc", () => {
   it("sends initialize first, then initialized, and matches two in-flight replies to their own requests", async () => {
-    const { child, record } = start();
+    // The first request (id 2, after initialize's 1) gets no reply until the second's has gone out.
+    const { child, record } = start([
+      { on: "thread/resume", raw: [] },
+      { on: "turn/start", send: [{ id: 2, result: { thread: { id: "t-a" } } }] },
+    ]);
     const rpc = await connect(child);
     const [a, b] = await Promise.all([
       rpc.request("thread/resume", { threadId: "t-a" }),
-      rpc.request("thread/resume", { threadId: "t-b" }),
+      rpc.request("turn/start", { threadId: "t-a", input: [] }),
     ]);
     rpc.close();
-    expect([a.thread.id, b.thread.id]).toEqual(["t-a", "t-b"]);
+    expect([a.thread?.id, b.turn?.id]).toEqual(["t-a", "turn-1"]);
     const methods = fakeRecord(record)
       .filter((m) => m.method)
       .map((m) => m.method);
@@ -60,6 +64,7 @@ describe("codex-rpc", () => {
         { id: 900, method: "item/commandExecution/requestApproval", params: { command: "ls" } },
         { id: 901, method: "execCommandApproval", params: { command: ["ls"] } },
         { id: 902, method: "item/tool/call", params: { tool: "x" } },
+        { id: 903, method: "item/permissions/requestApproval", params: { permissions: {} } },
       ],
     };
     const { child, record } = start([cue]);
@@ -68,12 +73,13 @@ describe("codex-rpc", () => {
     rpc.on("turn/completed", (p) => seen.push(p));
     await rpc.request("turn/start", { threadId: "t", input: [] });
     const reply = (id) => fakeRecord(record).find((m) => m.id === id && !m.method);
-    await wait(() => seen.length === 1 && [900, 901, 902].every(reply));
+    await wait(() => seen.length === 1 && [900, 901, 902, 903].every(reply));
     rpc.close();
     expect(seen[0].turn.id).toBe("turn-1");
     expect(reply(900).result.decision).toBe("decline");
     expect(reply(901).result.decision).toBe("denied");
     expect(reply(902).error.message).toMatch(/declines item\/tool\/call/);
+    expect(reply(903).result).toEqual({ permissions: {} });
   });
 
   it("reports a stdout line that isn't JSON and rejects the request whose reply it garbles", async () => {
@@ -86,6 +92,20 @@ describe("codex-rpc", () => {
     ).rejects.toThrow(/reply to request 2 isn't JSON/);
     rpc.close();
     expect(faults.map((f) => f.line)).toEqual(["a log line", '{"id":2,"result":{"turnId":']);
+  });
+
+  it("never fails a pending request over a garbled server request that carries its id", async () => {
+    const garbled = '{"id":2,"method":"item/commandExecution/requestApproval","params":';
+    const { child } = start([
+      { on: "turn/steer", raw: [garbled], send: [{ id: 2, result: { turnId: "x" } }] },
+    ]);
+    const rpc = await connect(child);
+    const faults = [];
+    rpc.on(RPC_FAULT, (f) => faults.push(f));
+    const reply = await rpc.request("turn/steer", { threadId: "t", expectedTurnId: "x", input: [] });
+    rpc.close();
+    expect(reply.turnId).toBe("x");
+    expect(faults.map((f) => f.line)).toEqual([garbled]);
   });
 
   it("rejects a pending request, naming the exit, when the app-server exits", async () => {
