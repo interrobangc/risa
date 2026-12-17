@@ -427,6 +427,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/dispatch/dispatch-code.test.mjs",
     "loops/dispatch/dispatch-context.test.mjs",
     "loops/dispatch/dispatch-deaths.test.mjs",
+    "loops/dispatch/dispatch-drain-resume.test.mjs",
     "loops/dispatch/dispatch-drain.test.mjs",
     "loops/dispatch/dispatch-headless.test.mjs",
     "loops/dispatch/dispatch-jobs.test.mjs",
