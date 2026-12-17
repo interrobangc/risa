@@ -357,7 +357,11 @@ describe("the pure part", () => {
   });
 });
 
-describe("pnpm prd rotate", () => {
+// Each case here runs a whole rotation (a live session, rotate, rotate-into's background start and
+// its wait for the old session to end): 4-15 s on a machine at a load of 10, so the 20 s default
+// (scaled once, as the file starts) timed out three of them in a run of 49 such files, whose own
+// load rises well past the reading (RISA-4314). The replan cases below carry the same limit.
+describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
   it("starts rotate-into in the background with the record's pid, which ends the session", async () => {
     const { s, pid } = await liveSession();
     const events = runLog();
