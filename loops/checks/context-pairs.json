@@ -36,7 +36,7 @@
     "cost -> landing": 5,
     "cost -> sessions": 3,
     "cost -> store": 10,
-    "dispatch -> asks": 29,
+    "dispatch -> asks": 30,
     "dispatch -> checks": 5,
     "dispatch -> commands": 7,
     "dispatch -> config": 66,
