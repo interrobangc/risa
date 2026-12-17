@@ -129,7 +129,7 @@ describe("the briefs that reach another session", () => {
     backlog: "its catch-up reads `risa messages` among the rest (RISA-1556)",
     inbox: "the user's own session over the inbox store: no session mails it",
     tender: "the reports left to it come by its tend cycle's items (sessions/tend.ts), not its mailbox",
-    plan: "a planner is told by `job watch --tell planner:<topic>`, and never kept a mail watch (RISA-2494)",
+    plan: "a planner is told by `job watch --tell planner:<topic>`, and never kept a mail wait (RISA-2494)",
   };
 
   it("each render's first section is the kind its case names", () => {
