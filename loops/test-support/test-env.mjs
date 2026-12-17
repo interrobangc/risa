@@ -86,6 +86,12 @@ export const GIT_REPO_VARS = [
 export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
 
 /**
+ * A Claude Code background session's variables (its job folder and claude's pid): under them, a
+ * test's bare `end` stops the session running the tests through `claude stop` (RISA-4249).
+ */
+export const CLAUDE_SESSION_VARS = ["CLAUDE_JOB_DIR", "CLAUDE_PID"];
+
+/**
  * A running check's variables (check-run.sh's state folder and counts file, lease.sh run's
  * held lease and its queued mark), which a check hands its tests: with them, a test's queued
  * lease take beats into the outer check's lease-wait file, so the check's wait line names
@@ -120,14 +126,14 @@ export const CHECK_VARS = [
 
 /**
  * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS,
- * JOB_VARS and CHECK_VARS, so a test file that spreads process.env (lease.test.mjs's
+ * JOB_VARS, CHECK_VARS and CLAUDE_SESSION_VARS, so a test file that spreads process.env (lease.test.mjs's
  * fixture env) never hands an outer check's state to its lease takes (RISA-3610). The
  * global setup (test-global-setup.mjs) runs it before anything spawns; a test that needs
  * a check's state sets its own.
  * @param {Record<string, string | undefined>} env
  */
 export function dropCallerRepoVars(env) {
-  for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS]) delete env[name];
+  for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS, ...CLAUDE_SESSION_VARS]) delete env[name];
 }
 
 /**
@@ -230,7 +236,7 @@ function gitConfigIn(home, identity) {
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store-write.ts storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. No git repository variable
- * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
+ * (GIT_REPO_VARS), no job's (JOB_VARS) and no background session's (CLAUDE_SESSION_VARS). With `home`, RISA_TEST_HOME is that folder (a
  * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.ts
  * cacheDir (the outbox, the hub outage state and its marks) is under it, never the machine's
  * ~/.risa; without it, an inherited value is dropped. An inherited RISA_MAIN is dropped too;
@@ -256,7 +262,13 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
-    if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name) || CHECK_VARS.includes(name)) continue;
+    if (
+      GIT_REPO_VARS.includes(name) ||
+      JOB_VARS.includes(name) ||
+      CHECK_VARS.includes(name) ||
+      CLAUDE_SESSION_VARS.includes(name)
+    )
+      continue;
     if (name === "RISA_INBOX_STORE" || name === "RISA_TEST_HOME") continue;
     out[name] = value;
   }
