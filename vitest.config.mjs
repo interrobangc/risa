@@ -11,14 +11,21 @@
 // The test (20 s) and hook (60 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
 // twice as steeply as the check budget, and with what a throttled Mac's CPU has lost (RISA-3885), up to five times;
 // above that load the workers drop by the check budget's scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
-// (loops/test-support/test-limits.mjs; RISA_TEST_LOAD sets the load, RISA_TEST_SPEED the speed; RISA-1096).
+// (loops/test-support/test-limits.mjs; RISA_TEST_LOAD sets the load, RISA_TEST_SPEED the speed; RISA-1096);
+// each file reads them again as it starts, so a load rising during the run lengthens later files' limits (RISA-4294).
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
 import { claimWorkers } from "./loops/dispatch/load-gate.ts";
 import { listByRunning } from "./loops/test-support/list-collect.ts";
 import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
-import { testLimits, testLoad, testSpeed, testWorkers } from "./loops/test-support/test-limits.mjs";
+import {
+  START_LIMITS,
+  testLimits,
+  testLoad,
+  testSpeed,
+  testWorkers,
+} from "./loops/test-support/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-support/test-global-setup.mjs).
 const globalSetup = [fileURLToPath(new URL("./loops/test-support/test-global-setup.mjs", import.meta.url))];
@@ -58,6 +65,9 @@ const reporting = report
   : { reporters: [...configDefaults.reporters, progress] };
 const load = testLoad();
 const { testTimeout, hookTimeout } = testLimits({ load, speed: testSpeed() });
+// Each file reads the load again as it starts, and its limits rise with it from these, never below
+// (loops/test-support/test-setup.mjs, test-load.ts fileLimits; RISA-4294).
+const provide = { [START_LIMITS]: { testTimeout, hookTimeout } };
 // CI's test job sets RISA_TEST_WORKERS (the runner's cores less one), read only here: the lease's
 // slot count (RISA_CHECK_SLOTS) stays unset, as tests spawning loops/lease.sh inherit it.
 const ciWorkers = Number.parseInt(process.env.RISA_TEST_WORKERS ?? "", 10);
@@ -82,7 +92,7 @@ const sharded = process.argv.some((a) => a === "--shard" || a.startsWith("--shar
 const group = (/** @type {number} */ n) => (sharded ? { sequence: { groupOrder: n } } : {});
 // A scratch test never runs in a normal project, and lands nowhere (.gitignore).
 const SCRATCH = "**/*.scratch.test.mjs";
-const unit = { testTimeout, hookTimeout, setupFiles, env };
+const unit = { testTimeout, hookTimeout, setupFiles, provide, env };
 const scratch =
   process.env.RISA_SCRATCH === "1"
     ? [
@@ -114,6 +124,7 @@ export default defineConfig({
           testTimeout,
           hookTimeout,
           setupFiles,
+          provide,
           ...group(0),
         },
       },
@@ -139,6 +150,7 @@ export default defineConfig({
           testTimeout,
           hookTimeout,
           setupFiles,
+          provide,
           env,
           ...group(1),
         },

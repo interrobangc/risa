@@ -159,6 +159,7 @@
         "loops/test-support/test-global-setup.mjs",
         "loops/test-support/test-hub.ts",
         "loops/test-support/test-limits.mjs",
+        "loops/test-support/test-load.ts",
         "loops/test-support/test-loops-files.mjs",
         "loops/test-support/test-progress.mjs",
         "loops/test-support/test-quarantine.mjs",
