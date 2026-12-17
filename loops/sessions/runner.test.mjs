@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { codexRunner } from "./codex-runner.ts";
 import { claudeRunner, runnerFor } from "./runner.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -247,7 +248,7 @@ describe("codexRunner.resume on a logged-out Codex home (RISA-4269)", () => {
     );
     chmodSync(join(dir, "codex"), 0o755);
     const codexSpec = join(dir, "spec.json");
-    const env = { PATH: `${dir}:${process.env.PATH}`, CODEX_HOME: home, RISA_LOGIN_CHECK: "" };
+    const env = childEnv({ PATH: `${dir}:${process.env.PATH}`, CODEX_HOME: home, RISA_LOGIN_CHECK: "" });
     writeFileSync(codexSpec, JSON.stringify({ env }));
     expect(() => codexRunner.resume({ codexSpec, sessionId: "t-1" }, "go on", "prd-dawn")).toThrow(
       `CODEX_HOME=${home} codex login`,
