@@ -1,6 +1,6 @@
 // The turn publisher (loops/fleet/turn-publish.ts) on one freshHub for the file, its sources temp
 // files. Each test has a project of its own; projects, machines, sessions and runs are fictional.
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
@@ -220,5 +220,62 @@ describe("publishTurns", () => {
       "orchard-count run-c 1 assistant Forty.",
       "orchard-count run-d 0 user now the pears",
     ]);
+  });
+
+  it("reads a gone session's transcript once more, sending its last block, and keeps the file", async () => {
+    const pr = project();
+    const file = join(pr.root, "run-e.jsonl");
+    writeFileSync(file, claude.prompt("run-e", "stack the crates"));
+    expect(await pr.scan([{ name: "orchard-stack", transcript: file }])).toEqual({ sent: 1, failed: 0 });
+    // The block lands in the scan gap in which the session's pid dies.
+    appendFileSync(file, claude.text("run-e", "m1", "Stacked.", 1));
+    expect(await pr.scan([])).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual([
+      "orchard-stack run-e 0 user stack the crates",
+      "orchard-stack run-e 1 assistant Stacked.",
+    ]);
+    expect(existsSync(file)).toBe(true);
+    expect(pr.cursors.size).toBe(0);
+  });
+
+  it("sets a gone Codex session's turns file aside, sends it, removes it, and numbers turns by their line's n", async () => {
+    const pr = project();
+    const headless = join(pr.sessions, ".headless");
+    const turns = join(headless, "orchard-press.codex.turns.jsonl");
+    const draft = join(headless, "orchard-press.codex.draft.json");
+    const t = (/** @type {number} */ n, /** @type {string} */ role, /** @type {string} */ text) =>
+      JSON.stringify({ run: "thr-9", n, role, text, at: at(n) }) + "\n";
+    writeFileSync(turns, t(0, "user", "press the cider") + t(1, "assistant", "Pressing."));
+    const rows = [{ name: "orchard-press", cli: "codex" }];
+    expect(await pr.scan(rows)).toEqual({ sent: 2, failed: 0 });
+
+    // The session goes with a turn unsent and a draft left; the hub is down.
+    appendFileSync(turns, t(2, "assistant", "Pressed."));
+    writeFileSync(draft, JSON.stringify({ run: "thr-9", n: 3, text: "Bott", at: at(3) }));
+    const failing = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.append") throw new Error("hub down");
+      return call(op, args);
+    };
+    expect(await pr.scan([], { call: failing })).toEqual({ sent: 0, failed: 1 });
+    const aside = readdirSync(headless).filter((f) => f.includes(".aside-"));
+    expect(aside).toHaveLength(1);
+    expect(existsSync(turns)).toBe(false);
+    expect(existsSync(draft)).toBe(false);
+
+    // The driver appends after the rename: a fresh turns file, read once the session is seen again.
+    appendFileSync(turns, t(3, "assistant", "Bottled."));
+    expect(await pr.scan([])).toEqual({ sent: 1, failed: 0 });
+    expect(readdirSync(headless).filter((f) => f.includes(".aside-"))).toEqual([]);
+    expect(await pr.scan(rows)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual([
+      "orchard-press thr-9 0 user press the cider",
+      "orchard-press thr-9 1 assistant Pressing.",
+      "orchard-press thr-9 2 assistant Pressed.",
+      "orchard-press thr-9 3 assistant Bottled.",
+    ]);
+
+    expect(await pr.scan([])).toEqual({ sent: 0, failed: 0 });
+    expect(readdirSync(headless)).toEqual([]);
+    expect(pr.cursors.size).toBe(0);
   });
 });
