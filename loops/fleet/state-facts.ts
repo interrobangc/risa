@@ -3,7 +3,7 @@
 // async functions of (db, args) as loops/store/hub-ops.ts OPS holds them:
 //
 // - publishFacts(db, { machine, facts: [{ kind, key, fact }], ttlSec, now? }): in one
-//   transaction, deletes every machine's expired rows, upserts each fact with seen_at = NOW
+//   transaction, deletes every machine's expired rows, upserts every fact in one statement with seen_at = NOW
 //   and expires_at = NOW + TTLSEC, and deletes MACHINE's rows not in FACTS. Returns
 //   { written }, the count of facts upserted; it notifies channel `sessions` with MACHINE when any
 //   of MACHINE's `presence` rows was added, changed or removed. An empty MACHINE, a fact with a missing or empty
@@ -63,13 +63,18 @@ export async function publishFacts(
         ).map((r: any) => [r.key, r.fact] as [string, string]),
       );
     const before = await presence();
-    for (const f of facts)
+    // One statement over the whole list: a slow link pays one round trip, not one per fact, so
+    // the transaction's now() (each row's seen_at, and its expiry's start) stays close to its commit.
+    // A key given twice keeps its last fact, as row-by-row upserts did.
+    const last = new Map(facts.map((f) => [`${f.kind}\u0000${f.key}`, f]));
+    if (last.size > 0)
       await t.query(
         `insert into machine_facts (machine, kind, key, fact, seen_at, expires_at)
-         values ($2, $3, $4, $5::text::jsonb, ${NOW}, ${NOW} + make_interval(secs => $6::float8))
+         select $2, e->>'kind', e->>'key', e->'fact', ${NOW}, ${NOW} + make_interval(secs => $4::float8)
+         from jsonb_array_elements($3::text::jsonb) e
          on conflict (machine, kind, key) do update set fact = excluded.fact,
            seen_at = excluded.seen_at, expires_at = excluded.expires_at`,
-        [at, machine, f.kind, f.key, JSON.stringify(f.fact), ttlSec],
+        [at, machine, JSON.stringify([...last.values()]), ttlSec],
       );
     await t.query(
       `delete from machine_facts m where machine = $1 and not exists (

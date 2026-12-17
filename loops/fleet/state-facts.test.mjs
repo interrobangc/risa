@@ -119,6 +119,26 @@ const CASES = {
     expect(await count(db)).toBe(1);
   },
 
+  "publishes 2500 facts in a handful of statements, and a key given twice keeps its last fact": async (
+    db,
+  ) => {
+    let statements = 0;
+    const counted = (t) => ({ query: (sql, params) => (statements++, t.query(sql, params)) });
+    const counting = { query: db.query.bind(db), tx: (run) => db.tx((t) => run(counted(t))) };
+    const many = Array.from({ length: 2500 }, (_, i) => ({
+      kind: "job",
+      key: `bakery/j${i}`,
+      fact: { n: i },
+    }));
+    const twice = [{ ...TENDER, fact: { old: true } }, ...many, TENDER];
+    expect(await publish(counting, "galley", twice, T0)).toEqual({ written: twice.length });
+    expect(statements).toBeLessThanOrEqual(6);
+    const { rows } = await list(db, { now: at(1) });
+    expect(rows).toHaveLength(2501);
+    expect(rows.find((r) => r.kind === "tender").fact).toEqual(TENDER.fact);
+    expect(rows.find((r) => r.key === "bakery/j2499").fact).toEqual({ n: 2499 });
+  },
+
   "a publish with a fact lacking key, or an empty machine, throws and writes nothing": async (db) => {
     await publish(db, "galley", [TENDER], T0);
     const { key: _, ...keyless } = SESSION;
