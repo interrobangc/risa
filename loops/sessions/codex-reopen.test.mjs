@@ -297,6 +297,34 @@ describe("a Codex planner's rotation and reopen", () => {
     expect(calls()).toHaveLength(1);
   });
 
+  it("reopens a live one marked rotating, lander, removing and bye with each mark kept", () => {
+    const pid = codexPlanner();
+    const marks = {
+      rotating: true,
+      lander: "running",
+      removing: "2026-12-17T10:00:00Z",
+      bye: "1765965600000",
+    };
+    const set = run(
+      "sessions/sessions.ts",
+      ["set", "plan-w", ...Object.entries(marks).map(([k, v]) => `${k}=${v}`)],
+      cxEnv,
+    );
+    expect(set.status, set.stderr).toBe(0);
+    const r = run(
+      "sessions/session.sh",
+      ["plan-w", "--headless", "--cli", "codex", "--resume", "--", "go on"],
+      cxEnv,
+      planDir,
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(record("plan-w")).toMatchObject({ ...marks, pid });
+    const sentTexts = [...received("turn/start"), ...received("turn/steer")].map(
+      (m) => m.params.input[0].text,
+    );
+    expect(sentTexts).toContain("go on");
+  });
+
   it("rotates a Claude orchestrator as before: a tab session with its Remote Control name, no Codex run", async () => {
     const { s, pid } = await liveSession();
     const r = run(

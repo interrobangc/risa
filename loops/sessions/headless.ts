@@ -460,11 +460,17 @@ function resume(name: string, rest: string[]) {
       name,
     );
     // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).
+    // Its marks too: session.sh clears rotating, lander, removing and bye before these, and the
+    // flows that set them still run on this driver (RISA-4157).
     if (live)
       return {
         ...codexFields(record, fields),
         reopened: record.reopened ?? "",
         command: record.command ?? "",
+        rotating: record.rotating ?? "",
+        lander: record.lander ?? "",
+        removing: record.removing ?? "",
+        bye: record.bye ?? "",
       };
     return codexFields(record, fields);
   } else {
