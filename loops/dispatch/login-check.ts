@@ -17,6 +17,7 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountStatePath } from "../config/account.ts";
+import { codexHome } from "../cost/codex-log.ts";
 import {
   CODEX,
   CONFIG_DIR_VAR,
@@ -40,8 +41,14 @@ export const LEAVE_OUT = "Leave it logged out";
 /** A marker with no ask after this long is a filing that died. */
 const FILING_MS = 10 * 60_000;
 
-/** One login read: its name, its Claude folder (null: the default; undefined: Codex) and the line that logs it in. */
-export type Login = { name: string; dir?: string | null; loggedIn: boolean | null; line: string };
+/** One login read: its name, its Claude folder (null: the default; undefined: Codex), when it was read and the line that logs it in. */
+export type Login = {
+  name: string;
+  dir?: string | null;
+  loggedIn: boolean | null;
+  at: number;
+  line: string;
+};
 /**
  * The account a session of one kind opens on when its record names none (a repo may pin each
  * role's): its name, whether it is logged out, and whether a record's own account counts over
@@ -57,15 +64,19 @@ export type Logins = {
 };
 /** The kinds the dispatcher opens, each checked on its own role's account. */
 const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
+/** The role a kind launches as: the tender and the coordinator go as the backlog's (session.sh's host_kind). */
+const launchRole = (kind: string) =>
+  kind === "tender" || kind === "coordinator" ? "backlog" : roleOfKind(kind);
 
 // The answers, kept for the dispatcher's life.
-const claudeCache: NonNullable<Parameters<typeof loginOf>[1]>["cache"] = new Map();
-const codexCache: NonNullable<Parameters<typeof codexLoginOf>[0]>["cache"] = new Map();
+type CacheOf<T extends { cache?: unknown } | undefined> = NonNullable<NonNullable<T>["cache"]>;
+const claudeCache: CacheOf<Parameters<typeof loginOf>[1]> = new Map();
+const codexCache: CacheOf<Parameters<typeof codexLoginOf>[0]> = new Map();
 
 /** Every login asked again at its next read. */
 export function forgetLogins() {
-  claudeCache?.clear();
-  codexCache?.clear();
+  claudeCache.clear();
+  codexCache.clear();
 }
 
 /** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. */
@@ -78,7 +89,7 @@ export function loginsOf(
   const accounts: { name: string; dir: string | null }[] = [...accountsOf(machine)];
   const opens = new Map<string, { name: string; follows: boolean }>();
   for (const kind of KINDS) {
-    const choice = claudeChoiceFor({ main, role: roleOfKind(kind), env });
+    const choice = claudeChoiceFor({ main, role: launchRole(kind), env });
     const key = choice ? choice.dir : claudeAccount(env);
     let own = accounts.find((a) => accountKey(a.dir, env) === key);
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
@@ -87,15 +98,20 @@ export function loginsOf(
   const all = accounts.map((a): Login => {
     const account = { name: a.name, dir: a.dir ?? "~/.claude" };
     const { loggedIn } = loginOf(account, { run, cache: claudeCache, now, env });
-    return { name: a.name, dir: accountKey(a.dir, env), loggedIn, line: claudeLoginLine(a.dir, env) };
+    const dir = accountKey(a.dir, env);
+    const at = claudeCache.get(dir ?? "~/.claude")?.at ?? now;
+    return { name: a.name, dir, loggedIn, at, line: claudeLoginLine(a.dir, env) };
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
-  if (Object.values(machine?.agents ?? {}).some((a) => a?.cli === CODEX))
+  if (Object.values(machine?.agents ?? {}).some((a) => a?.cli === CODEX)) {
+    const loggedIn = codexLoginOf({ run: runCodex, cache: codexCache, now, env });
     all.push({
       name: CODEX_NAME,
-      loggedIn: codexLoginOf({ run: runCodex, cache: codexCache, now, env }),
+      loggedIn,
+      at: codexCache.get(codexHome(env))?.at ?? now,
       line: codexLoginLine(env),
     });
+  }
   return {
     all,
     loggedOut,
@@ -178,6 +194,11 @@ export function loginAsks(
     const m = readMarker(marker);
     if (l.loggedIn) {
       if (!m) continue;
+      // An answer from before the logout (another dispatcher's cache) closes nothing: read again.
+      if (l.at <= m.at) {
+        forgetLogins();
+        continue;
+      }
       const ask = m.asks && m.id ? getAsk(m.asks, m.id) : null;
       if (ask && m.asks && !ask.doneAt && !ask.answeredAt) dismissAsk(m.asks, ask.id, { now });
       unlinkSync(marker);

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CODEX } from "../config/host.ts";
+import { loginRefusal } from "../config/login.ts";
 import { SOCKET_PATH_MAX, codexFileOf, readDriverState, type DriverSpec } from "./codex-driver-files.ts";
 import {
   Refusal,
@@ -213,7 +214,11 @@ export const codexRunner: Runner = {
       };
     }
     const next: DriverSpec = { ...spec, threadId: record.sessionId, prompt };
-    return startDriver(name, next, record.codexSpec, { ...process.env, ...(spec.env ?? {}) }, running);
+    const env = { ...process.env, ...(spec.env ?? {}) };
+    // The login of the Codex home the driver runs on, the spec's (RISA-4269).
+    const out = loginRefusal(CODEX, { env });
+    if (out) throw new Refusal(out);
+    return startDriver(name, next, record.codexSpec, env, running);
   },
   /**
    * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit

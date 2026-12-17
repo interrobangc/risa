@@ -468,7 +468,6 @@ function resume(name: string, rest: string[]) {
     const now = liveState(record);
     if (now.state === "unknown") throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
     const live = now.state === "live";
-    if (!live) refuseLoggedOut(CODEX);
     fields = runnerFor(record).resume(
       { ...record, codexSpec: codexSpecFile(defaultDir(), name), codexLive: live },
       rest[0] as string,

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { codexRunner } from "./codex-runner.ts";
 import { claudeRunner, runnerFor } from "./runner.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -234,5 +234,23 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     expect(existsSync(spec.socket)).toBe(true);
     driver.stopGroup();
     removeTemp(dir);
+  });
+});
+
+describe("codexRunner.resume on a logged-out Codex home (RISA-4269)", () => {
+  it("is refused by the saved spec's home, not the caller's", () => {
+    const dir = testTempDir("codex-resume-login-");
+    const home = join(dir, "out");
+    writeFileSync(
+      join(dir, "codex"),
+      `#!/bin/sh\n[ "$CODEX_HOME" = "${home}" ] && echo "Not logged in" && exit 1\necho "Logged in"\n`,
+    );
+    chmodSync(join(dir, "codex"), 0o755);
+    const codexSpec = join(dir, "spec.json");
+    const env = { PATH: `${dir}:${process.env.PATH}`, CODEX_HOME: home, RISA_LOGIN_CHECK: "" };
+    writeFileSync(codexSpec, JSON.stringify({ env }));
+    expect(() => codexRunner.resume({ codexSpec, sessionId: "t-1" }, "go on", "prd-dawn")).toThrow(
+      `CODEX_HOME=${home} codex login`,
+    );
   });
 });

@@ -155,6 +155,16 @@ describe("the logins of a tick", () => {
     expect(pick(/** @type {any} */ ({ ...facts, rows: [row("planned")] })).action).toBe("none");
   });
 
+  it("judges the tender and the coordinator by the backlog's pin, as they launch", () => {
+    const w = world();
+    const repos = [{ path: w.main, claudeConfigDir: { default: "/acct/harbor", backlog: "/acct/lantern" } }];
+    writeFileSync(w.env.RISA_MACHINE_CONFIG, JSON.stringify({ repos, accounts: ACCOUNTS }));
+    w.logins["/acct/harbor"] = false;
+    const logins = w.read();
+    const held = ["backlog", "tender", "coordinator", "prd"].map((k) => Boolean(startHeld(logins, k)));
+    expect(held).toEqual([false, false, false, true]);
+  });
+
   it("machine-locked holds the start rather than leave the machine's account", () => {
     const w = world({ accountMode: "machine-locked" });
     w.logins["/acct/harbor"] = false;
@@ -235,12 +245,33 @@ describe("the login question", () => {
     expect(ask?.text).toContain("prd-dawn");
     // The other project's dispatcher finds it logged in first: it closes the first one's question.
     w.logins["/acct/harbor"] = true;
-    two.step();
+    two.step(NOW + 60_000);
     expect(getAsk(one.asks, one.filed[0])?.doneAt).toBeTruthy();
     // A new incident is a new question.
     w.logins["/acct/harbor"] = false;
     one.step();
     expect(one.filed).toHaveLength(2);
+  });
+
+  it("isn't closed by another dispatcher's login read before the logout", () => {
+    const w = world();
+    const stale = w.read(NOW - 60_000);
+    w.logins["/acct/harbor"] = false;
+    const s = stepper(w);
+    s.step();
+    loginAsks(stale, {
+      asks: s.asks,
+      env: w.env,
+      now: NOW + 1000,
+      machine: "quay",
+      sessions: () => [],
+      file: () => null,
+      tell: () => {},
+      out: () => {},
+    });
+    expect(getAsk(s.asks, s.filed[0])?.doneAt).toBeFalsy();
+    s.step(NOW + 2000);
+    expect(s.filed).toHaveLength(1);
   });
 
   it("is asked again when the answer says logged in and the account still isn't", () => {
