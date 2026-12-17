@@ -149,7 +149,11 @@ export function hookAt(script: string, root: string) {
     const r = runGroup("bash", argv, { ...opts, encoding: "utf8" });
     return result(r.status, r.stdout ?? "", r.stderr ?? "");
   };
-  /** hook's run, spawned: ON_FINISHED (the case's onTestFinished) ends its group. */
+  /**
+   * hook's run, spawned: ON_FINISHED (the case's onTestFinished) ends its group. A run that ends
+   * after its case (a timeout, its folder removed) settles with what is left, the stubs' log read
+   * as empty, never an uncaught ENOENT (RISA-4241); a read failing while the case runs rejects.
+   */
   const hookAsync = (
     args: string[],
     extra: Record<string, string>,
@@ -159,6 +163,10 @@ export function hookAt(script: string, root: string) {
   ): Promise<ReturnType<typeof result>> =>
     new Promise((resolve, reject) => {
       const { argv, ...opts } = start(args, extra, cwd, at);
+      let ended = false;
+      onFinished(() => {
+        ended = true;
+      });
       const child = spawnGroup("bash", argv, { ...opts, stdio: ["ignore", "pipe", "pipe"], onFinished });
       let out = "";
       let err = "";
@@ -167,10 +175,19 @@ export function hookAt(script: string, root: string) {
       child.stdout?.on("data", (d: string) => (out += d));
       child.stderr?.on("data", (d: string) => (err += d));
       child.on("error", reject);
-      child.on("close", (status: number | null) => resolve(result(status, out, err)));
+      child.on("close", (status: number | null) => {
+        try {
+          resolve(result(status, out, err, ended));
+        } catch (e) {
+          reject(e);
+        }
+      });
     });
-  /** A run's exit STATUS, its OUT and ERR, read with the stubs' log and the state files. */
-  const result = (status: number | null, out: string, err: string) => {
+  /**
+   * A run's exit STATUS, its OUT and ERR, read with the stubs' log and the state files; ENDED, a
+   * run outliving its case, reads a missing log as empty.
+   */
+  const result = (status: number | null, out: string, err: string, ended = false) => {
     const read = (name: string) =>
       existsSync(join(state, name))
         ? readFileSync(join(state, name), "utf8").trim().split("\n").filter(Boolean)
@@ -191,7 +208,10 @@ export function hookAt(script: string, root: string) {
       // --steps' steps and --files' count
       steps: out.trim().split(","),
       count: /^\d+\n$/.test(out) ? Number(out) : null,
-      ran: readFileSync(calls, "utf8").trimEnd().split("\n").filter(Boolean),
+      ran: (ended && !existsSync(calls) ? "" : readFileSync(calls, "utf8"))
+        .trimEnd()
+        .split("\n")
+        .filter(Boolean),
       step: read("step")[0],
       failed: read("failed"),
       flaky: read("flaky"),

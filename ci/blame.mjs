@@ -280,6 +280,53 @@ export const blameExit = (
 export const setupLine = (job, step, runId) =>
   `infra: the ${job} job failed in its setup step (${step}), before any test; rerun its failed jobs: gh run rerun ${runId ?? "<run id>"} --failed`;
 
+/** Vitest's message for a test or a hook past its limit. */
+const TIMEOUT = /\b(?:Test|Hook) timed out in \d+ms/;
+
+/**
+ * The unknown failures a starved runner explains (RISA-4240): a test or hook timeout in a
+ * shard the verdict lists in `starved` (write-verdict.mjs's starvedShards), and an
+ * unhandled error in a file that timed out there (a timed-out test's child outliving
+ * its temp folder). Each keeps its shard's speed; the rest stay unknown.
+ * @param {any} v the branch's verdict
+ * @param {Placed[]} unknown
+ */
+export function starvedFailures(v, unknown) {
+  /** @type {{ speed: number, files: string[] }[]} */ const shards = Array.isArray(v?.starved)
+    ? v.starved
+    : [];
+  const speedOf = (/** @type {string | undefined} */ file) =>
+    file ? shards.find((s) => s.files?.includes(file))?.speed : undefined;
+  const timedOut = (/** @type {Failure} */ f) => TIMEOUT.test(typeof f.message === "string" ? f.message : "");
+  const files = new Set(
+    unknown.filter((f) => timedOut(f) && speedOf(f.file) !== undefined).map((f) => f.file),
+  );
+  /** @type {(Placed & { speed: number })[]} */ const starved = [];
+  /** @type {Placed[]} */ const rest = [];
+  for (const f of unknown) {
+    const speed = speedOf(f.file);
+    if (speed !== undefined && (timedOut(f) || (f.unhandled && files.has(f.file))))
+      starved.push({ ...f, speed });
+    else rest.push(f);
+  }
+  return { starved, rest };
+}
+
+/**
+ * A starved failure's line: the runner's, with the shard's speed.
+ * @param {string} what the failure's label
+ * @param {number} speed
+ */
+export const starvedLine = (what, speed) =>
+  `runner: ${what}: timed out in a shard that ran ${speed}x slower than the durations table, every file alike: a starved runner, not the branch's`;
+
+/**
+ * The line after a run's starved failures: rerun its failed jobs.
+ * @param {number | string | undefined} runId
+ */
+export const starvedRerunLine = (runId) =>
+  `infra: a starved runner; rerun its failed jobs: gh run rerun ${runId ?? "<run id>"} --failed`;
+
 export const label = (/** @type {Failure} */ f) =>
   f.file ? `${f.file}${f.name ? `: ${f.name}` : ""}` : `the ${f.job} job`;
 

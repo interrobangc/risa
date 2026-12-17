@@ -19,12 +19,15 @@ import {
   parseBrakeNotice,
   setupLine,
   splitFailures,
+  starvedFailures,
+  starvedLine,
+  starvedRerunLine,
   verdictFailures,
 } from "./blame.mjs";
 import { keepsVerdict } from "../loops/check-plan.mjs";
 import { backlogIds, branchKinds } from "../loops/config/config.ts";
 import { narrowedCommit } from "./ci-commits.mjs";
-import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
+import { DEFAULT_WAIT_MIN, EXIT } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
 import { jobCauses } from "./job-causes.mjs";
 import {
@@ -515,6 +518,11 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
       )
     : [];
   const slices = (/** @type {import("./blame.mjs").Placed} */ f) => blameSlices(merges, f);
+  // A timeout in a shard that ran starved is the runner's, not unknown (RISA-4240); with
+  // nothing else unplaced, the run is infra: rerun its failed jobs.
+  const { starved, rest } = starvedFailures(verdict, split.unknown);
+  const exit =
+    starved.length && !split.branch.length && !rest.length && !failures.partial ? EXIT.infra : code;
 
   if (json)
     realLog.log(
@@ -529,7 +537,8 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
           const { slices: near, why } = slices(f);
           return { ...f, slices: near, ...(why ? { slicesWhy: why } : {}) };
         }),
-        unknown: split.unknown,
+        unknown: rest,
+        starved,
       }),
     );
   else {
@@ -545,9 +554,11 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
         `  the branch's: ${failureLabel(f)}${f.absent ? ` (not on ${trunk})` : ""}${slicesNote(slices(f))}`,
         f,
       );
-    for (const f of split.unknown) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
+    for (const f of rest) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
+    for (const f of starved) logFailure(io, `  ${starvedLine(failureLabel(f), f.speed)}`, f);
+    if (starved.length) io.log(`  ${starvedRerunLine(result.runId)}`);
     for (const { job, step } of failures.setup) io.log(`  ${setupLine(job, step, result.runId)}`);
     if (failures.partial) io.log("  the verdict's list is partial: see the run");
   }
-  return code;
+  return exit;
 }

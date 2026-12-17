@@ -40,7 +40,9 @@ import {
 } from "./config.ts";
 import { hotCollision } from "../dispatch/dispatch-pick.ts";
 import { projectProblems } from "../project-check.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
@@ -49,7 +51,7 @@ const ROOT = join(HERE, "..");
 function withoutGuard(run) {
   const g = /** @type {Record<symbol, unknown>} */ (globalThis);
   const was = g[TEST_TOOL_ROOT_KEY];
-  delete g[TEST_TOOL_ROOT_KEY];
+  g[TEST_TOOL_ROOT_KEY] = "";
   try {
     return run();
   } finally {
@@ -189,6 +191,20 @@ describe("the loader", () => {
     // Another tool root (a temp copy of loops/) and a named config stand.
     expect(configPath({}, ROOT, join(ROOT, "no-such-tool"))).toBe(join(ROOT, "no-such-tool", CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
+  });
+
+  it("refuses a child of the checkout's tool with the tests' marker and no RISA_CONFIG the checkout's config (RISA-4212)", () => {
+    const code = `import { configPath } from ${JSON.stringify(join(HERE, "config/config.ts"))}; console.log(configPath());`;
+    const run = (/** @type {Record<string, string>} */ named) =>
+      runGroup(process.execPath, ["--input-type=module", "-e", code], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: childEnv({ PATH: process.env.PATH, ...named }),
+      });
+    const marked = run({});
+    expect(marked.status).not.toBe(0);
+    expect(marked.stderr).toMatch(/a test reached the checkout's own config/);
+    expect(run({ RISA_TEST_TOOL_ROOT: "" }).stdout.trim()).toBe(join(ROOT, CONFIG_NAME));
   });
 
   it("else, for an installed package, at the root of the current directory's checkout when it has one", () => {
@@ -776,15 +792,20 @@ describe("config get", () => {
   const { config } = loadConfig({ path: FILE });
   const keys = SHAPE.map(([key]) => key).filter((key) => !key.includes("*"));
 
-  it("prints what the loader holds, for every key of the shape", () => {
-    for (const key of keys) {
-      const { value } = getValue(config, key);
-      const r = cli(["get", key]);
-      if (value === undefined)
-        expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
-      else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
-    }
-  });
+  // One node start per key: ~17 s alone under load, past the default 20 s in a busy check.
+  it(
+    "prints what the loader holds, for every key of the shape",
+    () => {
+      for (const key of keys) {
+        const { value } = getValue(config, key);
+        const r = cli(["get", key]);
+        if (value === undefined)
+          expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
+        else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("exits 2 on a key the shape doesn't have, a config that doesn't load, and a wrong call", () => {
     expect(cli(["get", "paths.nope"])).toMatchObject({

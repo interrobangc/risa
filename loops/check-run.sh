@@ -238,7 +238,7 @@ tees_done() {
 cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
-breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
+breach="" used=0 slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
 # The lease waits: the takes closed (seconds), each take still beating ("pid
 # kind seconds", the highest seen), the kinds waited for, and the seconds the
 # budget leaves out. Takes queued at once beat in turns (RISA-3122).
@@ -297,7 +297,8 @@ while kill -0 "$child" 2>/dev/null; do
   lw=""; [[ ! -f $state/load-wait ]] || read -r lw < "$state/load-wait" 2>/dev/null
   if [[ -n $lw && $lw != "$lw_load" ]]; then lw_load=$lw; heard=$t; load_beat "$lw"; fi
   paused=$((lease_paused + load_waited))
-  if ((t - t0 - slept - paused >= budget)); then breach=budget; break; fi
+  used=$((t - t0 - slept - paused))
+  if ((used >= budget)); then breach=budget; break; fi
   if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
   sleep "$poll"
 done
@@ -337,6 +338,10 @@ if [[ -n $breach ]]; then
     else
       echo "The check printed nothing for ${silence}s in the ${step:-first} step and was stopped (RISA_CHECK_SILENCE)."
     fi
+    # Where its time went, by step and the static step's slowest scripts (RISA-4217): a stop
+    # "in the unit step" whose static step took 516 of its 600 s said nothing of it.
+    node "$here/check-budget.ts" --spent "$state/times" --scripts "$state/static-times" \
+      --step "${step:-}" --total "$used" 2> /dev/null || true
     echo "A stopped check is a hang, not a test failure. Its last 30 lines:"
     tail -n 30 "$out" | sed 's/^/  | /'
     # Its whole output kept, as a failed slice check's is (RISA-2396).

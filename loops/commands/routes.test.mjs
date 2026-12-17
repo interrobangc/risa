@@ -29,7 +29,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /** S seconds for a started command, scaled for the load as the tests' own limits are (RISA-3887). */
@@ -232,7 +232,7 @@ describe("the lookup", () => {
           log,
           "--resume",
         ],
-        { encoding: "utf8", env: childEnv({ PATH: process.env.PATH, ...given }) },
+        { encoding: "utf8", env: toolChildEnv({ PATH: process.env.PATH, ...given }) },
       );
       expect(r.status, String(r.stderr)).toBe(0);
       expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));

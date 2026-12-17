@@ -69,7 +69,8 @@ esac`,
   env = {
     ...process.env,
     HOME: join(root, "home"),
-    RISA_CONFIG: "",
+    // The main checkout's own, pinned: a child of the checkout's tool with none refuses (RISA-4212).
+    RISA_CONFIG: join(main, "risa.json"),
     RISA_SERVICES_CONFIG: servicesFile,
     RISA_SERVICES_DIR: join(root, "services"),
     RISA_HOST_AUTOSTART: "launchd",

@@ -258,6 +258,34 @@ export function runSpeeds(
   return speeds;
 }
 
+/**
+ * A shard this many times slower than the table ran on a starved runner: run 49947695388's
+ * shard 9 ran about 7 times slower in every file, its setup steps too (setup-node 21 s against
+ * another shard's 2 s), and timed out 47 tests in files its branch never touched, while the
+ * run's other shards ran at the table's speed (RISA-4240). A shard beside busier ones ran up
+ * to 1.6 times slower with nothing wrong (RISA-2463): 3 is well clear of that.
+ */
+export const STARVED_SPEED = 3;
+/** A shard's speed needs this many files of SPEED_FLOOR s in both: a shard holds a few dozen files. */
+export const SHARD_SPEED_FILES = 5;
+
+/**
+ * How slow one shard ran against TABLE: the median ratio of TIMES' seconds to the table's,
+ * over its files of SPEED_FLOOR s in both, whatever their tier; null under SHARD_SPEED_FILES.
+ * @param {Table} table
+ * @param {Record<string, number>} times
+ * @returns {number | null}
+ */
+export function shardSpeed(table, times) {
+  const ratios = Object.entries(times)
+    .filter(([path, s]) => s >= SPEED_FLOOR && table.files?.[path] >= SPEED_FLOOR)
+    .map(([path, s]) => s / table.files[path])
+    .sort((a, b) => a - b);
+  if (ratios.length < SHARD_SPEED_FILES) return null;
+  const mid = ratios.length >> 1;
+  return ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2;
+}
+
 /** The speeds of SPEEDS a run's seconds are divided by: a slower run's (1 or more); a faster one is read as run (RISA-3999, RISA-4004). */
 export const slowerSpeeds = (/** @type {Record<string, number>} */ speeds) =>
   Object.fromEntries(Object.entries(speeds).filter(([, s]) => s >= 1));
