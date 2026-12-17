@@ -644,6 +644,7 @@ export const RECORD_KINDS = [
   "tender",
   "lander",
   "dispatch-pause",
+  "fleet-brief",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
