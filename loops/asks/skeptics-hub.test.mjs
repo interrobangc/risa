@@ -13,8 +13,11 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
   checkRecord,
+  codeRecordsSince,
   getRecord,
+  lastLanded,
   listRecords,
+  markLanded,
   markPlanStart,
   planStartOf,
   recordVerdict,
@@ -128,6 +131,31 @@ catch (e) { console.log(e.code ?? e.message); }
       });
     const answers = await Promise.all([run("galley"), run("brig")]);
     expect(answers.sort()).toEqual(["spent", "used"]);
+  });
+
+  it("a landing mark one caller makes bounds another's code rounds, an earlier mark never replacing it", () => {
+    const dirA = join(testTempDir("skeptics-hub-landed-a-"), ".skeptic");
+    const dirB = join(testTempDir("skeptics-hub-landed-b-"), ".skeptic");
+    const [a, b] = [placeOf(dirA), placeOf(dirB)];
+    const t0 = Date.parse("2026-12-02T10:00:00.000Z");
+    const code = (now) =>
+      recordVerdict(a, {
+        kind: "code",
+        verdict: "go",
+        why: "sound",
+        topic: "jetty",
+        tip: TIP,
+        round: 1,
+        now,
+      });
+    code(t0);
+    markLanded(a, "jetty", t0 + 1000);
+    const after = code(t0 + 2000);
+    expect(lastLanded(b, "jetty")).toBe(t0 + 1000);
+    expect(codeRecordsSince(b, "jetty").map((r) => r.id)).toEqual([after.id]);
+    markLanded(b, "jetty", t0);
+    expect(lastLanded(a, "jetty")).toBe(t0 + 1000);
+    expect([existsSync(dirA), existsSync(dirB)]).toEqual([false, false]);
   });
 
   it("round-trips plan-start stamps", () => {

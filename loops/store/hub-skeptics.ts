@@ -15,6 +15,9 @@
 //   already spent (usedAt null: no such record). Two machines racing: exactly one gets true.
 // - skeptic.planStart({ project, topic, at? }): stamps when TOPIC's draft began (AT, else now).
 // - skeptic.planStartOf({ project, topic }): that stamp (ISO), or null.
+// - skeptic.landed({ project, topic, at? }): marks TOPIC landed at AT (else now), keeping the later
+//   of AT and a mark already there; { at } the mark kept.
+// - skeptic.landedAt({ project, topic }): TOPIC's landing mark (ISO), or null.
 // - skeptic.import({ project, machine, records, planStarts? }): a machine's old folder, each of
 //   RECORDS (with its id and usedAt) inserted when its id is free; returns { imported, same,
 //   clashes }, ids: SAME an id holding the same document already (nothing done), CLASHES one
@@ -169,6 +172,31 @@ async function planStartOf(db: Db, a: any) {
   return r ? isoOrNull(r.at) : null;
 }
 
+async function landed(db: Db, a: any) {
+  const project = text("skeptic.landed", a, "project");
+  const topic = text("skeptic.landed", a, "topic");
+  const at = a?.at == null ? new Date().toISOString() : isoOf("skeptic.landed", a.at);
+  await needSkeptics(db);
+  const [r] = await db.query(
+    `insert into skeptic_landed (project, topic, at) values ($1, $2, $3::timestamptz)
+     on conflict (project, topic) do update set at = greatest(skeptic_landed.at, excluded.at)
+     returning at`,
+    [project, topic, at],
+  );
+  return { at: isoOrNull(r.at) };
+}
+
+async function landedAt(db: Db, a: any) {
+  const project = text("skeptic.landedAt", a, "project");
+  const topic = text("skeptic.landedAt", a, "topic");
+  await needSkeptics(db);
+  const [r] = await db.query("select at from skeptic_landed where project = $1 and topic = $2", [
+    project,
+    topic,
+  ]);
+  return r ? isoOrNull(r.at) : null;
+}
+
 /** Raise skeptic_seq so its next number is past N (never lowered). */
 async function raisePast(t: Tx, n: number) {
   const [s] = await t.query("select last_value, is_called from skeptic_seq");
@@ -237,5 +265,7 @@ export const SKEPTIC_OPS = {
   "skeptic.use": use,
   "skeptic.planStart": planStart,
   "skeptic.planStartOf": planStartOf,
+  "skeptic.landed": landed,
+  "skeptic.landedAt": landedAt,
   "skeptic.import": importRecords,
 };
