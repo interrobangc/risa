@@ -12,17 +12,19 @@ import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 describe("watcherAction", () => {
-  it("starts one when the home is held and none is live, stops a live one when it isn't", () => {
+  it("starts one when the home is held and none is live, stops a live one only when the watch is off", () => {
     expect(watcherAction({ holds: true, alive: false })).toBe("start");
     expect(watcherAction({ holds: true, alive: true })).toBe("none");
-    expect(watcherAction({ holds: false, alive: true })).toBe("stop");
+    expect(watcherAction({ holds: false, alive: true })).toBe("none");
     expect(watcherAction({ holds: false, alive: false })).toBe("none");
+    expect(watcherAction({ holds: false, alive: true, off: true })).toBe("stop");
+    expect(watcherAction({ holds: false, alive: false, off: true })).toBe("none");
   });
 
-  it("restarts a live one whose inbox store changed, and only a live one", () => {
+  it("restarts a live one whose inbox store changed, and only a live one it may run", () => {
     expect(watcherAction({ holds: true, alive: true, changed: true })).toBe("restart");
     expect(watcherAction({ holds: true, alive: false, changed: true })).toBe("start");
-    expect(watcherAction({ holds: false, alive: true, changed: true })).toBe("stop");
+    expect(watcherAction({ holds: false, alive: true, changed: true })).toBe("none");
   });
 });
 
@@ -209,20 +211,6 @@ describe("the tick keeps the watcher alive", () => {
       );
     });
 
-    it("stops the live one when the home couldn't be read", async () => {
-      const pid = liveWatcher();
-      const broken = {
-        homeTick: () => {
-          throw new Error("no homes file");
-        },
-      };
-      expect(await tickWith({ home: broken, watcher })).toContain(
-        `messages: stopped the watcher (pid ${pid}): the home couldn't be read`,
-      );
-      expect(watcher.killed).toEqual([pid]);
-      expect(watcher.spawned).toEqual([]);
-    });
-
     it("the away take keeps a live session's entry, and no backlog-addressed or stale one", () => {
       const now = Date.parse("2026-11-30T12:00:00Z");
       const at = (/** @type {number} */ ago) => new Date(now - ago).toISOString();
@@ -299,17 +287,6 @@ describe("the tick keeps the watcher alive", () => {
         expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(moved);
       });
 
-    it("stops a live one whose project lost its inbox", async () => {
-      const pid = await startedOnStore();
-      process.env.RISA_CONFIG = configWith(null);
-      // No inbox: the loop's refreshHome gives no home module.
-      const out = await tickWith({ home: null, watcher });
-      expect(watcher.killed).toEqual([pid]);
-      expect(watcher.spawned).toEqual([]);
-      expect(out).toContain(`messages: stopped the watcher (pid ${pid}): the project has no inbox any more`);
-      expect(existsSync(join(loops, WATCH_INBOX))).toBe(false);
-    });
-
     it("leaves a live one alone when the config is unchanged", async () => {
       await startedOnStore();
       const out = await tickWith({ home: homeOf(), watcher });
@@ -318,14 +295,14 @@ describe("the tick keeps the watcher alive", () => {
       expect(out).not.toContain("messages:");
     });
 
-    it("a dry run prints the restart and the stop, and acts on neither", async () => {
+    it("a dry run prints the restart and the stop (the watch off), and acts on neither", async () => {
       const pid = await startedOnStore();
       process.env.RISA_CONFIG = configWith({ ...STORE, file: "renamed.md" });
       expect(await tickWith({ home: homeOf(), watcher, dryRun: true })).toContain(
         `messages: would restart the watcher (pid ${pid})`,
       );
       process.env.RISA_CONFIG = configWith(null);
-      expect(await tickWith({ home: null, watcher, dryRun: true })).toContain(
+      expect(await tickWith({ home: null, watcher, dryRun: true }, { RISA_MESSAGES_WATCH: "off" })).toContain(
         `messages: would stop the watcher (pid ${pid})`,
       );
       expect(watcher.killed).toEqual([]);
