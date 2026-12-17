@@ -28,11 +28,11 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_
 
 ## Recorded sessions
 
-Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`); hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
+Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting; `--plain`: any command. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session (claimed; a failed hand-over releases it); a live Claude session's: the pickup posts to its `inboxSocket`, else the hook or `--wait`; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** all background (`claude --bg`, no isolation) through `runner.ts` (`runnerFor`); `claude -p` one-shots stay out. A start writing no record counts toward `MAX_REOPENS`.
 
-**Codex:** `codex-runner.ts` → `codex-driver.ts` on `codex app-server`; `headless.ts resume` steers a live one, else `thread/resume`; reopen resumes, rotate fresh; stop or signal: interrupt, then kill app-server's tree; idle: mail poll 5s, wakes on mail or `RISA_CODEX_WAKE_MS` (15m).
+**Codex:** `codex-runner.ts` → `codex-driver.ts` on `codex app-server`; `headless.ts resume` steers a live one, else `thread/resume`; reopen resumes, rotate is fresh; stop or signal: interrupt, then kill app-server's tree; mail (5 s poll) steers or starts a turn; idle with none: `RISA_CODEX_WAKE_MS` (15 min).
 
 **`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
 

@@ -17,7 +17,15 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, hookDecision, kilo, sessionSize, sizeRecord, updateRecord } from "./context.ts";
+import {
+  contextDirOf,
+  hookDecision,
+  kilo,
+  recordInbox,
+  sessionSize,
+  sizeRecord,
+  updateRecord,
+} from "./context.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
 import { isHeadless } from "./headless.ts";
@@ -58,9 +66,16 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
     // The heartbeat never hurts the size watch: it says what failed and the watch goes on.
     console.error(`slice-context: the heartbeat failed: ${e instanceof Error ? e.message : String(e)}`);
   }
+  if (c.event !== null && c.event !== "PostToolUse") return "";
+  try {
+    recordInbox(env);
+  } catch (e) {
+    console.error(
+      `slice-context: the inbox socket wasn't recorded: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";
-  if (c.event !== null && c.event !== "PostToolUse") return "";
   // A Codex slice's size is its driver's live number (context.ts sessionSize).
   const size = sessionSize(session as { cli?: unknown }, { sessions, name, pid, transcript: c.transcript });
   if (size === null) return "";
