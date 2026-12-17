@@ -1,7 +1,7 @@
 // The state tender's activity facts (state-tender.ts tenderFacts): one `activity` fact
 // per session of each configured repo, keyed `<project>/<name>`, and a repo whose scan
 // throws dropping only its own rows, and one whose config won't load publishing null limits. The repos, sessions and machine are fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { repoActivity, tenderFacts } from "./state-tender.ts";
@@ -33,7 +33,7 @@ function machineWithTwoRepos() {
   return { home, machine: { path: join(home, "machine.json"), repos } };
 }
 
-const facts = (home, machine, activity, log = () => {}) =>
+const facts = (home, machine, activity, log = () => {}, kind = "activity") =>
   tenderFacts({
     env: { HOME: home },
     machine,
@@ -42,7 +42,7 @@ const facts = (home, machine, activity, log = () => {}) =>
     accounts: () => [],
     activity,
     log,
-  }).filter((f) => f.kind === "activity");
+  }).filter((f) => f.kind === kind);
 
 describe("tenderFacts activity", () => {
   it("gives one fact per session in each repo, keyed <project>/<name>", () => {
@@ -133,10 +133,52 @@ describe("tenderFacts activity", () => {
     expect(configs.get("sample")).toBeNull();
     expect(got[0].fact.context).toEqual({ size: 130_000, limit: null, hard: null, over: null, note: null });
     expect(got[1].fact.context).toEqual(context);
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("sample");
     expect(lines[0]).toContain("context limits published null");
-    expect(lines[1]).toContain("sample");
-    expect(lines[1]).toContain("presence facts publish store sample");
+    expect(lines[0]).toContain("presence facts publish store sample");
+    const presence = facts(
+      home,
+      machine,
+      () => [ROW("backlog", "working")],
+      () => {},
+      "presence",
+    );
+    expect(presence.find((f) => f.key.startsWith("sample/"))?.fact.store).toBe("sample");
+  });
+
+  it("loads each repo's config once for both the activity limits and the presence store", () => {
+    const { home, machine } = machineWithTwoRepos();
+    const own = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "risa.json"), "utf8"));
+    writeFileSync(
+      join(home, "sample", "risa.json"),
+      JSON.stringify({
+        ...own,
+        name: "sample",
+        inbox: { repo: "shared", file: "sample-inbox.md" },
+        roles: { backlog: { context: { soft: 77_000 } } },
+      }),
+    );
+    const lines = [];
+    const seen = [];
+    const rows = (_sessions, { config }) => {
+      seen.push(config);
+      return [ROW("backlog", "working")];
+    };
+    const run = (kind) =>
+      facts(
+        home,
+        machine,
+        (repo) => repoActivity(repo, rows),
+        (line) => lines.push(line),
+        kind,
+      );
+    run("presence");
+    const sample = seen[0];
+    expect(sample?.roles?.backlog?.context?.soft).toBe(77_000);
+    const presence = run("presence").filter((f) => f.fact.project === "sample");
+    expect(presence.length).toBeGreaterThan(0);
+    for (const f of presence) expect(f.fact.store).toBe("sample-inbox");
+    expect(lines).toHaveLength(0);
   });
 });
