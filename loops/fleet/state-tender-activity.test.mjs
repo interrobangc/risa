@@ -4,6 +4,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.ts";
+import { limitsFor } from "../sessions/context.ts";
 import { repoActivity, tenderFacts } from "./state-tender.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -33,16 +35,20 @@ function machineWithTwoRepos() {
   return { home, machine: { path: join(home, "machine.json"), repos } };
 }
 
-const facts = (home, machine, activity, log = () => {}, kind = "activity") =>
+/** One tenderFacts pass over MACHINE: every fact, OPTS over the defaults. */
+const pass = (home, machine, opts) =>
   tenderFacts({
     env: { HOME: home },
     machine,
     now: T0,
     sessions: () => [],
     accounts: () => [],
-    activity,
-    log,
-  }).filter((f) => f.kind === kind);
+    log: () => {},
+    ...opts,
+  });
+
+const facts = (home, machine, activity, log = () => {}) =>
+  pass(home, machine, { activity, log }).filter((f) => f.kind === "activity");
 
 describe("tenderFacts activity", () => {
   it("gives one fact per session in each repo, keyed <project>/<name>", () => {
@@ -113,7 +119,7 @@ describe("tenderFacts activity", () => {
     expect(lines[0]).toContain("sessions folder unreadable");
   });
 
-  it("publishes null limits and the project's name as store for a repo whose config won't load, and logs both", () => {
+  it("publishes null limits and the project's name as store for a repo whose config won't load, and logs it once", () => {
     const { home, machine } = machineWithTwoRepos();
     writeFileSync(join(home, "sample", "risa.json"), "{ not json");
     const lines = [];
@@ -124,61 +130,58 @@ describe("tenderFacts activity", () => {
       configs.set(project, config);
       return [{ ...ROW(project === "sample" ? "backlog" : "coordinator", "working"), context }];
     };
-    const got = facts(
-      home,
-      machine,
-      (repo) => repoActivity(repo, rows),
-      (line) => lines.push(line),
-    );
+    const all = pass(home, machine, {
+      activity: (repo) => repoActivity(repo, rows),
+      log: (line) => lines.push(line),
+    });
+    const got = all.filter((f) => f.kind === "activity");
     expect(configs.get("sample")).toBeNull();
     expect(got[0].fact.context).toEqual({ size: 130_000, limit: null, hard: null, over: null, note: null });
     expect(got[1].fact.context).toEqual(context);
+    const presence = all.filter((f) => f.kind === "presence");
+    expect(presence.find((f) => f.key.startsWith("sample/"))?.fact.store).toBe("sample");
+    expect(presence.find((f) => f.key.startsWith("other/"))?.fact.store).toBe("other");
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("sample");
     expect(lines[0]).toContain("context limits published null");
     expect(lines[0]).toContain("presence facts publish store sample");
-    const presence = facts(
-      home,
-      machine,
-      () => [ROW("backlog", "working")],
-      () => {},
-      "presence",
-    );
-    expect(presence.find((f) => f.key.startsWith("sample/"))?.fact.store).toBe("sample");
   });
 
-  it("loads each repo's config once for both the activity limits and the presence store", () => {
+  it("loads each repo's config once a pass, with the tender's env, for both the activity limit and the presence store", () => {
     const { home, machine } = machineWithTwoRepos();
     const own = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "risa.json"), "utf8"));
-    writeFileSync(
-      join(home, "sample", "risa.json"),
-      JSON.stringify({
-        ...own,
-        name: "sample",
-        inbox: { repo: "shared", file: "sample-inbox.md" },
-        roles: { backlog: { context: { soft: 77_000 } } },
-      }),
-    );
-    const lines = [];
-    const seen = [];
-    const rows = (_sessions, { config }) => {
-      seen.push(config);
-      return [ROW("backlog", "working")];
+    writeFileSync(join(home, "sample", "risa.json"), JSON.stringify({ ...own, name: "sample" }));
+    // Keys only the tender's env carries: the file names neither the store nor the limit.
+    const env = { HOME: home, SAMPLE_INBOX: "sample-inbox.md", SAMPLE_SOFT: "77000" };
+    const loads = [];
+    const load = (path, given) => {
+      loads.push({ path, env: given });
+      const { config } = loadConfig({ path, env: given });
+      return {
+        ...config,
+        inbox: { repo: "shared", file: given.SAMPLE_INBOX },
+        roles: { ...config.roles, backlog: { context: { soft: Number(given.SAMPLE_SOFT) } } },
+      };
     };
-    const run = (kind) =>
-      facts(
-        home,
-        machine,
-        (repo) => repoActivity(repo, rows),
-        (line) => lines.push(line),
-        kind,
-      );
-    run("presence");
-    const sample = seen[0];
-    expect(sample?.roles?.backlog?.context?.soft).toBe(77_000);
-    const presence = run("presence").filter((f) => f.fact.project === "sample");
-    expect(presence.length).toBeGreaterThan(0);
-    for (const f of presence) expect(f.fact.store).toBe("sample-inbox");
-    expect(lines).toHaveLength(0);
+    const rows = (sessions, { config }) => {
+      if (!sessions.includes(join(home, "sample"))) return [];
+      const { soft, hard } = limitsFor("backlog", { env: {}, config });
+      return [
+        { ...ROW("backlog", "working"), context: { size: null, limit: soft, hard, over: null, note: null } },
+      ];
+    };
+    const lines = [];
+    const all = pass(home, machine, {
+      env,
+      activity: (repo) => repoActivity(repo, rows),
+      log: (line) => lines.push(line),
+      loadConfig: load,
+    });
+    expect(loads).toEqual([{ path: join(home, "sample", "risa.json"), env }]);
+    const activity = all.filter((f) => f.kind === "activity" && f.fact.project === "sample");
+    expect(activity.map((f) => f.fact.context.limit)).toEqual([77_000]);
+    const presence = all.filter((f) => f.kind === "presence" && f.fact.project === "sample");
+    expect(presence.map((f) => f.fact.store)).toEqual(["sample-inbox"]);
+    expect(lines).toEqual([]);
   });
 });

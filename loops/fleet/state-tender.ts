@@ -181,14 +181,21 @@ export function tenderStep(
 
 // ---- the facts ------------------------------------------------------------------
 
+/** One repo's project config, as the tender loads it each pass: with the tender's env. */
+type ConfigLoad = (path: string, env: Record<string, string | undefined>) => Record<string, any>;
+
+const loadRepoConfig: ConfigLoad = (path, env) => loadConfig({ path, env }).config;
+
 /**
- * The project name to main checkout map for the machine config's repos: each repo's
- * project config's name, else its folder's name.
+ * The project name to main checkout map for the machine config's repos (each repo's
+ * project config's name, else its folder's name), and each project's config, loaded once
+ * (LOAD, with ENV) for the pass: null with none, false when the load threw (logged once).
  */
 function reposOf(
   machine: Machine | null,
   env: Record<string, string | undefined>,
   log: (line: string) => void,
+  load: ConfigLoad = loadRepoConfig,
 ) {
   const repos = new Map<string, string>();
   const configs = new Map<string, Record<string, any> | null | false>();
@@ -198,7 +205,7 @@ function reposOf(
     try {
       const path = configIn(r.path);
       if (path) {
-        config = loadConfig({ path, env }).config;
+        config = load(path, env);
         name = config?.name ?? null;
       }
     } catch (e) {
@@ -407,7 +414,9 @@ export function pruneTails(cache: Map<string, any>, seen: Set<string>) {
  * This machine's facts: the tender's, then one per session, then one per account, then
  * one per live recorded session's activity, then one `presence` per activity row (presence-facts.ts), then one per live session's transcript tail.
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
- *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
+ *   activityRows), for tests; log: where a repo's failed activity scan or config load is told;
+ *   loadConfig: one repo's config load (tests count it), once per repo per pass, its config
+ *   feeding both the activity limits and the presence store
  */
 export function tenderFacts({
   env = process.env,
@@ -423,6 +432,7 @@ export function tenderFacts({
   hubNext = null,
   hubNow = null,
   onRows,
+  loadConfig: load = loadRepoConfig,
 }: {
   machine?: Machine | null;
   env?: Record<string, string | undefined>;
@@ -437,8 +447,9 @@ export function tenderFacts({
   hubNext?: string | null;
   hubNow?: string | null;
   onRows?: (scanned: [string, any[]][], repos: Map<string, string>) => void;
+  loadConfig?: ConfigLoad;
 } = {}): Fact[] {
-  const { repos, configs } = reposOf(machine, env, log);
+  const { repos, configs } = reposOf(machine, env, log, load);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
   const scanned = repoRows(repos, now, configs, activity, log);
