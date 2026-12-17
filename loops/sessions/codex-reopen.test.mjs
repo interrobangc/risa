@@ -116,7 +116,9 @@ const INTERRUPTED = {
   ],
 };
 
-describe("a Codex planner's rotation and reopen", () => {
+// A rotation or a reopen here is seconds of process starts (4-8 s at a load of 10): the same
+// limit as rotate.test.mjs's rotations, past the 20 s default a loaded run outgrows (RISA-4314).
+describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) }, () => {
   useRotateRepo();
   /** @type {string} */ let planDir;
   /** @type {string} */ let fakeState;
@@ -193,8 +195,10 @@ describe("a Codex planner's rotation and reopen", () => {
         };
       })
       .sort((a, b) => a.at - b.at);
+  /** The PIDS still alive once they have ended, or the wait (10 s, scaled for the load) ran out. */
   const ended = async (/** @type {number[]} */ pids) => {
-    for (let i = 0; i < 200 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
+    const end = Date.now() + scaledWait(10_000);
+    while (pids.some(alive) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
     return pids.filter(alive);
   };
   /** A live Codex planner plan-w, started as the dispatcher starts one. */
@@ -267,6 +271,16 @@ describe("a Codex planner's rotation and reopen", () => {
   };
   const received = (/** @type {string} */ method) =>
     readdirSync(fakeState).flatMap((f) => fakeRecord(join(fakeState, f)).filter((m) => m.method === method));
+  /**
+   * What the app-server under DRIVER (its pid) received of METHOD. The files are named by the
+   * app-server's pid, so their order is no clock: a busy machine's pids pass 99999 and wrap, and the
+   * older run's file sorts last (RISA-4314).
+   */
+  const receivedBy = (/** @type {number} */ driver, /** @type {string} */ method) =>
+    readdirSync(fakeState)
+      .map((f) => fakeRecord(join(fakeState, f)))
+      .filter((got) => got.find((m) => m.argv)?.ppid === driver)
+      .flatMap((got) => got.filter((m) => m.method === method));
 
   it("reopens a dead one into a driver resuming its thread with the carry-on prompt as a turn", async () => {
     const old = codexPlanner();
@@ -281,8 +295,8 @@ describe("a Codex planner's rotation and reopen", () => {
     expect(rec.sessionId).toBe(thread);
     const [res] = received("thread/resume");
     expect(res?.params.threadId).toBe(thread);
-    const turns = received("turn/start").map((m) => m.params.input[0].text);
-    expect(turns.at(-1)).toBe(carryOnPrompt("plan", "w"));
+    const turns = receivedBy(rec.pid, "turn/start").map((m) => m.params.input[0].text);
+    expect(turns).toEqual([carryOnPrompt("plan", "w")]);
   });
 
   it("reopens a live one by sending the carry-on prompt to its driver, nothing new started", () => {
