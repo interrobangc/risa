@@ -3,13 +3,17 @@ import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadScale } from "../check-budget.ts";
+import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,
+  fileLimits,
+  followLoad,
   peakLoad,
+  REF_LOAD,
   scaledWait,
   SPEED_KEPT_MS,
+  START_LIMITS,
   STEEP,
   testLimits,
   testLoad,
@@ -56,6 +60,12 @@ describe("testLimits", () => {
     for (const load of [20, 22.5, 30, 38])
       expect(testScale(load)).toBeCloseTo(1 + STEEP.slope * (loadScale(load) - 1));
     for (const load of [20, 38, 90]) expect(testScale(load)).toBeGreaterThan(loadScale(load));
+  });
+
+  it("starts above the check budget's own reference load", () => {
+    expect(REF_LOAD).toBe(DEFAULTS.refLoad);
+    for (const load of [16, 22.5, 38])
+      expect(testScale(load)).toBeCloseTo(1 + STEEP.slope * (loadScale(load, undefined, Infinity) - 1));
   });
 
   it("leaves the check budget's own scale as it is", () => {
@@ -107,6 +117,55 @@ describe("testWorkers", () => {
     expect(checkSlots({ RISA_CHECK_SLOTS: "1" })).toBe(1);
     expect(checkSlots({ RISA_CHECK_SLOTS: "5" })).toBe(5);
     for (const bad of ["0", "-1", "two", "1.5"]) expect(checkSlots({ RISA_CHECK_SLOTS: bad })).toBe(2);
+  });
+});
+
+// RISA-4294: x1.00 at a check's start, a load of 69 on 16 cores four minutes later, ~20 s timeouts.
+describe("a load that rises during the run", () => {
+  const idle = testLimits({ load: 4 });
+  const { scale: _, ...start } = idle;
+
+  it("lengthens the limits a later file's cases get, up to the cap", () => {
+    expect(fileLimits(start, { load: 30 })).toEqual({
+      testTimeout: at(DOUBLED).testTimeout,
+      hookTimeout: at(DOUBLED).hookTimeout,
+    });
+    expect(fileLimits(start, { load: 69 })).toEqual({
+      testTimeout: at(STEEP.max).testTimeout,
+      hookTimeout: at(STEEP.max).hookTimeout,
+    });
+    expect(fileLimits(start, { load: 4, speed: 50 }).testTimeout).toBe(at(DOUBLED).testTimeout);
+  });
+
+  it("keeps today's limits at an idle load, and never goes under the run's own", () => {
+    for (const load of [null, 0, 4, 15]) expect(fileLimits(start, { load })).toEqual(BASE);
+    const busyStart = { testTimeout: at(DOUBLED).testTimeout, hookTimeout: at(DOUBLED).hookTimeout };
+    expect(fileLimits(busyStart, { load: 4 })).toEqual(busyStart);
+  });
+
+  it("reads the load again at each file when none is given", () => {
+    vi.stubEnv("RISA_TEST_LOAD", "30");
+    expect(fileLimits(start).testTimeout).toBe(at(DOUBLED).testTimeout);
+    vi.stubEnv("RISA_TEST_LOAD", "4");
+    expect(fileLimits(start)).toEqual(BASE);
+  });
+
+  it("sets each file's limits from the config's provided ones in the setup step, and none without them", () => {
+    const set = vi.fn();
+    followLoad(start, set, { load: 30 });
+    expect(set).toHaveBeenLastCalledWith({
+      testTimeout: at(DOUBLED).testTimeout,
+      hookTimeout: at(DOUBLED).hookTimeout,
+    });
+    followLoad(start, set, { load: 4 });
+    expect(set).toHaveBeenLastCalledWith(BASE);
+    followLoad(undefined, set, { load: 30 });
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
+  // This file's own cases ran through the setup step (test-setup.mjs): at least the run's limits.
+  it("reaches this file's own cases", ({ task }) => {
+    expect(task.timeout).toBeGreaterThanOrEqual(BASE.testTimeout);
   });
 });
 
@@ -238,7 +297,8 @@ describe("vitest.config.mjs", () => {
         "-e",
         `const { default: c } = await import(${JSON.stringify(CONFIG)});
          console.log(JSON.stringify({ workers: c.test.maxWorkers ?? null,
-           projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]) }));`,
+           projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]),
+           provided: c.test.projects.map((p) => p.test.provide?.[${JSON.stringify(START_LIMITS)}] ?? null) }));`,
       ],
       // CI's test job sets RISA_TEST_WORKERS; unset here unless a case sets it.
       { encoding: "utf8", env: { ...process.env, RISA_TEST_LOAD: load, RISA_TEST_WORKERS: "", ...more } },
@@ -259,6 +319,17 @@ describe("vitest.config.mjs", () => {
     expect(limits("4")).toEqual(projects(1));
     expect(limits("30")).toEqual(projects(DOUBLED));
     expect(limits("4", { RISA_TEST_SPEED: "50" })).toEqual(projects(DOUBLED));
+  });
+
+  // RISA-4294: each project's files start from the run's limits, read again as each file starts.
+  it("provides every project its start limits for the setup step", () => {
+    for (const [load, scale] of [
+      ["4", 1],
+      ["30", DOUBLED],
+    ]) {
+      const { testTimeout, hookTimeout } = at(scale);
+      expect(config(load).provided).toEqual([0, 1, 2].map(() => ({ testTimeout, hookTimeout })));
+    }
   });
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
