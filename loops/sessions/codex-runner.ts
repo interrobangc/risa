@@ -164,17 +164,6 @@ function startDriver(
   }
 }
 
-/** The control socket the record's spec file names, or null when it can't be read. */
-function socketOf(record: { codexSpec?: unknown }): string | null {
-  if (typeof record.codexSpec !== "string") return null;
-  try {
-    return String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "") || null;
-  } catch {
-    // fallback: an unreadable spec names no socket; the caller skips the removal
-    return null;
-  }
-}
-
 /** Codex sessions: one detached driver a session (codex-driver.ts), no daemon. */
 export const codexRunner: Runner = {
   cli: CODEX,
@@ -230,12 +219,14 @@ export const codexRunner: Runner = {
    * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit
    * waited for; past that, or with no socket, SIGTERM to its process tree and group. A stop that
    * fell back to the signal says why in `said`, ok or not: the turn may never have been interrupted.
+   * The socket (read from the spec once) is removed only once the driver is confirmed gone; a
+   * driver still running after the signal's wait removes its own as it ends.
    */
   stop(record) {
     const pid = record.pid as number;
+    let socket = "";
     const why = ((): string => {
       if (typeof record.codexSpec !== "string") return "no spec file named";
-      let socket: string;
       try {
         socket = String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "");
       } catch (e) {
@@ -249,9 +240,8 @@ export const codexRunner: Runner = {
       while (startOf(pid) !== null && Date.now() < until) sleep(100);
       return startOf(pid) === null ? "" : `it answered the stop but didn't exit in ${STOP_EXIT_MS} ms`;
     })();
+    // The driver is confirmed gone: a socket a killed one left goes with it.
     const gone = () => {
-      // The driver is confirmed gone: a socket left by a killed one goes with it.
-      const socket = socketOf(record);
       if (socket) rmSync(socket, { force: true });
     };
     if (!why) {
@@ -260,8 +250,12 @@ export const codexRunner: Runner = {
     }
     const fell = `the driver didn't stop on its socket: ${why}; its process tree was signalled`;
     const left = stopCodexRun(pid);
-    if (!left) gone();
-    return left ? { ok: false, said: `${fell}, which failed: ${left}` } : { ok: true, said: fell };
+    if (left) return { ok: false, said: `${fell}, which failed: ${left}` };
+    // Gone by its exit after the signal (a zombie counts as gone), never by the signal sent.
+    const until = Date.now() + STOP_EXIT_MS;
+    while (running(pid) && Date.now() < until) sleep(100);
+    if (!running(pid)) gone();
+    return { ok: true, said: fell };
   },
   /** By the driver's pid alone (no daemon): live while ps gives it a start. */
   state(record) {
