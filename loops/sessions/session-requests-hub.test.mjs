@@ -17,6 +17,7 @@ import {
   applyWatch,
   cancelRequest,
   createRequest,
+  pendingPart,
   readAllRequests,
   readRequest,
   readRequests,
@@ -28,6 +29,8 @@ import {
 const MODULE = new URL("./session-requests.ts", import.meta.url).href;
 const PROJECT = "harbour";
 const DAY = 24 * 3600_000;
+/** The test Postgres: a race of two processes needs a hub both can open at once (no PGlite folder). */
+const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 
 let root = "";
 let url = "";
@@ -146,7 +149,7 @@ describe("session requests on the hub", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  it("lets exactly one of two settles at once win, and the row holds its state", async () => {
+  it.skipIf(!SERVER)("lets exactly one of two settles at once win, and the row holds its state", async () => {
     const r = as("mac-a", () => createRequest(dir, { name: "squall" }));
     const [opened, cancelled] = await Promise.all([
       child(
@@ -219,6 +222,8 @@ describe("session requests on the hub", () => {
     try {
       expect(() => as("mac-a", () => createRequest(dir, { name: "doldrums" }))).toThrow(RequestsDown);
       expect(() => readRequests(dir)).toThrow(RequestsDown);
+      // status says the hub can't be read, never what it says with no requests
+      expect(pendingPart(dir)).not.toBe("");
       expect(existsSync(dir)).toBe(false);
     } finally {
       setEnv({ RISA_HUB_URL: url });

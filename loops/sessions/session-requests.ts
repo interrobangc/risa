@@ -1044,9 +1044,17 @@ export function requestNotice(
   return text(parts.map((p) => clip(p, cap)));
 }
 
-/** `status`'s part: the pending requests under a heading, or "". */
+/** `status`'s part: the pending requests under a heading, or "" (a line saying why when the hub can't answer). */
 export function pendingPart(dir: string) {
-  const pending = readAllRequests(dir).filter((r) => r.state === "pending");
+  let all: SessionRequest[];
+  try {
+    all = readAllRequests(dir);
+  } catch (e) {
+    // A hub that can't answer is said, never shown as no requests.
+    if (!(e instanceof RequestsDown)) throw e;
+    return `SESSION REQUESTS: can't be read: ${oneLine(e.message)}\n`;
+  }
+  const pending = all.filter((r) => r.state === "pending");
   if (!pending.length) return "";
   return [
     `SESSION REQUESTS: ${pending.length} pending (${toolCmd.prd} session requests)`,
