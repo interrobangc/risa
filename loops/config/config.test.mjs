@@ -791,6 +791,7 @@ describe("config get", () => {
   const { config } = loadConfig({ path: FILE });
   const keys = SHAPE.map(([key]) => key).filter((key) => !key.includes("*"));
 
+  // One node start per key: ~17 s alone under load, past the default 20 s in a busy check.
   it("prints what the loader holds, for every key of the shape", () => {
     for (const key of keys) {
       const { value } = getValue(config, key);
@@ -799,7 +800,7 @@ describe("config get", () => {
         expect([key, r.status, r.stderr.trim()]).toEqual([key, 1, `${CONFIG_NAME}: ${key} is not set`]);
       else expect([key, r.status, r.stdout]).toEqual([key, 0, `${[value].flat().join("\n")}\n`]);
     }
-  });
+  }, 60_000);
 
   it("exits 2 on a key the shape doesn't have, a config that doesn't load, and a wrong call", () => {
     expect(cli(["get", "paths.nope"])).toMatchObject({
