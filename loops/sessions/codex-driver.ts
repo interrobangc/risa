@@ -11,7 +11,8 @@
 // turn ended (app-server's "no active turn" refusal, or a `turn/completed` for that turn already in) starts a new
 // turn, and any other refusal fails the input, starting none, so no turn starts over a live one; `stop` interrupts
 // a running turn, waits for its end up to a grace, closes app-server, removes the socket and exits; `state` answers
-// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first. App-server that won't
+// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first; one that comes
+// while a stop is under way is logged and dropped. App-server that won't
 // close in 2 s is SIGKILLed with its process tree, walked by ppid (runner.ts terminateTree), so tool processes in
 // groups of their own go too. App-server exiting under it ends it, the state file saying so. Every request it
 // sends has a deadline: one past it fails loudly, never waits forever.
@@ -33,9 +34,9 @@
 // failure in a row up to MAIL_RETRY_MAX_MS); the first failure of a run is logged, the run's end too. With no
 // mail, it starts
 // a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
-// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
-// start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
-// runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
+// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, or past the start's slack gone or naming
+// another pid (within it the start's own write may still be to come), it ends itself, closing app-server (an idle
+// thread only; a running one is left its turn). A look runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
 // RISA_SESSIONS_DIR there is no record to read and nothing wakes.
 import { spawn } from "node:child_process";
 import {
@@ -161,6 +162,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
   }
   const requestMs = spec.requestMs ?? 60_000;
   const graceMs = spec.stopGraceMs ?? 10_000;
+  const slackMs = spec.startSlackMs ?? START_SLACK_MS;
   const logFd = openSync(spec.log, "a");
   const log = (event: string, data: Record<string, unknown> = {}) =>
     appendFileSync(
@@ -420,7 +422,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
   };
   /**
    * The session's record against this driver: `mine` (with who it names) while it names it; `unsure` when it
-   * can't be read, or isn't written yet in the start's slack (no wake then); else why the driver is to end.
+   * can't be read, or in the start's slack isn't written yet or still names the driver before this one (a
+   * resume's record is written once this one is up; no wake then); else why the driver is to end.
    */
   const recordSays = (): { mine: Who | null } | "unsure" | { end: string } => {
     let record: { pid?: unknown; ended?: unknown; started?: unknown } | null;
@@ -430,10 +433,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("record not read", { error: (e as Error).message });
       return "unsure";
     }
-    if (!record)
-      return process.uptime() * 1000 > START_SLACK_MS ? { end: "the session's record is gone" } : "unsure";
+    const starting = process.uptime() * 1000 <= slackMs;
+    if (!record) return starting ? "unsure" : { end: "the session's record is gone" };
+    // The pid first: a resumed session's old record is often ended too, and says nothing of this driver.
+    if (Number(record.pid) !== process.pid)
+      return starting ? "unsure" : { end: `the session's record names pid ${record.pid}` };
     if (record.ended) return { end: "the session's record is ended" };
-    if (Number(record.pid) !== process.pid) return { end: `the session's record names pid ${record.pid}` };
     return {
       mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
     };
@@ -544,7 +549,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
 
   /** A signal's stop: a running turn is interrupted (stop's path) before app-server closes. */
   const onSignal = (code: number, name: string) => async () => {
-    if (stopping || finishing) return;
+    if (stopping || finishing) return log("signal ignored", { signal: name, why: "a stop is under way" });
     stopping = true;
     log("signalled", { signal: name });
     await serial(stop).catch((e: unknown) => log("interrupt failed", { error: (e as Error).message }));

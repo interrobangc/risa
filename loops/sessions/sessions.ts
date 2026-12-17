@@ -1048,7 +1048,8 @@ export function liveDirRefusal(
 
 /**
  * Merges FIELDS into NAME's record (undefined removes a key), written atomically.
- * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace.
+ * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace;
+ * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session).
  */
@@ -1064,7 +1065,8 @@ export function writeRecord(
   const current = readRecord(dir, name);
   if (ifPid !== undefined && current?.pid !== ifPid) return null;
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
-  if ("rotating" in fields) next.rotatingAt = fields.rotating ? new Date().toISOString() : undefined;
+  if ("rotating" in fields)
+    next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;
