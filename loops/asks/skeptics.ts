@@ -38,7 +38,7 @@
 //
 // The store (fleet-state-4, RISA-1528): the records, their use marks and the plan-start stamps live
 // in one of two places, chosen inside this module (storeOf) behind recordVerdict, getRecord,
-// listRecords, useRecord, markPlanStart and planStartOf: today's folder, or the hub (the skeptic.*
+// listRecords, useRecord, markPlanStart, planStartOf, markLanded and lastLanded: today's folder, or the hub (the skeptic.*
 // operations, store/hub-skeptics.ts: ids from s100000, one row each, use one conditional update two
 // machines race on). Each export's DIR is the folder, or a SkepticPlace: the folder with `hub: true`
 // picks the hub (only that, for now: every project keeps its folder until the switch). On the hub,
@@ -287,6 +287,8 @@ type Store = {
   use(id: string): { used: boolean; usedAt: string | null };
   planStart(topic: string, at: string): void;
   planStartOf(topic: string): string | null;
+  landed(topic: string, at: string): void;
+  landedAt(topic: string): string | null;
 };
 
 /** The store D names. */
@@ -335,6 +337,8 @@ function hubStore({ dir, config, env = process.env, call, retry }: SkepticPlace)
     use: (id) => sure("skeptic.use", { id }),
     planStart: (topic, at) => void sure("skeptic.planStart", { topic, at }),
     planStartOf: (topic) => once("skeptic.planStartOf", { topic }),
+    landed: (topic, at) => void sure("skeptic.landed", { topic, at }),
+    landedAt: (topic) => once("skeptic.landedAt", { topic }),
   };
 }
 
@@ -351,6 +355,18 @@ const usedAt = (dir: string, id: string): string | null => {
 // machine local as they are): markPlanStart writes it when a planner's start newly sets
 // the row's `draft`, so a replan's draft never counts the first plan's verdicts.
 const planStartFile = (dir: string, topic: string): string => join(dir, `plan-start-${topic}`);
+// A topic's landing mark (`.landed-<topic>` beside the records; the listing ignores it).
+const landedFile = (dir: string, topic: string): string => join(dir, `.landed-${encodeURIComponent(topic)}`);
+
+/** FILE's trimmed text, or null when it's missing. */
+const textOrNull = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
 
 function folderStore(dir: string): Store {
   const get = (id: string): SkepticRecord | null => {
@@ -407,14 +423,12 @@ function folderStore(dir: string): Store {
       mkdirSync(dir, { recursive: true });
       writeFileSync(planStartFile(dir, topic), at + "\n");
     },
-    planStartOf(topic) {
-      try {
-        return readFileSync(planStartFile(dir, topic), "utf8").trim();
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw e;
-      }
+    planStartOf: (topic) => textOrNull(planStartFile(dir, topic)),
+    landed(topic, at) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(landedFile(dir, topic), at + "\n");
     },
+    landedAt: (topic) => textOrNull(landedFile(dir, topic)),
   };
 }
 
@@ -887,22 +901,20 @@ export function planVerdict(dir: SkepticDir, topic: string): SkepticRecord | nul
   return records.at(-1) ?? null;
 }
 
-// The topic's landing mark, as landing/land-skeptic.ts writes it (`.landed-<topic>` beside the records).
-const landedAt = (dir: SkepticDir, topic: string): number => {
-  try {
-    const at = Date.parse(
-      readFileSync(join(folderOf(dir), `.landed-${encodeURIComponent(topic)}`), "utf8").trim(),
-    );
-    return Number.isFinite(at) ? at : 0;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw e;
-  }
-};
+/** When the topic last landed (ms), or 0. */
+export function lastLanded(dir: SkepticDir, topic: string): number {
+  const at = Date.parse(storeOf(dir).landedAt(topic) ?? "");
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** Mark the topic landed at NOW (land, after the merge); on the hub a later mark already there stays. */
+export function markLanded(dir: SkepticDir, topic: string, now: number = Date.now()): void {
+  storeOf(dir).landed(topic, new Date(now).toISOString());
+}
 
 /** The topic's code records since its last landing, oldest first. */
 export function codeRecordsSince(dir: SkepticDir, topic: string): SkepticRecord[] {
-  const since = landedAt(dir, topic);
+  const since = lastLanded(dir, topic);
   return listRecords(dir, { topic }).filter((r) => r.kind === "code" && Date.parse(r.at) > since);
 }
 
