@@ -254,7 +254,7 @@ export function transcriptTurns(
       .subarray(0, last)
       .toString("utf8")
       .split("\n")
-      .flatMap((line): RunTurn[] => {
+      .flatMap((line: string): RunTurn[] => {
         if (!line.trim()) return [];
         if (format === "codex") {
           const t = codexTurn(line, log, where);
