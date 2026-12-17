@@ -20,7 +20,8 @@
 //     ({ size, limit, hard, over, note } as context.ts liveSizes reads it: limit and
 //     hard its kind's under the project's config; size, over and note null with no
 //     size record of its pid's), transcript (its own heartbeat record's transcript file,
-//     or null). A heartbeat record under another pid is an earlier session's: none.
+//     or null), and from the session's record its cli, sessionId, model and configDir (each
+//     null when absent). A heartbeat record under another pid is an earlier session's: none.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_JOBS_DIR as
 // dispatch/job.ts):
@@ -39,6 +40,9 @@ const USAGE = "usage: risa activity [--json] [--session <name>]";
 
 /** The job states a row lists. */
 const OPEN_JOBS = ["waiting", "running"];
+
+/** V when a non-empty string, else null. */
+const textOr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
 const ms = (t: unknown) => (typeof t === "string" ? Date.parse(t) : NaN);
 
@@ -204,6 +208,10 @@ export function activityRows(
       jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
       context: contextOf(contextDir, name, record, { config, now }),
       transcript: typeof beat?.transcript === "string" ? beat.transcript : null,
+      cli: textOr(record.cli),
+      sessionId: textOr(record.sessionId),
+      model: textOr(record.model),
+      configDir: textOr(record.configDir),
     };
   });
 }
