@@ -27,6 +27,8 @@ import { markStalled } from "../cost/usage.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { HubDown } from "../store/hub-db.ts";
+import { listHubRecords } from "../store/hub-kinds.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -442,6 +444,10 @@ describe("the brief on the hub", () => {
     const afterFirst = tip();
     expect(afterFirst).not.toBe(before); // the one deletion of the old file
     expect(store.read(BRIEF_FILE)).toBe(null);
+    const [row] = listHubRecords({ kind: "fleet-brief", env });
+    expect(row.key).toBe("fleet");
+    expect(parseBrief(JSON.stringify(row.record))).toMatchObject({ text: first.text });
+    expect(row.record.basis).toMatch(/^[0-9a-f]{64}$/);
     // Reads back, with its basis and text, through the writer's own reader.
     const again = go(env);
     expect(again.wrote).toBe(false);
@@ -451,8 +457,8 @@ describe("the brief on the hub", () => {
     expect(tip()).toBe(afterFirst); // no store commit, the file not touched again
   });
 
-  it("a hub without the records table throws", () => {
-    expect(() => go(hubEnv(oldUrl))).toThrow(/hub can't serve/);
+  it("a hub without the records table throws (its HubOld, as hub-kinds throws it: HubDown)", () => {
+    expect(() => go(hubEnv(oldUrl))).toThrow(HubDown);
   });
 
   it("with no hub configured, the brief is the store file as today", () => {
