@@ -1,4 +1,4 @@
-// sessions/rotate-into.sh with a Codex planner: its brief and its model, against
+// ./rotate-into.sh with a Codex planner: its brief and its model, against
 // test-support/rotate-fixture.mjs's throwaway repo and the fake Codex app-server.
 import {
   copyFileSync,
