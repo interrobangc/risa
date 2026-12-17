@@ -190,14 +190,28 @@ export function runs(args: string, name: string): boolean {
   return words.some((w) => basename(w) === name);
 }
 
-/** The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every process. */
+/**
+ * Whether a ps command line is Claude Code's background service rather than a session: its
+ * daemon (`claude daemon run`) or a session's terminal host (`claude bg-pty-host`). Ending one
+ * takes down every background session it hosts (RISA-4249).
+ */
+export function isClaudeService(args: string): boolean {
+  const words = (args ?? "").trim().split(/\s+/);
+  return words[1] === "daemon" || words.some((w) => w === "bg-pty-host" || w === "--bg-pty-host");
+}
+
+/**
+ * The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every
+ * process. The walk ends, with none, at Claude Code's background service (isClaudeService):
+ * above it nothing is the calling shell's session (RISA-4249).
+ */
 export function ancestorClaude(pid: number, table: ProcTable, name: string): number | null {
   const seen = new Set<number>();
   let p = table.get(pid)?.ppid;
   while (p && p > 1 && !seen.has(p)) {
     seen.add(p);
     const row = table.get(p);
-    if (!row) return null;
+    if (!row || isClaudeService(row.args)) return null;
     if (runs(row.args, name)) return p;
     p = row.ppid;
   }
