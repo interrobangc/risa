@@ -34,7 +34,7 @@
   "loops/asks/asks-store.ts": 2,
   "loops/asks/asks.ts": 3,
   "loops/asks/envelope.ts": 2,
-  "loops/asks/message-pickup.ts": 10,
+  "loops/asks/message-pickup.ts": 9,
   "loops/asks/message.ts": 5,
   "loops/asks/messages.ts": 1,
   "loops/asks/notice.ts": 5,

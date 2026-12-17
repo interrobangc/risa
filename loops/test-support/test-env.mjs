@@ -230,7 +230,8 @@ function gitConfigIn(home, identity) {
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
  * one sets its own in its child's env (RISA-1617); no login check (RISA_LOGIN_CHECK off: never the
- * machine's claude or codex, RISA-4269); no tailscale (NO_TAILSCALE); RISA_TEST_TOOL_ROOT
+ * machine's claude or codex, RISA-4269); no message watcher a session hook starts (RISA_WATCH_START
+ * off, watch-start.ts: a test's live record would keep one up past the test); no tailscale (NO_TAILSCALE); RISA_TEST_TOOL_ROOT
  * the checkout's root (TEST_TOOL_ROOT), so a child of its tool with no RISA_CONFIG throws rather
  * than read the checkout's own config (config.ts configPath, RISA-4212); none of a
  * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
@@ -280,6 +281,7 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   out.RISA_SERVICES_CONFIG = "";
   out.RISA_HUB_URL = "";
   out.RISA_LOGIN_CHECK = "off";
+  out.RISA_WATCH_START = "off";
   out.RISA_TAILSCALE = NO_TAILSCALE;
   out.RISA_TEST_TOOL_ROOT = TEST_TOOL_ROOT;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
@@ -304,7 +306,7 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
 
 /**
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
- * env, test-setup.mjs), no hub (RISA_HUB_URL empty) and no login check (RISA_LOGIN_CHECK off) unless NAMED sets its own. With no HOME
+ * env, test-setup.mjs), no hub (RISA_HUB_URL empty), no login check (RISA_LOGIN_CHECK off) and no watcher a hook starts (RISA_WATCH_START off) unless NAMED sets its own. With no HOME
  * of its own in NAMED it takes FROM's inbox store too, so the child never lists or clones into
  * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. It
  * carries the temp root the test made its dirs under (FROM's RISA_TEST_TEMP, else the OS temp
@@ -323,7 +325,12 @@ export function childEnv(named, from = process.env) {
   if (missing.length)
     throw new Error(`childEnv: the tests' env has no ${missing.join(", ")} (test-setup.mjs)`);
   /** @type {Record<string, string | undefined>} */
-  const out = { RISA_HUB_URL: "", RISA_LOGIN_CHECK: "off", RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir() };
+  const out = {
+    RISA_HUB_URL: "",
+    RISA_LOGIN_CHECK: "off",
+    RISA_WATCH_START: "off",
+    RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir(),
+  };
   for (const name of CHILD_KEYS) out[name] = from[name];
   if (from.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = from.RISA_TEST_COMPILE_CACHE;
   if (from.RISA_TEST_TOOL_ROOT) out.RISA_TEST_TOOL_ROOT = from.RISA_TEST_TOOL_ROOT;

@@ -8,8 +8,11 @@
 // started by an older release (its record's `release`), as its hook may still read files. Else it
 // writes the marker (messages.ts writeMarker), and the rest is done under the watcher's lock, so
 // the note keeps one writer: with the lock free this process takes it, sweeps the open files up
-// (message-pickup.ts sweepFiles) and writes the note; with this release's watcher holding it,
-// that watcher's next pickup does both, and the move waits for it up to WAIT_MS. Run again it
+// (message-pickup.ts sweepFiles) and writes the note. A live watcher holding it (by the process
+// table: watch-start.ts WATCHER_ARGS, watchHolder's rule) is stopped with TERM and the lock taken once it
+// has gone; any other holder (a reader's pass) is waited for, its pickup doing both, up to
+// WAIT_MS. After the lock is free again a watcher is started (watch-start.ts startWatch, past its
+// once-a-minute stamp: offload-last-hop-4), so a move cuts off no session's mail. Run again it
 // moves what is left or was written since.
 //
 //   node mailbox-move.ts --main <main> [--dry-run]
@@ -30,6 +33,7 @@ import {
   watchLockOf,
 } from "./message-pickup.ts";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
+import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
 import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -139,7 +143,7 @@ const nameOf = (box: string, id: string, why = "") =>
 /**
  * Move MAIN's mailboxes to the hub (the header says how). OPEN is how many open messages the
  * files held; LEFT the files still there, named. DRYRUN changes nothing: the count, and what would
- * refuse. HUB, STATEDIR, TABLE, WAITMS and POLLMS are tests'.
+ * refuse. HUB, STATEDIR, TABLE, WAITMS, POLLMS, KILL and START are tests'.
  */
 export async function moveMail({
   main,
@@ -151,6 +155,8 @@ export async function moveMail({
   waitMs = WAIT_MS,
   pollMs = POLL_MS,
   log = (line: string) => void process.stderr.write(`${line}\n`),
+  kill = (pid: number) => process.kill(pid, "SIGTERM"),
+  start = (at: string, e: NodeJS.ProcessEnv) => startWatch(at, e, Date.now(), { force: true }),
 }: {
   main: string;
   env?: NodeJS.ProcessEnv;
@@ -161,6 +167,8 @@ export async function moveMail({
   waitMs?: number;
   pollMs?: number;
   log?: (line: string) => void;
+  kill?: (pid: number) => void;
+  start?: (main: string, env: NodeJS.ProcessEnv) => unknown;
 }): Promise<MoveResult> {
   const before = openFiles(main);
   const refused: string[] = [];
@@ -195,42 +203,73 @@ export async function moveMail({
   if (dryRun) return { open: before.open.length };
 
   const root = mailboxDir(main);
-  const start = Date.now();
+  const begun = Date.now();
   const noted = readNote(root) !== null;
   if (!movedBox(root))
-    writeMarker(root, { project: storeName(config), machine, at: new Date(start).toISOString() });
+    writeMarker(root, { project: storeName(config), machine, at: new Date(begun).toISOString() });
   const lock = watchLockOf(main);
-  for (;;) {
-    if (takeWatchLock(lock)) {
-      try {
-        const swept = await sweepFiles({ main, via, out: log });
-        const at = movedBox(root);
-        if (at && !swept.down) await keepNote(at, via);
-        return {
-          moved: swept.moved.length,
-          left: swept.down
-            ? Object.values(openFiles(main)).flat()
-            : swept.left.map((f) => nameOf(f.box, f.id, f.why)),
-          ...(swept.down ? { down: why() } : {}),
-        };
-      } finally {
-        releaseWatchLock(lock);
-      }
+  try {
+    return await underLock();
+  } finally {
+    try {
+      start(main, env);
+    } catch (e) {
+      log(
+        `messages: no message watcher was started after the move: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
-    const now = openFiles(main);
-    const still = new Set(now.open);
-    const moved = before.open.filter((f) => !still.has(f)).length;
-    // The watcher's pickup is over once its note is written, after the sweep.
-    const note = readNote(root);
-    const over = !!note && (Date.parse(note.at) >= start || (noted && !before.open.length));
-    if (over && movedBox(root)?.floors && !now.open.length) return { moved, left: now.bad };
-    if (Date.now() - start >= waitMs)
-      return {
-        moved,
-        left: [...now.open, ...now.bad],
-        down: `the live message watcher hasn't finished within ${Math.round(waitMs / 1000)} s (.loops/.messages-watch.log says why)`,
-      };
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+
+  /** The move once the marker is written: under the lock, or by a holder's pickup. */
+  async function underLock(): Promise<MoveResult> {
+    /** The watcher this move stopped, once stopped: the lock is waited for, not its pickup. */
+    let stopped: number | null = null;
+    for (;;) {
+      if (takeWatchLock(lock)) {
+        try {
+          const swept = await sweepFiles({ main, via, out: log });
+          const at = movedBox(root);
+          if (at && !swept.down) await keepNote(at, via);
+          return {
+            moved: swept.moved.length,
+            left: swept.down
+              ? Object.values(openFiles(main)).flat()
+              : swept.left.map((f) => nameOf(f.box, f.id, f.why)),
+            ...(swept.down ? { down: why() } : {}),
+          };
+        } finally {
+          releaseWatchLock(lock);
+        }
+      }
+      const holder = liveHolder(lock);
+      if (stopped === null && holder && WATCHER_ARGS.test(table().get(holder)?.args ?? "")) {
+        try {
+          kill(holder);
+        } catch {
+          // fallback: gone already; the next turn takes the lock
+        }
+        stopped = holder;
+        continue;
+      }
+      const now = openFiles(main);
+      const still = new Set(now.open);
+      const moved = before.open.filter((f) => !still.has(f)).length;
+      // The watcher's pickup is over once its note is written, after the sweep.
+      const note = readNote(root);
+      const over = !!note && (Date.parse(note.at) >= begun || (noted && !before.open.length));
+      if (stopped === null && over && movedBox(root)?.floors && !now.open.length)
+        return { moved, left: now.bad };
+      if (Date.now() - begun >= waitMs)
+        return {
+          moved,
+          left: [...now.open, ...now.bad],
+          down:
+            stopped === null
+              ? `the live message watcher hasn't finished within ${Math.round(waitMs / 1000)} s (.loops/.messages-watch.log says why)`
+              : `the message watcher (pid ${stopped}) hasn't stopped within ${Math.round(waitMs / 1000)} s`,
+        };
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
   }
 }
 
