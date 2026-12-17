@@ -161,6 +161,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     process.exit(1);
   }
   const requestMs = spec.requestMs ?? 60_000;
+  const initializeMs = spec.initializeMs ?? requestMs;
   const graceMs = spec.stopGraceMs ?? 10_000;
   const slackMs = spec.startSlackMs ?? START_SLACK_MS;
   const logFd = openSync(spec.log, "a");
@@ -559,7 +560,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
   process.on("SIGINT", onSignal(130, "SIGINT"));
 
   try {
-    rpc = await bounded(connect(child, { version: "risa" }), requestMs, "initialize");
+    rpc = await bounded(connect(child, { version: "risa" }), initializeMs, "initialize");
     void rpc.exited.then(() => finish(1, `codex app-server exited (${exitedHow || "unknown"})`));
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
       completed.add(p.turn.id);

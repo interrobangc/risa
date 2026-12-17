@@ -227,7 +227,8 @@ describe("codex-driver", () => {
   });
 
   it("fails a request app-server never answers at its deadline", async () => {
-    const d = start([{ on: "thread/start", raw: [] }], { requestMs: 300 });
+    // initialize gets its own roomy deadline: the fake's spawn under load can't stand in for thread/start's miss.
+    const d = start([{ on: "thread/start", raw: [] }], { requestMs: 300, initializeMs: 60_000 });
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/thread\/start/);
