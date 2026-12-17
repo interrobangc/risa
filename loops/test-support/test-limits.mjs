@@ -8,7 +8,12 @@
 // at most 5 times (RISA-1096). The load is read once, before the run, which then
 // adds its own: beside a CPU burner, ten of the slowest files took a 1-minute
 // load of 27-33 past 200 within two minutes, and their tests and waits slowed
-// far more than the load read at the start said.
+// far more than the load read at the start said. So each test file reads the
+// load and speed again as it starts (fileLimits, from test-setup.mjs, before the
+// file's cases are collected, which is when Vitest fixes each one's limit): a load
+// that rises during the run lengthens the later files' limits, and the limits the
+// run started with stay the floor (RISA-4294: x1.00 at a check's start, a load of
+// 69 on 16 cores four minutes later, and ~20 s timeouts).
 //
 // The load: the higher of the 1-minute and 5-minute loads (RISA-1088: the
 // 5-minute alone lags a second check starting beside this one, so a run at a
@@ -123,6 +128,37 @@ export function testLimits({ load = null, speed = null } = {}) {
     hookTimeout: Math.round(BASE.hookTimeout * scale),
     scale,
   };
+}
+
+/**
+ * The limits one test file gets: the run's own (START, the config's, read once
+ * before the run), raised to the limits at the load and speed as the file starts,
+ * never lowered. Unless given, the load is read now and the speed as machineSpeed
+ * keeps it.
+ * @param {{ testTimeout: number, hookTimeout: number }} start
+ * @param {{ load?: number | null, speed?: number | null }} [facts]
+ * @returns {{ testTimeout: number, hookTimeout: number }}
+ */
+export function fileLimits(start, { load = testLoad(), speed = testSpeed() } = {}) {
+  const now = testLimits({ load, speed });
+  return {
+    testTimeout: Math.max(start.testTimeout, now.testTimeout),
+    hookTimeout: Math.max(start.hookTimeout, now.hookTimeout),
+  };
+}
+
+/** The key the config provides its start limits under (vitest.config.mjs), for followLoad. */
+export const START_LIMITS = "risaStartLimits";
+
+/**
+ * A test file's setup step (test-setup.mjs): SET (vi.setConfig) gets fileLimits from START, the
+ * config's provided limits; with none (a config that provides none), nothing is set.
+ * @param {{ testTimeout: number, hookTimeout: number } | undefined} start
+ * @param {(limits: { testTimeout: number, hookTimeout: number }) => void} set
+ * @param {{ load?: number | null, speed?: number | null }} [facts]
+ */
+export function followLoad(start, set, facts) {
+  if (start) set(fileLimits(start, facts));
 }
 
 /**
