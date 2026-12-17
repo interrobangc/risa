@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { codexRunner } from "./codex-runner.ts";
 import { claudeRunner, runnerFor } from "./runner.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -206,7 +206,33 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     const driver = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
     const said = codexRunner.stop({ pid: driver.pid, codexSpec: specFile });
     expect(said.ok).toBe(true);
+    // Removed because the driver is gone: no `ps` stat, or a zombie not yet reaped.
+    const stat = runGroup("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" });
+    expect(stat.stdout.trim().replace(/^Z.*/, "")).toBe("");
     expect(existsSync(spec.socket)).toBe(false);
+    removeTemp(dir);
+  });
+
+  it("leaves the socket to a driver still running after the signal", () => {
+    const dir = realpathSync(tempDir("runner-sock-"));
+    const spec = driverSpec(dir);
+    const specFile = join(dir, "x.spec.json");
+    writeFileSync(specFile, JSON.stringify(spec));
+    writeFileSync(spec.socket, "");
+    // A driver that ignores SIGTERM outlives the stop's wait: its socket isn't the stop's to remove.
+    const ready = join(dir, "ready");
+    const driver = spawnGroup("bash", ["-c", `trap '' TERM; : > ${ready}; exec sleep 600`], {
+      stdio: "ignore",
+      limit: 600,
+    });
+    // The trap set before the stop signals it.
+    const until = Date.now() + 10_000;
+    while (!existsSync(ready) && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const said = codexRunner.stop({ pid: driver.pid, codexSpec: specFile });
+    expect(said.ok).toBe(true);
+    expect(existsSync(spec.socket)).toBe(true);
+    driver.stopGroup();
     removeTemp(dir);
   });
 });
