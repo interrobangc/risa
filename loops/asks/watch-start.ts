@@ -33,6 +33,7 @@ export function liveHolder(file: string): number | null {
     const pid = Number(readFileSync(file, "utf8").trim());
     return alive(pid) ? pid : null;
   } catch {
+    // fallback: no lock file, or one unreadable: no live holder
     return null;
   }
 }
