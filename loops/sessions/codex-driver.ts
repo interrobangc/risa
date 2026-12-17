@@ -17,14 +17,18 @@
 // usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
-// Waking: while the thread is idle the driver looks at the session's own mailbox (messages.ts sessionMailbox) every
-// few seconds (the spec's mailPollMs) and, on a message no session was shown yet and it hasn't woken for, starts a
-// turn saying new mail is waiting, to read with `risa messages` (the text stays the hook's to deliver); with no
-// mail, it starts a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before
-// each wake it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
-// start's slack, it ends itself, closing app-server. A wake runs in the control requests' order and only on a
-// thread still idle with no stop asked: one finding the thread running does nothing. With no RISA_SESSIONS_DIR
-// there is no record to read and nothing wakes.
+// Waking and mail: every few seconds (the spec's mailPollMs) the driver looks at the session's own mailbox
+// (messages.ts sessionMailbox) for messages not yet delivered, not shown to this session and not handed over
+// before. It claims them (messages.ts markDelivered: of the hook, a watch and this look, only the claimer hands a
+// message over), hands their text, as the hook shows session mail (inbox-post.ts inboxText), to `input` (a steer
+// while a turn runs, a start while idle), then marks them shown to the session (its record's name and start). A
+// hand-over that fails is logged and releases the claim (messages.ts releaseDelivered): the hook, a watch or a
+// later look delivers them. With no mail, it starts
+// a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
+// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
+// start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
+// runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
+// RISA_SESSIONS_DIR there is no record to read and nothing wakes.
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -37,13 +41,23 @@ import {
 } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname } from "node:path";
-import { listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
+import {
+  isShownTo,
+  listMessages,
+  markDelivered,
+  markShown,
+  mayHold,
+  releaseDelivered,
+  sessionMailbox,
+  type Who,
+} from "../asks/messages.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
 import { snapshotLimits } from "../cost/codex-log.ts";
 import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
+import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
 import {
   SOCKET_PATH_MAX,
@@ -81,10 +95,6 @@ type Conn = {
 
 /** How long an idle thread waits for mail before its carry-on turn, ms (RISA_CODEX_WAKE_MS overrides). */
 export const WAKE_MS = 15 * 60_000;
-
-/** A mail wake's turn: it names the command, never a message's text. */
-export const MAIL_WAKE_TEXT =
-  "New messages are waiting for you. Read them with `risa messages`, act on them, then carry on with your work; end your turn again to wait.";
 
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
@@ -341,21 +351,22 @@ export async function drive(spec: DriverSpec): Promise<void> {
   let stopping = false;
   const wakeMs = Number(env.RISA_CODEX_WAKE_MS) > 0 ? Number(env.RISA_CODEX_WAKE_MS) : WAKE_MS;
   const sessions = env.RISA_SESSIONS_DIR || "";
-  const woken = new Set<string>();
+  const handed = new Set<string>();
   let mailFailed = "";
-  /** The ids of the session's messages no session was shown and no wake named yet. */
-  const newMail = (): string[] => {
-    // The sessions folder is <main>/.loops/.sessions.
-    const dir = sessionMailbox(dirname(dirname(sessions)), spec.session, env);
-    if (!mayHold(dir)) return [];
+  // The sessions folder is <main>/.loops/.sessions.
+  const mailbox = () => sessionMailbox(dirname(dirname(sessions)), spec.session, env);
+  /** The session's messages not delivered, not shown to WHO and not handed over before. */
+  const newMail = (who: Who | null): any[] => {
     try {
-      const ids = listMessages(dir)
-        .filter((m) => !m.deliveredAt && !woken.has(String(m.id)))
-        .map((m) => String(m.id));
+      const dir = mailbox();
+      if (!mayHold(dir)) return [];
+      const list = listMessages(dir).filter(
+        (m) => !m.deliveredAt && !isShownTo(m, who) && !handed.has(String(m.id)),
+      );
       mailFailed = "";
-      return ids;
+      return list;
     } catch (e) {
-      // fallback: mail that can't be read now wakes a later look, or the timer does
+      // fallback: mail that can't be read now is handed over by a later look, or shown by the hook
       const error = (e as Error).message;
       if (error !== mailFailed) log("mail not read", { error });
       mailFailed = error;
@@ -363,11 +374,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
     }
   };
   /**
-   * The session's record against this driver: `mine` while it names it; `unsure` when it can't be read, or isn't
-   * written yet in the start's slack (no wake then); else why the driver is to end.
+   * The session's record against this driver: `mine` (with who it names) while it names it; `unsure` when it
+   * can't be read, or isn't written yet in the start's slack (no wake then); else why the driver is to end.
    */
-  const recordSays = (): "mine" | "unsure" | { end: string } => {
-    let record: { pid?: unknown; ended?: unknown } | null;
+  const recordSays = (): { mine: Who | null } | "unsure" | { end: string } => {
+    let record: { pid?: unknown; ended?: unknown; started?: unknown } | null;
     try {
       record = readRecordStrict(sessions, spec.session);
     } catch (e) {
@@ -378,28 +389,72 @@ export async function drive(spec: DriverSpec): Promise<void> {
       return process.uptime() * 1000 > START_SLACK_MS ? { end: "the session's record is gone" } : "unsure";
     if (record.ended) return { end: "the session's record is ended" };
     if (Number(record.pid) !== process.pid) return { end: `the session's record names pid ${record.pid}` };
-    return "mine";
+    return {
+      mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
+    };
+  };
+  /** Claims MAIL, hands its text to the thread, then marks it shown to WHO; a failure releases the claim. */
+  const handOver = async (mail: any[], who: Who | null): Promise<void> => {
+    const dir = mailbox();
+    let claimed: any[];
+    try {
+      claimed = markDelivered(dir, mail);
+    } catch (e) {
+      log("mail not claimed", { error: (e as Error).message });
+      return;
+    }
+    if (!claimed.length) return;
+    const ids = claimed.map((m) => String(m.id));
+    for (const id of ids) handed.add(id);
+    let via: string;
+    try {
+      const text = inboxText(claimed, env);
+      via = (await input(text)).via;
+    } catch (e) {
+      // fallback: the claim goes, so the hook, a watch or a later look delivers them
+      log("mail not handed over", { messages: ids, error: (e as Error).message });
+      try {
+        const released = releaseDelivered(dir, claimed).map((m) => String(m.id));
+        for (const id of released) handed.delete(id);
+        if (released.length < ids.length)
+          log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
+      } catch (r) {
+        log("mail claim not released", { messages: ids, error: (r as Error).message });
+      }
+      return;
+    }
+    log("mail handed over", { messages: ids, via });
+    try {
+      markShown(dir, claimed, who);
+    } catch (e) {
+      log("mail not marked shown", { messages: ids, error: (e as Error).message });
+    }
   };
   let looking = false;
   const look = async () => {
-    if (looking || finishing || stopping || state.status !== "idle" || !sessions) return;
+    if (looking || finishing || stopping || !sessions) return;
     looking = true;
     try {
-      const mail = newMail();
-      if (!mail.length && Date.now() - idleSince < wakeMs) return;
+      const idle = state.status === "idle";
+      // Who the mail is shown to waits for the record; a first pass with no one filters by delivery alone.
+      if (!newMail(null).length && !(idle && Date.now() - idleSince >= wakeMs)) return;
       const says = recordSays();
       if (says === "unsure") return;
-      if (says !== "mine") {
+      if (!("mine" in says)) {
+        if (state.status !== "idle") return;
         log("woke to an end", { why: says.end });
         return void finish(0);
       }
+      const who = says.mine;
       await serial(async () => {
-        // A request that came first may have started a turn, or asked a stop.
-        if (finishing || stopping || state.status !== "idle") return;
-        for (const id of mail) woken.add(id);
-        log("wake", { why: mail.length ? "mail" : "timer", ...(mail.length ? { messages: mail } : {}) });
+        // A request that came first may have started or ended a turn, or asked a stop.
+        if (finishing || stopping) return;
+        const mail = newMail(who);
+        if (mail.length) return handOver(mail, who);
+        if (state.status !== "idle" || Date.now() - idleSince < wakeMs) return;
+        log("wake", { why: "timer" });
         try {
-          await startTurn(mail.length ? MAIL_WAKE_TEXT : CARRY_ON_TEXT);
+          await startTurn(CARRY_ON_TEXT);
         } catch (e) {
           failed("wake", e);
           // The next timer wake waits a whole interval, never a hot loop of failing turns.
