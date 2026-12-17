@@ -10,10 +10,10 @@
 //   scanSessions') with the row's pid, for a Codex row the name in ACCOUNTS whose folder is the
 //   row's configDir (state-scan.ts accountOf), else null (and null without one); context the row's context use as
 //   given; store STORE (the project's storeNameOf); presence and since the row's state and since.
-import { basename } from "node:path";
 import { homedir } from "node:os";
 import { isCodex } from "../sessions/headless.ts";
 import type { MachineAccount } from "../config/machine.ts";
+import { claudeRunOf } from "../sessions/transcript-tail.ts";
 import { accountOf } from "./state-scan.ts";
 
 type Row = Record<string, any>;
@@ -40,7 +40,7 @@ export function presenceFacts(
     const run = codex
       ? (r.sessionId ?? null)
       : typeof r.transcript === "string" && r.transcript
-        ? basename(r.transcript).replace(/\.jsonl$/, "")
+        ? claudeRunOf(r.transcript)
         : null;
     let account: string | null;
     if (codex) {
