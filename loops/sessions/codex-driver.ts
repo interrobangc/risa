@@ -22,8 +22,10 @@
 // before. It claims them (messages.ts markDelivered: of the hook, a watch and this look, only the claimer hands a
 // message over), hands their text, as the hook shows session mail (inbox-post.ts inboxText), to `input` (a steer
 // while a turn runs, a start while idle), then marks them shown to the session (its record's name and start). A
-// hand-over that fails is logged and releases the claim (messages.ts releaseDelivered): the hook, a watch or a
-// later look delivers them. With no mail, it starts
+// hand-over that fails releases the claim (messages.ts releaseDelivered, on the hub for a moved mailbox): the hook
+// or a watch delivers them, or a later look, which waits a back-off (mailRetryMs: mailPollMs, doubled on each
+// failure in a row up to MAIL_RETRY_MAX_MS); the first failure of a run is logged, the run's end too. With no
+// mail, it starts
 // a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
 // hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
 // start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
@@ -95,6 +97,13 @@ type Conn = {
 
 /** How long an idle thread waits for mail before its carry-on turn, ms (RISA_CODEX_WAKE_MS overrides). */
 export const WAKE_MS = 15 * 60_000;
+
+/** The longest wait before a look hands over mail again after failed hand-overs, ms. */
+export const MAIL_RETRY_MAX_MS = 5 * 60_000;
+
+/** The wait before the next hand-over after FAILURES failed ones in a row: POLLMS doubled each time, capped. Pure. */
+export const mailRetryMs = (failures: number, pollMs: number, maxMs: number = MAIL_RETRY_MAX_MS): number =>
+  failures <= 0 ? 0 : Math.min(pollMs * 2 ** Math.min(failures - 1, 30), maxMs);
 
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
@@ -353,6 +362,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const sessions = env.RISA_SESSIONS_DIR || "";
   const handed = new Set<string>();
   let mailFailed = "";
+  const pollMs = Math.min(spec.mailPollMs ?? 5_000, wakeMs);
+  // Failed hand-overs in a row, and when a look may hand over again (mailRetryMs).
+  let handFailures = 0;
+  let handAgainAt = 0;
   // The sessions folder is <main>/.loops/.sessions.
   const mailbox = () => sessionMailbox(dirname(dirname(sessions)), spec.session, env);
   /** The session's messages not delivered, not shown to WHO and not handed over before. */
@@ -398,7 +411,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     const dir = mailbox();
     let claimed: any[];
     try {
-      claimed = markDelivered(dir, mail);
+      claimed = await markDelivered(dir, mail);
     } catch (e) {
       log("mail not claimed", { error: (e as Error).message });
       return;
@@ -411,10 +424,14 @@ export async function drive(spec: DriverSpec): Promise<void> {
       const text = inboxText(claimed, env);
       via = (await input(text)).via;
     } catch (e) {
-      // fallback: the claim goes, so the hook, a watch or a later look delivers them
-      log("mail not handed over", { messages: ids, error: (e as Error).message });
+      // fallback: the claim goes, so the hook, a watch or a later look (after a back-off) delivers them
+      handFailures++;
+      const retryMs = mailRetryMs(handFailures, pollMs);
+      handAgainAt = Date.now() + retryMs;
+      if (handFailures === 1)
+        log("mail not handed over", { messages: ids, error: (e as Error).message, retryMs });
       try {
-        const released = releaseDelivered(dir, claimed).map((m) => String(m.id));
+        const released = ((await releaseDelivered(dir, claimed)) as any[]).map((m) => String(m.id));
         for (const id of released) handed.delete(id);
         if (released.length < ids.length)
           log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
@@ -423,9 +440,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
       }
       return;
     }
-    log("mail handed over", { messages: ids, via });
+    log("mail handed over", { messages: ids, via, ...(handFailures ? { after: handFailures } : {}) });
+    handFailures = 0;
+    handAgainAt = 0;
     try {
-      markShown(dir, claimed, who);
+      await markShown(dir, claimed, who);
     } catch (e) {
       log("mail not marked shown", { messages: ids, error: (e as Error).message });
     }
@@ -450,7 +469,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
         // A request that came first may have started or ended a turn, or asked a stop.
         if (finishing || stopping) return;
         const mail = newMail(who);
-        if (mail.length) return handOver(mail, who);
+        if (mail.length) return Date.now() < handAgainAt ? undefined : handOver(mail, who);
         if (state.status !== "idle" || Date.now() - idleSince < wakeMs) return;
         log("wake", { why: "timer" });
         try {
@@ -547,7 +566,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       (e: Error) => log("rate limits not read", { error: e.message }),
     );
     if (spec.prompt) await serial(() => startTurn(spec.prompt!));
-    setInterval(() => void look(), Math.min(spec.mailPollMs ?? 5_000, wakeMs));
+    setInterval(() => void look(), pollMs);
   } catch (e) {
     return finish(1, failed("codex driver start", e));
   }

@@ -326,10 +326,9 @@ export async function postDelivered({
       await markShown(dir, claimed, { session, started: record.started }, now, hubOpts);
     } catch (e) {
       out(`pickup: ${session}'s inbox: ${e instanceof Error ? e.message : String(e)}`);
-      // The claim released, so the hook, `--wait` or a later pickup delivers them (a moved
-      // mailbox's stay claimed: releaseDelivered releases on files only).
+      // The claim released (on the hub for a moved mailbox), so the hook or `--wait` delivers them.
       try {
-        if (claimed.length) releaseDelivered(dir, claimed, now);
+        if (claimed.length) await releaseDelivered(dir, claimed, now, hubOpts);
       } catch (e2) {
         out(`pickup: ${session}'s claim can't be released: ${e2 instanceof Error ? e2.message : String(e2)}`);
       }

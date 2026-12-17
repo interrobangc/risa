@@ -17,7 +17,9 @@ import {
   isShownTo,
   listMessages,
   mailboxDir,
+  markDelivered,
   markShown,
+  releaseDelivered,
   sessionMailbox,
 } from "./messages.ts";
 import { connect } from "../store/hub-db.ts";
@@ -161,8 +163,10 @@ describe("the post step in a moved checkout", () => {
     removeTemp(root);
   });
 
-  it("gives a hub-filed entry its session and posts it the same way", async () => {
-    const project = "pantry";
+  let n = 0;
+  /** A moved checkout with a live session record and one row picked up for it: its pickup's result. */
+  async function moved(text) {
+    const project = `pantry-${n++}`;
     const main = join(root, project);
     const box = mailboxDir(main);
     mkdirSync(box, { recursive: true });
@@ -183,7 +187,7 @@ describe("the post step in a moved checkout", () => {
         id: `${project}-beta-1`,
         from: FROM,
         to: project,
-        text: "the scones are out",
+        text,
         sentAt: new Date(Date.now() - 60_000).toISOString(),
         session: SESSION,
       },
@@ -192,6 +196,12 @@ describe("the post step in a moved checkout", () => {
     await OPS["messages.sync"](db, { entries: [row] });
     const stateDir = join(main, "state");
     const r = await pickup({ main, project, env, hub, stateDir, out: quiet, live: new Set([SESSION]) });
+    const list = async () => (await OPS["mailbox.list"](db, { project, machine: "alpha", box: SESSION }))[0];
+    return { main, env, stateDir, r, list, dir: sessionMailbox(main, SESSION) };
+  }
+
+  it("gives a hub-filed entry its session and posts it the same way", async () => {
+    const { main, env, stateDir, r, list } = await moved("the scones are out");
     expect(r.delivered).toHaveLength(1);
     expect(r.delivered[0].session).toBe(SESSION);
     const { calls, post } = spy();
@@ -199,8 +209,35 @@ describe("the post step in a moved checkout", () => {
     await postDelivered({ main, result: r, env, out: quiet, post, hub, stateDir });
     expect(calls).toHaveLength(1);
     expect(calls[0].text).toContain(r.delivered[0].id);
-    const [m] = await OPS["mailbox.list"](db, { project, machine: "alpha", box: SESSION });
+    const m = await list();
     expect(m.deliveredAt).toBeTruthy();
     expect(isShownTo(m, who)).toBe(true);
+  });
+
+  it("releases its claim on the hub when the post fails", async () => {
+    const { main, env, stateDir, r, list } = await moved("the jam is set");
+    const lines = [];
+    const { calls, post } = spy({ ok: false, reason: "ECONNREFUSED" });
+    await postDelivered({ main, result: r, env, out: (l) => lines.push(l), post, hub, stateDir });
+    expect(calls).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+    const m = await list();
+    expect(m.deliveredAt).toBeFalsy();
+    expect(isShownTo(m, who)).toBe(false);
+  });
+
+  it("releaseDelivered undoes a hub claim no session was shown, and leaves one shown since", async () => {
+    const { dir, r, list } = await moved("the bread is proving");
+    const opts = { hub, timeoutMs: 10_000 };
+    const [claimed] = await markDelivered(dir, r.delivered, Date.now(), opts);
+    expect(claimed.deliveredAt).toBeTruthy();
+    const [released] = await releaseDelivered(dir, [claimed], Date.now(), opts);
+    expect(released.deliveredAt).toBeFalsy();
+    expect((await list()).deliveredAt).toBeFalsy();
+    // A claim a reader showed to its session since is that reader's: the release leaves it.
+    const [again] = await markDelivered(dir, [released], Date.now(), opts);
+    await markShown(dir, [again], who, Date.now(), opts);
+    expect(await releaseDelivered(dir, [again], Date.now(), opts)).toEqual([]);
+    expect(isShownTo(await list(), who)).toBe(true);
   });
 });
