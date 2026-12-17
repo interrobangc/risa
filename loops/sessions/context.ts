@@ -903,7 +903,7 @@ const waitLines = (waits: any[], now: number): string[] =>
  * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
  * waiting); a copy of the scripts without it, or a folder it can't read, has none.
  */
-function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
+export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
   let rules: typeof import("../dispatch/job-watch-rules.ts");
   try {
     rules = require("../dispatch/job-watch-rules.ts");
