@@ -217,6 +217,57 @@ await sweepInboxes({ main, out: () => {}, env: { ...process.env, RISA_MESSAGES_D
   );
 });
 
+describe("the inbox sweep of a session a daemon restart moved", () => {
+  /** A headless record whose socket is named for a dead pid; the daemon (stubbed) runs it as this process. */
+  function movedSession() {
+    const main = testTempDir("inbox-sweep-");
+    const socks = join(main, "cc-socks");
+    mkdirSync(socks, { recursive: true });
+    const dead = runShort(process.execPath, ["-e", "0"]).pid;
+    const old = join(socks, `${dead}.sock`);
+    record(main, SESSION, { pid: dead, headless: "true", bgId: "bg-tarts", inboxSocket: old });
+    const m = filed(sessionMailbox(main, SESSION), "the tarts moved ovens", { session: SESSION });
+    const daemon = () => ({ state: "live", pid: process.pid });
+    const now = join(socks, `${process.pid}.sock`);
+    const read = () => JSON.parse(readFileSync(join(main, ".loops", ".sessions", `${SESSION}.json`), "utf8"));
+    return { main, m, daemon, old, now, read, dead };
+  }
+
+  it("posts at the socket of the pid that runs it now and records that socket", async () => {
+    const { main, m, daemon, now, read } = movedSession();
+    writeFileSync(now, "");
+    const { calls, post } = spy();
+    await sweep(main, { post, daemon });
+    expect(calls.map((c) => c.socket)).toEqual([now]);
+    expect(calls[0].text).toContain(m.id);
+    expect(read().inboxSocket).toBe(now);
+  });
+
+  it("with no socket for that pid, releases the claim and backs off", async () => {
+    const { main, m, daemon, old, read } = movedSession();
+    const backoff = new Map();
+    const failed = spy({ ok: false, reason: "ENOENT" });
+    await sweep(main, { post: failed.post, daemon, backoff });
+    expect(failed.calls.map((c) => c.socket)).toEqual([old]);
+    expect(find(sessionMailbox(main, SESSION), m.id).deliveredAt).toBeFalsy();
+    expect(backoff.has(SESSION)).toBe(true);
+    expect(read().inboxSocket).toBe(old);
+  });
+
+  it("leaves a record the session rewrote meanwhile as it wrote it", async () => {
+    const { main, daemon, now, read, dead } = movedSession();
+    writeFileSync(now, "");
+    const own = join(main, "cc-socks", "own.sock");
+    // The session's hook records its socket while the post is under way.
+    const post = async () => {
+      record(main, SESSION, { pid: dead, headless: "true", bgId: "bg-tarts", inboxSocket: own });
+      return { ok: true };
+    };
+    await sweep(main, { post, daemon });
+    expect(read().inboxSocket).toBe(own);
+  });
+});
+
 describe("the inbox sweep in a moved checkout", () => {
   const KEY = generateKeyPairSync("ed25519").privateKey;
   /** @type {string} */ let root;
