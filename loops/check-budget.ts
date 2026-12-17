@@ -349,6 +349,49 @@ export function budgetBasis(b: Budget): string {
   return `budget ${b.budget} s from ${b.from}${b.files !== null ? `; ${b.files} files to run` : ""}`;
 }
 
+/** `<seconds> <name>` lines summed by name, in the order the names first come; bad lines skipped. */
+const summed = (text: string): [string, number][] => {
+  const by = new Map<string, number>();
+  for (const line of text.split("\n")) {
+    const m = /^\s*(\d+(?:\.\d+)?)\s+(\S+)\s*$/.exec(line);
+    if (m) by.set(m[2], (by.get(m[2]) ?? 0) + Number(m[1]));
+  }
+  return [...by];
+};
+
+/**
+ * For a check stopped at a limit (RISA-4217): where its TOTAL seconds went, by step. TIMES:
+ * check-hook.sh's `<seconds> <step>` lines for the steps that ended; SCRIPTS: static-all.ts's
+ * `<seconds> <script>` lines, the static step's scripts, the slowest three named; STEP: the step
+ * running at the stop, which takes the seconds the ended steps leave. A stop "in the unit step"
+ * whose static step took 516 of its 600 s now says so, and which script took them. Pure.
+ */
+export function timeBySteps({
+  times,
+  scripts,
+  step,
+  total,
+}: {
+  times: string;
+  scripts: string;
+  step: string;
+  total: number;
+}): string {
+  const steps = summed(times);
+  const ended = steps.reduce((sum, [, s]) => sum + s, 0);
+  if (step && !steps.some(([n]) => n === step)) steps.push([step, Math.max(0, total - ended)]);
+  const slow = summed(scripts)
+    .filter(([, s]) => s >= 1)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([n, s]) => `${n} ${Math.round(s)} s`);
+  const parts = steps.map(([n, s]) => {
+    const of = n === "static" && slow.length ? ` (${slow.join(", ")})` : "";
+    return `${n} ${Math.round(s)} s${of}${n === step ? ", stopped in it" : ""}`;
+  });
+  return parts.length ? `Its ${Math.round(total)} s by step: ${parts.join("; ")}.` : "";
+}
+
 if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W] [--fit 1]
@@ -362,10 +405,23 @@ if (isMain(import.meta.url)) {
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
+  // node check-budget.ts --spent TIMES --scripts SCRIPTS --step S --total N
+  //   → timeBySteps's line from those files (a missing one reads as empty), or nothing.
   //   --files: the test files it will run (check-hook.sh --files); empty or none: unknown.
   const args = process.argv.slice(2);
   const opt: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
+  if (opt.spent !== undefined) {
+    const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
+    const line = timeBySteps({
+      times: read(opt.spent),
+      scripts: read(opt.scripts),
+      step: opt.step ?? "",
+      total: Number(opt.total) || 0,
+    });
+    if (line) console.log(line);
+    process.exit(0);
+  }
   const mode = opt.mode || "slice";
   const ceiling = hardLimit(mode);
   const num = <D extends number | null>(v: string | undefined, d: D): number | D =>

@@ -12,8 +12,9 @@ import {
   filesThatFit,
   hardLimit,
   localSeconds,
+  timeBySteps,
 } from "./check-budget.ts";
-import { runShort, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -483,5 +484,42 @@ describe("expectedSeconds (the check lease's queue, RISA-1516)", () => {
     expect(expectedSeconds(all, { ...sq, files: 100 })).toBe(680);
     // no files to run counts as one
     expect(expectedSeconds(all, { ...sq, files: 0 })).toBe(60);
+  });
+});
+
+describe("timeBySteps (RISA-4217)", () => {
+  it("gives a stop in the unit step the seconds its static step took, and the script that took them", () => {
+    // The stalled run: a 600 s budget passed "in the unit step" after a 516 s static step.
+    const line = timeBySteps({
+      times: "516 static\n",
+      scripts: "38 format:check\n440 lint\n1 docs:headings\n0 lines:check\n4 typecheck\n",
+      step: "unit",
+      total: 603,
+    });
+    expect(line).toMatch(
+      /static 516 s \(lint 440 s, format:check 38 s, typecheck 4 s\); unit 87 s, stopped in it/,
+    );
+  });
+
+  it("is the CLI's --spent, a missing scripts file read as none", () => {
+    const dir = tempDir("check-budget-spent-");
+    writeFileSync(join(dir, "times"), "70 static\n21 unit\n");
+    const r = runGroup(
+      process.execPath,
+      [
+        join(HERE, "check-budget.ts"),
+        "--spent",
+        join(dir, "times"),
+        "--scripts",
+        join(dir, "none"),
+        "--step",
+        "tooling",
+        "--total",
+        "600",
+      ],
+      { encoding: "utf8", limit: 60 },
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/static 70 s; unit 21 s; tooling 509 s, stopped in it/);
   });
 });
