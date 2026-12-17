@@ -108,6 +108,12 @@
 //   with its row's branch unless the record names one.
 //   Each refuses a missing project, machine or branch and answers HubOld on a hub below the
 //   landing-journal migration.
+// - skeptic.record, get, list, use, planStart, planStartOf, import: the skeptic's records
+//   (loops/store/hub-skeptics.ts SKEPTIC_OPS), each answering HubOld on a hub below the
+//   skeptic-records migration.
+// - requests.create, list, change, prune: the session requests of hub-backed projects
+//   (loops/store/hub-requests.ts REQUEST_OPS), each answering HubOld on a hub below the
+//   session-requests migration.
 // - cost.put, cost.rows, cost.topics: the cost ledger (loops/cost/hub-cost.ts COST_OPS), each
 //   answering HubOld on a hub below the cost-rows migration.
 // - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
@@ -182,6 +188,8 @@ import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
+import { REQUEST_OPS } from "./hub-requests.ts";
+import { SKEPTIC_OPS } from "./hub-skeptics.ts";
 import { TURNS_OPS } from "./hub-turns.ts";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
 import type { QueueEdit, QueueEntry } from "../landing/land-queue.ts";
@@ -644,6 +652,7 @@ export const RECORD_KINDS = [
   "tender",
   "lander",
   "dispatch-pause",
+  "fleet-brief",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
@@ -1534,6 +1543,8 @@ export const OPS = {
   "journal.step": journalStep,
   "journal.drop": journalDrop,
   "journal.list": journalList,
+  ...SKEPTIC_OPS,
+  ...REQUEST_OPS,
   "asks.create": createAsk,
   "asks.get": getAskRow,
   "asks.list": listAskRows,

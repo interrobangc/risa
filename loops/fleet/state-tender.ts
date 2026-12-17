@@ -79,7 +79,8 @@ import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
 import { transcriptTail } from "../sessions/transcript-tail.ts";
-import { sessionsDirOf } from "../sessions/sessions.ts";
+import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
+import { readRecords as readJobRecords } from "../dispatch/job.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
 import { presenceFacts } from "./presence-facts.ts";
 import { publishTurns } from "./turn-publish.ts";
@@ -291,6 +292,42 @@ function activityFacts(rows: any[], project: string): Fact[] {
   });
 }
 
+/**
+ * One `session-record` fact per record in PROJECT's sessions folder (live, rotating or ended),
+ * keyed `<project>/<name>`: the record's fields without `command` (the whole prompt), its
+ * project and name, and its pending start claim (or null); one `job` fact per job record,
+ * keyed `<project>/<id>`, with every field of the record (the log is a file beside it).
+ * A folder that can't be read gives none, LOG told.
+ */
+export function recordFacts(
+  { project, path, log }: { project: string; path: string; log: (line: string) => void },
+  readSessions: typeof readSessionRecords = readSessionRecords,
+  readJobs: typeof readJobRecords = readJobRecords,
+): Fact[] {
+  const facts: Fact[] = [];
+  const dir = sessionsDirOf(path);
+  try {
+    for (const { name, record } of readSessions(dir)) {
+      const { command: _command, ...rest } = record as Record<string, unknown>;
+      facts.push({
+        kind: "session-record",
+        key: `${project}/${name}`,
+        fact: { ...rest, project, name, pending: readPending(dir, name) },
+      });
+    }
+  } catch (e) {
+    log(`session records of ${project} (${path}) failed to read, left out: ${message(e)}`);
+  }
+  try {
+    for (const record of readJobs(join(path, ".loops", ".jobs"))) {
+      facts.push({ kind: "job", key: `${project}/${record.id}`, fact: { ...record, project } });
+    }
+  } catch (e) {
+    log(`job records of ${project} (${path}) failed to read, left out: ${message(e)}`);
+  }
+  return facts;
+}
+
 /** CACHE's key for PROJECT's FILE: its own prefix, so no other scan's entry is met. */
 const TAIL_PREFIX = "tail\u0000";
 const tailKey = (project: string, file: string) => `${TAIL_PREFIX}${project}\u0000${file}`;
@@ -408,6 +445,7 @@ export function tenderFacts({
       ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
       ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
       ...scanned.flatMap(([project, rows]) => activityFacts(rows, project)),
+      ...[...repos].flatMap(([project, path]) => recordFacts({ project, path, log })),
       ...presence,
       ...tails,
     ],

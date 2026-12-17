@@ -35,8 +35,23 @@
 // A go or blockers code record keeps every finding the answer listed (parseFindings: level,
 // place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
+//
+// The store (fleet-state-4, RISA-1528): the records, their use marks and the plan-start stamps live
+// in one of two places, chosen inside this module (storeOf) behind recordVerdict, getRecord,
+// listRecords, useRecord, markPlanStart, planStartOf, markLanded and lastLanded: today's folder, or the hub (the skeptic.*
+// operations, store/hub-skeptics.ts: ids from s100000, one row each, use one conditional update two
+// machines race on). Each export's DIR is the folder, or a SkepticPlace. A hub-backed project
+// (landing/land-queue-wait.ts servedFromHub) keeps them on the hub, any other in its folder. The
+// config is the one given, or else skepticConfig's: the one in the checkout holding the folder
+// (`<main>` of `<main>/.loops/.skeptic`), else the loaded one when RISA_SKEPTIC_DIR names the
+// folder; on the hub, the project is its store name and the machine thisMachine. A hub that can't
+// serve (down, or below the migration) throws a SkepticError "hub-down": never a fall back to the
+// folder. Writes (record, use, plan start) ride out a brief outage first (withRetry); reads try once.
+// A hub-backed project's folder is the machine's old records until `risa skeptic move`
+// (skeptic-move.ts) brings them over and renames it: a read while it still holds any throws a
+// SkepticError "unmoved", as an answer without them could be wrong.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   linkSync,
@@ -48,9 +63,20 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
+import { basename, dirname, join, resolve } from "node:path";
+import {
+  ConfigError,
+  configIn,
+  inboxStore,
+  loadConfig,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
+import { type RetryOpts, withRetry } from "../store/hub-db.ts";
+import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.ts";
 
 /** The hash a design go is bound to (registry.ts's planHash, without loading the config it reads). */
 export const planHash = (text: string): string =>
@@ -225,19 +251,281 @@ function validate({
     throw new SkepticError("only a decide verdict chooses an option", "stray-option");
 }
 
-const idNumbers = (dir: string): number[] => {
-  let names: string[];
+const idNumbers = (dir: string): number[] =>
+  namesIn(dir).flatMap((n) => {
+    const m = ID_FILE.exec(n);
+    return m ? [Number(m[1])] : [];
+  });
+
+export type HubCall = (op: string, args?: any) => any;
+
+/**
+ * Where the records are: the project's folder (its hub instead when the project is hub-backed, see
+ * the header). CONFIG: the project's (default skepticConfig's); CALL: the hub call (default the
+ * machine's hub); RETRY: the writes' retry options.
+ */
+export type SkepticPlace = {
+  dir: string;
+  config?: Record<string, any>;
+  env?: NodeJS.ProcessEnv;
+  call?: HubCall;
+  retry?: RetryOpts;
+};
+/** A records folder, or a SkepticPlace. */
+export type SkepticDir = string | SkepticPlace;
+
+/** The folder of D. */
+export const folderOf = (d: SkepticDir): string => (typeof d === "string" ? d : d.dir);
+
+/** A record as the store keeps it: every field but its id and use mark. */
+type Document = Omit<SkepticRecord, "id" | "usedAt">;
+
+type Store = {
+  hub: boolean;
+  record(doc: Document): SkepticRecord;
+  get(id: string): SkepticRecord | null;
+  list(opts: { topic?: string }): SkepticRecord[];
+  /** Spends ID, only if unspent: whether this call spent it, and when it was. */
+  use(id: string): { used: boolean; usedAt: string | null };
+  planStart(topic: string, at: string): void;
+  planStartOf(topic: string): string | null;
+  landed(topic: string, at: string): void;
+  landedAt(topic: string): string | null;
+};
+
+/** The store D names: its project's hub when it is hub-backed, else its folder. */
+function storeOf(d: SkepticDir): Store {
+  const place = typeof d === "string" ? { dir: d } : d;
+  const project = hubProject(place);
+  return project ? hubStore(project, place) : folderStore(place.dir);
+}
+
+/** The store name of the hub-backed project whose records PLACE holds, or null: they are its folder's. */
+export function hubProject({ dir, config, env = process.env }: SkepticPlace): string | null {
+  const cfg = config ?? skepticConfig(dir, env);
+  // No inbox store is no hub; with one, never a guess at the folder.
+  if (!cfg || !inboxStore(cfg)) return null;
+  if (!queueModule)
+    throw new SkepticError(
+      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: loops/landing/land-queue-wait.ts or backlog/ is missing`,
+      "config",
+    );
+  return queueModule.servedFromHub({ config: cfg, env }) ? storeNameOf(cfg) : null;
+}
+
+/**
+ * The config of the project whose records DIR holds: the one in the checkout holding it
+ * (`<main>/.loops/.skeptic`), else the loaded one when DIR is that or RISA_SKEPTIC_DIR names it;
+ * null when there is none. A config there that can't be read throws: which store is the
+ * project's can't be told, and the folder would be a guess.
+ */
+export function skepticConfig(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, any> | null {
+  const at = resolve(dir);
+  const loops = dirname(at);
+  const shaped = basename(at) === SKEPTIC_FOLDER && basename(loops) === ".loops";
+  const override = env[SKEPTIC_DIR_VAR];
   try {
-    names = readdirSync(dir);
+    const own = shaped ? configIn(dirname(loops)) : null;
+    if (own) return loadConfig({ path: own, env }).config;
+    if (!shaped && !(override && resolve(override) === at)) return null;
+    return loadConfig({ env }).config;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    // fallback: no project config there is no project, so its records are the folder's
+    if (e.code === "ENOENT") return null;
+    throw new SkepticError(`can't tell where ${dir}'s skeptic records are: ${e.message}`, "config");
+  }
+}
+
+function hubStore(project: string, { dir, env = process.env, call, retry }: SkepticPlace): Store {
+  const machine = thisMachine(env);
+  const hub = call ?? defaultHub(env);
+  const guard =
+    (c: HubCall): HubCall =>
+    (op, args) => {
+      try {
+        return c(op, { project, ...args });
+      } catch (e) {
+        if (!unserved(e)) throw e;
+        throw new SkepticError(
+          `${project}'s skeptic records are on the hub, and the hub can't be asked (${
+            e instanceof Error ? e.message : String(e)
+          })`,
+          "hub-down",
+        );
+      }
+    };
+  const read = guard(hub);
+  // This machine's old records, not on the hub yet: an answer without them could be wrong.
+  const once: HubCall = (op, args) => {
+    if (holdsRecords(dir))
+      throw new SkepticError(
+        `${project}'s skeptic records are on the hub, and ${dir} still holds this machine's old ones: run \`${toolCmd.prd} skeptic move\` once on this machine`,
+        "unmoved",
+      );
+    return read(op, args);
+  };
+  const sure = guard(withRetry(hub, { what: `skeptic: ${project}'s records on the hub`, ...retry }));
+  return {
+    hub: true,
+    record: (doc) => sure("skeptic.record", { machine, record: doc }),
+    get: (id) => once("skeptic.get", { id }),
+    list: ({ topic }) => once("skeptic.list", topic ? { topic } : {}),
+    // One token a use, the same on each retry: a first try whose answer was lost is still this use.
+    use: (id) => sure("skeptic.use", { id, token: randomUUID() }),
+    planStart: (topic, at) => void sure("skeptic.planStart", { topic, at }),
+    planStartOf: (topic) => once("skeptic.planStartOf", { topic }),
+    landed: (topic, at) => void sure("skeptic.landed", { topic, at }),
+    landedAt: (topic) => once("skeptic.landedAt", { topic }),
+  };
+}
+
+const usedAt = (dir: string, id: string): string | null => {
+  try {
+    return statSync(join(dir, `${id}.used`)).mtime.toISOString();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
+
+// A plan's draft begins at its start stamp (`plan-start-<topic>` beside the records,
+// machine local as they are): markPlanStart writes it when a planner's start newly sets
+// the row's `draft`, so a replan's draft never counts the first plan's verdicts.
+const planStartFile = (dir: string, topic: string): string => join(dir, `plan-start-${topic}`);
+// A topic's landing mark (`.landed-<topic>` beside the records; the listing ignores it).
+const landedFile = (dir: string, topic: string): string => join(dir, `.landed-${encodeURIComponent(topic)}`);
+const PLAN_START_FILE = /^plan-start-(.+)$/;
+const LANDED_FILE = /^\.landed-(.+)$/;
+
+/** DIR's file names; none when it's missing. */
+const namesIn = (dir: string): string[] => {
+  try {
+    return readdirSync(dir);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
-  return names.flatMap((n: string) => {
-    const m = ID_FILE.exec(n);
-    return m ? [Number(m[1])] : [];
-  });
 };
+
+/** Whether folder DIR holds a record, a plan-start stamp or a landing mark: what a move brings over. */
+export const holdsRecords = (dir: string): boolean =>
+  namesIn(dir).some((n) => ID_FILE.test(n) || PLAN_START_FILE.test(n) || LANDED_FILE.test(n));
+
+/** A topic's stamp or mark: when (ISO). */
+export type TopicMark = { topic: string; at: string };
+
+/**
+ * Everything folder DIR holds, for the move (skeptic-move.ts): its records (use marks read) by
+ * number, plan-start stamps and landing marks, and UNREADABLE, the names of the files that don't read as one.
+ */
+export function folderContents(dir: string): {
+  records: SkepticRecord[];
+  planStarts: TopicMark[];
+  landed: TopicMark[];
+  unreadable: string[];
+} {
+  const store = folderStore(dir);
+  const unreadable: string[] = [];
+  const names = namesIn(dir).sort();
+  const records = idNumbers(dir)
+    .sort((a, b) => a - b)
+    .flatMap((n) => {
+      const r = store.get(`s${n}`);
+      if (r && Number.isFinite(Date.parse(r.at))) return [{ ...r, id: `s${n}` }];
+      unreadable.push(`s${n}.json`);
+      return [];
+    });
+  const marks = (file: RegExp, topicOf: (name: string) => string): TopicMark[] =>
+    names.flatMap((name) => {
+      const m = file.exec(name);
+      if (!m) return [];
+      const at = Date.parse(textOrNull(join(dir, name)) ?? "");
+      if (Number.isFinite(at)) return [{ topic: topicOf(m[1]), at: new Date(at).toISOString() }];
+      unreadable.push(name);
+      return [];
+    });
+  return {
+    records,
+    planStarts: marks(PLAN_START_FILE, (t) => t),
+    landed: marks(LANDED_FILE, decodeURIComponent),
+    unreadable,
+  };
+}
+
+/** FILE's trimmed text, or null when it's missing. */
+const textOrNull = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
+
+function folderStore(dir: string): Store {
+  const get = (id: string): SkepticRecord | null => {
+    let text: string;
+    try {
+      text = readFileSync(join(dir, `${id}.json`), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+    try {
+      return { ...JSON.parse(text), usedAt: usedAt(dir, id) };
+    } catch {
+      return null;
+    }
+  };
+  return {
+    hub: false,
+    record(doc) {
+      mkdirSync(dir, { recursive: true });
+      let n = Math.max(0, ...idNumbers(dir)) + 1;
+      for (;;) {
+        const id = `s${n}`;
+        const record = { id, ...doc };
+        const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+        writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+        try {
+          linkSync(tmp, join(dir, `${id}.json`));
+          return { ...record, usedAt: null };
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+          n++;
+        } finally {
+          unlinkSync(tmp);
+        }
+      }
+    },
+    get,
+    list: ({ topic }) =>
+      idNumbers(dir)
+        .sort((a, b) => a - b)
+        .flatMap((n) => get(`s${n}`) ?? [])
+        .filter((r) => !topic || r.topic === topic),
+    use(id) {
+      try {
+        closeSync(openSync(join(dir, `${id}.used`), "wx"));
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        return { used: false, usedAt: usedAt(dir, id) };
+      }
+      return { used: true, usedAt: usedAt(dir, id) };
+    },
+    planStart(topic, at) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(planStartFile(dir, topic), at + "\n");
+    },
+    planStartOf: (topic) => textOrNull(planStartFile(dir, topic)),
+    landed(topic, at) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(landedFile(dir, topic), at + "\n");
+    },
+    landedAt: (topic) => textOrNull(landedFile(dir, topic)),
+  };
+}
 
 /** A code finding's levels, as the brief names them. */
 export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
@@ -391,7 +679,7 @@ export const FIX_FIRST =
  *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits
  */
 export function recordVerdict(
-  dir: string,
+  dir: SkepticDir,
   input: {
     kind: string;
     verdict: string;
@@ -485,8 +773,7 @@ export function recordVerdict(
         "no-blockers",
       );
   }
-  mkdirSync(dir, { recursive: true });
-  const base = {
+  const base: Document = {
     kind,
     verdict,
     why: why.trim(),
@@ -504,56 +791,18 @@ export function recordVerdict(
     ...(findings != null ? { findings } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
-  let n = Math.max(0, ...idNumbers(dir)) + 1;
-  for (;;) {
-    const id = `s${n}`;
-    const record = { id, ...base };
-    const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-    writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
-    try {
-      linkSync(tmp, join(dir, `${id}.json`));
-      return { ...record, usedAt: null };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      n++;
-    } finally {
-      unlinkSync(tmp);
-    }
-  }
+  return storeOf(dir).record(base);
 }
 
-const usedAt = (dir: string, id: string): string | null => {
-  try {
-    return statSync(join(dir, `${id}.used`)).mtime.toISOString();
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
-};
-
 /** The record, or null when there's none. */
-export function getRecord(dir: string, id: string | null | undefined): SkepticRecord | null {
+export function getRecord(dir: SkepticDir, id: string | null | undefined): SkepticRecord | null {
   if (!ID.test(id ?? "")) return null;
-  let text: string;
-  try {
-    text = readFileSync(join(dir, `${id}.json`), "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
-  try {
-    return { ...JSON.parse(text), usedAt: usedAt(dir, id as string) };
-  } catch {
-    return null;
-  }
+  return storeOf(dir).get(id as string);
 }
 
 /** The records, oldest first. */
-export function listRecords(dir: string, { topic }: { topic?: string } = {}): SkepticRecord[] {
-  return idNumbers(dir)
-    .sort((a, b) => a - b)
-    .flatMap((n) => getRecord(dir, `s${n}`) ?? [])
-    .filter((r) => !topic || r.topic === topic);
+export function listRecords(dir: SkepticDir, { topic }: { topic?: string } = {}): SkepticRecord[] {
+  return storeOf(dir).list({ topic });
 }
 
 /**
@@ -708,51 +957,38 @@ export function checkFable(
  * Returns the record; throws a SkepticError with the reason otherwise.
  */
 export function useRecord(
-  dir: string,
+  dir: SkepticDir,
   id: string,
   wanted: Wanted,
   opts?: { now?: number; maxMin?: number },
 ): SkepticRecord {
-  const record = getRecord(dir, id);
+  const store = storeOf(dir);
+  const record = ID.test(id ?? "") ? store.get(id) : null;
   const result = checkRecord(record, wanted, opts);
   if (result.ok === false) throw new SkepticError(result.reason, result.code);
-  try {
-    closeSync(openSync(join(dir, `${id}.used`), "wx"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  const spent = store.use(id);
+  if (!spent.used)
     throw new SkepticError(`${id} was already used: each question gets its own skeptic`, "used");
-  }
-  return { ...(record as SkepticRecord), usedAt: usedAt(dir, id) };
+  return { ...(record as SkepticRecord), usedAt: spent.usedAt };
 }
 
-// A plan's draft begins at its start stamp (`plan-start-<topic>` beside the records,
-// machine local as they are): markPlanStart writes it when a planner's start newly sets
-// the row's `draft`, so a replan's draft never counts the first plan's verdicts.
-const planStartFile = (dir: string, topic: string): string => join(dir, `plan-start-${topic}`);
-
 /** Stamp the time TOPIC's draft began. */
-export function markPlanStart(dir: string, topic: string, now: number = Date.now()): void {
+export function markPlanStart(dir: SkepticDir, topic: string, now: number = Date.now()): void {
   if (!/^[\w.-]+$/.test(topic ?? "")) throw new SkepticError(`not a topic: ${topic}`, "topic");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(planStartFile(dir, topic), new Date(now).toISOString() + "\n");
+  storeOf(dir).planStart(topic, new Date(now).toISOString());
 }
 
 /** When TOPIC's draft began (ms), or null with no stamp. */
-export function planStartOf(dir: string, topic: string): number | null {
-  try {
-    const at = Date.parse(readFileSync(planStartFile(dir, topic), "utf8").trim());
-    return Number.isFinite(at) ? at : null;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
+export function planStartOf(dir: SkepticDir, topic: string): number | null {
+  const at = Date.parse(storeOf(dir).planStartOf(topic) ?? "");
+  return Number.isFinite(at) ? at : null;
 }
 
 /**
  * The topic's newest plan record made after its start stamp (every one with no stamp),
  * used or not and of any age: a plan finish's verdict (landing/plan-finish.ts). Null when none.
  */
-export function planVerdict(dir: string, topic: string): SkepticRecord | null {
+export function planVerdict(dir: SkepticDir, topic: string): SkepticRecord | null {
   const start = planStartOf(dir, topic);
   const records = listRecords(dir, { topic }).filter(
     (r) => r.kind === "plan" && (start == null || Date.parse(r.at) > start),
@@ -760,20 +996,20 @@ export function planVerdict(dir: string, topic: string): SkepticRecord | null {
   return records.at(-1) ?? null;
 }
 
-// The topic's landing mark, as landing/land-skeptic.ts writes it (`.landed-<topic>` beside the records).
-const landedAt = (dir: string, topic: string): number => {
-  try {
-    const at = Date.parse(readFileSync(join(dir, `.landed-${encodeURIComponent(topic)}`), "utf8").trim());
-    return Number.isFinite(at) ? at : 0;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw e;
-  }
-};
+/** When the topic last landed (ms), or 0. */
+export function lastLanded(dir: SkepticDir, topic: string): number {
+  const at = Date.parse(storeOf(dir).landedAt(topic) ?? "");
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** Mark the topic landed at NOW (land, after the merge); on the hub a later mark already there stays. */
+export function markLanded(dir: SkepticDir, topic: string, now: number = Date.now()): void {
+  storeOf(dir).landed(topic, new Date(now).toISOString());
+}
 
 /** The topic's code records since its last landing, oldest first. */
-export function codeRecordsSince(dir: string, topic: string): SkepticRecord[] {
-  const since = landedAt(dir, topic);
+export function codeRecordsSince(dir: SkepticDir, topic: string): SkepticRecord[] {
+  const since = lastLanded(dir, topic);
   return listRecords(dir, { topic }).filter((r) => r.kind === "code" && Date.parse(r.at) > since);
 }
 
@@ -787,13 +1023,13 @@ const isAncestor = (repo: string, a: string | null, b: string | null): boolean =
  * record, or the newest was a go or override, so TIP's later code is a new wave's, reviewed
  * whole (RISA-3079). REPO: a checkout holding the tip.
  */
-export function codeRound(dir: string, topic: string, tip: string, repo: string): 1 | 2 {
+export function codeRound(dir: SkepticDir, topic: string, tip: string, repo: string): 1 | 2 {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   return last?.verdict === "blockers" ? 2 : 1;
 }
 
 /** Is the newest code record since the topic's last landing on an ancestor of TIP a go on another tip? */
-const pastGo = (dir: string, topic: string, tip: string, repo: string): boolean => {
+const pastGo = (dir: SkepticDir, topic: string, tip: string, repo: string): boolean => {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   return last?.verdict === "go" && last.tip !== tip;
 };
@@ -805,7 +1041,7 @@ const pastGo = (dir: string, topic: string, tip: string, repo: string): boolean 
  * at the newest round-2 blockers tip itself, where no fix is on top yet, and 3 on a tip
  * past it (RISA-3137); else codeRound.
  */
-export function codeNextRound(dir: string, topic: string, tip: string, repo: string): 0 | 1 | 2 | 3 | 4 {
+export function codeNextRound(dir: SkepticDir, topic: string, tip: string, repo: string): 0 | 1 | 2 | 3 | 4 {
   // Read from the refusals themselves, never a copy of their rules: round 4 is what
   // codeRoundRefusal refuses at any --round; round 3 once codeBriefRefusal refuses round 2.
   if (codeRoundRefusal(dir, topic, tip, repo, 1)?.code === "round-4") return 4;
@@ -826,7 +1062,7 @@ export function codeNextRound(dir: string, topic: string, tip: string, repo: str
  * (RISA-3089). Code past a go already has its go: only the code since is reviewed.
  */
 export function codeBriefBase(
-  dir: string,
+  dir: SkepticDir,
   topic: string,
   tip: string,
   repo: string,
@@ -845,7 +1081,7 @@ export function codeBriefBase(
  * user's call (RISA-2916).
  */
 export function codeRoundRefusal(
-  dir: string,
+  dir: SkepticDir,
   topic: string,
   tip: string,
   repo: string,
@@ -881,7 +1117,7 @@ export function codeRoundRefusal(
  * A round-2 code brief past two round-2 blockers since the topic's last landing is the
  * coordinator's call, not a third review: the refusal naming its moves, or null.
  */
-export function codeBriefRefusal(dir: string, topic: string): string | null {
+export function codeBriefRefusal(dir: SkepticDir, topic: string): string | null {
   const blocked = codeRecordsSince(dir, topic).filter((r) => r.verdict === "blockers" && r.round === 2);
   if (blocked.length < 2) return null;
   return `${topic} has had two round-2 code reviews with blockers since its last landing (${blocked.map((r) => r.id).join(", ")}): no third. The coordinator overrides (${toolCmd.prd} skeptic record --kind code --verdict override --tip <tip> --why "<the urgent item's id>: …") or closes the topic for a replan.`;
@@ -942,6 +1178,16 @@ export const prefsHomeModule = await optional<typeof import("../../backlog/prefs
 export const storeModule = await optional<typeof import("../../backlog/inbox-store-read.ts")>(
   "../../backlog/inbox-store-read.ts",
 );
+
+/**
+ * The landing queue's module (its servedFromHub), or null without it or backlog/, which it reads the
+ * store through. Never a static import: vitest.config.mjs reaches this module (through
+ * check-budget.ts), Vite bundles that graph, and inbox-store-read.ts's top-level await then waits
+ * on its own chunk for good: vitest exits 0 with no test run.
+ */
+const queueModule =
+  storeModule &&
+  (await optional<typeof import("../landing/land-queue-wait.ts")>("../landing/land-queue-wait.ts"));
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
 const prefsHome = (): typeof import("../../backlog/prefs-home.ts") => {

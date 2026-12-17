@@ -103,6 +103,31 @@ export interface SessionRow {
   fact: JsonRecord;
 }
 
+/** A session record a machine's state tender published, live, rotating or ended (`fleet_read.session_records`, unexpired; the fact holds no `command`). */
+export interface SessionRecordRow {
+  machine: string;
+  project: string | null;
+  name: string | null;
+  role: string | null;
+  model: string | null;
+  ended: string | null;
+  seen_at: string;
+  fact: JsonRecord;
+}
+
+/** A job record a machine's state tender published (`fleet_read.jobs`, unexpired; no log text). */
+export interface JobRow {
+  machine: string;
+  project: string | null;
+  id: string | null;
+  state: string | null;
+  started: string | null;
+  owner: string | null;
+  label: string | null;
+  seen_at: string;
+  fact: JsonRecord;
+}
+
 /** An account a machine's state tender published (`fleet_read.accounts`, unexpired). */
 export interface AccountRow {
   machine: string;
@@ -236,6 +261,8 @@ export interface HubReader {
   machines(): Promise<MachineRow[]>;
   answers(): Promise<AnswerRow[]>;
   sessions(): Promise<SessionRow[]>;
+  session_records(): Promise<SessionRecordRow[]>;
+  jobs(): Promise<JobRow[]>;
   accounts(): Promise<AccountRow[]>;
   console_replies(): Promise<ConsoleReplyRow[]>;
   console_sends(): Promise<ConsoleSendRow[]>;

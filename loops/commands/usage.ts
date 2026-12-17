@@ -394,6 +394,9 @@ export function usage(n: Names): string {
                               --kind design refuses, naming the plan pass (the design review is retired);
                               prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
+    skeptic move              once on each machine, when the project's records are on the hub: bring this machine's
+                              old .loops/.skeptic over (an id another machine took gets a new one, printed), then
+                              rename it .skeptic.moved; until then a read of the records refuses, naming this
     skeptic run --brief <file> [--out <file>]   run a saved brief as the skeptic role's one-shot and print its
                               answer (for a machine whose skeptic role isn't Claude)
 

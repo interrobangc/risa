@@ -16,27 +16,31 @@ One Postgres the machines share. No hub, no marker: all on git.
 
 ## Standing it up
 
-`risa db setup [--dry-run]` readies a local hub: start at login, listen on the tailnet, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, role and database `fleet`. Never installs or `sudo`s. The URL goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file (after a rotation: the hub machine's `hub.url`).
+`risa db setup [--dry-run]` readies a hub: login start, tailnet listen, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, role and database `fleet`. Never installs or `sudo`s. The URL goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file (after a rotation: its `hub.url`).
 
 Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); `createuser --pwprompt fleet`, `createdb --owner fleet fleet`, restart.
 
 ## The state tender
 
-One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`) facts to `machine_facts` on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`), and every kept `session-record` and `job` (ended too; views `session_records`, `jobs`) to `machine_facts` in one insert, on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 
-- **Bootstrap:** `risa install` fetches the optional peer `postgres`; on a postgres hub a failed fetch links nothing (rerun).
+- **Bootstrap:** `risa install` fetches the peer `postgres`; a failed fetch links nothing.
 - **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`. A session sees the machine config through `risa machine show` (the password masked); a Read or a `cat` of the file is refused.
 - **Risa's ship migrates the hub** (`risa db migrate [--dry-run]`); `db status` shows it.
+
+## Records
+
+The fleet brief is a `fleet-brief` record. Hub-backed projects keep skeptic records (`asks/skeptics.ts`) and session requests (briefs in `.loops/.request-briefs`, pruned daily) on the hub. **The skeptic move**, once per machine with work held, after `risa db migrate`: `risa skeptic move` imports the folder (a clash renumbered, `s5 → s<n>`) and renames it `.skeptic.moved`; till then reads refuse, naming it.
 
 ## Asks
 
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
 - **The store** (`asks-store.ts`): `.on-hub` in the folder: on the hub.
-- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; after a day tidy deletes the sent ones the hub holds, naming any written since; `archive/` stays. Rerun: sends strays. Restart what it names.
-- **The dispatcher** moves nothing: it says once that asks are still in files, and names each stray file.
+- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, down or old; home not moved; claims unreadable. Away, a clash is renumbered. Files stay, unread; after a day tidy deletes the sent ones, naming any written since. Rerun: sends strays.
+- **The dispatcher** moves nothing: it says once that asks are in files, naming strays.
 - **Waits** wake on `asks` notifications (60 s check); on files they poll.
 
 ## The cutover
@@ -44,11 +48,11 @@ One queue per project: `asks` rows by project and filing machine. No hub or not 
 `fleet-live.json` in the inbox store (`{ v: 1, kinds: [...] }`): a kind it lists lives on the hub (`liveBackend`), else git.
 
 - **`risa db cutover claims [--dry-run]`**, dispatchers stopped: refused while one runs here, the hub is down or behind, or a project pins below 0.6.0; imports `fleet-claims.json`, lists `claims`. `--back` exports, unlists; refused while a later kind is listed.
-- **Messages** are hub only: `cutover messages` is refused; `risa db clear messages` removes the leftover `*.messages.json`.
+- **Messages** are hub only; `risa db clear messages` removes leftover `*.messages.json`.
 - **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub's down; `--force --by-user` skips it.
 - **The re-claim:** each tick re-claims the dispatcher's topics: stop a lane before `risa fleet claims drop`.
 - **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept until `risa db clear`).
-- **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files (kept in its history). Refused, nothing cleared: the kind not listed, the hub can't read it, its first release still `unreleased`, a project below it (or the store silent). `db status` counts the leftover files.
+- **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files. Refused: the kind not listed or unreadable, its first release `unreleased`, a project below it. `db status` counts the leftovers.
 
 ## The landing queue
 
@@ -58,24 +62,25 @@ With `claims` on the hub, every writer to `main` takes one lock (`landing/land-q
 
 `HubDown`, or `HubOld` (old schema): a send queues; a decision needing the hub waits; running work carries on; nothing is reconciled. `viaHub` answers down untried 30 s after a `HubDown`.
 
-| Kind              | Down     | Seen      |
-| ----------------- | -------- | --------- |
-| Claims            | wait     | a line    |
-| Messages          | queue    | exit 0    |
-| Moved mail, read  | wait     | a line    |
-| Asks, reports     | queue    | `q<n>`    |
-| Backlog, moved    | queue    | `f<n>`    |
-| Digests, machines | wait     | a line    |
-| Answers, ranks    | wait     | a line    |
-| Landings          | wait     | a refusal |
-| Releases, pins    | wait     | exit 2    |
-| Machine facts     | carry on | none      |
+| Kind               | Down     | Seen      |
+| ------------------ | -------- | --------- |
+| Claims             | wait     | a line    |
+| Messages           | queue    | exit 0    |
+| Moved mail, read   | wait     | a line    |
+| Asks, reports      | queue    | `q<n>`    |
+| Backlog, moved     | queue    | `f<n>`    |
+| Digests, machines  | wait     | a line    |
+| Answers, ranks     | wait     | a line    |
+| Landings           | wait     | a refusal |
+| Releases, pins     | wait     | exit 2    |
+| Skeptics, requests | wait     | a line    |
+| Machine facts      | carry on | none      |
 
-`claimsNow` reads a cache; a record write retries; ranks: git. A planner, an urgent hotfix (no claim) still start where asks are in files.
+`claimsNow` reads a cache; a record write retries; ranks: git.
 
 **The notice** (`store/hub-outage.ts`): dispatcher ticks and the watchdog probe directly, once per 45 s a machine; two failures in a row raise it, an answer clears it. Kept in `~/.risa/hub-outage.json`. `risa status`, `notices` and the gate (once a session) say `HUB DOWN since <time>`, unless 15 min unchecked.
 
-**The outage tick** (asks moved) says so once, then tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup; no reopen.
+**The outage tick** (asks moved) says so once, then tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup.
 
 **The queue** (`asks-queue.ts`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's).
 
@@ -85,7 +90,7 @@ A moved project's backlog is hub rows, no history; else git.
 
 - **Switch:** `backlog-on-hub.json` in the store's folder (file hashes): the hub is home. Down: exit 69.
 - **`risa backlog to-hub`**, once a project, after `risa db migrate`: copies, compares byte for byte, switches; the files stay, frozen. Refused, exit 1: no hub, down, old; backlog not in the store (`to-store`) or not normal (`doctor`); not an installed release; a digest old or none. `not checked: <machine>`: an older release there reads the frozen copy unnoticed.
-- **Frozen:** a changed copy is told once; `doctor` names `N store commits (shas…)`; apply, `to-hub --refreeze`.
+- **Frozen:** a changed copy is told once; `doctor` names the commits; apply, `to-hub --refreeze`.
 - **The queue:** down, `add`, `note`, `set`, `done`, `claim`, `release` print `queued f<n>` (not `q<n>`); a refusal goes to the backlog session. Others fail in a line. No hub: no queue.
 - `path`: `the hub (<project>)`. A topic mark missed in an outage: `risa rm`.
 
@@ -93,15 +98,15 @@ A moved project's backlog is hub rows, no history; else git.
 
 After 03:00 the hub's tender runs `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-dumps`, 7 kept; hourly that day on a failure), then `risa db drill`. A failure files a `risa report`; `db status` shows `last dump:`, `last drill:`.
 
-`risa db drill` (hub's machine) migrates a scratch `fleet_drill_*`, a line a step: `claims`, `messages`, `digests`, `machines`, `answers` (hub rows copied, read back), `facts`, `dump` (the newest restored); a listed kind with no step: `not drilled: <kind>`. Restore: `pg_restore --no-owner -d <url> <file>` into an empty one.
+`risa db drill` (hub's machine) migrates a scratch `fleet_drill_*`, a line each: `claims`, `messages`, `digests`, `machines`, `answers` (hub rows copied, read back), `facts`, `dump` (the newest restored); a listed kind with no step: `not drilled: <kind>`. Restore: `pg_restore --no-owner -d <url> <file>` into an empty one.
 
 ## Reading the hub
 
-A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 connections, `select` on schema `fleet_read` alone.
+A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 connections, `select` on `fleet_read` only.
 
 `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host <hub URL's db> fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
-The views (`db/migrations/`): `007` (`sessions`, `accounts`: unexpired; JSON as text bar numbers and `logged_in`); `016` (`asks_needs_user`); `console_sends` (filed console messages); `019` (`session_tails`: live sessions' last turns); `021` (`session_turns`: all turns, 30 d; channel `turns`); `022` (`console_delivery`: console sends' state; channel `console`); `023` (`session_list`: live sessions, id `<machine>/<project>/<name>`, with presence; channel `sessions`).
+The views (`db/migrations/`): `007` (`sessions`, `accounts`); `016` (`asks_needs_user`); `console_sends`; `019` (`session_tails`); `021` (`session_turns`, 30 d; channel `turns`); `022` (`console_delivery`; channel `console`); `023` (`session_list`, id `<machine>/<project>/<name>`; channel `sessions`); `024` (`session_records`, `jobs`).
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view. The inside of `record`, `fact`, `applied` isn't promised.
 
@@ -112,8 +117,8 @@ The views (`db/migrations/`): `007` (`sessions`, `accounts`: unexpired; JSON as 
 - **Tenders** run the autostart job's release (`risa autostart install` from a carrying one), not a pin. Off, never having run one: set `hub.url` by hand. One on `RISA_HUB_URL` is waited on till it uses `hub.url`.
 - **`--without`** retires a machine (one off: rerun when up) till its tender connects; set its `hub.url` from `~/.risa/hub-url-next`.
 - **Switch:** a project pinned below this release then fails, its machine degraded up to 30 s.
-- **Weaknesses:** while it waits (or a killed run, till the next) the row (and a dump) holds it; `log_statement` at `ddl`, `mod` or `all` logs it.
+- **Weaknesses:** while it waits the row (and a dump) holds it; `log_statement` `ddl`+ logs it.
 
 ## Moving the hub
 
-`risa db dump`, stop the dispatchers, `pg_restore` on the new host, repoint `hub.url`, `risa db reader --rotate` there.
+`risa db dump`, stop dispatchers, `pg_restore` on the new host, repoint `hub.url`, `risa db reader --rotate`.

@@ -41,7 +41,18 @@
 // is refused, saying so, and nothing opens. A pause doesn't hold one: a request
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).
-import { toolCmd } from "../config/config.ts";
+//
+// On the hub (fleet-state-4, RISA-1532): a hub-backed project (land-queue-wait.ts servedFromHub,
+// its config the one of the checkout holding DIR, `<main>/.loops/.requests`, else the loaded
+// config when RISA_REQUESTS_DIR names DIR) keeps its requests as hub rows (store/hub-requests.ts),
+// never files: each carries the machine that filed it, ids come from the hub's sequence, and the
+// brief's text is in the row; the opener (stampRequest) writes it to `<id>.md` in the folder's
+// sibling .request-briefs when it opens. A change the folder makes under withRequestLock is one
+// compare-and-set on the row's state and change time; a loser rereads the row and acts on what
+// it finds. readRequests (the opener's and the start watch's) returns only this machine's rows,
+// readAllRequests (status, `session requests`) every machine's. A hub that can't answer throws
+// RequestsDown: writes retry a brief outage first (hub-retry.ts), and nothing falls back to a file.
+import { ConfigError, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import {
   copyFileSync,
   linkSync,
@@ -56,7 +67,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { type RetryOpts, withRetry } from "../landing/hub-retry.ts";
+import { servedFromHub, unserved } from "../landing/land-queue-wait.ts";
+import { defaultHub, thisMachine } from "../store/live-backend.ts";
+import type { RequestRow } from "../store/hub-requests.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
@@ -119,6 +134,8 @@ export type SessionRequest = {
   confirmedAt?: string;
   tellFailed?: string;
   liveToldAt?: string;
+  /** the machine that filed it (a hub-backed project's only) */
+  machine?: string;
 };
 export type RequestSession = {
   name: string;
@@ -151,8 +168,163 @@ const fileNames = (dir: string) => {
   }
 };
 
-/** Every readable request, oldest first. Writes nothing, so a dry run can use it. */
-export function readRequests(dir: string) {
+/** A hub-backed project's requests can't be reached: the hub is down or below its migration. */
+export class RequestsDown extends Error {
+  constructor(message: string, opts?: ErrorOptions) {
+    super(message, opts);
+    this.name = "RequestsDown";
+  }
+}
+
+type HubCall = (op: string, args?: any) => any;
+/** A hub-backed project's requests: ONCE tries a call once, SURE rides out a brief outage. */
+type Hub = { project: string; machine: string; once: HubCall; sure: HubCall };
+
+let hubRetry: RetryOpts = {};
+/** Sets the hub writes' retry (hub-retry.ts RetryOpts): for tests only. */
+export const requestHubRetry = (opts: RetryOpts) => void (hubRetry = opts);
+
+/**
+ * The config of DIR's project: the checkout holding it (`<main>/.loops/.requests`), else the
+ * loaded config when RISA_REQUESTS_DIR names DIR; null when there is none.
+ */
+function requestConfigOf(dir: string, env: NodeJS.ProcessEnv) {
+  const loops = dirname(resolve(dir));
+  if (basename(resolve(dir)) === ".requests" && basename(loops) === ".loops") {
+    const file = configIn(dirname(loops));
+    return file ? loadConfig({ path: file, env }).config : null;
+  }
+  if (!env.RISA_REQUESTS_DIR || resolve(env.RISA_REQUESTS_DIR) !== resolve(dir)) return null;
+  try {
+    return loadConfig({ env }).config;
+  } catch (e) {
+    // fallback: no project config found is no project, so its requests are the folder's
+    if (e instanceof ConfigError) return null;
+    throw e;
+  }
+}
+
+/** The hub of DIR's project when it is hub-backed, else null (its folder). */
+function hubOf(dir: string, env: NodeJS.ProcessEnv = process.env): Hub | null {
+  const config = requestConfigOf(dir, env);
+  if (!config || !servedFromHub({ config, env })) return null;
+  const project = storeNameOf(config);
+  const guard =
+    (c: HubCall): HubCall =>
+    (op, args) => {
+      try {
+        return c(op, { project, ...args });
+      } catch (e) {
+        if (unserved(e))
+          throw new RequestsDown(
+            `${project}'s session requests are on the hub, and the hub can't be asked (${
+              e instanceof Error ? e.message : String(e)
+            })`,
+            { cause: e },
+          );
+        throw e;
+      }
+    };
+  const call = defaultHub(env);
+  return {
+    project,
+    machine: thisMachine(env),
+    once: guard(call),
+    sure: guard(withRetry(call, { what: `${project}'s session requests on the hub`, ...hubRetry })),
+  };
+}
+
+/** Where the opener writes a hub request's brief: DIR's sibling .request-briefs. */
+const briefsOf = (dir: string) => join(dirname(resolve(dir)), ".request-briefs");
+
+/** A hub row as a request: its brief the file the opener writes, its filing machine. */
+function fromRow(dir: string, row: RequestRow): SessionRequest {
+  const { briefText, ...r } = row.record as Record<string, unknown>;
+  return {
+    ...(r as SessionRequest),
+    brief: typeof briefText === "string" ? join(briefsOf(dir), `${row.id}.md`) : null,
+    machine: row.machine,
+  };
+}
+
+const byRequested = (a: SessionRequest, b: SessionRequest) =>
+  Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || idOf(a) - idOf(b);
+
+/** A row gone, as the folder's missing file reads to its callers (ENOENT). */
+const noRow = (id: string) => Object.assign(new RequestError(`no request ${id}`), { code: "ENOENT" });
+
+/**
+ * One change of row ID on the hub: NEXT maps the row's record (its brief's text kept) to its
+ * next, or null to leave it; then one compare-and-set on the state and change time read. A
+ * loser rereads and asks NEXT again. OWN: only this machine's row (the opener's and the
+ * watch's acts); else any machine's. Returns the written request, or null when NEXT left it.
+ */
+function changeRow(
+  hub: Hub,
+  dir: string,
+  id: string,
+  next: (record: any) => Record<string, unknown> | null,
+  { own = true }: { own?: boolean } = {},
+): SessionRequest | null {
+  for (let tries = 0; ; tries++) {
+    const [row] = hub.sure("requests.list", { id, ...(own ? { machine: hub.machine } : {}) }) ?? [];
+    if (!row) throw noRow(id);
+    const record = next(row.record);
+    if (record === null) return null;
+    const r = hub.sure("requests.change", { id, state: row.state, changedAt: row.changedAt, record });
+    if (r?.won) return fromRow(dir, r.row);
+    if (tries >= 9)
+      throw new RequestError(`request ${id} is busy (changed ten times as it was read); try again`);
+  }
+}
+
+/** Deletes the hub's requests settled over KEEP_SETTLED_MS ago, and this machine's briefs as old. */
+function pruneHub(hub: Hub, dir: string, now: number) {
+  hub.sure("requests.prune", { before: new Date(now - KEEP_SETTLED_MS).toISOString() });
+  const briefs = briefsOf(dir);
+  for (const f of fileNames(briefs)) {
+    const age = ageOf(join(briefs, f));
+    if (age !== undefined && age > KEEP_SETTLED_MS) gone(join(briefs, f));
+  }
+}
+
+/**
+ * Every request of this machine, oldest first: on the hub only the rows it filed (the ones
+ * it opens), in the folder every readable one. Writes nothing, so a dry run can use it.
+ */
+export function readRequests(dir: string): SessionRequest[] {
+  const hub = hubOf(dir);
+  if (hub)
+    return (hub.once("requests.list", { machine: hub.machine }) ?? [])
+      .map((row: RequestRow) => fromRow(dir, row))
+      .sort(byRequested);
+  return readFolder(dir);
+}
+
+/** Every machine's requests, oldest first (status and `session requests`); the folder's are readRequests'. */
+export function readAllRequests(dir: string): SessionRequest[] {
+  const hub = hubOf(dir);
+  if (!hub) return readFolder(dir);
+  return (hub.once("requests.list", {}) ?? []).map((row: RequestRow) => fromRow(dir, row)).sort(byRequested);
+}
+
+/** Request ID as it stands, any machine's, or null when there is none. */
+export function readRequest(dir: string, id: string): SessionRequest | null {
+  const hub = hubOf(dir);
+  if (hub) {
+    const [row] = hub.once("requests.list", { id }) ?? [];
+    return row ? fromRow(dir, row) : null;
+  }
+  try {
+    return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** The folder's every readable request, oldest first. */
+function readFolder(dir: string) {
   const out: SessionRequest[] = [];
   for (const f of fileNames(dir)) {
     if (!ID_FILE.test(f)) continue;
@@ -166,12 +338,12 @@ export function readRequests(dir: string) {
         );
     }
   }
-  return out.sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || idOf(a) - idOf(b));
+  return out.sort(byRequested);
 }
 
 /** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
 function prune(dir: string, now: number) {
-  for (const r of readRequests(dir)) {
+  for (const r of readFolder(dir)) {
     if (r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)) continue;
     if (r.brief) gone(r.brief);
     gone(join(dir, `${r.id}.json`));
@@ -205,6 +377,24 @@ export function createRequest(
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
+  const hub = hubOf(dir);
+  if (hub) {
+    pruneHub(hub, dir, now);
+    const record = {
+      kind: "backlog",
+      name,
+      session: sessionNameOf(name),
+      remote: remoteNameOf(name),
+      ...(role ? { role } : {}),
+      model: model || (role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL),
+      brief: null,
+      ...(brief ? { briefText: readFileSync(brief, "utf8") } : {}),
+      from: from || null,
+      requestedAt: new Date(now).toISOString(),
+      state: "pending",
+    };
+    return fromRow(dir, hub.sure("requests.create", { machine: hub.machine, record }));
+  }
   mkdirSync(dir, { recursive: true });
   prune(dir, now);
   let stored = null;
@@ -539,6 +729,24 @@ export function withRequestLock<T>(dir: string, id: string, fn: () => T): T {
  * stamped again, so it can't wedge the queue.
  */
 export function stampRequest(dir: string, id: string, now = Date.now()) {
+  const hub = hubOf(dir);
+  if (hub) {
+    let text: unknown;
+    const stamped = changeRow(hub, dir, id, (current) => {
+      if (current.state !== "pending")
+        throw new RequestError(`request ${id} is no longer pending (${current.state})`);
+      text = current.briefText;
+      return { ...current, openingAt: new Date(now).toISOString() };
+    }) as SessionRequest;
+    // The opener's own copy of the brief, on its machine (no request file on the hub).
+    if (typeof text === "string" && stamped.brief) {
+      mkdirSync(briefsOf(dir), { recursive: true });
+      const tmp = tmpName(briefsOf(dir));
+      writeFileSync(tmp, text);
+      renameSync(tmp, stamped.brief);
+    }
+    return stamped;
+  }
   const file = join(dir, `${id}.json`);
   return withRequestLock(dir, id, () => {
     const current = JSON.parse(readFileSync(file, "utf8"));
@@ -566,15 +774,31 @@ export function settleRequest(
     now?: number;
   },
 ) {
-  const file = join(dir, `${id}.json`);
-  const current = JSON.parse(readFileSync(file, "utf8"));
-  const next = {
+  const settled = (current: any) => ({
     ...current,
     state,
     ...(why ? { why } : {}),
     ...(noticeFailed ? { noticeFailed } : {}),
     doneAt: new Date(now).toISOString(),
-  };
+  });
+  const hub = hubOf(dir);
+  if (hub) {
+    // A row settled otherwise since it was read keeps its state: pending settles any way,
+    // opened only as failed (the watch), and a settled one again only as itself (a note).
+    const next = changeRow(hub, dir, id, (current) => {
+      if (
+        current.state !== "pending" &&
+        current.state !== state &&
+        !(current.state === "opened" && state === "failed")
+      )
+        throw new RequestError(`request ${id} is already ${current.state}`);
+      return settled(current);
+    });
+    pruneHub(hub, dir, now);
+    return next as SessionRequest;
+  }
+  const file = join(dir, `${id}.json`);
+  const next = settled(JSON.parse(readFileSync(file, "utf8")));
   writeRequest(dir, file, next);
   prune(dir, now);
   return next;
@@ -592,6 +816,26 @@ export function cancelRequest(
   why: string = "withdrawn by the requester",
   now: number = Date.now(),
 ) {
+  const hub = hubOf(dir);
+  if (hub) {
+    const next = changeRow(
+      hub,
+      dir,
+      id,
+      (current) => {
+        if (current.state !== "pending")
+          throw new RequestError(`request ${id} is already ${current.state}; nothing to cancel`);
+        if (current.openingAt)
+          throw new RequestError(
+            `request ${id} is being opened (since ${current.openingAt}); it can't be withdrawn now: stop its session, ${current.session}, instead`,
+          );
+        return { ...current, state: "cancelled", why, doneAt: new Date(now).toISOString() };
+      },
+      { own: false },
+    );
+    pruneHub(hub, dir, now);
+    return next as SessionRequest;
+  }
   let r: SessionRequest;
   try {
     r = JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
@@ -614,6 +858,8 @@ export function cancelRequest(
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
 export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
+  const hub = hubOf(dir);
+  if (hub) return changeRow(hub, dir, id, (current) => ({ ...current, ...fields })) as SessionRequest;
   const file = join(dir, `${id}.json`);
   const next = { ...JSON.parse(readFileSync(file, "utf8")), ...fields };
   writeRequest(dir, file, next);
@@ -798,19 +1044,30 @@ export function requestNotice(
   return text(parts.map((p) => clip(p, cap)));
 }
 
-/** `status`'s part: the pending requests under a heading, or "". */
+/** `status`'s part: the pending requests under a heading, or "" (a line saying why when the hub can't answer). */
 export function pendingPart(dir: string) {
-  const pending = readRequests(dir).filter((r) => r.state === "pending");
+  let all: SessionRequest[];
+  try {
+    all = readAllRequests(dir);
+  } catch (e) {
+    // A hub that can't answer is said, never shown as no requests.
+    if (!(e instanceof RequestsDown)) throw e;
+    return `SESSION REQUESTS: can't be read: ${oneLine(e.message)}\n`;
+  }
+  const pending = all.filter((r) => r.state === "pending");
   if (!pending.length) return "";
   return [
     `SESSION REQUESTS: ${pending.length} pending (${toolCmd.prd} session requests)`,
-    ...pending.map((r) => `${r.id}  ${r.remote}  from ${r.from ?? "-"}, ${r.requestedAt}`),
+    ...pending.map((r) => `${r.id}  ${r.remote}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}`),
     "",
   ].join("\n");
 }
 
+/** Where a hub request was filed, for the lists: every machine's show. */
+const onMachine = (r: SessionRequest) => (r.machine ? ` on ${r.machine}` : "");
+
 const listLine = (r: SessionRequest) =>
-  `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
+  `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
   (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "") +
   (r.tellFailed ? ` (its coordinator message failed: ${r.tellFailed})` : "");
 
@@ -920,6 +1177,8 @@ export function watchDecision({
  * the decisions written.
  */
 export function applyWatch(dir: string, decisions: WatchDecision[], now: number = Date.now()) {
+  const hub = hubOf(dir);
+  if (hub) return applyWatchHub(hub, dir, decisions, now);
   const done: WatchDecision[] = [];
   for (const d of decisions) {
     if (d.action === "wait") continue;
@@ -950,6 +1209,40 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
     done.push(d);
   }
+  return done;
+}
+
+/** applyWatch on the hub: each decision one change of this machine's row, read as decided on. */
+function applyWatchHub(hub: Hub, dir: string, decisions: WatchDecision[], now: number) {
+  const done: WatchDecision[] = [];
+  let failed = false;
+  for (const d of decisions) {
+    if (d.action === "wait") continue;
+    let changed: SessionRequest | null;
+    try {
+      changed = changeRow(hub, dir, d.request.id, (current) => {
+        if (
+          current.state !== "opened" ||
+          current.confirmedAt ||
+          secondOf(current.openingAt) !== secondOf(d.request.openingAt)
+        )
+          return null;
+        if (d.action === "confirm") return { ...current, confirmedAt: new Date(now).toISOString() };
+        if (d.action === "retry") {
+          const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
+          return { ...rest, state: "pending", retried: 1 };
+        }
+        failed = true;
+        return { ...current, state: "failed", why: d.why, doneAt: new Date(now).toISOString() };
+      });
+    } catch (e) {
+      // A row gone, or another machine's (never this watch's to settle), is left as it is.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
+    }
+    if (changed) done.push(d);
+  }
+  if (failed) pruneHub(hub, dir, now);
   return done;
 }
 
@@ -993,16 +1286,10 @@ async function waitFor(dir: string, args: string[]) {
   }
   const sessionsDir = process.env.RISA_SESSIONS_DIR;
   if (!sessionsDir) throw new RequestError(`RISA_SESSIONS_DIR isn't set (run this through ${toolCmd.prd})`);
-  const file = join(dir, `${id}.json`);
   const end = Date.now() + timeout;
   for (;;) {
-    let r: SessionRequest;
-    try {
-      r = JSON.parse(readFileSync(file, "utf8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new RequestError(`no request ${id}`);
-      throw e;
-    }
+    const r = readRequest(dir, id);
+    if (!r) throw new RequestError(`no request ${id}`);
     const record = r.state === "opened" && !r.openingAt ? readRecord(sessionsDir, r.session) : null;
     const live = Boolean(record?.pid && recordLive(record));
     const outcome = waitOutcome(r, record, live);
@@ -1055,7 +1342,7 @@ async function cli(argv: string[]) {
   }
   if (cmd === "requests") {
     if (rest.length > 1 || (rest[0] && rest[0] !== "--json")) throw new RequestError(USAGE);
-    const all = readRequests(dir);
+    const all = readAllRequests(dir);
     const now = Date.now();
     const shown = all.filter(
       (r) => r.state === "pending" || now - Date.parse(r.doneAt ?? "") <= KEEP_SETTLED_MS,
