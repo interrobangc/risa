@@ -650,7 +650,8 @@ case $claude_env in
   *=*) export "${claude_env?}" ;;
   *) unset "$claude_env" ;;
 esac
-unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK
+# Nor an inherited inbox mark (offload-last-hop-4): only a session's own settings give it one.
+unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK RISA_INBOX_ACCEPT
 # Nor the Claude Code session it was started from (RISA-1187): every shell a
 # claude session runs carries that session's identity (CLAUDECODE,
 # CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started
@@ -668,11 +669,17 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 # A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
 # context watch, usage hooks and job result Stop hook (host.ts sessionSettings) read these too.
+# Every other kind in the foreground (hotfix, recovery, ...: no settings file) gets the inbox
+# recorder's hook from its settings (host.ts withInboxHook, offload-last-hop-4), which reads them.
 if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
-elif [[ -n $hooks || $kind == side ]] && ! $headless; then
-  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
+elif ! $headless; then
+  if [[ -n $hooks || $kind == side ]]; then
+    export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
+  else
+    export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/inbox-record.ts
+  fi
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
   # A pin or a dev checkout `risa` doesn't link to keeps this release's.

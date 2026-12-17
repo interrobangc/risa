@@ -107,6 +107,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import {
   CODEX,
+  INBOX_EVENTS,
   accountKey,
   claudeAccount,
   claudeChoiceFor,
@@ -770,8 +771,8 @@ export function withInbox<T extends Record<string, unknown>>(record: T, env: Nod
   return next as T;
 }
 
-/** The hook events that record the inbox socket (recordInbox): a turn's start, each finished call, its end; an input with no event too. Pure. */
-export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
+/** The hook events that record the inbox socket (recordInbox): host.ts's, re-exported. */
+export { INBOX_EVENTS };
 
 /** Whether the hook INPUT is one that records the inbox socket (INBOX_EVENTS, or no event named). Pure. */
 export const inboxEvent = (input: any): boolean => {
