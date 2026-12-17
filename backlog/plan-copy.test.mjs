@@ -138,12 +138,46 @@ describe("backlog plans", () => {
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
   });
 
+  it("refuses a save that cuts the plan's tail, naming each lost section and leaving the store (RISA-4306)", () => {
+    const full = `${PLAN}\nslice 1's text\n\n## Rules\n\n- one\n\n\`\`\`\n## not a heading\n\`\`\`\n\n### Slice 2\n`;
+    elsewhere().writeFiles(["sample/t-plan.md"], () => ({ "sample/t-plan.md": full }), "full", {
+      log: () => {},
+    });
+    backlog(["plans", "pull", "t"]);
+    writeFileSync(local("plan"), "# Plan: t\n\n## Slice 1\n\nslice 1's text, edited\n");
+    const before = storeCommits();
+    const r = backlog(["plans", "save", "t", "-m", "cut"]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("would drop 2 sections");
+    expect(r.err).toContain("t-plan.md: Rules");
+    expect(r.err).toContain("t-plan.md: Slice 2)");
+    expect(r.err).not.toContain("not a heading");
+    expect(r.err).toContain("--drop");
+    expect(storeCommits()).toBe(before);
+    expect(storeFile("sample/t-plan.md")).toBe(full);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+  });
+
+  it("saves a renamed slice, a section moved into the history a level deeper, and lets one go with --drop (RISA-4306)", () => {
+    backlog(["plans", "pull", "t"]);
+    writeFileSync(local("plan"), "# Plan: t\n\n## Slice 1: renamed\n");
+    expect(backlog(["plans", "save", "t", "-m", "renamed"]).status).toBe(0);
+    writeFileSync(local("plan"), "# Plan: t\n");
+    writeFileSync(local("history"), "# History: t\n\n### Slice 1\n");
+    expect(backlog(["plans", "save", "t", "-m", "moved"]).status).toBe(0);
+    expect(storeFile("sample/t-history.md")).toBe("# History: t\n\n### Slice 1\n");
+    writeFileSync(local("history"), "# History: t\n");
+    expect(backlog(["plans", "save", "t", "-m", "gone"]).err).toContain("t-history.md: Slice 1");
+    expect(backlog(["plans", "save", "t", "-m", "gone", "--drop"]).status).toBe(0);
+    expect(storeFile("sample/t-history.md")).toBe("# History: t\n");
+  });
+
   it("refuses a save when another clone saved the plan since the pull, and leaves the store", () => {
     backlog(["plans", "pull", "t"]);
     const wt2 = join(root, "wt2");
     git(dir, "worktree", "add", "-q", "-b", "slice/t/2", wt2);
     expect(backlog(["plans", "pull", "t"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
-    writeFileSync(local("plan", wt2), "# Plan: theirs\n");
+    writeFileSync(local("plan", wt2), "# Plan: t\n\n## Slice 1\n\ntheirs\n");
     expect(backlog(["plans", "save", "t", "-m", "theirs"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
 
     writeFileSync(local("plan"), "# Plan: mine\n");
@@ -153,7 +187,7 @@ describe("backlog plans", () => {
     expect(r.err).toContain("the store's t-plan.md changed since this copy's pull");
     expect(r.err).toContain("plans pull t");
     expect(storeCommits()).toBe(before);
-    expect(storeFile("sample/t-plan.md")).toBe("# Plan: theirs\n");
+    expect(storeFile("sample/t-plan.md")).toBe("# Plan: t\n\n## Slice 1\n\ntheirs\n");
   });
 
   it("reads a copy equal to the store's current copy as saved, and refuses to save an edit over a newer store copy (RISA-1371)", () => {

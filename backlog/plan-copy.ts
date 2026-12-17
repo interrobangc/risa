@@ -50,6 +50,7 @@ import type { PlanKind } from "./plan-home.ts";
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
 type Opts = { env?: Env; log?: (line: string) => void };
+type SaveOpts = Opts & { drop?: boolean };
 type PullOpts = Opts & { fresh?: boolean; keep?: boolean };
 /** What a command prints, and its exit code. */
 type Result = { code: number; lines: string[] };
@@ -66,6 +67,53 @@ const blob = (text: string): string => {
 const git = (dir: string, args: string[]): string =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const fileName = (topic: string, kind: PlanKind): string => `${topic}-${kind}.md`;
+/**
+ * TEXT's Markdown headings outside code fences, each its words alone (no level: a trim nests
+ * a moved one deeper), a `Slice <n>` one as just that (its title may change).
+ */
+export function headings(text: string | null): string[] {
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (const line of (text ?? "").split("\n")) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      const mark = f[1] as string;
+      if (fence === null) fence = mark[0] as string;
+      else if (mark[0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const h = /^ {0,3}#{1,6}[ \t]+(.*?)[ \t#]*$/.exec(line);
+    if (!h?.[1]) continue;
+    const words = h[1].replace(/\s+/g, " ");
+    // A slice is its number: a replan may rename it, and a renamed slice is no lost one.
+    out.push(/^Slice \d+\b/i.exec(words)?.[0] ?? words);
+  }
+  return out;
+}
+
+/**
+ * The headings of the store's copies (BEFORE) that the files after the save (AFTER) hold
+ * nowhere, each with its file: a section a save would lose. A heading moved between the
+ * topic's files (a trim's slice into the history) is kept (RISA-4306).
+ */
+export function droppedHeadings(
+  topic: string,
+  before: Partial<Record<PlanKind, string | null>>,
+  after: Partial<Record<PlanKind, string | null>>,
+): string[] {
+  const kept = new Set(PLAN_KINDS.flatMap((kind) => headings(after[kind] ?? null)));
+  return PLAN_KINDS.flatMap((kind) =>
+    headings(before[kind] ?? null)
+      .filter((h) => !kept.has(h))
+      .map((h) => `${fileName(topic, kind)}: ${h}`),
+  );
+}
+
+/** The refusal of a save that would drop sections (droppedHeadings), naming them and the way past. */
+const dropAdvice = (topic: string, dropped: string[]): string =>
+  `${topic}'s save would drop ${dropped.length === 1 ? "a section" : `${dropped.length} sections`} the store's copy has, in none of its files after the save (${dropped.join("; ")}): restore them from plans show ${topic} <kind>, or rerun plans save ${topic} --drop if they are meant to go`;
+
 /** The worktree's copy of the KIND file. */
 export const localPath = (config: Config, dir: string, topic: string, kind: PlanKind): string =>
   join(dir, config.paths.plans, fileName(topic, kind));
@@ -422,15 +470,16 @@ export function pull(
 
 /**
  * The local files that differ from their base, as one store commit; refuses when the
- * store's copy of one is no longer its base. Records the new bases. CONFIG is a valid
- * config, DIR the worktree, MESSAGE the commit message.
+ * store's copy of one is no longer its base, or when a heading of the store's copies is in
+ * none of the files after the save (a dropped section; DROP lets it go: RISA-4306). Records
+ * the new bases. CONFIG is a valid config, DIR the worktree, MESSAGE the commit message.
  */
 export function save(
   config: Config,
   topic: string,
   dir: string,
   message: string | undefined,
-  { env = process.env, log }: Opts = {},
+  { env = process.env, log, drop = false }: SaveOpts = {},
 ): Result {
   const base = readBase(dir, topic);
   if (!base && planHome(config, topic, { env }) === "repo")
@@ -454,6 +503,9 @@ export function save(
         if ((now === null ? "-" : blob(now)) !== base[kind])
           throw new BacklogError(behindAdvice(topic, fileName(topic, kind)));
       }
+      // A copy cut short (a session's edit that lost the plan's tail) fails loudly, never saved (RISA-4306).
+      const dropped = drop ? [] : droppedHeadings(topic, tip, { ...tip, ...texts });
+      if (dropped.length) throw new BacklogError(dropAdvice(topic, dropped));
       return texts;
     },
     message || `docs(${topic}): save ${files}`,
