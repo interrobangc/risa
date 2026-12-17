@@ -48,7 +48,7 @@ function run() {
   rec({ argv: process.argv.slice(2), pid: process.pid, ppid: process.ppid });
   // As codex 0.177.4: a global option after the subcommand is refused, exit 2.
   const sub = process.argv.indexOf("app-server");
-  const late = process.argv.slice(sub + 1).find((a) => GLOBAL_ONLY.includes(a));
+  const late = process.argv.slice(sub + 1).find((a: string) => GLOBAL_ONLY.includes(a));
   if (sub >= 0 && late) {
     process.stderr.write(`error: unexpected argument '${late}' found\n`);
     process.exit(2);
