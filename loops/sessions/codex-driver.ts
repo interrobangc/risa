@@ -3,22 +3,25 @@
 // the spec (DriverSpec, JSON) names the session, cwd, env, model, prompt, hook args (codex-hooks.ts), writable
 // dirs, log, state file, control socket and an optional thread to resume.
 //
+// First it probes the control socket: a driver answering there holds the session, and this one exits non-zero
+// naming the socket, writing no state and starting nothing; a refused connect (a stale socket) carries on.
 // It starts the thread (or resumes it), starts the first turn with the prompt, writes the state file (DriverState)
 // on each change and appends every line app-server writes to the log. On the control socket it takes one JSON
 // line and answers one: `input` steers the running turn or starts a turn when idle; a steer refused because the
 // turn ended (app-server's "no active turn" refusal, or a `turn/completed` for that turn already in) starts a new
 // turn, and any other refusal fails the input, starting none, so no turn starts over a live one; `stop` interrupts
 // a running turn, waits for its end up to a grace, closes app-server, removes the socket and exits; `state` answers
-// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first. App-server that won't
+// the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first; one that comes
+// while a stop is under way is logged and dropped. App-server that won't
 // close in 2 s is SIGKILLed with its process tree, walked by ppid (runner.ts terminateTree), so tool processes in
 // groups of their own go too. App-server exiting under it ends it, the state file saying so. Every request it
 // sends has a deadline: one past it fails loudly, never waits forever.
 //
 // Live readings: each `thread/tokenUsage/updated` stores the session's context size (the larger of the last
 // turn's input and cached input tokens) through context.ts writeCodexSize, in the context folder beside
-// RISA_SESSIONS_DIR (the spec's env, else its own), which the context hook reads; each
-// `account/rateLimits/updated`, and one `account/rateLimits/read` once the thread is up, writes the session's
-// usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
+// RISA_SESSIONS_DIR (the spec's env, else its own; with neither, the log says so once), which the context hook
+// reads; each `account/rateLimits/updated`, and one `account/rateLimits/read` once the thread is up, writes the
+// session's usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
 // Waking and mail: every few seconds (the spec's mailPollMs) the driver looks at the session's own mailbox
@@ -31,9 +34,9 @@
 // failure in a row up to MAIL_RETRY_MAX_MS); the first failure of a run is logged, the run's end too. With no
 // mail, it starts
 // a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
-// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
-// start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
-// runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
+// hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, or past the start's slack gone or naming
+// another pid (within it the start's own write may still be to come), it ends itself, closing app-server (an idle
+// thread only; a running one is left its turn). A look runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
 // RISA_SESSIONS_DIR there is no record to read and nothing wakes.
 import { spawn } from "node:child_process";
 import {
@@ -70,15 +73,9 @@ import {
   SOCKET_PATH_MAX,
   appendTurn,
   codexTurnsFile,
-  readDriverState,
   type DriverSpec,
   type DriverState,
-  type DriverStatus,
 } from "./codex-driver-files.ts";
-
-// The spec, the state file and the socket's limit live in codex-driver-files.ts, which the runner reads
-// without loading the driver; importers of this module keep them.
-export { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState, type DriverStatus };
 import {
   connect,
   type AccountRateLimitsUpdatedNotification,
@@ -152,8 +149,20 @@ export function driverRequest(socket: string, req: DriverRequest, ms = 10_000): 
 
 /** Runs the driver for SPEC: it ends with the process (finish exits). */
 export async function drive(spec: DriverSpec): Promise<void> {
+  // A driver answering on the socket owns the session: this one touches nothing of it (no state, no app-server, no
+  // thread, no socket) and exits. A refused connect or no file is a stale socket or none; it is unlinked below.
+  if (await answers(spec.socket)) {
+    const error = `codex driver: ${spec.socket} answers: another driver holds it`;
+    console.error(error);
+    appendFileSync(
+      spec.log,
+      JSON.stringify({ risa: "codex-driver", at: new Date().toISOString(), event: "refused", error }) + "\n",
+    );
+    process.exit(1);
+  }
   const requestMs = spec.requestMs ?? 60_000;
   const graceMs = spec.stopGraceMs ?? 10_000;
+  const slackMs = spec.startSlackMs ?? START_SLACK_MS;
   const logFd = openSync(spec.log, "a");
   const log = (event: string, data: Record<string, unknown> = {}) =>
     appendFileSync(
@@ -241,9 +250,15 @@ export async function drive(spec: DriverSpec): Promise<void> {
 
   // The live readings (the header's); none is ever fatal to the session.
   const env = { ...process.env, ...spec.env };
+  let sizeUnplaced = false;
   const storeSize = (p: ThreadTokenUsageUpdatedNotification) => {
     const last = p?.tokenUsage?.last;
-    if (!last || !env.RISA_SESSIONS_DIR) return;
+    if (!last) return;
+    if (!env.RISA_SESSIONS_DIR) {
+      if (!sizeUnplaced) log("size not stored: no RISA_SESSIONS_DIR");
+      sizeUnplaced = true;
+      return;
+    }
     const size = Math.max(Number(last.inputTokens) || 0, Number(last.cachedInputTokens) || 0);
     try {
       writeCodexSize(env.RISA_SESSIONS_DIR, spec.session, { pid: process.pid, size });
@@ -407,7 +422,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
   };
   /**
    * The session's record against this driver: `mine` (with who it names) while it names it; `unsure` when it
-   * can't be read, or isn't written yet in the start's slack (no wake then); else why the driver is to end.
+   * can't be read, or in the start's slack isn't written yet or still names the driver before this one (a
+   * resume's record is written once this one is up; no wake then); else why the driver is to end.
    */
   const recordSays = (): { mine: Who | null } | "unsure" | { end: string } => {
     let record: { pid?: unknown; ended?: unknown; started?: unknown } | null;
@@ -417,10 +433,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("record not read", { error: (e as Error).message });
       return "unsure";
     }
-    if (!record)
-      return process.uptime() * 1000 > START_SLACK_MS ? { end: "the session's record is gone" } : "unsure";
+    const starting = process.uptime() * 1000 <= slackMs;
+    if (!record) return starting ? "unsure" : { end: "the session's record is gone" };
+    // The pid first: a resumed session's old record is often ended too, and says nothing of this driver.
+    if (Number(record.pid) !== process.pid)
+      return starting ? "unsure" : { end: `the session's record names pid ${record.pid}` };
     if (record.ended) return { end: "the session's record is ended" };
-    if (Number(record.pid) !== process.pid) return { end: `the session's record names pid ${record.pid}` };
     return {
       mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
     };
@@ -531,7 +549,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
 
   /** A signal's stop: a running turn is interrupted (stop's path) before app-server closes. */
   const onSignal = (code: number, name: string) => async () => {
-    if (stopping || finishing) return;
+    if (stopping || finishing) return log("signal ignored", { signal: name, why: "a stop is under way" });
     stopping = true;
     log("signalled", { signal: name });
     await serial(stop).catch((e: unknown) => log("interrupt failed", { error: (e as Error).message }));
@@ -597,6 +615,24 @@ export async function drive(spec: DriverSpec): Promise<void> {
   } catch (e) {
     return finish(1, failed("codex driver start", e));
   }
+}
+
+/**
+ * Whether something answers a connect on SOCKET (a live driver). A refused connect or no file is false; one that
+ * neither connects nor fails in 2 s counts as an answer, so a doubt never takes a live driver's socket.
+ */
+function answers(socket: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const conn = createConnection(socket);
+    const done = (live: boolean) => {
+      clearTimeout(timer);
+      conn.destroy();
+      resolve(live);
+    };
+    const timer = setTimeout(() => done(true), 2_000);
+    conn.on("connect", () => done(true));
+    conn.on("error", () => done(false));
+  });
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

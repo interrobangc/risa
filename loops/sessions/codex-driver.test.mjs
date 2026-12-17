@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, readDriverState } from "./codex-driver.ts";
-import { codexFileOf, codexTurnsFile } from "./codex-driver-files.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
+import { codexFileOf, codexTurnsFile, readDriverState } from "./codex-driver-files.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 
@@ -37,15 +37,27 @@ function start(cues = [], spec = {}) {
   };
   const specFile = join(dir, "spec.json");
   writeFileSync(specFile, JSON.stringify(full));
-  const child = spawnGroup(process.execPath, [DRIVER, specFile], {
-    stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, PATH: bin + delimiter + process.env.PATH },
-  });
-  const exited = new Promise((r) => child.on("exit", (code) => r(code)));
+  // No sessions dir from the test's own env: the spec's env alone places the driver's readings.
+  const { RISA_SESSIONS_DIR: _, ...env } = process.env;
+  const run = () => {
+    const child = spawnGroup(process.execPath, [DRIVER, specFile], {
+      stdio: ["ignore", "ignore", "inherit"],
+      env: { ...env, PATH: bin + delimiter + process.env.PATH },
+    });
+    return { child, exited: new Promise((r) => child.on("exit", (code) => r(code))) };
+  };
+  const { child, exited } = run();
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
   const ask = (req) => driverRequest(full.socket, req);
-  return { spec: full, dir, record, cue, exited, state, sent, ask, child };
+  const logged = () =>
+    existsSync(full.log)
+      ? readFileSync(full.log, "utf8")
+          .split("\n")
+          .filter((l) => l.startsWith('{"risa"'))
+          .map((l) => JSON.parse(l))
+      : [];
+  return { spec: full, dir, record, cue, exited, state, sent, ask, child, again: run, logged };
 }
 
 const NAME = "slice-fable-1";
@@ -157,6 +169,18 @@ describe("codex-driver", () => {
     expect(d.state().status).toBe("ended");
   });
 
+  it("logs a SIGTERM that comes while a socket stop waits on the interrupted turn, the stop going on", async () => {
+    // No cue ends the interrupted turn, so the stop waits out its grace.
+    const d = start([], { stopGraceMs: 1_000 });
+    await wait(() => d.state()?.status === "running");
+    const stopped = d.ask({ op: "stop" });
+    await wait(() => d.sent("turn/interrupt").length === 1);
+    d.child.kill("SIGTERM");
+    expect(await stopped).toMatchObject({ ok: true });
+    expect(await d.exited).toBe(0);
+    expect(d.logged().filter((l) => l.event === "signal ignored")).toMatchObject([{ signal: "SIGTERM" }]);
+  });
+
   it("kills app-server's process tree, tools in their own groups too, when app-server won't close", async () => {
     const d = start([
       { on: "turn/start", grandchild: true },
@@ -207,6 +231,60 @@ describe("codex-driver", () => {
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/thread\/start/);
+  });
+
+  it("exits, touching nothing, when another driver answers on its socket", async () => {
+    const d = start();
+    await wait(() => d.state()?.status === "running");
+    const first = d.state().pid;
+    const second = d.again();
+    expect(await second.exited).not.toBe(0);
+    expect(d.logged().some((l) => l.event === "refused" && l.error.includes(d.spec.socket))).toBe(true);
+    expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { pid: first } });
+    expect(d.state().pid).toBe(first);
+    expect(d.sent("thread/start")).toHaveLength(1);
+    expect(d.sent("thread/resume")).toHaveLength(0);
+  });
+
+  it("replaces a stale socket file no driver listens on", async () => {
+    const dir = testTempDir("cs-");
+    const socket = join(dir, "d.sock");
+    // A listener killed outright leaves its socket file behind.
+    const holder = spawnGroup(
+      process.execPath,
+      ["-e", `require("node:net").createServer().listen(${JSON.stringify(socket)}, () => console.log("up"))`],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    await new Promise((r) => holder.stdout.once("data", r));
+    holder.kill("SIGKILL");
+    await new Promise((r) => holder.on("exit", r));
+    expect(existsSync(socket)).toBe(true);
+    const d = start([], { socket });
+    await wait(() => d.state()?.status === "running");
+    expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { pid: d.state().pid } });
+  });
+
+  it("raises a garbled state file's error naming the file", () => {
+    const file = join(testTempDir("cg-"), "state.json");
+    writeFileSync(file, "{not json");
+    expect(() => readDriverState(file)).toThrow(`codex driver: bad state file ${file}: `);
+  });
+
+  it("logs once that a size isn't stored when the spec names no sessions dir", async () => {
+    const usage = {
+      method: "thread/tokenUsage/updated",
+      params: {
+        threadId: "thread-fake-1",
+        turnId: "turn-1",
+        tokenUsage: { last: { inputTokens: 900, cachedInputTokens: 0 }, total: { inputTokens: 900 } },
+      },
+    };
+    const d = start([{ on: "turn/steer", send: [usage, usage] }]);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.logged().some((l) => l.event === "steered"));
+    await d.ask({ op: "state" });
+    expect(d.logged().filter((l) => /size not stored/.test(l.event))).toHaveLength(1);
   });
 
   const item = (item) => ({
