@@ -24,7 +24,13 @@
 //   rename is still read: the read goes on until the file stops growing. A source's failure is
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
 //   failed }.
-import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
+//
+// - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns, its
+//   draft file (codexDraftFile) is read; a text differing from the cursor's last sent draft goes to
+//   `turns.draft` and is remembered; a draft file gone after one was sent sends `text: null`, as
+//   does a gone session with one sent. A failed send is logged and tried again next scan. Claude
+//   sources send no drafts.
+import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   codexAsideFile,
@@ -46,6 +52,8 @@ export type Source = { file: string; format: "claude" | "codex"; project: string
 export type Cursor = {
   offset: number;
   runs: Map<string, { next: number; stored: number }>;
+  /** The draft last sent to the hub, until it is cleared. */
+  draft?: { run: string; n: number; text: string };
   source?: Source & { aside?: boolean };
 };
 
@@ -88,9 +96,10 @@ async function publishOne(
       cursor = { offset: 0, runs: new Map() };
       got = read(file, { from: 0, format, log });
     }
+    const draft = cursors.get(key)?.draft;
     if (got.end === cursor.offset) {
       // Kept even with nothing read, so a source whose first turn comes just before it goes is read once more.
-      cursors.set(key, { ...cursor, source });
+      cursors.set(key, { ...cursor, draft, source });
       return sent;
     }
     const runs = new Map([...cursor.runs].map(([r, v]) => [r, { ...v }]));
@@ -111,8 +120,46 @@ async function publishOne(
         machine,
         turns: turns.map(({ run, n, role, text, at }) => ({ project, session, run, n, role, text, at })),
       });
-    cursors.set(key, { offset: got.end, runs, source });
+    cursors.set(key, { offset: got.end, runs, draft, source });
     sent += turns.length;
+  }
+}
+
+/** The draft file's content, or null when there is none. */
+function readDraft(file: string): { run: string; n: number; text: string } | null {
+  let raw: string;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch (e) {
+    // fallback: no draft file is no draft
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  const d = JSON.parse(raw);
+  if (typeof d?.run !== "string" || !Number.isSafeInteger(d.n) || typeof d.text !== "string")
+    throw new Error(`draft file ${file} is not a draft`);
+  return { run: d.run, n: d.n, text: d.text };
+}
+
+/**
+ * A Codex source's draft sent when it changed, cleared (`text: null`) when its file is gone after one
+ * was sent, or, with GONE, when the session is. The cursor remembers a draft only after a good send.
+ */
+async function publishDraft(source: Source, gone: boolean, { machine, cursors, call }: Deps): Promise<void> {
+  const key = keyOf(source);
+  const cursor = cursors.get(key);
+  if (!cursor) return;
+  const file = codexDraftFile(dirname(source.file), source.session);
+  const now = gone ? null : readDraft(file);
+  const sent = cursor.draft;
+  const { project, session } = source;
+  if (now) {
+    if (sent && sent.run === now.run && sent.n === now.n && sent.text === now.text) return;
+    await call("turns.draft", { machine, project, session, run: now.run, n: now.n, text: now.text });
+    cursor.draft = now;
+  } else if (sent) {
+    await call("turns.draft", { machine, project, session, run: sent.run, n: sent.n, text: null });
+    cursor.draft = undefined;
   }
 }
 
@@ -161,7 +208,7 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
   cursors.delete(key);
   if (moved) {
     const asideSource = { ...source, file: aside, aside: true };
-    cursors.set(keyOf(asideSource), { ...cursor, source: asideSource });
+    cursors.set(keyOf(asideSource), { ...cursor, draft: undefined, source: asideSource });
   }
 }
 
@@ -244,6 +291,7 @@ export async function publishTurns({
     else if (source.format === "claude") gone.push(source);
     else
       await attempt(source, async () => {
+        await publishDraft(source, true, deps);
         setAside(key, cursor, cursors);
         return 0;
       });
@@ -264,6 +312,11 @@ export async function publishTurns({
       return n;
     });
 
-  for (const source of live.values()) await attempt(source, () => publishOne(source, deps));
+  for (const source of live.values())
+    await attempt(source, async () => {
+      const n = await publishOne(source, deps);
+      if (source.format === "codex") await publishDraft(source, false, deps);
+      return n;
+    });
   return { sent, failed };
 }

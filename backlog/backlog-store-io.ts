@@ -39,6 +39,7 @@ const FLAGS = [
   "first",
   "last",
   "keep",
+  "drop",
   "new",
   "push",
   "dry-run",
