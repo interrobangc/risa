@@ -26,7 +26,12 @@
 //   failed }.
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { codexFileOf, codexTurnsFile } from "../sessions/codex-driver-files.ts";
+import {
+  codexAsideFile,
+  codexAsideSession,
+  codexDraftFile,
+  codexTurnsFile,
+} from "../sessions/codex-driver-files.ts";
 import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
 import type { RunTurn } from "../sessions/transcript-tail.ts";
@@ -52,9 +57,6 @@ type Deps = {
   read: typeof transcriptTurns;
   log: (line: string) => void;
 };
-
-/** What an aside turns file's name adds after the session's name. */
-const ASIDE = ".codex.turns.aside-";
 
 const keyOf = (s: Source) => `${s.project}\u0000${s.session}\u0000${s.file}`;
 
@@ -129,7 +131,7 @@ function shrunk(file: string, offset: number): boolean {
 function asidePath(file: string, session: string): string {
   const stamp = String(Date.now());
   for (let i = 0; ; i++) {
-    const path = codexFileOf(dirname(file), session, `turns.aside-${stamp}${i ? `-${i}` : ""}.jsonl`);
+    const path = codexAsideFile(dirname(file), session, `${stamp}${i ? `-${i}` : ""}`);
     try {
       statSync(path);
     } catch (e) {
@@ -155,7 +157,7 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     moved = false;
   }
-  rmSync(codexFileOf(dirname(source.file), source.session, "draft.json"), { force: true });
+  rmSync(codexDraftFile(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
   if (moved) {
     const asideSource = { ...source, file: aside, aside: true };
@@ -176,12 +178,14 @@ function asides(dirs: Map<string, string>, cursors: Map<string, Cursor>): (Sourc
       if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
       throw e;
     }
-    for (const name of names.filter((n) => n.includes(ASIDE) && n.endsWith(".jsonl")).sort()) {
+    for (const name of names.sort()) {
+      const session = codexAsideSession(name);
+      if (session === null) continue;
       const source = {
         file: join(headless, name),
         format: "codex" as const,
         project,
-        session: name.slice(0, name.lastIndexOf(ASIDE)),
+        session,
         aside: true as const,
       };
       found.set(keyOf(source), source);

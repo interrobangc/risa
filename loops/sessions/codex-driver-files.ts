@@ -83,6 +83,21 @@ export function codexTurnsFile(dir: string, name: string): string {
   return codexFileOf(dir, name, "turns.jsonl");
 }
 
+/** The ext of a turns file the publisher set aside (offload-hub-turns-3), up to its stamp. */
+const ASIDE_EXT = "turns.aside-";
+
+/** A gone session's turns file set aside under STAMP, for the publisher to send and remove. */
+export function codexAsideFile(dir: string, name: string, stamp: string): string {
+  return codexFileOf(dir, name, `${ASIDE_EXT}${stamp}.jsonl`);
+}
+
+/** The session an aside turns file's base name FILE belongs to, or null when it is none. */
+export function codexAsideSession(file: string): string | null {
+  const mark = codexFileOf("", "", ASIDE_EXT);
+  const at = file.lastIndexOf(mark);
+  return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
+}
+
 /** One completed message of a session's turns file. */
 export interface TurnLine {
   run: string;
