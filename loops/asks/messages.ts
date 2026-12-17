@@ -978,6 +978,22 @@ export function markDelivered(
 }
 
 /**
+ * Release the claims markDelivered made on the named messages (an entry as markDelivered returned it):
+ * `deliveredAt` cleared on those no reader has shown or stamped since, so the hook, a watch or a later look
+ * delivers them; returns those it released. A moved mailbox (the hub's) releases none: its stamps are the hub's.
+ */
+export function releaseDelivered(dir: string, ids: (string | any)[], now: number = Date.now()): any[] {
+  if (movedBox(dir)) return [];
+  return stampListed(
+    dir,
+    ids,
+    now,
+    (m) => !m.deliveredAt || (m.shownTo?.length ?? 0) > 0,
+    () => ({ deliveredAt: null }),
+  );
+}
+
+/**
  * The hub ids of the done hub-borne messages in DIR whose read mark isn't sent yet (`hubId`
  * and `doneAt` set, `readSent` unset).
  */

@@ -20,9 +20,10 @@
 // Waking and mail: every few seconds (the spec's mailPollMs) the driver looks at the session's own mailbox
 // (messages.ts sessionMailbox) for messages not yet delivered, not shown to this session and not handed over
 // before. It claims them (messages.ts markDelivered: of the hook, a watch and this look, only the claimer hands a
-// message over), hands their text, as the hook shows session mail (context.ts sessionNote), to `input` (a steer
+// message over), hands their text, as the hook shows session mail (inbox-post.ts inboxText), to `input` (a steer
 // while a turn runs, a start while idle), then marks them shown to the session (its record's name and start). A
-// hand-over that fails is logged and leaves them unshown: the hook or a watch shows them. With no mail, it starts
+// hand-over that fails is logged and releases the claim (messages.ts releaseDelivered): the hook, a watch or a
+// later look delivers them. With no mail, it starts
 // a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
 // hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, naming another pid, or gone past the
 // start's slack, it ends itself, closing app-server (an idle thread only; a running one is left its turn). A look
@@ -46,7 +47,7 @@ import {
   markDelivered,
   markShown,
   mayHold,
-  readConsoleKey,
+  releaseDelivered,
   sessionMailbox,
   type Who,
 } from "../asks/messages.ts";
@@ -55,7 +56,8 @@ import { CODEX } from "../config/host.ts";
 import { snapshotLimits } from "../cost/codex-log.ts";
 import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
-import { sessionNote, writeCodexSize } from "./context.ts";
+import { writeCodexSize } from "./context.ts";
+import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
 import {
   SOCKET_PATH_MAX,
@@ -391,7 +393,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
     };
   };
-  /** Claims MAIL, hands its text to the thread, then marks it shown to WHO; a failure leaves it unshown. */
+  /** Claims MAIL, hands its text to the thread, then marks it shown to WHO; a failure releases the claim. */
   const handOver = async (mail: any[], who: Who | null): Promise<void> => {
     const dir = mailbox();
     let claimed: any[];
@@ -406,11 +408,19 @@ export async function drive(spec: DriverSpec): Promise<void> {
     for (const id of ids) handed.add(id);
     let via: string;
     try {
-      const text = sessionNote(claimed, 0, Date.now(), readConsoleKey(env));
+      const text = inboxText(claimed, env);
       via = (await input(text)).via;
     } catch (e) {
-      // fallback: the claimed messages stay unshown to the session; the hook or a watch shows them
+      // fallback: the claim goes, so the hook, a watch or a later look delivers them
       log("mail not handed over", { messages: ids, error: (e as Error).message });
+      try {
+        const released = releaseDelivered(dir, claimed).map((m) => String(m.id));
+        for (const id of released) handed.delete(id);
+        if (released.length < ids.length)
+          log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
+      } catch (r) {
+        log("mail claim not released", { messages: ids, error: (r as Error).message });
+      }
       return;
     }
     log("mail handed over", { messages: ids, via });

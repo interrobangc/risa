@@ -74,7 +74,7 @@ function mailDriver(cues = []) {
       session: NAME,
     });
   const message = (id) => listMessages(box).find((m) => m.id === id);
-  return { ...d, writeRecord, mail, message };
+  return { ...d, sessions, writeRecord, mail, message };
 }
 
 const wait = (cond) =>
@@ -251,7 +251,7 @@ describe("codex-driver mail", () => {
     await wait(() => shown(d.message(id)));
   });
 
-  it("leaves a message it failed to hand over delivered but unshown, and hands it over no more", async () => {
+  it("releases a message it failed to hand over, undelivered and unshown, and hands it over on a later look", async () => {
     const d = mailDriver();
     await wait(() => d.state()?.status === "running");
     const refused = { error: { code: -32600, message: "refused" } };
@@ -261,11 +261,15 @@ describe("codex-driver mail", () => {
     ]);
     d.writeRecord();
     const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/start").length === 2);
+    await wait(() => d.sent("turn/start").length >= 2);
+    // An unreadable record stops the looks: the released message is left as the hook would find it.
+    writeFileSync(join(d.sessions, `${NAME}.json`), "{");
     await sleep(300);
-    expect(d.message(id).deliveredAt).toBeTruthy();
+    expect(d.message(id).deliveredAt).toBeFalsy();
     expect(shown(d.message(id))).toBe(false);
-    expect(d.sent("turn/steer")).toHaveLength(1);
-    expect(d.sent("turn/start")).toHaveLength(2);
+    d.cue([]);
+    d.writeRecord();
+    await wait(() => shown(d.message(id)));
+    expect(texts(d.sent("turn/steer")).at(-1)).toContain(SECRET);
   });
 });
