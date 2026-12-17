@@ -27,7 +27,8 @@
 //
 // Pure parts:
 //   settingsFor(kind, base, env)  the session's settings: BASE (the kind's
-//       settings file from the host layer, parsed) plus an `env` block of
+//       settings file from the host layer, parsed), `crossSessionInbound: "accept"` over
+//       BASE's (a posted message is taken unattended, offload-last-hop-3), plus an `env` block of
 //       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
 //       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them,
@@ -260,7 +261,9 @@ export function settingsFor(
     ...(typeof base?.worktree === "object" && base.worktree ? base.worktree : {}),
     bgIsolation: "none",
   };
-  if (!own) return { ...(base ?? {}), worktree, env: { ...baseEnv, ...block } };
+  // A posted message is taken unattended, never held for an approval no one sees (offload-last-hop-3).
+  const crossSessionInbound = "accept";
+  if (!own) return { ...(base ?? {}), worktree, crossSessionInbound, env: { ...baseEnv, ...block } };
   if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts"); // session.sh preloads ts-hook.mjs
   const hooks = (base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}) as Record<
     string,
@@ -271,6 +274,7 @@ export function settingsFor(
     ...(base ?? {}),
     hooks: { ...hooks, Stop: [...stop, own] },
     worktree,
+    crossSessionInbound,
     env: { ...baseEnv, ...block },
   };
 }
