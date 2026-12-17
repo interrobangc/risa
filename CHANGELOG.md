@@ -10,10 +10,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Skeptic records move to the hub (breaking):** a hub-backed project keeps its skeptic records on the hub; after `risa db migrate`, run `risa skeptic move` once on each machine with work held (a clashing id is renumbered and printed; the folder becomes `.skeptic.moved`); until then skeptic reads there refuse, landings' checks included (RISA-1528)
 - **Session requests and the fleet brief are on the hub:** a hub-backed project files session requests as hub rows and keeps the fleet brief as a `fleet-brief` record; once no request is open, `rm -r .loops/.requests` by hand (RISA-1532, RISA-1531)
 - **hub.md:** a new `## Records` heading (the records on the hub and the skeptic move)
+- **HubReader gained session_drafts:** the typed reader (types/hub-read.d.mts) has a new function over the new view `fleet_read.session_drafts` (a Codex session's reply so far, one row per session, gone once the finished turn is in `session_turns`; `db/migrations/027-session-drafts.sql`, written through `turns.draft`, which notifies channel `drafts` with the project), so a project's own fake HubReader adds session_drafts(); real readers need nothing once the hub is migrated (`risa db migrate`) (RISA-4208)
 
 ### Other changes
 
 - Mail reaches a session directly: the pickup posts a live Claude session's message to its inbox socket (background sessions now accept posted messages), and a Codex driver steers or starts a turn with it; the PostToolUse hook and `--wait` stay the fallback, and a failed hand-over releases its claim (RISA-4086)
+- The landing journal reads the store's marker strictly: no marker is the folder journal, a marker that can't be read or parsed stops the landing (JournalDown) instead of quietly writing `.landing/`; the drain and `finish` build the journal inside their JournalDown catch; the journal's record-file helpers leave the CLI module, `landingArgs` refuses through `textArg`, and the drain test is split (RISA-4200, RISA-4201, RISA-4202, RISA-4187, RISA-4181, RISA-4195)
 
 ## v0.26.3
 

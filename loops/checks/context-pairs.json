@@ -70,7 +70,7 @@
     "sessions -> config": 49,
     "sessions -> cost": 5,
     "sessions -> dispatch": 19,
-    "sessions -> fleet": 3,
+    "sessions -> fleet": 4,
     "sessions -> landing": 8,
     "sessions -> prompts": 6,
     "sessions -> store": 22,

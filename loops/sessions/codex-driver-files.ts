@@ -1,7 +1,7 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
 // and the control socket's path limit. Node built-ins only, so the runner (runner.ts) reads them without loading the
 // driver (codex-driver.ts) and what it imports.
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface DriverSpec {
@@ -83,6 +83,21 @@ export function codexTurnsFile(dir: string, name: string): string {
   return codexFileOf(dir, name, "turns.jsonl");
 }
 
+/** The ext of a turns file the publisher set aside (offload-hub-turns-3), up to its stamp. */
+const ASIDE_EXT = "turns.aside-";
+
+/** A gone session's turns file set aside under STAMP, for the publisher to send and remove. */
+export function codexAsideFile(dir: string, name: string, stamp: string): string {
+  return codexFileOf(dir, name, `${ASIDE_EXT}${stamp}.jsonl`);
+}
+
+/** The session an aside turns file's base name FILE belongs to, or null when it is none. */
+export function codexAsideSession(file: string): string | null {
+  const mark = codexFileOf("", "", ASIDE_EXT);
+  const at = file.lastIndexOf(mark);
+  return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
+}
+
 /** One completed message of a session's turns file. */
 export interface TurnLine {
   run: string;
@@ -96,4 +111,39 @@ export interface TurnLine {
 /** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
 export function appendTurn(file: string, turn: TurnLine): void {
   appendFileSync(file, JSON.stringify(turn) + "\n");
+}
+
+/** The session's draft file (offload-hub-turns-3): the agent message being written, its text so far. */
+export function codexDraftFile(dir: string, name: string): string {
+  return codexFileOf(dir, name, "draft.json");
+}
+
+/** The reply so far: the turn it will be (`run`, `n`) and its text. */
+export interface Draft {
+  run: string;
+  n: number;
+  text: string;
+  at: string;
+}
+
+/** Writes DRAFT to FILE whole, by rename (a reader never sees half of one). */
+export function writeDraft(file: string, draft: Draft): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(draft) + "\n");
+  try {
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Removes the draft FILE; none there is no error. */
+export function removeDraft(file: string): void {
+  try {
+    unlinkSync(file);
+  } catch (e) {
+    // fallback: no draft written (a message with no deltas); anything else is raised
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
 }

@@ -74,6 +74,13 @@ export interface ItemCompletedNotification {
   turnId: string;
   item: ThreadItem;
 }
+/** `item/agentMessage/delta` (experimental): the next piece of an agent message's text, by its item. */
+export interface AgentMessageDeltaNotification {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+  delta: string;
+}
 export interface ThreadTokenUsageUpdatedNotification {
   threadId: string;
   turnId: string;

@@ -227,13 +227,13 @@ export function landingSessions({
 }: {
   sessions: { name: string; pid: number; live: boolean }[];
   table: Map<number, { ppid: number; args: string }> | null;
-  journal: Journal;
+  journal: () => Journal;
   out: (l: string) => void;
   what: string;
 }): Set<string> {
   let pids: Set<number>;
   try {
-    pids = landingPids(journal.list());
+    pids = landingPids(journal().list());
   } catch (e) {
     if (!(e instanceof JournalDown)) throw e;
     out(
@@ -278,7 +278,7 @@ export function swapOf(
   const landing = landingSessions({
     sessions,
     table,
-    journal: journal ?? journalOf({ env, root: p.loops }),
+    journal: () => journal ?? journalOf({ env, root: p.loops }),
     out: (l) => console.error(l),
     what: "account swap",
   });
@@ -454,7 +454,7 @@ export function drainStep(
       const landing = landingSessions({
         sessions,
         table,
-        journal: journal ?? journalOf({ env, root: p.loops }),
+        journal: () => journal ?? journalOf({ env, root: p.loops }),
         out,
         what: "usage limited",
       });
