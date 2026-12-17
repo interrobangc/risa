@@ -1,0 +1,63 @@
+// The inbox post (offload-last-hop-3): one line into a Claude session's messaging socket
+// (CLAUDE_CODE_MESSAGING_SOCKET), so an idle session starts a turn on a message. Plain
+// node:net Unix sockets, nothing OS-specific. It never throws and never retries: where it
+// can't reach, the caller leaves the message unshown for the hook, `--wait` and the driver.
+import { createConnection } from "node:net";
+import { readConsoleKey } from "../asks/messages.ts";
+import { sessionNote } from "./context.ts";
+
+export type PostResult = { ok: true } | { ok: false; reason: string };
+
+/** The one line a session's socket takes for TEXT. Pure. */
+export function inboxLine(text: string): string {
+  return JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n";
+}
+
+/** Writes TEXT as one line to SOCKET and closes; resolves whether it went, never throws. */
+export function postToInbox(
+  socket: string,
+  text: string,
+  { timeoutMs = 5000 }: { timeoutMs?: number } = {},
+): Promise<PostResult> {
+  return new Promise((resolve) => {
+    let done = false;
+    let written = false;
+    const finish = (r: PostResult) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    let conn: ReturnType<typeof createConnection>;
+    const timer = setTimeout(() => {
+      finish({ ok: false, reason: "timeout" });
+      conn?.destroy();
+    }, timeoutMs);
+    try {
+      conn = createConnection(socket);
+    } catch (e: any) {
+      finish({ ok: false, reason: String(e?.code ?? e?.message ?? e) });
+      return;
+    }
+    conn.on("connect", () => {
+      conn.write(inboxLine(text), (err) => {
+        if (err) return;
+        written = true;
+        conn.end();
+      });
+    });
+    conn.on("error", (e: any) => {
+      finish({ ok: false, reason: String(e?.code ?? e?.message ?? e) });
+      conn.destroy();
+    });
+    conn.on("close", () => {
+      finish(written ? { ok: true } : { ok: false, reason: "closed" });
+    });
+    conn.resume();
+  });
+}
+
+/** The hook's own note for a session's MESSAGES, so the agent reads, replies and marks done as today. */
+export function inboxText(messages: any[], env: NodeJS.ProcessEnv = process.env, now = Date.now()): string {
+  return sessionNote(messages, 0, now, readConsoleKey(env));
+}
