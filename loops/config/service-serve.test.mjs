@@ -7,6 +7,7 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { SERVE_MISSING, SERVE_UNKNOWN, readServe, serveCheck, serveReport } from "./service-serve.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -187,7 +188,7 @@ describe("risa service status with serve lines", () => {
     const env = {
       ...process.env,
       HOME: join(root, "home"),
-      RISA_CONFIG: "",
+      ...FOUND_FIXTURE,
       RISA_SERVICES_CONFIG: join(root, "services.json"),
       RISA_SERVICES_DIR: join(root, "services"),
       RISA_HOST_AUTOSTART: "launchd",
