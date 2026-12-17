@@ -192,7 +192,7 @@ describe("a Codex planner's brief", () => {
       const { old } = rotation(null);
       expect(record("plan-w").model ?? "").toBe("");
       const fresh = rotatedRun(old);
-      expect(fresh.argv[0]).toBe("app-server");
+      expect(fresh.argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
       expect(fresh.model).toBeNull();
     });
 
