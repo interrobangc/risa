@@ -1,11 +1,12 @@
 // codex-driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { driverRequest, readDriverState } from "./codex-driver.ts";
+import { codexFileOf, codexTurnsFile } from "./codex-driver-files.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 
@@ -129,5 +130,46 @@ describe("codex-driver", () => {
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/thread\/start/);
+  });
+
+  const item = (item) => ({
+    method: "item/completed",
+    params: { threadId: "thread-fake-1", turnId: "turn-1", item },
+  });
+  const items = [
+    item({
+      type: "userMessage",
+      id: "i1",
+      content: [{ type: "text", text: "build the slice", text_elements: [] }],
+    }),
+    item({ type: "agentMessage", id: "i2", text: "on it" }),
+    item({ type: "commandExecution", id: "i3", command: "ls" }),
+  ];
+
+  it("writes a user and an agent message to its turns file, never other items", async () => {
+    const d = start([{ on: "turn/steer", send: items }]);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
+    await wait(() => existsSync(file) && readFileSync(file, "utf8").trim().split("\n").length >= 2);
+    const lines = readFileSync(file, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => [l.run, l.role, l.text])).toEqual([
+      ["thread-fake-1", "user", "build the slice"],
+      ["thread-fake-1", "assistant", "on it"],
+    ]);
+    expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
+  });
+
+  it("keeps running when the turns file cannot be written", async () => {
+    const d = start([{ on: "turn/steer", send: items }]);
+    mkdirSync(codexTurnsFile(dirname(d.spec.state), d.spec.session));
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => existsSync(d.spec.log) && readFileSync(d.spec.log, "utf8").includes("turn not stored"));
+    expect(await d.ask({ op: "state" })).toMatchObject({ ok: true });
   });
 });

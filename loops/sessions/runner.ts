@@ -27,7 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CODEX, claudeBin, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
-import { SOCKET_PATH_MAX, readDriverState, type DriverSpec } from "./codex-driver-files.ts";
+import { SOCKET_PATH_MAX, codexFileOf, readDriverState, type DriverSpec } from "./codex-driver-files.ts";
 
 /** A row of `claude agents --json`. */
 export type AgentRow = {
@@ -455,7 +455,7 @@ const STOP_EXIT_MS = 5_000;
  * SOCKET_PATH_MAX, else under the temp folder, else /tmp, named by LAUNCHID. Pure but for tmpdir.
  */
 export function codexFiles(dir: string, name: string, launchId: string) {
-  const at = (ext: string) => join(dir, `${name}.codex.${ext}`);
+  const at = (ext: string) => codexFileOf(dir, name, ext);
   const short = `risa-${launchId.slice(0, 8)}.sock`;
   const socket =
     [at("sock"), join(tmpdir(), short), join("/tmp", short)].find(

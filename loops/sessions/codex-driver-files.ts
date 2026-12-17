@@ -1,7 +1,8 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
 // and the control socket's path limit. Node built-ins only, so the runner (runner.ts) reads them without loading the
 // driver (codex-driver.ts) and what it imports.
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface DriverSpec {
   /** The session's name (its record's): the log, and the session its size and usage readings are under. */
@@ -55,4 +56,27 @@ export function readDriverState(file: string): DriverState | null {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
+}
+
+/** A Codex session's driver file: `<dir>/<name>.codex.<ext>`, the one place that names one. */
+export function codexFileOf(dir: string, name: string, ext: string): string {
+  return join(dir, `${name}.codex.${ext}`);
+}
+
+/** The session's turns file (offload-hub-turns-2): one JSON line per completed user or agent message. */
+export function codexTurnsFile(dir: string, name: string): string {
+  return codexFileOf(dir, name, "turns.jsonl");
+}
+
+/** One completed message of a session's turns file. */
+export interface TurnLine {
+  run: string;
+  role: "user" | "assistant";
+  text: string;
+  at: string;
+}
+
+/** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
+export function appendTurn(file: string, turn: TurnLine): void {
+  appendFileSync(file, JSON.stringify(turn) + "\n");
 }

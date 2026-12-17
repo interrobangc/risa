@@ -47,6 +47,8 @@ import { writeCodexSize } from "./context.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
 import {
   SOCKET_PATH_MAX,
+  appendTurn,
+  codexTurnsFile,
   readDriverState,
   type DriverSpec,
   type DriverState,
@@ -60,6 +62,7 @@ import {
   connect,
   type AccountRateLimitsUpdatedNotification,
   type CodexRpc,
+  type ItemCompletedNotification,
   type GetAccountRateLimitsResponse,
   type RateLimitSnapshot,
   type SandboxPolicy,
@@ -214,6 +217,33 @@ export async function drive(spec: DriverSpec): Promise<void> {
       writeCodexSize(env.RISA_SESSIONS_DIR, spec.session, { pid: process.pid, size });
     } catch (e) {
       log("size not stored", { error: (e as Error).message });
+    }
+  };
+  const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
+  /** Appends a completed user or agent message to the turns file; a failed write is logged, never fatal. */
+  const storeTurn = (p: ItemCompletedNotification) => {
+    const item = p?.item;
+    let role: "user" | "assistant";
+    let text: string;
+    if (item?.type === "userMessage") {
+      role = "user";
+      text = ((item as { content?: { type: string; text?: string }[] }).content ?? [])
+        .filter((c) => c?.type === "text" && typeof c.text === "string")
+        .map((c) => c.text)
+        .join("\n");
+    } else if (item?.type === "agentMessage") {
+      role = "assistant";
+      text = String((item as { text?: unknown }).text ?? "");
+    } else return;
+    try {
+      appendTurn(turnsFile, {
+        run: p.threadId ?? state.threadId ?? "",
+        role,
+        text,
+        at: new Date().toISOString(),
+      });
+    } catch (e) {
+      log("turn not stored", { error: (e as Error).message });
     }
   };
   const storeLimits = (snapshot: RateLimitSnapshot | null | undefined) => {
@@ -417,6 +447,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("turn completed", { turnId: p.turn.id, status: p.turn.status });
       if (p.turn.id === state.turnId) toIdle();
     });
+    rpc.on<ItemCompletedNotification>("item/completed", storeTurn);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", storeSize);
     rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>
       storeLimits(p?.rateLimits),
