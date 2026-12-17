@@ -77,15 +77,44 @@ describe("turns.append and turns.last", () => {
     expect(text.startsWith("é".repeat(30 * 1024))).toBe(true);
   });
 
-  it("trims rows added over 30 days before on the next append", async () => {
+  it("trims rows added over 30 days before on the next append, keeping each run's highest n", async () => {
     const s = session();
-    await s.append([s.turn(0), s.turn(1)]);
-    await db.query("update session_turns set added_at = $2 where project = $1 and n = 0", [
+    await s.append([s.turn(0), s.turn(1), s.turn(2, { run: "run-b" }), s.turn(3, { run: "run-b" })]);
+    await db.query("update session_turns set added_at = $2 where project = $1 and (run = 'run-b' or n = 0)", [
       s.project,
       new Date(Date.parse(T0) - 31 * DAY).toISOString(),
     ]);
     expect(await session().append([session().turn(0)])).toBe(1);
-    expect((await s.rows()).map((/** @type {any} */ r) => r.n)).toEqual([1]);
+    expect((await s.rows()).map((/** @type {any} */ r) => r.n)).toEqual([1, 3]);
+    expect(await s.last("run-b")).toBe(3);
+  });
+});
+
+describe("the turns channel", () => {
+  it("notifies each project that gained a row once per append, and none for a repeat", async () => {
+    const a = session();
+    const b = session();
+    const mine = new Set([a.project, b.project]);
+    /** @type {string[]} */
+    const heard = [];
+    const stop = await db.listen("turns", (/** @type {string} */ p) => mine.has(p) && heard.push(p));
+    const settle = async () => {
+      await db.query("select 1");
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    try {
+      await a.append([a.turn(0), a.turn(1)]);
+      await settle();
+      expect(heard).toEqual([a.project]);
+      await a.append([a.turn(0), a.turn(1)]);
+      await settle();
+      expect(heard).toEqual([a.project]);
+      await a.append([a.turn(1), a.turn(2), b.turn(0), b.turn(1)]);
+      await settle();
+      expect(heard.slice(1).sort()).toEqual([a.project, b.project].sort());
+    } finally {
+      await stop();
+    }
   });
 });
 
