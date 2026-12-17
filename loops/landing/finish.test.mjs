@@ -196,7 +196,7 @@ describe("finishDecision", () => {
 // RISA-1248: the plan's _Status_ named each slice with its title, so no row read as a slice.
 describe("journalFacts", () => {
   it("names the step of the record for the branch, and the error of a down hub", () => {
-    const store = (list) => ({ list });
+    const store = (list) => () => ({ list });
     expect(
       journalFacts(
         "prd/t",
@@ -219,6 +219,10 @@ describe("journalFacts", () => {
       }),
     );
     expect(down).toEqual({ journal: null, journalError: "the hub is down" });
+    const thrown = journalFacts("prd/t", () => {
+      throw new JournalDown("the config can't be read");
+    });
+    expect(thrown).toEqual({ journal: null, journalError: "the config can't be read" });
     const d = finishDecision(facts({ ...down, tail: "merged", slicesLeft: [], itemsLeft: [] }));
     expect(d.kind).toBe("wait");
     expect(d.waits.join()).toContain("the hub is down");

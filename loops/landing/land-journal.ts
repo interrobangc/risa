@@ -31,11 +31,10 @@
 // A journal that can't be read or written (the hub down, a record unreadable): its
 // error on stderr, exit 3, never read as "no record". A usage error or a config that
 // doesn't load: exit 2.
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { ConfigError, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { journalOf } from "./journal-store.ts";
+import type { JournalRecord } from "./journal-files.ts";
 
 export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "splits", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "splits", "end"];
@@ -44,13 +43,6 @@ export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "spl
 export const stepsOf = (path: string): string[] | null =>
   path === "pr" ? PR_STEPS : path === "local" ? LOCAL_STEPS : null;
 
-export type JournalRecord = {
-  branch?: string;
-  path?: string;
-  tip?: string;
-  step?: string;
-  [key: string]: unknown;
-};
 export type Facts = {
   /** the main checkout's MERGE_HEAD, or null */
   mergeHead?: string | null;
@@ -135,90 +127,6 @@ export function decide(record: JournalRecord | null, facts: Facts): Decision {
     from: step,
     why: pr && !facts.devHas ? "merged on GitHub with no dev sync yet" : `merged: finishing from ${step}`,
   };
-}
-
-/** The record in FILE, or null when there is none or it can't be read. */
-export function readRecord(file: string): JournalRecord | null {
-  try {
-    const r = JSON.parse(readFileSync(file, "utf8"));
-    return r && typeof r === "object" && !Array.isArray(r) ? r : null;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`land-journal: reading ${file} failed: ${(e as Error).message}`);
-    return null;
-  }
-}
-
-/**
- * The record in FILE, or null when there is none; a record there that can't be read
- * throws (the journal store's get: never "no landing").
- */
-export function loadRecord(file: string): JournalRecord | null {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`the landing journal ${file} can't be read (${(e as Error).message})`, { cause: e });
-  }
-  let r: unknown;
-  try {
-    r = JSON.parse(text);
-  } catch (e) {
-    throw new Error(`the landing journal ${file} isn't JSON (${(e as Error).message})`, { cause: e });
-  }
-  if (!r || typeof r !== "object" || Array.isArray(r))
-    throw new Error(`the landing journal ${file} holds no record`);
-  return r as JournalRecord;
-}
-
-/** NEXT written to FILE atomically (a temp file renamed in). */
-function writeRecord(file: string, next: JournalRecord): JournalRecord {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
-  renameSync(tmp, file);
-  return next;
-}
-
-/**
- * Record STEP in FILE, with extra fields, atomically (a temp file renamed in).
- */
-export function recordStep(
-  file: string,
-  step: string,
-  fields: { [key: string]: unknown } = {},
-  now: Date = new Date(),
-): JournalRecord {
-  const before = readRecord(file) ?? { started: now.toISOString() };
-  return writeRecord(file, { ...before, ...fields, step, at: now.toISOString() });
-}
-
-/** Add FIELDS to the record in FILE, its step left as it is, atomically. */
-export function noteRecord(
-  file: string,
-  fields: { [key: string]: unknown },
-  now: Date = new Date(),
-): JournalRecord {
-  return writeRecord(file, { ...(readRecord(file) ?? { started: now.toISOString() }), ...fields });
-}
-
-/** Every record in DIR (each *.json), with its file. */
-export function listRecords(dir: string): (JournalRecord & { file: string })[] {
-  let names: string[];
-  try {
-    names = readdirSync(dir)
-      .filter((f: string) => f.endsWith(".json"))
-      .sort();
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`land-journal: listing ${dir} failed: ${(e as Error).message}`);
-    return [];
-  }
-  return names.flatMap((f) => {
-    const r = readRecord(join(dir, f));
-    return r ? [{ ...r, file: join(dir, f) }] : [];
-  });
 }
 
 const USAGE =
