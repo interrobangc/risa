@@ -32,6 +32,8 @@ export interface DriverSpec {
   mailPollMs?: number;
   /** How long a stop waits for the interrupted turn to end, ms (default 10 s). */
   stopGraceMs?: number;
+  /** How long after its start a record gone or naming another pid doesn't end the driver, ms (default START_SLACK_MS). */
+  startSlackMs?: number;
 }
 
 export type DriverStatus = "starting" | "running" | "idle" | "ended";
