@@ -2,7 +2,7 @@
 // turn log (store/hub-turns.ts), called by the state tender each scan with the activity rows its
 // facts scan made.
 //
-// - publishTurns({ scanned, dirs, machine, cursors, call, read, log }): for each row of each
+// - publishTurns({ scanned, dirs, at, machine, cursors, call, read, log }): for each row of each
 //   project in SCANNED ([project, rows][], as the tender's repoRows gives), its turn source: a
 //   Codex row's (its `cli` codex) turns file, codexTurnsFile(join(DIRS's sessions folder of the
 //   project, ".headless"), name), never its transcript; any other row's `transcript`. Each source
@@ -21,18 +21,25 @@
 //   line the driver appends after it lands in a fresh turns file, its draft file removed and its
 //   cursor, with its sent draft, moved to the aside file, before any hub call;
 //   each scan, before the live sources, every aside file in DIRS's `.headless` folders (and
-//   any a cursor names) is read from its cursor, its sent draft cleared (`text: null`) unless a
-//   live source holds its session, and removed after both succeed, kept for the next scan
-//   otherwise (RISA-4223, RISA-4307). A line the driver had begun writing into the file at the
+//   any a cursor names) is read from its cursor, its sent or unknown draft cleared (`text: null`)
+//   unless a live source holds its session, and removed after both succeed, kept for the next scan
+//   otherwise (RISA-4223, RISA-4307). A plain turns file no row names and no cursor knows (a
+//   session that ended unseen, RISA-4303) gets a cursor and goes the gone way, unless it was
+//   written after AT (the rows' time, now by default): a session launched after the rows were
+//   made (RISA-4387). Each project's folder is read in its own attempt (RISA-4388). A line the driver had begun writing into the file at the
 //   rename is still read: the read goes on until the file stops growing. A source's failure is
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
 //   failed }.
 //
-// - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns, its
-//   draft file (codexDraftFile) is read; a text differing from the cursor's last sent draft goes to
-//   `turns.draft` and is remembered; a draft file gone after one was sent sends `text: null`, as
-//   does the aside pass for a gone session with one sent. A failed send is logged and tried again next scan. Claude
-//   sources send no drafts.
+// - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns and in
+//   an attempt of its own (RISA-4308), its draft file (codexDraftFile) is read; a text differing
+//   from the cursor's draft goes to `turns.draft` and is remembered. The cursor's draft is unknown
+//   (undefined: a cursor this tender run made, so the hub may hold one from before a restart),
+//   null (none) or the sent draft; with no draft file, an unknown or sent draft sends one
+//   `text: null` (a clear deletes by machine, project and session, so any run and n 0 do) and
+//   becomes null (RISA-4309). The aside pass clears an unknown draft the same way. A draft file
+//   that doesn't parse or isn't a draft reads as none, logged once per its size and mtime. A failed
+//   send is logged and tried again next scan. Claude sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -46,6 +53,8 @@ import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
 import type { RunTurn } from "../sessions/transcript-tail.ts";
 
+type Draft = { run: string; n: number; text: string };
+
 /** Where a source's turns are: its file and format, and the session they are published for. */
 export type Source = { file: string; format: "claude" | "codex"; project: string; session: string };
 
@@ -56,8 +65,10 @@ export type Source = { file: string; format: "claude" | "codex"; project: string
 export type Cursor = {
   offset: number;
   runs: Map<string, { next: number; stored: number }>;
-  /** The draft last sent to the hub, until it is cleared. */
-  draft?: { run: string; n: number; text: string };
+  /** The draft last sent to the hub; null when none is there; undefined, unknown (RISA-4309). */
+  draft?: Draft | null;
+  /** The size and mtime of a draft file last logged as not a draft, so it is logged once. */
+  badDraft?: string;
   source?: Source & { aside?: boolean };
 };
 
@@ -100,10 +111,10 @@ async function publishOne(
       cursor = { offset: 0, runs: new Map() };
       got = read(file, { from: 0, format, log });
     }
-    const draft = cursors.get(key)?.draft;
+    const { draft, badDraft } = cursors.get(key) ?? {};
     if (got.end === cursor.offset) {
       // Kept even with nothing read, so a source whose first turn comes just before it goes is read once more.
-      cursors.set(key, { ...cursor, draft, source });
+      cursors.set(key, { ...cursor, draft, badDraft, source });
       return sent;
     }
     const runs = new Map([...cursor.runs].map(([r, v]) => [r, { ...v }]));
@@ -124,46 +135,84 @@ async function publishOne(
         machine,
         turns: turns.map(({ run, n, role, text, at }) => ({ project, session, run, n, role, text, at })),
       });
-    cursors.set(key, { offset: got.end, runs, draft, source });
+    cursors.set(key, { offset: got.end, runs, draft, badDraft, source });
     sent += turns.length;
   }
 }
 
-/** The draft file's content, or null when there is none. */
-function readDraft(file: string): { run: string; n: number; text: string } | null {
+/**
+ * The draft file's content, or null when there is none; a file that doesn't parse or isn't a draft
+ * reads as none, logged once per its size and mtime (remembered on CURSOR). Another read error throws.
+ */
+function readDraft(file: string, cursor: Cursor, log: (line: string) => void): Draft | null {
   let raw: string;
+  let mark: string;
   try {
+    const st = statSync(file);
+    mark = `${st.size} ${st.mtimeMs}`;
     raw = readFileSync(file, "utf8");
   } catch (e) {
     // fallback: no draft file is no draft
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  const d = JSON.parse(raw);
-  if (typeof d?.run !== "string" || !Number.isSafeInteger(d.n) || typeof d.text !== "string")
-    throw new Error(`draft file ${file} is not a draft`);
-  return { run: d.run, n: d.n, text: d.text };
+  let d: any;
+  try {
+    d = JSON.parse(raw);
+  } catch {
+    // fallback: a torn or broken draft file is no draft; logged below
+    d = null;
+  }
+  if (typeof d?.run === "string" && Number.isSafeInteger(d.n) && typeof d.text === "string")
+    return { run: d.run, n: d.n, text: d.text };
+  if (cursor.badDraft !== mark) log(`draft file ${file} is not a draft: read as none`);
+  cursor.badDraft = mark;
+  return null;
 }
 
 /**
- * A Codex source's draft sent when it changed, cleared (`text: null`) when its file is gone after one
- * was sent, or, with GONE, when the session is. The cursor remembers a draft only after a good send.
+ * A clear's run: the cursor's last-added run, else the session's name. A null text deletes by
+ * machine, project and session, so any non-empty run does.
  */
-async function publishDraft(source: Source, gone: boolean, { machine, cursors, call }: Deps): Promise<void> {
-  const key = keyOf(source);
-  const cursor = cursors.get(key);
+function anyRun(cursor: Cursor, session: string): string {
+  return [...cursor.runs.keys()].at(-1) || session;
+}
+
+/**
+ * The draft clear (`text: null`) for SOURCE's session, its run and n the sent draft's, or, with
+ * the draft unknown, any. The caller sets the cursor's draft to null after it succeeds.
+ */
+async function clearDraft(source: Source, cursor: Cursor, { machine, call }: Deps): Promise<void> {
+  const sent = cursor.draft;
+  const { project, session } = source;
+  await call("turns.draft", {
+    machine,
+    project,
+    session,
+    run: sent?.run ?? anyRun(cursor, session),
+    n: sent?.n ?? 0,
+    text: null,
+  });
+}
+
+/**
+ * A live Codex source's draft sent when it changed, and cleared (`text: null`) when its file is
+ * gone and the cursor's draft is sent or unknown. The cursor remembers a draft only after a good send.
+ */
+async function publishDraft(source: Source, deps: Deps): Promise<void> {
+  const { machine, cursors, call, log } = deps;
+  const cursor = cursors.get(keyOf(source));
   if (!cursor) return;
-  const file = codexDraftFile(dirname(source.file), source.session);
-  const now = gone ? null : readDraft(file);
+  const now = readDraft(codexDraftFile(dirname(source.file), source.session), cursor, log);
   const sent = cursor.draft;
   const { project, session } = source;
   if (now) {
     if (sent && sent.run === now.run && sent.n === now.n && sent.text === now.text) return;
     await call("turns.draft", { machine, project, session, run: now.run, n: now.n, text: now.text });
     cursor.draft = now;
-  } else if (sent) {
-    await call("turns.draft", { machine, project, session, run: sent.run, n: sent.n, text: null });
-    cursor.draft = undefined;
+  } else if (sent !== null) {
+    await clearDraft(source, cursor, deps);
+    cursor.draft = null;
   }
 }
 
@@ -211,59 +260,82 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
   }
   rmSync(codexDraftFile(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
-  // With no file, a sent draft still needs its clear: the cursor names the aside path for the aside pass.
-  if (moved || cursor.draft) {
+  // With no file, a sent or unknown draft still needs its clear: the cursor names the aside path for the aside pass.
+  if (moved || cursor.draft !== null) {
     const asideSource = { ...source, file: aside, aside: true };
     cursors.set(keyOf(asideSource), { ...cursor, source: asideSource });
   }
 }
 
-/** Collect existing asides and give sessions that ended unseen a cursor for the gone pass (RISA-4303). */
+/**
+ * One project's aside files, added to FOUND; a plain turns file no row names and no cursor knows,
+ * written before AT, gets a cursor for the gone pass (a session that ended unseen, RISA-4303).
+ */
 function discoverTurns(
-  dirs: Map<string, string>,
-  projects: Set<string>,
-  live: Map<string, Source>,
-  cursors: Map<string, Cursor>,
-) {
-  const found = new Map<string, Source & { aside: true }>();
-  for (const [project, sessions] of dirs) {
-    const headless = join(sessions, ".headless");
-    let names: string[];
-    try {
-      names = readdirSync(headless);
-    } catch (e) {
-      // fallback: a project with no headless folder has no turns files
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw e;
-    }
-    for (const name of names.sort()) {
-      const plain = codexTurnsSession(name);
-      if (plain !== null) {
-        if (!projects.has(project)) continue;
-        const source: Source = { file: join(headless, name), format: "codex", project, session: plain };
-        const key = keyOf(source);
-        if (!live.has(key) && !cursors.has(key)) cursors.set(key, { offset: 0, runs: new Map(), source });
-        continue;
-      }
-      const session = codexAsideSession(name);
-      if (session === null) continue;
-      const source = {
-        file: join(headless, name),
-        format: "codex" as const,
-        project,
-        session,
-        aside: true as const,
-      };
-      found.set(keyOf(source), source);
-    }
+  project: string,
+  sessions: string,
+  {
+    scanned,
+    at,
+    live,
+    cursors,
+    found,
+  }: {
+    scanned: boolean;
+    at: number;
+    live: Map<string, Source>;
+    cursors: Map<string, Cursor>;
+    found: Map<string, Source & { aside: true }>;
+  },
+): void {
+  const headless = join(sessions, ".headless");
+  let names: string[];
+  try {
+    names = readdirSync(headless);
+  } catch (e) {
+    // fallback: a project with no headless folder has no turns files
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw e;
   }
-  return found;
+  for (const name of names.sort()) {
+    const plain = codexTurnsSession(name);
+    if (plain !== null) {
+      if (!scanned) continue;
+      const source: Source = { file: join(headless, name), format: "codex", project, session: plain };
+      const key = keyOf(source);
+      if (live.has(key) || cursors.has(key) || writtenAfter(source.file, at)) continue;
+      cursors.set(key, { offset: 0, runs: new Map(), source });
+      continue;
+    }
+    const session = codexAsideSession(name);
+    if (session === null) continue;
+    const source = {
+      file: join(headless, name),
+      format: "codex" as const,
+      project,
+      session,
+      aside: true as const,
+    };
+    found.set(keyOf(source), source);
+  }
+}
+
+/** Whether FILE was written after AT (a missing file was not: it has nothing to read). */
+function writtenAfter(file: string, at: number): boolean {
+  try {
+    return Math.floor(statSync(file).mtimeMs) > at; // whole ms: Date.now() has no finer part
+  } catch (e) {
+    // fallback: a file gone since the folder was read is left to the next scan's read
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw e;
+  }
 }
 
 /** Each scanned row's new turns sent to the hub's turn log, gone sources read once more; never throws. */
 export async function publishTurns({
   scanned,
   dirs,
+  at = Date.now(),
   machine,
   cursors,
   call,
@@ -272,6 +344,7 @@ export async function publishTurns({
 }: {
   scanned: [string, any[]][];
   dirs: Map<string, string>;
+  at?: number;
   machine: string;
   cursors: Map<string, Cursor>;
   call: Call;
@@ -281,16 +354,16 @@ export async function publishTurns({
   const deps: Deps = { machine, cursors, call, read, log };
   let sent = 0;
   let failed = 0;
-  const attempt = async (source: Source, what: () => Promise<number>) => {
+  /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. */
+  const attempt = async (what: () => Promise<number>, who: string, verb = "not sent") => {
     try {
       sent += await what();
     } catch (e) {
       failed++;
-      log(
-        `turns of ${source.project}/${source.session} (${source.file}) not sent, tried again next scan: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      log(`${who} ${verb}, tried again next scan: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+  const turnsOf = (s: Source) => `turns of ${s.project}/${s.session} (${s.file})`;
 
   // A project missing from SCANNED (its scan failed) is neither live nor gone this round (RISA-4304).
   const projects = new Set(scanned.map(([project]) => project));
@@ -302,7 +375,22 @@ export async function publishTurns({
     }
 
   // Gone sources: a Codex one's turns file set aside, a Claude one's kept to read once more.
-  const asides = discoverTurns(dirs, projects, live, cursors);
+  const asides = new Map<string, Source & { aside: true }>();
+  for (const [project, sessions] of dirs)
+    await attempt(
+      async () => {
+        discoverTurns(project, sessions, {
+          scanned: projects.has(project),
+          at,
+          live,
+          cursors,
+          found: asides,
+        });
+        return 0;
+      },
+      `turns files of ${project} (${join(sessions, ".headless")})`,
+      "not read",
+    );
   const gone: Source[] = [];
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
@@ -311,10 +399,10 @@ export async function publishTurns({
     if (!source) cursors.delete(key);
     else if (source.format === "claude") gone.push(source);
     else
-      await attempt(source, async () => {
+      await attempt(async () => {
         setAside(key, cursor, cursors);
         return 0;
-      });
+      }, turnsOf(source));
   }
 
   // Each aside file's turns sent, then its sent draft cleared unless a live session holds its name
@@ -324,41 +412,39 @@ export async function publishTurns({
   for (const [key, cursor] of cursors)
     if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
   for (const source of asides.values())
-    await attempt(source, async () => {
+    await attempt(async () => {
       const n = await publishOne(source, deps);
-      const cursor = cursors.get(keyOf(source));
-      const draft = cursor?.draft;
-      if (draft) {
+      const cursor = cursors.get(keyOf(source))!;
+      // A sent or unknown draft (a cursor this run made: the hub may hold one) is cleared once.
+      if (cursor.draft !== null) {
         // An unscanned project's live sessions are unknown: its draft waits for a scan.
         if (!projects.has(source.project)) return n;
         if (!liveSessions.has(`${source.project}\u0000${source.session}`))
-          await call("turns.draft", {
-            machine,
-            project: source.project,
-            session: source.session,
-            run: draft.run,
-            n: draft.n,
-            text: null,
-          });
-        cursor.draft = undefined;
+          await clearDraft(source, cursor, deps);
+        cursor.draft = null;
       }
       rmSync(source.file, { force: true });
       cursors.delete(keyOf(source));
       return n;
-    });
+    }, turnsOf(source));
 
   for (const source of gone)
-    await attempt(source, async () => {
+    await attempt(async () => {
       const n = await publishOne(source, deps);
       cursors.delete(keyOf(source));
       return n;
-    });
+    }, turnsOf(source));
 
-  for (const source of live.values())
-    await attempt(source, async () => {
-      const n = await publishOne(source, deps);
-      if (source.format === "codex") await publishDraft(source, false, deps);
-      return n;
-    });
+  for (const source of live.values()) {
+    await attempt(() => publishOne(source, deps), turnsOf(source));
+    if (source.format === "codex")
+      await attempt(
+        async () => {
+          await publishDraft(source, deps);
+          return 0;
+        },
+        `draft of ${source.project}/${source.session} (${codexDraftFile(dirname(source.file), source.session)})`,
+      );
+  }
   return { sent, failed };
 }
