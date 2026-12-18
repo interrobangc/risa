@@ -16,7 +16,9 @@
 // gateLine({ env, now, session }): the line once per session per outage, else null; with no
 // session the line, nothing marked. A mark that can't be read or written shows the line.
 //
-// Nothing reads this state to decide what to do: it is a notice only. Imports no package.
+// downSince({ env, now }): when the shown outage began, or null: the incident record's
+// (dispatch/incident.ts) reading of the hub. Otherwise nothing reads this state to decide what
+// to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
@@ -158,6 +160,16 @@ function shown(env: NodeJS.ProcessEnv, now: number) {
     text: `HUB DOWN since ${state.since}: starts and landings wait; what is sent to the hub queues on this machine until it is back (risa db status)`,
     since: state.since,
   };
+}
+
+/** When the shown outage began (ms), or null: the incident record's hub reading (RISA-4351). */
+export function downSince({
+  env = process.env,
+  now = Date.now(),
+}: { env?: NodeJS.ProcessEnv; now?: number } = {}): number | null {
+  const s = shown(env, now);
+  const t = s ? Date.parse(s.since) : NaN;
+  return Number.isNaN(t) ? null : t;
 }
 
 /** The notice's text, or null. */
