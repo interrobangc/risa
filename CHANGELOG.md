@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.3
+
 ### Changes a project may need to act on
 
 - **Codex sandbox writes more folders and reports a denial:** A project does nothing. A Codex sandbox now gets the worktree's gitdir as a root of its own, because Codex 0.177.4 keeps a writable root's resolved gitdir read-only even under a writable .git, so a slice in a worktree couldn't take `.git/worktrees/<wt>/index.lock`. A workspace-write run also gets the inbox-store clones and the test-worker registry beside the outbox (`homeFolders`), but never the releases or machine config. The driver files the first sandbox denial of a run with `risa report`, because such a session's turns end "completed" while carry-on wakes keep its log fresh. (RISA-4381)
