@@ -28,24 +28,29 @@ const START_MS = 5_000;
 
 let worker: Worker | null = null;
 
+/** The process's thread, started at the first call. */
+function thread(): Worker {
+  if (worker) return worker;
+  const started = new Worker(new URL(import.meta.url), {
+    workerData: { heldHub: true },
+    execArgv: hookArgs({ env: process.env }),
+  });
+  // Not in the node types this repo checks with.
+  (started as unknown as { unref(): void }).unref();
+  return (worker = started);
+}
+
 /** ASK's answer from the thread, or null when none came within WAITMS (the thread is ended). */
 function askWorker(ask: Ask, waitMs: number): Answer | null {
-  if (!worker) {
-    worker = new Worker(new URL(import.meta.url), {
-      workerData: { heldHub: true },
-      execArgv: hookArgs({ env: process.env }),
-    });
-    // Not in the node types this repo checks with.
-    (worker as unknown as { unref(): void }).unref();
-  }
+  const to = thread();
   const { port1, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
-  worker.postMessage({ ask, port: port2, flag }, [port2]);
+  to.postMessage({ ask, port: port2, flag }, [port2]);
   Atomics.wait(flag, 0, 0, waitMs);
   const got = receiveMessageOnPort(port1);
   port1.close();
   if (got) return got.message;
-  void worker.terminate();
+  void to.terminate();
   worker = null;
   return null;
 }
