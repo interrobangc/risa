@@ -288,10 +288,12 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     () => {
       crashed();
       put("dispatch-fails", "");
-      const r = recover(["--unattended"], {
-        RISA_RECOVER_REPORT: "dispatcher",
-        RISA_RECOVER_DISPATCH_SECS: "0",
-      });
+      let r;
+      try {
+        r = recover(["--unattended"], { RISA_RECOVER_REPORT: "dispatcher", RISA_RECOVER_DISPATCH_SECS: "0" });
+      } finally {
+        rmSync(join(state, "dispatch-fails"), { force: true });
+      }
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher\n/);
       expect(r.stderr).toMatch(/the dispatcher alone: the machine's incident reports it/);
