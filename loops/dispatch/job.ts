@@ -29,7 +29,8 @@
 //   risa job wait <id> [--timeout S]       prints the log from its start and follows it until
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
-//                                          job, 75 on the timeout
+//                                          job (and a failed one with no code above 0), 75 on
+//                                          the timeout
 //   risa job list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]
 //                                          id, state, age, checkout, label: running,
 //                                          waiting and lost jobs, then a count of the ended
@@ -120,6 +121,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { constants } from "node:os";
@@ -188,15 +190,18 @@ export const jobState = (record: { state: string; commandExit?: number }, runner
 const endOf = (record: { commandExit?: number }) =>
   typeof record.commandExit !== "number" ? "lost" : record.commandExit === 0 ? "done" : "failed";
 
+/** A word as the shell reads it back: bare when plain, else single-quoted. */
+const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
+
 /**
  * What to run for a lost job, whose work can't be told: `risa land --resume` for a
- * landing, else the command again (RISA-4407).
+ * landing (`risa land` as the command itself, not a word in another's args), else the
+ * command again, its args shell-quoted (RISA-4407, RISA-4512).
  */
 export function lostNext(record: { cmd?: string[] }) {
   const cmd = record.cmd ?? [];
-  const at = cmd.findIndex((w) => /(^|\/)risa$/.test(w));
-  if (at >= 0 && cmd[at + 1] === "land") return "risa land --resume";
-  return cmd.length ? `rerun it (risa job run -- ${cmd.join(" ")})` : "rerun it";
+  if (/(^|\/)risa$/.test(cmd[0] ?? "") && cmd[1] === "land") return "risa land --resume";
+  return cmd.length ? `rerun it (risa job run -- ${cmd.map(shellWord).join(" ")})` : "rerun it";
 }
 
 /**
@@ -295,7 +300,16 @@ export const runnerCmdOf = (id: string) => `job.ts supervise ${id}`;
 
 /**
  * The exit `wait` gives for an ended record: its code, else 128 + its signal's number,
- * else 1.
+ * else 1; a `failed` one never 0 (1 then), so a background waiter never reads a red run
+ * as green (RISA-4429).
+ */
+export const waitExitOf = (record: Parameters<typeof exitOf>[0], state: string) => {
+  const code = exitOf(record);
+  return state === "failed" && code === 0 ? 1 : code;
+};
+
+/**
+ * The exit an ended record gives: its code, else 128 + its signal's number, else 1.
  */
 export function exitOf(record: { exit?: number | null; signal?: string | null; commandExit?: number }) {
   if (typeof record.exit === "number") return record.exit;
@@ -394,16 +408,37 @@ export const logPath = (dir: string, id: string) => join(dir, `${id}.log`);
 export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
 
 /**
- * The wrapper a command job runs in (not a wait's): the command, then its exit written to
- * the file (`$1`) whether or not the runner still lives; a command killed by a signal
- * (exit 129-192) kills the wrapper by the same signal, so the runner reads it as before.
- * A stop's TERM (or an INT) to the group is trapped, not obeyed: bash runs the trap only
- * once its foreground command exits, so the wrapper outlives the command's own cleanup
- * and the runner's KILL waits for the command or RISA_JOB_KILL_GRACE, as unwrapped.
+ * The wrapper a command job runs in (not a wait's), a node script (`node -e`, its args
+ * the exit file and the command): the command, then its exit (128 + a signal's number)
+ * written to the file whether or not the runner still lives; a command killed by a signal
+ * kills the wrapper by the same signal, so the runner reads it as before, and a plain
+ * exit 129-192 stays that exit (bash's `$?` can't tell them apart: an exit 147 sent
+ * itself SIGSTOP, RISA-4512). A stop's TERM (or an INT) to the group is caught, not
+ * obeyed, while the command runs, so the wrapper outlives the command's own cleanup and
+ * the runner's KILL waits for the command or RISA_JOB_KILL_GRACE, as unwrapped. A command
+ * that can't start exits 127 (126 when not executable), as bash's did.
  */
-const EXIT_WRAPPER =
-  'f=$1; shift; trap : TERM INT; "$@"; c=$?; printf "%s\\n" "$c" > "$f.tmp" && mv "$f.tmp" "$f"; ' +
-  'if [ "$c" -gt 128 ] && [ "$c" -le 192 ]; then trap - $((c - 128)); kill -$((c - 128)) $$; fi; exit "$c"';
+const EXIT_WRAPPER = `
+const { spawnSync } = require("node:child_process");
+const { renameSync, writeFileSync } = require("node:fs");
+const { constants } = require("node:os");
+const [f, cmd, ...args] = process.argv.slice(1);
+const hold = () => {};
+process.on("SIGTERM", hold);
+process.on("SIGINT", hold);
+const r = spawnSync(cmd, args, { stdio: "inherit" });
+if (r.error) process.stderr.write("risa-job: " + cmd + ": " + r.error.message + "\\n");
+const n = r.signal ? constants.signals[r.signal] : 0;
+const c = r.error ? (r.error.code === "EACCES" ? 126 : 127) : n ? 128 + n : (r.status ?? 1);
+writeFileSync(f + ".tmp", c + "\\n");
+renameSync(f + ".tmp", f);
+if (n) {
+  process.removeAllListeners("SIGTERM");
+  process.removeAllListeners("SIGINT");
+  process.kill(process.pid, r.signal);
+}
+process.exit(c);
+`;
 
 /**
  * A record as read back: the JSON `start` or a runner wrote (`newRecord`'s fields, an agent
@@ -429,7 +464,11 @@ export function readRecord(dir: string, id: string) {
   if (!record || !LIVE_STATES.includes(record.state)) return record;
   try {
     const exit = Number.parseInt(readFileSync(exitPath(dir, id), "utf8"), 10);
-    return Number.isInteger(exit) ? { ...record, commandExit: exit } : record;
+    if (!Number.isInteger(exit)) return record;
+    // Its end is the exit file's write, so `oldJobs` and the tidy age it from its end,
+    // not its start (RISA-4512).
+    const ended = record.ended ?? statSync(exitPath(dir, id)).mtime.toISOString();
+    return { ...record, commandExit: exit, ended };
   } catch {
     return record;
   }
@@ -849,7 +888,7 @@ function runCommand(
   rmSync(exitPath(dir, id), { force: true });
   const [file, ...rest] = record.watch
     ? record.cmd
-    : ["bash", "-c", EXIT_WRAPPER, "risa-job", exitPath(dir, id), ...record.cmd];
+    : [process.execPath, "-e", EXIT_WRAPPER, exitPath(dir, id), ...record.cmd];
   try {
     child = spawn(file, rest, {
       cwd: record.cwd,
@@ -952,9 +991,10 @@ export function wait(
     const state = record ? jobState(record, runnerAlive(record)) : "lost";
     drain();
     if (state === "lost") {
-      // A last look: the runner may have written its result as it went.
+      // A last look: the runner may have written its result, or its command its exit,
+      // as it went (RISA-4512).
       const again = readRecord(dir, id);
-      if (again && !LIVE_STATES.includes(again.state)) continue;
+      if (again && (!LIVE_STATES.includes(again.state) || typeof again.commandExit === "number")) continue;
       // A wait's lost runner is the tick's to restart (dispatch/job-tick.ts): keep waiting.
       if (record?.watch && !record.watch.stopAsked) {
         if (!restarting) err(`job ${id}: its runner is gone; the dispatcher restarts it`);
@@ -973,12 +1013,12 @@ export function wait(
     }
     restarting = false;
     if (!LIVE_STATES.includes(state)) {
-      if (settledOf(record)) return exitOf(record);
+      if (settledOf(record)) return waitExitOf(record, state);
       if (!runnerAlive(record)) {
         const again = readRecord(dir, id);
         if (again && settledOf(again)) continue;
         err(`job ${id}: its follow-up was cut off (the runner, pid ${record.runnerPid ?? "?"}, is gone)`);
-        return exitOf(record);
+        return waitExitOf(record, state);
       }
     }
     if (Date.now() >= deadline) {
