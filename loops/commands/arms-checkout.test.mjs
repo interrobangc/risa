@@ -7,15 +7,20 @@
 // (the checkout it was asked about) and the served file each checkout holds after (the kind of
 // each line); dev-sync's trunk after (unchanged, moved to origin's tip, or a new commit and its
 // parents). Every start is told the main checkout (RISA_MAIN), with CDPATH unset and PATH as
-// given. No output is compared as text.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+// given. No output is compared as text. Then the check's own parts: its file-list folder, a library
+// child's whole stdout, sync's merged output and stale imports, and a hand-off check whose tree moved
+// while it ran (check-run.sh told the commit it named, RISA-4490).
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { libChild, merged, withFilesList } from "./arms-checkout.ts";
 import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test-support/arms-record.ts";
 import { staleImports } from "./sync-renamed.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { failureKind, parseLog } from "../check-times.ts";
+import { realFailures } from "../sessions/slice-failures.ts";
+import { fileURLToPath } from "node:url";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
 /** @typedef {import("../test-support/arms-record.ts").Case} Case */
@@ -417,5 +422,60 @@ describe("a sync's imports the trunk renamed or removed (RISA-3944)", () => {
     const r = repo({ "a/machine.mjs": machine, "a/use.ts": `import "./machine.mjs";\n` });
     on(r, "trunk", { "a/new.ts": `import "./machine.mjs";\n` });
     expect(merge(r)).toEqual([]);
+  });
+});
+
+describe("a hand-off check whose tree moved while it ran (RISA-4490)", () => {
+  const RUNNER = fileURLToPath(new URL("../check-run.sh", import.meta.url));
+  it("logs no failure and adds none to the slice's count; a real failure on an unmoved tree still counts", () => {
+    const repo = testTempDir("risa-moved-check-");
+    const g = (/** @type {string[]} */ ...a) =>
+      git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a);
+    g("init", "-q", "-b", "slice/t/7");
+    // The check keeps its output in .loops/, ignored as a worktree's is.
+    writeFileSync(join(repo, ".gitignore"), ".loops/\n");
+    g("add", ".gitignore");
+    g("commit", "-q", "-m", "start");
+    const head = g("rev-parse", "HEAD");
+    const side = testTempDir("risa-moved-log-");
+    const log = join(side, "log");
+    const load = join(side, "load");
+    writeFileSync(load, "1 1 1\n");
+    /** One slice hand-off check of the stub CMD, as risa check runs it: told the commit it named. */
+    const check = (/** @type {string} */ cmd) =>
+      runGroup("bash", [RUNNER, "slice", "slice hand-off", "--", "sh", "-c", cmd], {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          RISA_CHECK_HEAD: head,
+          RISA_CHECK_LOG: log,
+          RISA_LOAD_FILE: load,
+          RISA_LOAD_GATE: "off",
+          RISA_LEASES: "",
+          RISA_CHECK_POLL: "0.02",
+          RISA_CHECK_LIMIT: "",
+          RISA_CHECK_SILENCE: "",
+          RISA_CHECK_BUDGET_LOAD: "1",
+          RISA_CHECK_STEPS: "",
+          RISA_CHECK_FILES: "",
+          RISA_CHECK_FILES_LIST: "",
+          RISA_CLOCK_FILE: "",
+        },
+      });
+    // An edit lands while the check runs, and the check fails on that tree.
+    const moved = `echo edit > edited.txt; echo unit > "$RISA_CHECK_STATE/step"; echo a.test.mjs > "$RISA_CHECK_STATE/failed"; exit 1`;
+    expect(check(moved).status).toBe(1);
+    rmSync(join(repo, "edited.txt"));
+    const first = parseLog(readFileSync(log, "utf8")).runs;
+    expect(first).toHaveLength(1);
+    expect(failureKind(first[0])).toBeNull();
+    expect(realFailures(first, repo)).toEqual([]);
+    // The same failure on a tree that stood still.
+    const still = `echo unit > "$RISA_CHECK_STATE/step"; echo a.test.mjs > "$RISA_CHECK_STATE/failed"; exit 1`;
+    expect(check(still).status).toBe(1);
+    const both = parseLog(readFileSync(log, "utf8")).runs;
+    expect(both.map((r) => failureKind(r))).toEqual([null, "test"]);
+    expect(realFailures(both, repo).map((r) => r.start)).toEqual([both[1].start]);
   });
 });
