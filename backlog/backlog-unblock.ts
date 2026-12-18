@@ -1,8 +1,10 @@
 // `risa backlog unblock` (RISA-3903): each blocked item whose wait landed or was dropped,
 // back to triaged with a note, in one write (the pass is unblock.ts's); other projects'
-// waits read from the fleet's digests. backlog-cli.ts loads this module only for unblock,
-// and unblock loads the pass, the fleet's digest reader and the message sender.
+// waits read from the fleet's digests, asks' and messages' from their own folders (RISA-4348).
+// backlog-cli.ts loads this module only for unblock, and unblock loads the pass, the fleet's
+// digest reader, the asks and messages readers and the message sender.
 import * as amend from "./amend.ts";
+import { join } from "node:path";
 import * as fmt from "./format.ts";
 import { containment } from "./backlog-shared.ts";
 import { read, readArchive } from "./backlog-store-io.ts";
@@ -17,6 +19,11 @@ type Item = import("./format.ts").Item;
 interface Unblocking {
   crossProject: typeof import("./unblock.ts").crossProject;
   prefixOf: typeof import("./unblock.ts").prefixOf;
+  askOrMessage: typeof import("./unblock.ts").askOrMessage;
+  getAsk: (dir: string, id: string) => any;
+  listMessages: (dir: string, o: { done?: boolean }) => any[];
+  backlogMailbox: (main: string) => string;
+  ownMailbox: (main: string) => string;
   unblockPlan: typeof import("./unblock.ts").unblockPlan;
   fleetOf: (o: { main: string }) => { store: string | null; projects: Record<string, any> };
   send: (m: { main: string; project: string; text: string; session: string }) => string;
@@ -63,6 +70,57 @@ function fleetDigests(
   return { digests: fleet.projects, warning };
 }
 
+/**
+ * The asks and messages blocked items wait on, by id, through the asks and messages
+ * modules' readers: asks from the project's asks folder (RISA_ASKS_DIR, else the main
+ * checkout's), messages from the backlog session's mailbox, then the project's (done
+ * ones too). An id a reader can't find, or a reader that fails (one warning), is left
+ * out, so its wait stays unknown.
+ */
+function asksAndMessages(
+  run: BacklogRun,
+  u: Unblocking,
+  items: { waits?: string; status: string }[],
+): { asks: Record<string, any>; messages: Record<string, any>; warning: string | null } {
+  const waits = items
+    .filter((i) => i.status === "blocked" && i.waits)
+    .map((i) => u.askOrMessage(i.waits as string))
+    .filter((w) => w !== null);
+  const asks: Record<string, any> = {};
+  const messages: Record<string, any> = {};
+  const failed: string[] = [];
+  const askIds = [...new Set(waits.filter((w) => w.kind === "a").map((w) => w.key))];
+  if (askIds.length) {
+    const dir = process.env.RISA_ASKS_DIR || join(run.mainCheckout, ".loops", ".asks");
+    for (const id of askIds) {
+      try {
+        const ask = u.getAsk(dir, id);
+        if (ask) asks[id] = ask;
+      } catch (e) {
+        failed.push(`ask ${id} (${String(e instanceof Error ? e.message : e).split("\n")[0]})`);
+      }
+    }
+  }
+  const messageIds = new Set(waits.filter((w) => w.kind === "m").map((w) => w.key));
+  if (messageIds.size) {
+    for (const dir of [u.backlogMailbox(run.mainCheckout), u.ownMailbox(run.mainCheckout)]) {
+      let listed: any[];
+      try {
+        listed = u.listMessages(dir, { done: true });
+      } catch (e) {
+        failed.push(`the mailbox ${dir} (${String(e instanceof Error ? e.message : e).split("\n")[0]})`);
+        continue;
+      }
+      for (const m of listed) {
+        const id = String(m?.id ?? "").toLowerCase();
+        if (messageIds.has(id) && !(id in messages)) messages[id] = m;
+      }
+    }
+  }
+  const warning = failed.length ? `can't read ${failed.join(", ")}: those waits stay unknown` : null;
+  return { asks, messages, warning };
+}
+
 /** The items, archive included, with their derived statuses, for waitState's `own`. */
 function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: string }[] {
   const all = [...items, ...(readArchive(run, { lenient: true })?.items ?? [])];
@@ -78,17 +136,31 @@ function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: 
  */
 export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
   const peers = await import("../loops/fleet/peers.ts");
+  const mailboxes = await import("../loops/asks/messages.ts");
   const u: Unblocking = {
     ...(await import("./unblock.ts")),
     fleetOf: peers.fleetOf,
     send: (await import("../loops/asks/message.ts")).send,
     storeNameOf: peers.storeNameOf,
+    getAsk: (await import("../loops/asks/asks.ts")).getAsk,
+    listMessages: mailboxes.listMessages,
+    backlogMailbox: mailboxes.backlogMailbox,
+    ownMailbox: (main: string) => mailboxes.ownMailbox(main),
   };
   const before = read(run).items;
-  const { digests, warning } = fleetDigests(run, u, before);
-  if (warning) console.error(`backlog: unblock: ${warning}`);
+  const { digests, warning: fleetWarning } = fleetDigests(run, u, before);
+  if (fleetWarning) console.error(`backlog: unblock: ${fleetWarning}`);
+  const { asks, messages, warning: localWarning } = asksAndMessages(run, u, before);
+  if (localWarning) console.error(`backlog: unblock: ${localWarning}`);
+  const warning = [fleetWarning, localWarning].filter(Boolean).join("; ") || null;
   const planOf = (items: Item[]) =>
-    u.unblockPlan(items, { own: ownWithStatuses(run, items), digests, prefix: fmt.IDS.prefix });
+    u.unblockPlan(items, {
+      own: ownWithStatuses(run, items),
+      digests,
+      prefix: fmt.IDS.prefix,
+      asks,
+      messages,
+    });
   let plan = planOf(before);
   if (plan.flips.length && !opts["dry-run"]) {
     plan = write(

@@ -10,6 +10,8 @@ import { storeFor } from "./inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { DIGEST_V } from "../loops/fleet/fleet-digest.ts";
 import { entries, outboxDir } from "../loops/asks/outbox.ts";
+import { answerAsk, createAsk } from "../loops/asks/asks.ts";
+import { createMessage, markDone } from "../loops/asks/messages.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.ts";
 import { crossProject, unblockPlan, waitState } from "./unblock.ts";
@@ -113,19 +115,71 @@ describe("waitState", () => {
     ]);
   });
 
-  it("a wait on an ask or a message is no other project's and stays blocked, unknown", () => {
+  it("a wait on an ask or a message is no other project's; one neither reader knows stays unknown", () => {
     expect(crossProject("m1188", "B")).toBe(false);
     expect(crossProject("a216", "B-")).toBe(false);
     const items = [
       { id: "B-6", status: "blocked", waits: "m1188" },
       { id: "B-7", status: "blocked", waits: "a216" },
     ];
-    const plan = unblockPlan(items, ctx);
-    expect(plan.items.map((r) => [r.id, r.state])).toEqual([
-      ["B-6", "unknown"],
-      ["B-7", "unknown"],
+    for (const c of [ctx, { ...ctx, asks: { a1: { answeredAt: "2026-11-28T09:00:00Z" } }, messages: {} }]) {
+      const plan = unblockPlan(items, c);
+      expect(plan.items.map((r) => [r.id, r.state])).toEqual([
+        ["B-6", "unknown"],
+        ["B-7", "unknown"],
+      ]);
+      expect(plan.flips).toEqual([]);
+    }
+  });
+
+  it("an answered, defaulted or settled ask is met; a dismissed or archived unanswered one dropped; else open", () => {
+    const asks = {
+      a1: { kind: "question", answeredAt: "2026-11-28T09:00:00Z", answer: "Yes" },
+      a2: { kind: "question", answeredAt: "2026-11-28T09:00:00Z", defaulted: true },
+      a3: { kind: "question", answeredAt: "2026-11-28T09:00:00Z", settled: true },
+      a4: { kind: "question", doneAt: "2026-11-28T09:00:00Z" },
+      a5: { kind: "question", archived: true },
+      a6: { kind: "question" },
+    };
+    const c = { ...ctx, asks };
+    expect(waitState("a1", c)).toEqual({ state: "met", seen: "answered" });
+    expect(waitState("A2", c)).toEqual({ state: "met", seen: "defaulted" });
+    expect(waitState("a3", c)).toEqual({ state: "met", seen: "decided" });
+    expect(waitState("a4", c)).toEqual({ state: "dropped", seen: "dismissed" });
+    expect(waitState("a5", c)).toEqual({ state: "dropped", seen: "archived" });
+    expect(waitState("a6", c)).toEqual({ state: "open", seen: "open" });
+    expect(waitState("a7", c)).toEqual({ state: "unknown", seen: null });
+  });
+
+  it("a done message is met, an undone one open, an unknown one unknown", () => {
+    const messages = { m3: { id: "m3", doneAt: "2026-11-28T09:00:00Z" }, m4: { id: "m4", doneAt: null } };
+    const c = { ...ctx, messages };
+    expect(waitState("m3", c)).toEqual({ state: "met", seen: "done" });
+    expect(waitState("m4", c)).toEqual({ state: "open", seen: "open" });
+    expect(waitState("m5", c)).toEqual({ state: "unknown", seen: null });
+  });
+
+  it("unblockPlan lifts the items waiting on an answered ask and a done message, and only those", () => {
+    const c = {
+      ...ctx,
+      asks: { a1: { answeredAt: "2026-11-28T09:00:00Z" }, a2: {} },
+      messages: { m3: { doneAt: "2026-11-28T09:00:00Z" }, m4: { doneAt: null } },
+    };
+    const items = [
+      { id: "B-6", status: "blocked", waits: "a1" },
+      { id: "B-7", status: "blocked", waits: "m3" },
+      { id: "B-8", status: "blocked", waits: "a2" },
+      { id: "B-9", status: "blocked", waits: "m4" },
+    ];
+    const plan = unblockPlan(items, c);
+    expect(plan.items.map((r) => [r.id, r.state, r.flip])).toEqual([
+      ["B-6", "met", true],
+      ["B-7", "met", true],
+      ["B-8", "open", false],
+      ["B-9", "open", false],
     ]);
-    expect(plan.flips).toEqual([]);
+    expect(plan.flips.map((f) => f.id)).toEqual(["B-6", "B-7"]);
+    expect(plan.flips.every((f) => typeof f.note === "string")).toBe(true);
   });
 });
 
@@ -146,6 +200,9 @@ ${[
   ["B-4", "Waits on RC's finished item", "triaged"],
   ["B-5", "Waits on RC's open item", "triaged"],
   ["B-6", "Waits on own open item", "triaged"],
+  ["B-7", "Waits on an answered ask", "triaged"],
+  ["B-8", "Waits on a done message", "triaged"],
+  ["B-9", "Waits on an open ask", "triaged"],
 ]
   .map(
     ([id, title, status]) =>
@@ -201,6 +258,7 @@ describe("backlog unblock", () => {
       RISA_CONFIG: configWith(remote, "risa.json"),
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_MESSAGES_DIR: box,
+      RISA_ASKS_DIR: join(root, "asks"),
       RISA_MACHINE_NAME: "mac-a",
       // A temp HOME for the outbox; nothing listens on port 1, so a send queues there.
       HOME: join(root, "home"),
@@ -231,6 +289,18 @@ describe("backlog unblock", () => {
     ok("set", "B-4", "waits=RC-7");
     ok("set", "B-5", "waits=RC-12");
     ok("set", "B-6", "waits=B-5");
+    // An answered ask, an open one and a done message, in the test's own folders.
+    const asksDir = join(root, "asks");
+    const question = { kind: "question", topic: "alpha", text: "Ship the pager?", options: ["Yes", "No"] };
+    const answered = createAsk(asksDir, question);
+    answerAsk(asksDir, answered.id, "1");
+    const open = createAsk(asksDir, question);
+    const from = { project: "fixture", machine: "mac-a", session: "coordinator" };
+    const told = createMessage(box, { from, to: "fixture", text: "the pager is in" });
+    markDone(box, told.id);
+    ok("set", "B-7", `waits=${answered.id}`);
+    ok("set", "B-8", `waits=${told.id}`);
+    ok("set", "B-9", `waits=${open.id}`);
     git("commit", "-q", "--allow-empty", "-m", "hand commit");
   });
   afterAll(() => removeTemp(root));
@@ -246,6 +316,9 @@ describe("backlog unblock", () => {
       ["B-4", "RC-7", "met", "finished", false],
       ["B-5", "RC-12", "open", "in-progress", false],
       ["B-6", "B-5", "open", "blocked", false],
+      ["B-7", "a1", "met", "answered", false],
+      ["B-8", "m1", "met", "done", false],
+      ["B-9", "a2", "open", "open", false],
     ]);
     expect(commits()).toBe(before);
     expect(item("B-2")?.status).toBe("blocked");
@@ -261,7 +334,12 @@ describe("backlog unblock", () => {
     expect(r.stderr.trim().split("\n")).toEqual([
       expect.stringMatching(/^backlog: unblock: no fleet digest names RC \(.*\): their waits stay unknown$/),
     ]);
-    expect(r.stdout.trim()).toBe("B-2 unblocked: B-1 was dropped");
+    const lines = r.stdout.trim().split("\n");
+    expect(lines[0]).toBe("B-2 unblocked: B-1 was dropped");
+    // The ask's and the message's waits read their own folders, not the store.
+    expect(lines.slice(1).map((l) => l.split(" ")[0])).toEqual(["B-7", "B-8"]);
+    for (const id of ["B-7", "B-8"]) expect(item(id)).toMatchObject({ status: "triaged" });
+    expect(item("B-9")).toMatchObject({ status: "blocked", waits: "a2" });
     expect(item("B-2")).toMatchObject({ status: "triaged" });
     expect(item("B-2")?.waits).toBeUndefined();
     expect(item("B-2")?.notes).toMatch(/: unblocked: B-1 was dropped$/);
@@ -299,7 +377,7 @@ describe("backlog unblock", () => {
   it("nothing to flip makes no commit and tells nobody", () => {
     const before = commits();
     const r = ok("unblock", "--tell");
-    expect(r.stdout.trim()).toBe("nothing to unblock (2 still blocked)");
+    expect(r.stdout.trim()).toBe("nothing to unblock (3 still blocked)");
     expect(commits()).toBe(before);
     expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
   });
