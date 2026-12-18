@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, stopGroupsUnder } from "../test-support/test-temp.mjs";
 import {
   shown,
   git,
@@ -67,45 +67,67 @@ describe("rotate-into.sh", () => {
   const rotateInto = (/** @type {number} */ pid) =>
     runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`);
 
-  it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name", async () => {
-    const { s, pid } = await liveSession();
+  // RISA-4464: the first rotation fills the file's compile cache (rotate-fixture.mjs), a dozen
+  // cold node starts that took the first case past its limit beside another heavy file. One
+  // rotation as the first case's, here under the hook's minute, leaves every case a warm one.
+  beforeAll(async () => {
+    const { s } = await liveSession();
     expect(run("commands/cli.ts", ["rotate", "w"]).status).toBe(0);
-    const out = await rotatedInto("prd-w");
-    expect(out.split("\n")[0]).toBe(
-      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`,
-    );
-    expect(out).toContain(
-      `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
-    );
-    expect((await s.done).code).toBe(143);
-    // rotating was set before the kill, and the new session cleared it.
-    expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid, rotating: true });
-    const fresh = record("prd-w");
-    expect(fresh.pid).not.toBe(pid);
-    expect(fresh).not.toHaveProperty("rotating");
-    // The old wrapper's end landed before the new start, never on top of it.
-    expect(fresh).not.toHaveProperty("ended");
-    expect(fresh).not.toHaveProperty("exit");
-    // A by-hand session stays by hand.
-    expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false, headless: "true" });
-    // Fresh, the same name, the resume prompt; not run-through.
-    const args = newArgs();
-    expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
-    const at = args.indexOf("--permission-mode");
-    expect(args.slice(at, at + 6)).toEqual([
-      "--permission-mode",
-      "auto",
-      "--model",
-      "opus",
-      "--remote-control",
-      shown("prd-w", "prd", "prd-w"),
-    ]);
-    expect(args).not.toContain("--continue");
-    const prompt = promptOf(args);
-    expect(prompt).toContain('You are the PRD orchestrator for "w".');
-    expect(prompt).toContain("**You're taking over after an interruption**");
-    expect(prompt).not.toContain("**Landing mode: run everything through.**");
+    await rotatedInto("prd-w", 50_000);
+    await s.done;
   });
+  // A case that fails or times out mid-rotation leaves rotate's detached rotate-into running,
+  // and it writes the next case's record and stub state (RISA-4464): end whatever still runs
+  // from the repo before the next case starts.
+  afterEach(async () => {
+    await stopGroupsUnder(root);
+  });
+
+  // Two scripts' work, rotate's checks and then rotate-into's rotation, where every other case
+  // runs rotate-into alone (RISA-4464): twice a case's limit, rotatedInto's wait inside it.
+  it(
+    "marks rotating, ends the old session, and starts the fresh resume prompt under the same name",
+    async () => {
+      const { s, pid } = await liveSession();
+      expect(run("commands/cli.ts", ["rotate", "w"]).status).toBe(0);
+      const out = await rotatedInto("prd-w", 30_000);
+      expect(out.split("\n")[0]).toBe(
+        `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`,
+      );
+      expect(out).toContain(
+        `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
+      );
+      expect((await s.done).code).toBe(143);
+      // rotating was set before the kill, and the new session cleared it.
+      expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid, rotating: true });
+      const fresh = record("prd-w");
+      expect(fresh.pid).not.toBe(pid);
+      expect(fresh).not.toHaveProperty("rotating");
+      // The old wrapper's end landed before the new start, never on top of it.
+      expect(fresh).not.toHaveProperty("ended");
+      expect(fresh).not.toHaveProperty("exit");
+      // A by-hand session stays by hand.
+      expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false, headless: "true" });
+      // Fresh, the same name, the resume prompt; not run-through.
+      const args = newArgs();
+      expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
+      const at = args.indexOf("--permission-mode");
+      expect(args.slice(at, at + 6)).toEqual([
+        "--permission-mode",
+        "auto",
+        "--model",
+        "opus",
+        "--remote-control",
+        shown("prd-w", "prd", "prd-w"),
+      ]);
+      expect(args).not.toContain("--continue");
+      const prompt = promptOf(args);
+      expect(prompt).toContain('You are the PRD orchestrator for "w".');
+      expect(prompt).toContain("**You're taking over after an interruption**");
+      expect(prompt).not.toContain("**Landing mode: run everything through.**");
+    },
+    scaledWait(2 * BASE.testTimeout),
+  );
 
   it("carries run-through over from the record", async () => {
     const { s, pid } = await liveSession({ auto: true });

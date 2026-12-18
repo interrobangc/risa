@@ -1194,7 +1194,7 @@ describe.concurrent("pnpm prd end", () => {
 
   it("ends the live reopened session when the record names an older pid, and records its end (B-810)", async (context) => {
     const { sessions, state, scripts, record, stubPid, run, start } = await setup(context);
-    const sleeper = start("sleep", ["30"]).child;
+    const sleeper = start("sleep", ["300"]).child;
     try {
       const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
       await until(() => existsSync(join(state, "ready")));
