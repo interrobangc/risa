@@ -277,7 +277,8 @@ export function dropIntent(main: string, env = process.env) {
 
 /**
  * The state after a tick. CODE is recover's exit (null when it didn't run); RUNNING: the
- * dispatcher was seen running this tick, which clears the cap's ask (never the restarts).
+ * dispatcher was seen running this tick, which clears the cap's ask (never the restarts), except
+ * on a capped tick, whose ask stays open for its answer.
  * FAILED: the recover's "Didn't recover" lines. Pure.
  */
 export function nextState(
@@ -292,7 +293,9 @@ export function nextState(
   const s: WatchdogState = {
     ...base,
     ...(base.restarts ? { restarts } : {}),
-    ...(running && base.capAsk ? { capAsk: null, capLeft: false } : {}),
+    // A capped tick keeps its ask (a live dispatcher with crashed sessions still caps): only a
+    // dispatcher seen running on another tick clears it, so the ask is filed once and read.
+    ...(running && base.capAsk && d.action !== "capped" ? { capAsk: null, capLeft: false } : {}),
   };
   if (d.action !== "recover") return d.healthy ? { ...s, failures: 0, incident: null } : s;
   if (code === 75) return s;
