@@ -96,7 +96,7 @@ export async function stopGroupsUnder(dir, waitMs = 5000) {
     try {
       process.kill(id, "SIGKILL");
     } catch {
-      // Gone already.
+      // fallback: gone already
     }
   };
   for (const g of groups) signal(-g);
