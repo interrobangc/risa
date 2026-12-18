@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pickup } from "../asks/message-pickup.ts";
 import { deliverLocal } from "../asks/message.ts";
 import { localRecord, mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
+import { drain, queueSigned } from "../asks/outbox.ts";
 import { hubCall, hubCallHere } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -203,6 +204,26 @@ export async function pickupHere(
   const out = (line: string) => lines.push(line);
   const r = await pickup({ main, project: moved.project, env, hub: hereCall(env), out });
   pickedUp(main, r, lines, expected);
+}
+
+/**
+ * hubDeliver through ENV's hub in this process: MESSAGE signed with ENV's key into its outbox,
+ * drained to the hub, then filed in DIR by pickupHere. For a case whose mail came off the hub;
+ * where the signing and the pickup don't matter, fileHere is cheaper. Its id.
+ */
+export async function deliverHere(
+  main: string,
+  dir: string,
+  message: Parameters<typeof deliverLocal>[1],
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
+  const now = message.now ?? Date.now();
+  const record = localRecord(dir, { ...message, now });
+  const opts = { env, now, hub: hereCall(env) };
+  await queueSigned([record], opts);
+  if (!(await drain(opts)).sent) throw new Error(`${dir}: the hub didn't take the message`);
+  await pickupHere(main, env, [record.id]);
+  return record.id;
 }
 
 /** hubFile through ENV's hub in this process: SENDS' rows synced, then filed in their boxes. Their ids. */

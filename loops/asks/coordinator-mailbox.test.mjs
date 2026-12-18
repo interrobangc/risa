@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { backlogMailbox } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
-import { fileHere, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
   PID,
@@ -36,14 +36,6 @@ const setup = () => {
   Object.assign(s.env, compileCache(s.root));
   return s;
 };
-
-// The case's own seeds and reads reach the hub in this process (RISA-4495): the waits it runs
-// are the children under test.
-/** TEXT filed in S's project mailbox, as a pickup leaves it. */
-const send = (s, text) =>
-  fileHere(s.root, [{ dir: s.box, message: { from, to: "lighthouse", text } }], s.env);
-/** The ids of S's project mailbox's messages delivered. */
-const delivered = async (s) => (await listHere(s.box)).filter((m) => m.deliveredAt).map((m) => m.id);
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
@@ -74,15 +66,15 @@ describe("with a live coordinator", () => {
     try {
       s.write("coordinator", "coordinator", live.pid);
       s.write("backlog", "backlog", backlog.pid);
-      await send(s, "already here");
+      await s.send("already here");
       const r = wait(s, "backlog", 2);
       expect(r.error?.code).toBe("ETIMEDOUT");
       expect(r.stdout).toBe("");
-      expect(await delivered(s)).toEqual([]);
+      expect(await s.delivered()).toEqual([]);
       const c = wait(s, "coordinator");
       expect(c.status).toBe(0);
       expect(c.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
-      expect(await delivered(s)).toEqual(["m1"]);
+      expect(await s.delivered()).toEqual(["m1"]);
     } finally {
       live.stop();
       backlog.stop();
@@ -97,11 +89,13 @@ describe("with a live coordinator", () => {
       s.write("backlog", "backlog", backlog.pid);
       // The wait starts with no coordinator record; a second later the record, then a
       // project message, then one to the backlog's own folder, which ends the wait.
-      // Both sent, then filed by one pickup, as this machine's would.
-      const create = `import { hubPickup, hubSend } from ${JSON.stringify(HUB_MAILBOX)};
-hubSend(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" }, process.env);
-hubSend(process.env.WAIT_OWN, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" }, process.env);
-hubPickup(process.env.WAIT_MAIN, process.env);`;
+      // Both filed at once, as one pickup leaves them, in that child's own process (RISA-4544).
+      const message = (text) => `{ from: ${JSON.stringify(from)}, to: "lighthouse", text: "${text}" }`;
+      const create = `import { fileHere } from ${JSON.stringify(HUB_MAILBOX)};
+await fileHere(process.env.WAIT_MAIN, [
+  { dir: process.env.WAIT_BOX, message: ${message("the tide is in")} },
+  { dir: process.env.WAIT_OWN, message: ${message("for the backlog")} },
+], process.env);`;
       const script = `node "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
 w=$!
 sleep 1
@@ -128,7 +122,7 @@ echo "exit $?"`;
       expect(r.stdout).not.toContain("the tide is in");
       expect(r.stdout).toMatch(/^exit 0$/m);
       expect(await listHere(s.box)).toHaveLength(1);
-      expect(await delivered(s)).toEqual([]);
+      expect(await s.delivered()).toEqual([]);
     } finally {
       live.stop();
       backlog.stop();
@@ -143,11 +137,11 @@ describe("with the coordinator's record dead", () => {
     try {
       s.write("coordinator", "coordinator", PID);
       s.write("backlog", "backlog", backlog.pid);
-      await send(s, "hello");
+      await s.send("hello");
       const r = wait(s, "backlog");
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
-      expect(await delivered(s)).toEqual(["m1"]);
+      expect(await s.delivered()).toEqual(["m1"]);
     } finally {
       backlog.stop();
     }

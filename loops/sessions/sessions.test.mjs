@@ -1171,7 +1171,7 @@ describe.concurrent("pnpm prd end", () => {
 
   it("refuses a record whose live pid isn't the session's claude, and leaves that process alone (B-810)", async (context) => {
     const { root, main, sessions, stub, run, start } = await setup(context);
-    const sleeper = start("sleep", ["30"]).child;
+    const sleeper = start("sleep", ["300"]).child;
     const stray = start(stub, [], { STUB_MODE: "wait", STUB_STATE: join(root, "stray") }, root);
     try {
       await until(() => existsSync(join(root, "stray", "ready")));
@@ -1257,7 +1257,7 @@ describe.concurrent("pnpm prd end", () => {
     const bare = await run("commands/cli.ts", ["end", "--twins"]);
     expect(bare.status).not.toBe(0);
     expect(bare.stderr).toMatch(/usage/);
-    const sleeper = start("sleep", ["30"]).child;
+    const sleeper = start("sleep", ["300"]).child;
     try {
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
       writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });

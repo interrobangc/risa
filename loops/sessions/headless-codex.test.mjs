@@ -108,6 +108,12 @@ const headlessFile = (ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`
 const spec = () => JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
 // The driver's pid, from its state file.
 const driverPid = () => JSON.parse(readFileSync(headlessFile("state.json"), "utf8")).pid;
+// The driver's own lines in its log, app-server's output left out.
+const driverEvents = () =>
+  readFileSync(headlessFile("log"), "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith('{"risa":"codex-driver"'))
+    .map((l) => JSON.parse(l));
 const received = () => fakeRecord(join(state, "record.jsonl"));
 const sent = (method) => received().filter((m) => m.method === method);
 const cue = (lines) =>
@@ -301,8 +307,12 @@ describe("session.sh --headless --cli codex", () => {
     const r = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain(headlessFile("spec.json"));
-    expect(sent("turn/interrupt")).toEqual([]);
     expect(await ended(pid)).toBe(false);
+    // A socket stop ends the driver with no error. The signal goes to the driver and app-server both, so either's
+    // end may come first: the error names one or the other, and a turn/interrupt may be sent or not (RISA-4534).
+    expect(driverEvents().find((e) => e.event === "ended")?.error).toEqual(
+      expect.stringContaining("SIGTERM"),
+    );
     expect(record().ended).toBeTruthy();
   });
 

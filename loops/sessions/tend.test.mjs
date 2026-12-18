@@ -8,8 +8,7 @@ import { TRACKING } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { listMessages } from "../asks/messages.ts";
-import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";
@@ -105,16 +104,12 @@ describe("tend through the front door", () => {
         started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
       }),
     );
-  /** Delivers a message through the hub and files it in the box; its `{ id }` there (the box's own id). */
-  const send = (text, extra = {}) => {
+  /** Files a message in the box as a pickup leaves it, the hub reached in this process (RISA-4544); its `{ id }` there (the box's own id). */
+  const send = async (text, extra = {}) => {
     const box = join(loops, ".messages");
-    hubDeliver(
-      main,
-      box,
-      { from: { project: "demo-app", machine: "studio" }, to: "demo-app", text, ...extra },
-      env,
-    );
-    return { id: listMessages(box).find((m) => m.text === text).id };
+    const message = { from: { project: "demo-app", machine: "studio" }, to: "demo-app", text, ...extra };
+    await fileHere(main, [{ dir: box, message }], env);
+    return { id: (await listHere(box)).find((m) => m.text === text).id };
   };
   const REPORT = "Report (fault) from demo-app: the export hangs";
   /** Puts a ps on PATH that logs its arguments; returns a reader of the logged calls. */
@@ -165,10 +160,10 @@ describe("tend through the front door", () => {
 
   it(
     "tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone",
-    () => {
+    async () => {
       liveTender();
-      const report = send(REPORT);
-      send("A plain note for the backlog session");
+      const report = await send(REPORT);
+      await send("A plain note for the backlog session");
       expect(json().items).toEqual([]);
       liveCoordinator();
       const out = json();
@@ -197,11 +192,11 @@ describe("tend through the front door", () => {
 
   it(
     "tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN",
-    () => {
-      const old = send("A plain note for the backlog session", {
+    async () => {
+      const old = await send("A plain note for the backlog session", {
         sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
       });
-      send("A fresh note");
+      await send("A fresh note");
       expect(json().items).toEqual([]);
       liveCoordinator();
       const items = json().items;
@@ -365,7 +360,7 @@ describe("tend through the front door", () => {
     liveTender();
     liveCoordinator();
     const watch = await startWatch();
-    const report = send(REPORT);
+    const report = await send(REPORT);
     expect(await watch.exit).toBe(0);
     expect(watch.out()).toBe(`report:${report.id}\n`);
   });
@@ -375,17 +370,13 @@ describe("tend through the front door", () => {
     async () => {
       liveTender();
       const box = join(loops, ".messages-to", "tender");
-      const toTender = (text) => {
-        hubDeliver(
-          main,
-          box,
-          { from: { project: "demo-app", machine: "studio", session: "coordinator" }, to: "demo-app", text },
-          env,
-        );
-        return listMessages(box).find((m) => m.text === text).id;
+      const toTender = async (text) => {
+        const from = { project: "demo-app", machine: "studio", session: "coordinator" };
+        await fileHere(main, [{ dir: box, message: { from, to: "demo-app", text } }], env);
+        return (await listHere(box)).find((m) => m.text === text).id;
       };
       // Filed while no watch ran (its worker restarting): the next watch wakes on it at once.
-      const first = toTender("The tender: file the export fault");
+      const first = await toTender("The tender: file the export fault");
       const restarted = await startWatch({ ready: false });
       expect(await restarted.exit).toBe(0);
       expect(restarted.out()).toBe(`mail:${first}\n`);
@@ -398,12 +389,12 @@ describe("tend through the front door", () => {
       ]);
       // Shown once: the next watch waits, and wakes on the next message.
       const watch = await startWatch();
-      const second = toTender("The tender: check the lanes");
+      const second = await toTender("The tender: check the lanes");
       expect(await watch.exit).toBe(0);
       expect(watch.out()).toBe(`mail:${second}\n`);
       const done = run(["--done", first]);
       expect(done.status, done.stderr).toBe(0);
-      expect(listMessages(box, { done: true }).find((m) => m.id === first).doneAt).toBeTruthy();
+      expect((await listHere(box, { done: true })).find((m) => m.id === first).doneAt).toBeTruthy();
     },
     HUB_TEST,
   );
