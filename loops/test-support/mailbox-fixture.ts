@@ -37,12 +37,21 @@ export type Mailbox = {
 const made: string[] = [];
 
 /**
+ * The fixture homes under ROOT a child runs with: the root's `home`, and the dead hub's own
+ * beneath it (`home/dead-hub`, where a test keeps a dead hub's outage state apart).
+ */
+const homes = (root: string) => [join(root, "home"), join(root, "home", "dead-hub")];
+
+/**
  * The default inbox store under each fixture home made since the last call: a child that
  * resolved the store without RISA_INBOX_STORE cloned there (RISA-3987). Empty when none did.
  */
 export function strayStores(): string[] {
   const roots = made.splice(0);
-  return roots.map((root) => join(root, "home", ".risa", "inbox-store")).filter((dir) => existsSync(dir));
+  return roots
+    .flatMap(homes)
+    .map((home) => join(home, ".risa", "inbox-store"))
+    .filter((dir) => existsSync(dir));
 }
 
 /**

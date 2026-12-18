@@ -18,8 +18,8 @@ export type MailboxHub = { url: string; key: string; drop: () => Promise<void> }
 /**
  * The test file's one hub (beforeAll; afterAll drops it): a freshHub in a temp folder of its own,
  * beside the one machine key the file's sends sign with (the hub holds one key per machine).
- * This process reaches it too (RISA_HUB_URL and RISA_MACHINE_KEY stubbed), so a test's own
- * listMessages lists from it and an in-process send signs with the file's key.
+ * This process reaches it too (RISA_HUB_URL and RISA_MACHINE_KEY stubbed, drop unstubs them), so
+ * a test's own listMessages lists from it and an in-process send signs with the file's key.
  */
 export async function mailboxHub(prefix: string): Promise<MailboxHub> {
   const dir = tempDir(prefix);
@@ -29,6 +29,7 @@ export async function mailboxHub(prefix: string): Promise<MailboxHub> {
   vi.stubEnv("RISA_HUB_URL", hub.url);
   vi.stubEnv("RISA_MACHINE_KEY", join(dir, "machine.key"));
   const drop = async () => {
+    vi.unstubAllEnvs();
     try {
       await hub.drop();
     } finally {
@@ -87,7 +88,7 @@ export function hubDeliver(
   env: NodeJS.ProcessEnv,
 ): string {
   const id = hubSend(dir, message, env);
-  hubPickup(main, env);
+  hubPickup(main, env, [id]);
   return id;
 }
 
@@ -95,13 +96,21 @@ export function hubDeliver(
  * One pickup of the moved checkout MAIN's mail, as this machine's runs: each row sent to it (a
  * deliverLocal, a wake's) filed in its box, where listMessages lists it. ENV names the machine
  * (RISA_MACHINE_NAME): a pickup takes only the rows its machine sent, so it is the sender's.
+ * Throws, with the pickup's lines, when the hub is down, a row is dropped (a bad signature, say)
+ * or one of EXPECTED (ids) isn't filed.
  */
-export function hubPickup(main: string, env: NodeJS.ProcessEnv): void {
+export function hubPickup(main: string, env: NodeJS.ProcessEnv, expected: string[] = []): void {
   const moved = movedBox(mailboxDir(main));
   if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
-  const r = pickup({ main, project: moved.project, env, out: () => {} });
+  const lines: string[] = [];
+  const r = pickup({ main, project: moved.project, env, out: (line: string) => lines.push(line) });
   if (r instanceof Promise) throw new Error("pickup answered a promise");
-  if (r.hubDown) throw new Error(`${main}: the hub couldn't file its mail`);
+  const fail = (what: string) =>
+    new Error(`${main}: ${what}\n${lines.join("\n") || "(the pickup said nothing)"}`);
+  if (r.hubDown) throw fail("the hub couldn't file its mail");
+  if (r.dropped.length) throw fail(`the pickup dropped ${r.dropped.join(", ")}`);
+  const missing = expected.filter((id) => !r.removed.includes(id));
+  if (missing.length) throw fail(`the pickup didn't file ${missing.join(", ")}`);
 }
 
 /**
