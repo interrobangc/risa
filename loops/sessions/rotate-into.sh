@@ -51,7 +51,8 @@
 #    stop <bgId> under the record's config folder; it writes ended), else TERM; then a wait
 #    of up to RISA_ROTATE_WAIT seconds (default 20) for it to go, KILL after it, and, for a
 #    record session.sh wrote in the foreground, for that session.sh to record the end, so
-#    that write can't land on the new record.
+#    that write can't land on the new record. Then the old pid's mail waits and `asks --watch`
+#    are stopped by that exact pid (asks/wait-stop.ts --owner, RISA-4347).
 # 3. Starts the fresh session headless (`session.sh <name> --headless`) in its folder: an
 #    orchestrator with the resume prompt (prompt.sh orchestrator <topic> --resume), plus --auto
 #    when the record or the plan's _Status_ says run-through, --managed when the record is the
@@ -262,6 +263,8 @@ if [[ -n $wrapped ]]; then
   # One node start polls it (up to 10 s), not two a poll.
   node "$bin/sessions/rotate-facts.ts" ended-wait "$name" 10 || true
 fi
+# The old session's mail waits and `asks --watch` end with it, by its exact pid (RISA-4347).
+node "$bin/asks/wait-stop.ts" --owner "$old" || echo "rotate-into: stopping pid $old's waits failed; carrying on" >&2
 
 cd "$dir"
 # With an inbox store, a --brief is kept there too until the fresh session has it
