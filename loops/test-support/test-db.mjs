@@ -32,7 +32,7 @@
 // RISA_TEST_DB_DIR (~/.risa/test-pg), RISA_PG_BIN (the folder with initdb and pg_ctl).
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,7 +135,7 @@ export async function pgClient(url) {
  *   env: Record<string, string | undefined>,
  *   client: (url: string) => Promise<Client>,
  *   bin: () => string | null,
- *   run: (cmd: string, args: string[]) => { status: number, out: string },
+ *   run: (cmd: string, args: string[], env?: Record<string, string>) => { status: number, out: string },
  *   alive: (pid: number) => boolean,
  *   root: string,
  *   print: (line: string) => void,
@@ -201,6 +201,41 @@ async function ensureDatabase(
   });
 }
 
+/** A locale name as `locale -a` lists it, folded: en_US.UTF-8 and en_US.utf8 are one. */
+const foldLocale = (/** @type {string} */ name) => name.toLowerCase().replace(/utf-?8/, "utf8");
+
+/**
+ * The locale initdb and pg_ctl run under: the caller's LC_ALL (else LANG) when
+ * `locale -a` lists it, else en_US.UTF-8 when it lists that, else C. A locale the
+ * machine lacks (Codex's C.UTF-8 on macOS) or none at all stops the postmaster at
+ * startup ("postmaster became multithreaded during startup", RISA-4353).
+ * @param {Deps} deps
+ */
+export function serverLocale(deps) {
+  const listed = deps.run("locale", ["-a"]);
+  const installed = new Set(
+    listed.status === 0
+      ? listed.out
+          .split("\n")
+          .map((l) => foldLocale(l.trim()))
+          .filter(Boolean)
+      : [],
+  );
+  const caller = deps.env.LC_ALL || deps.env.LANG || "";
+  if (caller && installed.has(foldLocale(caller))) return caller;
+  const fallback = [...installed].find((l) => l === foldLocale("en_US.UTF-8"));
+  return fallback ? "en_US.UTF-8" : "C";
+}
+
+/** The last FATAL line in the server log at LOG, trimmed; "" when there is none. */
+function lastFatal(/** @type {string} */ log) {
+  if (!existsSync(log)) return "";
+  const lines = readFileSync(log, "utf8")
+    .split("\n")
+    .filter((l) => /\bFATAL:/.test(l));
+  return lines.length ? lines[lines.length - 1].trim() : "";
+}
+
 /**
  * Starts the server unless it answers: initdb the first time (trust auth for ROLE,
  * 127.0.0.1 only, no socket), then pg_ctl start. An Error when it can't.
@@ -212,19 +247,15 @@ async function startServer(deps) {
   const bin = deps.bin();
   if (!bin) throw new Error(noPostgresLine(binDir));
   const data = join(dir, "data");
+  const locale = serverLocale(deps);
+  const env = { LC_ALL: locale, LANG: locale };
   if (!existsSync(join(data, "PG_VERSION"))) {
     mkdirSync(dir, { recursive: true });
-    const init = deps.run(join(bin, "initdb"), [
-      "-D",
-      data,
-      "-U",
-      ROLE,
-      "-A",
-      "trust",
-      "-E",
-      "UTF8",
-      "--no-locale",
-    ]);
+    const init = deps.run(
+      join(bin, "initdb"),
+      ["-D", data, "-U", ROLE, "-A", "trust", "-E", "UTF8", "--no-locale"],
+      env,
+    );
     if (init.status !== 0) throw new Error(`initdb failed in ${data}: ${init.out.trim().split("\n").pop()}`);
     appendFileSync(
       join(data, "postgresql.conf"),
@@ -232,22 +263,17 @@ async function startServer(deps) {
     );
   }
   const log = join(dir, "server.log");
-  const start = deps.run(join(bin, "pg_ctl"), [
-    "-D",
-    data,
-    "-l",
-    log,
-    "-w",
-    "-t",
-    "30",
-    "-o",
-    `-p ${port}`,
-    "start",
-  ]);
-  if (start.status !== 0 || !(await running(deps, port)))
+  const start = deps.run(
+    join(bin, "pg_ctl"),
+    ["-D", data, "-l", log, "-w", "-t", "30", "-o", `-p ${port}`, "start"],
+    env,
+  );
+  if (start.status !== 0 || !(await running(deps, port))) {
+    const fatal = lastFatal(log);
     throw new Error(
-      `the test Postgres didn't start on :${port} (${log}): ${start.out.trim().split("\n").pop()}`,
+      `the test Postgres didn't start on :${port} (${log}, LC_ALL=${locale}): ${start.out.trim().split("\n").pop()}${fatal ? `; the log: ${fatal}` : ""}`,
     );
+  }
   return "started";
 }
 
@@ -388,8 +414,11 @@ function realDeps() {
     env: process.env,
     client: pgClient,
     bin: () => findPgBin(settings(process.env).binDir, process.env),
-    run: (cmd, args) => {
-      const r = spawnSync(cmd, args, { encoding: "utf8" });
+    run: (cmd, args, env) => {
+      const r = spawnSync(cmd, args, {
+        encoding: "utf8",
+        env: env ? { ...process.env, ...env } : process.env,
+      });
       return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}` };
     },
     alive: (pid) => {
