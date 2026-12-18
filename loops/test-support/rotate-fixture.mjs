@@ -26,6 +26,7 @@ import { CONFIG_NAME, loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.ts";
+import { useCompileCache } from "./compile-cache.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
@@ -185,6 +186,17 @@ const buildRepo = (root) => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(bin, "claude-bg.cjs"), BG_STUB);
+  // rm.sh's sweep for listeners left in a worktree (lib.sh worktree_listeners) lists every TCP
+  // listener on the machine, seconds a call on a busy Mac; nothing here listens, so it finds
+  // none. Every other lsof (a session's cwd, sessions.ts) is the real one (RISA-4416).
+  const lsof = spawnSync("sh", ["-c", "command -v lsof"], { encoding: "utf8" }).stdout.trim();
+  if (lsof) {
+    writeFileSync(
+      join(bin, "lsof"),
+      `#!/usr/bin/env bash\n[[ " $* " != *" -iTCP "* ]] || exit 0\nexec "${lsof}" "$@"\n`,
+    );
+    chmodSync(join(bin, "lsof"), 0o755);
+  }
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   // No auto gc or maintenance: the init commit's ~1,200 loose objects can start a detached
@@ -403,10 +415,18 @@ export const until = async (what, ms = 10_000) => {
   }
 };
 
-/** The throwaway repo, built once for the file; each test starts with no stub state and no sessions. */
+/**
+ * The throwaway repo, built once for the file; each test starts with no stub state and no
+ * sessions. Its node starts share the file's compile cache (compile-cache.ts), linked from the
+ * repo's root, so a case's copy of the root (rm-done's) shares it too: one rm.sh is a dozen or
+ * more node starts, each compiling some sixty modules without it, 1-3 s apiece on a busy Mac,
+ * and its cases ran past their limits at a load of 7-10 (RISA-4416).
+ */
 export function useRotateRepo() {
+  const compileCache = useCompileCache();
   beforeAll(() => {
     const p = pathsAt(realpathSync(tempDir("rotate-test-")));
+    Object.assign(p.env, compileCache(p.root));
     buildRepo(p.root);
     addWorktree(p);
     ({ root, main, loops, sessions, state, stub, env, wt } = p);

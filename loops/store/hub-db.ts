@@ -28,6 +28,15 @@
 //   other failure, or both refused, is HubDown for the first URL. A PGlite URL never looks.
 //   STAGED false (`risa db migrate --db`, a URL that isn't the hub's) skips the staged URL
 //   and the promote: a refused password is HubDown at once.
+//   connect(url, { cache }): tests only (RISA-4398). A `pglite:` URL whose folder is empty or
+//   absent (or memory) loads a data dir already initialised and migrated with CACHE's
+//   migrations (MIGRATIONS_DIR by default) instead of booting fresh: a boot costs 11-25 s
+//   under load, a load ~5 s. The dump is built once (a boot, a migrate, a dump) and kept in
+//   CACHE's dir (RISA_PGLITE_CACHE, which the tests' global setup makes per run) as
+//   pglite-<key>.tar, the key the migrations' names and content, so a changed migration
+//   builds a new one; with no dir, in the process only. The database written is the folder's
+//   (or memory's), never the dump. A folder with data opens as before; without CACHE every
+//   URL keeps today's behaviour.
 //   On `postgres`, a query, exec or tx whose connection is lost mid-call (lostConnection: the
 //   driver's closed or destroyed connection, an unanswered cancel, a socket error, a server
 //   shutdown's 57P0x) rejects with HubDown "the hub at <url> dropped the connection: …", the
@@ -48,7 +57,8 @@
 //   outage (RISA-3412; here since RISA-3446, so .mjs modules reach it; landing/hub-retry.ts
 //   re-exports them, typed, and says what they do). connectFailure takes a failed connect, a
 //   connection dropped mid-query and a query past its deadline (RISA-4349).
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promote, sameServer, stagedUrl } from "./hub-rotate.ts";
@@ -218,11 +228,17 @@ export async function connect(
     open = openPostgres,
     env = process.env,
     staged = true,
-  }: { open?: (url: string, env?: Env) => Promise<any>; env?: Env; staged?: boolean } = {},
+    cache,
+  }: {
+    open?: (url: string, env?: Env) => Promise<any>;
+    env?: Env;
+    staged?: boolean;
+    cache?: PgliteCache;
+  } = {},
 ): Promise<Db> {
   const u = String(url ?? "");
   if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env, staged);
-  if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length));
+  if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length), cache, env);
   throw new HubDown(`not a hub URL: ${redact(u) || "(none)"} (postgres://… or pglite:<folder>)`);
 }
 
@@ -341,13 +357,16 @@ async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
  * doesn't block a later open (PGlite 0.6.1 opens a folder whose file is still there).
  */
 export async function openPglite(
-  PGlite: { create: (folder?: string) => Promise<any> },
+  PGlite: { create: (folder?: any) => Promise<any> },
   folder?: string,
-  { tries = 3, pauseMs = 200 }: { tries?: number; pauseMs?: number } = {},
+  { tries = 3, pauseMs = 200, load }: { tries?: number; pauseMs?: number; load?: Blob } = {},
 ) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await PGlite.create(folder || undefined);
+      // PGlite.create takes its options only as the first argument when there is no folder.
+      return await (load
+        ? PGlite.create({ dataDir: folder || undefined, loadDataDir: load })
+        : PGlite.create(folder || undefined));
     } catch (e) {
       if (attempt >= tries) throw e;
       await new Promise((done) => setTimeout(done, pauseMs * attempt));
@@ -355,24 +374,70 @@ export async function openPglite(
   }
 }
 
-async function connectPglite(folder: string): Promise<Db> {
+/** connect's `cache` (tests only): true, or the dump's folder and the migrations it holds. */
+export type PgliteCache = boolean | { dir?: string; migrations?: string };
+
+/** The dump's file in DIR for the migrations in MIGRATIONS: keyed by their names and content. */
+export function pgliteCacheFile(dir: string, migrations = MIGRATIONS_DIR) {
+  const hash = createHash("sha256");
+  for (const f of migrationFiles(migrations)) hash.update(`${f.file}\0${f.sql}\0`);
+  return join(dir, `pglite-${hash.digest("hex").slice(0, 16)}.tar`);
+}
+
+// Dumps built in this process with no cache folder, by key.
+const dumps = new Map<string, Promise<Blob>>();
+
+/** A fresh in-memory PGlite migrated with MIGRATIONS, dumped as a tar. */
+async function buildDump(PGlite: any, migrations: string): Promise<Blob> {
+  const pg = await openPglite(PGlite);
+  try {
+    await migrate(pgliteFace(pg), { dir: migrations });
+    return await pg.dumpDataDir("none");
+  } finally {
+    await pg.close();
+  }
+}
+
+/** CACHE's dump for MIGRATIONS: read from the folder, else built and written there (temp file, then rename). */
+async function cachedDump(PGlite: any, cache: Exclude<PgliteCache, false>, env: Env): Promise<Blob> {
+  const { dir = env.RISA_PGLITE_CACHE ?? "", migrations = MIGRATIONS_DIR } = cache === true ? {} : cache;
+  const file = pgliteCacheFile(dir || "/", migrations);
+  if (!dir) {
+    if (!dumps.has(file)) dumps.set(file, buildDump(PGlite, migrations));
+    return dumps.get(file)!;
+  }
+  if (existsSync(file)) return new Blob([readFileSync(file)]);
+  const dump = await buildDump(PGlite, migrations);
+  mkdirSync(dir, { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  writeFileSync(temp, Buffer.from(await dump.arrayBuffer()));
+  renameSync(temp, file);
+  return dump;
+}
+
+const emptyFolder = (folder: string) => !folder || !existsSync(folder) || readdirSync(folder).length === 0;
+
+/** The query and exec of a PGlite instance or transaction. */
+const pgliteFace = (s: any): Tx & Pick<Db, "tx"> => ({
+  query: async (text, params = []) => (await s.query(text, params)).rows,
+  exec: async (script) => void (await s.exec(script)),
+  tx: (fn) => s.transaction((t: unknown) => fn(pgliteFace(t))),
+});
+
+async function connectPglite(folder: string, cache: PgliteCache | undefined, env: Env): Promise<Db> {
   const { PGlite } = await load(
     "@electric-sql/pglite",
     `run \`pnpm install --frozen-lockfile\` in ${RELEASE_DIR}`,
   );
   let pg;
   try {
-    pg = await openPglite(PGlite, folder);
+    const dump = cache && emptyFolder(folder) ? await cachedDump(PGlite, cache, env) : undefined;
+    pg = await openPglite(PGlite, folder, { load: dump });
   } catch (e) {
     throw new HubDown(`PGlite can't open ${folder || "(memory)"}: ${(e as Error).message}`, { cause: e });
   }
-  const face = (s: any): Tx => ({
-    query: async (text, params = []) => (await s.query(text, params)).rows,
-    exec: async (script) => void (await s.exec(script)),
-  });
   return {
-    ...face(pg),
-    tx: (fn) => pg.transaction((t: unknown) => fn(face(t))),
+    ...pgliteFace(pg),
     end: () => pg.close(),
     listen: async (channel, onNotify, onListen) => {
       const stop = await pg.listen(channel, (payload: string) => onNotify(payload));

@@ -16,19 +16,25 @@ export const REF_LOAD = 15;
 /** How long a process keeps one reading of the CPU's speed, in ms. */
 export const SPEED_KEPT_MS = 30_000;
 
-export type Facts = { load?: number | null; speed?: number | null };
+export type Facts = { load?: number | null; speed?: number | null; cores?: number | null };
 export type Limits = { testTimeout: number; hookTimeout: number };
 
 /**
  * The scale for the test limits and waits: 1 at a load of 15 or under or unread,
  * then 1 + 2 × (load/15 − 1); times 1 + 2 × (100/speed − 1) for a CPU held to SPEED
- * percent (1 at full speed or unread); at most 5.
+ * percent (1 at full speed or unread); at most 5. With CORES under 15 (the machine's
+ * physical cores, testCores), the load is against CORES instead of 15.
  */
-export function testScale(load: number | null | undefined, speed: number | null = null): number {
+export function testScale(
+  load: number | null | undefined,
+  speed: number | null = null,
+  cores: number | null = null,
+): number {
   const steep = (times: number) => 1 + STEEP.slope * (times - 1);
+  const ref = cores !== null && Number.isFinite(cores) && cores >= 1 ? Math.min(REF_LOAD, cores) : REF_LOAD;
   const l = Number(load);
   const busy =
-    load === null || load === undefined || !Number.isFinite(l) || l <= 0 ? 1 : Math.max(1, l / REF_LOAD);
+    load === null || load === undefined || !Number.isFinite(l) || l <= 0 ? 1 : Math.max(1, l / ref);
   const slowed = speed !== null && speed > 0 && speed < 100 ? 100 / speed : 1;
   return Math.min(STEEP.max, steep(busy) * steep(slowed));
 }
@@ -80,8 +86,35 @@ export function testSpeed(env: NodeJS.ProcessEnv = process.env): number | null {
   return Number.isFinite(speed) ? speed : null;
 }
 
-export function testLimits({ load = null, speed = null }: Facts = {}): Limits & { scale: number } {
-  const scale = testScale(load, speed);
+/**
+ * The physical cores the load is against (RISA-4416): RISA_TEST_CORES when set (tests, one shell),
+ * else on macOS `sysctl hw.physicalcpu`, read once a process; null (the load against 15) when it
+ * can't be read or on another OS. An Intel Mac's 16 threads are 8 cores: at a load of 7-10 its rm
+ * cases ran 21-25 s, and at 11-16 up to 100 s, under limits of 20 s that the load against 15 kept.
+ * CI's Linux runners keep the load against 15.
+ */
+export function testCores(env: NodeJS.ProcessEnv = process.env): number | null {
+  if (!env.RISA_TEST_CORES) return machineCores();
+  const n = Number(env.RISA_TEST_CORES);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+let keptCores: { cores: number | null } | undefined;
+
+function machineCores(): number | null {
+  if (process.platform !== "darwin") return null;
+  if (!keptCores) {
+    const r = spawnSync("/usr/sbin/sysctl", ["-n", "hw.physicalcpu"], { encoding: "utf8", timeout: 5_000 });
+    const n = r.status === 0 ? Number(String(r.stdout).trim()) : Number.NaN;
+    keptCores = { cores: Number.isInteger(n) && n >= 1 ? n : null };
+  }
+  return keptCores.cores;
+}
+
+export function testLimits({ load = null, speed = null, cores = null }: Facts = {}): Limits & {
+  scale: number;
+} {
+  const scale = testScale(load, speed, cores);
   return {
     testTimeout: Math.round(BASE.testTimeout * scale),
     hookTimeout: Math.round(BASE.hookTimeout * scale),
@@ -92,11 +125,14 @@ export function testLimits({ load = null, speed = null }: Facts = {}): Limits & 
 /**
  * The limits one test file gets: the run's own (START, the config's, read once
  * before the run), raised to the limits at the load and speed as the file starts,
- * never lowered. Unless given, the load is read now and the speed as machineSpeed
- * keeps it.
+ * never lowered. Unless given, the load is read now, the speed as machineSpeed
+ * keeps it and the cores as testCores reads them.
  */
-export function fileLimits(start: Limits, { load = testLoad(), speed = testSpeed() }: Facts = {}): Limits {
-  const now = testLimits({ load, speed });
+export function fileLimits(
+  start: Limits,
+  { load = testLoad(), speed = testSpeed(), cores = testCores() }: Facts = {},
+): Limits {
+  const now = testLimits({ load, speed, cores });
   return {
     testTimeout: Math.max(start.testTimeout, now.testTimeout),
     hookTimeout: Math.max(start.hookTimeout, now.hookTimeout),
