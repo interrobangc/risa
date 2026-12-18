@@ -26,6 +26,7 @@ import {
   endTarget,
   isLive,
   liveDirRefusal,
+  liveIn,
   parseEtime,
   parseFields,
   pendingPid,
@@ -44,6 +45,7 @@ import {
   writeRecord,
 } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
+import { supersededOf } from "../dispatch/facts.ts";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -235,6 +237,40 @@ describe("the pure part", () => {
         "c",
       ),
     ).toBeNull();
+  });
+
+  it("counts a background session's versioned claude live in liveIn and the dispatch facts, never another process (RISA-4463)", () => {
+    // Pid 50: a claude --bg session (the daemon's versioned binary); pid 51: a plain process at work there.
+    const versioned = "/Users/x/.local/share/claude/versions/2.1.351 --resume s";
+    const table = (args) =>
+      new Map([
+        [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
+        [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
+        [50, { ppid: 20, args }],
+        [51, { ppid: 50, args: "node /x/vitest.mjs" }],
+      ]);
+    const cwdOf = (pid) => (pid >= 50 ? "/x/.loops/a" : "/Users/x");
+    expect(liveIn("/x/.loops/a", { table: table(versioned), cwdOf, claude: "claude" })).toEqual([50]);
+    expect(liveIn("/x/.loops/a", { table: table("node /x/server.mjs"), cwdOf, claude: "claude" })).toEqual(
+      [],
+    );
+    const facts = (args, record) => ({
+      record,
+      live: !!record,
+      table: table(args),
+      claude: "claude",
+      cwdOf,
+      main: "/x",
+      heartbeats: [],
+    });
+    // A live headless record of it is ended through the record (headless stop, never a signal).
+    expect(supersededOf("prd-a", facts(versioned, { pid: 50, headless: true }))).toEqual({
+      end: [{ pid: 50, headless: true }],
+      busy: [],
+    });
+    // The scan's ends are signalled: it never takes the versioned binary, nor a plain process (RISA-4249).
+    expect(supersededOf("prd-a", facts(versioned, null))).toEqual({ end: [], busy: [] });
+    expect(supersededOf("prd-a", facts("node /x/server.mjs", null))).toEqual({ end: [], busy: [] });
   });
 
   it("merges fields into a record and removes empty ones", () => {

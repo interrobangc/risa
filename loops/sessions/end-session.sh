@@ -93,20 +93,6 @@ mark_self() {
     echo "warning: couldn't mark $1's record as ended by itself" >&2
   return 0
 }
-# bg_job → the job id of the background session (claude --bg) this shell runs under: its
-# CLAUDE_JOB_DIR's name, when its CLAUDE_PID is an ancestor of this shell (RISA-4249); else fails.
-bg_job() {
-  local p=$$ job=${CLAUDE_JOB_DIR%/}
-  [[ -n $job && ${CLAUDE_PID:-} =~ ^[0-9]+$ ]] || return 1
-  while [[ -n $p ]] && ((p > 1)); do
-    if [[ $p == "$CLAUDE_PID" ]]; then
-      echo "${job##*/}"
-      return 0
-    fi
-    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
-  done
-  return 1
-}
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
   node "$bin/sessions/sessions.ts" live "$1" > /dev/null 2>&1 || {
@@ -203,6 +189,7 @@ fi
 
 # Say it first: ending the caller's own session may take this output with it.
 echo "Ending $name (pid $pid, from $how)."
-end_pid "$pid" "$name" "$wait_secs"
+# The caller's own background session through its job, never a signal (lib.sh end_own_pid, RISA-4340).
+end_own_pid "$pid" "$name" "$wait_secs"
 # Its mailbox folder, when empty (an ancestor with no record has none of its own).
 [[ $name == "this shell's claude" ]] || drop_mailbox "$name"

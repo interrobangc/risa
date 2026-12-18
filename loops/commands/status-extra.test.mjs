@@ -750,9 +750,10 @@ describe("the bound on each part (RISA-1031)", () => {
     return dead;
   };
 
-  // The bound's clock is the test's own (RISA-2021): it passes only once every healthy part
-  // has answered and both blocked probes run, so a slow start meets no bound and no load is
-  // read. The parts are still real children, killed by a real signal.
+  // The bound's clock is the test's own (RISA-2021): it passes only once each blocked probe
+  // runs, so a slow start meets no bound and no load is read. The parts share one child
+  // (RISA-4457); the one after a killed part runs in a fresh child. The parts are real
+  // children, killed by a real signal.
   it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", async () => {
     const dead = deadDispatcher();
     rmSync(pids, { force: true });
@@ -765,18 +766,22 @@ describe("the bound on each part (RISA-1031)", () => {
       vi.runOnlyPendingTimers();
       vi.useRealTimers();
     });
+    const begun = [];
     const texts = boundedTexts({
       bound: 7,
       names: ["dispatcher", "sessions", "asks", "workers"],
       env: env({ PATH: `${bin}:${process.env.PATH}`, RISA_ASKS_DIR: ownAsks }),
+      started: (name) => begun.push(name),
     });
-    // A part that answers clears its timer: the two left are the blocked parts'.
-    await until(() => vi.getTimerCount() === 2 && probes().length === 2);
+    await until(() => begun.includes("sessions") && probes().length === 1);
     vi.advanceTimersByTime(6999);
-    expect(vi.getTimerCount()).toBe(2);
+    expect(probes().every(alive)).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
+    // The parts after it, in a fresh child, until the next one blocks.
+    await until(() => begun.includes("workers") && probes().length === 2);
+    vi.advanceTimersByTime(7000);
     const [dispatcher, skippedSessions, openAsks, skippedWorkers] = await texts;
+    expect(vi.getTimerCount()).toBe(0);
     expect(dispatcher).toMatch(
       new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
     );
@@ -807,10 +812,26 @@ describe("the bound on each part (RISA-1031)", () => {
       env: env({ PATH: `${bin}:${process.env.PATH}` }),
       stdio: "ignore",
     });
-    await until(() => probes().length === 2);
+    // The parts run one after another: the first blocked probe is the one left.
+    await until(() => probes().length === 1);
     expect(probes().every(alive)).toBe(true);
     owner.kill("SIGKILL");
     await until(() => !probes().some(alive));
+  });
+
+  // RISA-4457: a child per part started nine Nodes per status, each loading the same modules.
+  it("runs every part in one Node child", async () => {
+    const pids = new Map();
+    const texts = await boundedTexts({
+      bound: NO_BOUND_S,
+      names: [...Object.keys(PARTS), ...Object.keys(SHORT_PARTS)],
+      env: env(),
+      started: (name, pid) => pids.set(name, pid),
+    });
+    expect([...pids.keys()]).toEqual([...Object.keys(PARTS), ...Object.keys(SHORT_PARTS)]);
+    expect(new Set(pids.values()).size).toBe(1);
+    expect(pids.values().next().value).not.toBe(process.pid);
+    expect(texts.join("")).not.toContain("skipped");
   });
 
   // The command line's wiring. A healthy part may miss this bound on a busy machine, so the

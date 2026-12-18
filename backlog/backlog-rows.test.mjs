@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "../loops/config/config.ts";
-import { ITEM_COLUMNS, TOPIC_COLUMNS, changes, normal, toRows, toTexts } from "./backlog-rows.ts";
+import { ITEM_COLUMNS, TOPIC_COLUMNS, changes, editedRows, normal, toRows, toTexts } from "./backlog-rows.ts";
 import * as fmt from "./format.ts";
 import * as reg from "./registry.ts";
 import * as checks from "./registry-checks.ts";
@@ -223,6 +223,17 @@ describe("changes", () => {
       put: [],
       drop: [],
     });
+  });
+
+  it("reads only the backlog for an edit that kept the archive, still refusing an archived id (RISA-4332)", () => {
+    const noted = fmt.parse(BACKLOG);
+    fmt.addNote(fmt.find(noted, "B-3"), { text: "seeds sorted", by: "dev keeper", date: "2026-12-01" });
+    const after = { backlog: fmt.render(noted), archive: ARCHIVE_WITH_TABLE };
+    expect(sorted(editedRows(before, after, true))).toEqual(sorted(toRows(after)));
+    const again = fmt.parse(BACKLOG);
+    fmt.find(again, "B-4").id = "B-2";
+    const dup = { backlog: fmt.render(again), archive: ARCHIVE_WITH_TABLE };
+    expect(editedRows(before, dup, true)).toEqual({ first: "B-2" });
   });
 
   it("drops the removed items by number, as the hub's write takes them (RISA-1880)", () => {
