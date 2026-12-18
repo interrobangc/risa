@@ -576,6 +576,7 @@ function lastErrorLine(log: string, from: number) {
   try {
     text = readFileSync(log).subarray(from).toString("utf8");
   } catch {
+    // fallback: no log to read: the error names the log file alone
     return null;
   }
   const lines = text
@@ -789,10 +790,10 @@ async function main() {
         detached: true,
         stdio: ["ignore", out, out],
       });
-      child.on("exit", (code, sig) => {
+      child.on("exit", (code: number | null, sig: NodeJS.Signals | null) => {
         exited = sig ? `signal ${sig}` : `code ${code}`;
       });
-      child.on("error", (e) => {
+      child.on("error", (e: Error) => {
         exited = `error: ${e.message}`;
       });
       child.unref();

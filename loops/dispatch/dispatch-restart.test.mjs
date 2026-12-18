@@ -265,12 +265,14 @@ describe("dispatch --restart (RISA-1009)", () => {
     "one that dies at once fails at once, naming the dispatcher's log, not after the lock wait (RISA-4113)",
     () => {
       // A lock wait far past the spawn's own timeout: waiting it out fails the test.
-      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart", "--every", "5"], {
+      const args = [join(main, "loops/dispatch.mjs"), "--restart", "--every", "5"];
+      const opts = {
         cwd: main,
-        encoding: "utf8",
+        encoding: /** @type {const} */ ("utf8"),
         env: { ...env, STUB_DIE: "no hub", RISA_DISPATCH_START_SECS: "600" },
         timeout: scaledWait(30_000),
-      });
+      };
+      const r = spawnSync("node", args, opts); // raw-child: synchronous, ended by its own timeout; afterEach ends what it starts
       expect(r.signal).toBeNull();
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(join(loops, ".dispatch.log"));
