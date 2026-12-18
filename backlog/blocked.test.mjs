@@ -7,6 +7,7 @@ import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.m
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./format.ts";
 import { tickRead } from "./tick-read.ts";
+import { configPath } from "../loops/config/config.ts";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
@@ -170,6 +171,23 @@ describe("the blocked status", () => {
       expect(json(tickRead(main))).toEqual(plain);
     } finally {
       rmSync(archive);
+    }
+  });
+
+  it("the tick's read takes main's config, not that of the worktree it started in (RISA-4473)", () => {
+    const own = JSON.parse(readFileSync(configPath(), "utf8"));
+    const other = tempDir("backlog-tick-other-");
+    const mine = join(main, "risa.json");
+    try {
+      git(other, "init", "-q");
+      writeFileSync(mine, JSON.stringify(own));
+      const found = join(other, "risa.json");
+      writeFileSync(found, JSON.stringify({ ...own, paths: { ...own.paths, backlog: "elsewhere.md" } }));
+      const started = { ...process.env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found };
+      expect(tickRead(main, { env: started }).rows.map((r) => r.topic)).toContain("alpha");
+    } finally {
+      rmSync(mine);
+      removeTemp(other);
     }
   });
 

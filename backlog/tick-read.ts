@@ -11,7 +11,7 @@ import * as storeWrite from "./inbox-store-write.ts";
 import * as planHome from "./plan-home.ts";
 import * as queueing from "./backlog-queue.ts";
 import { send } from "../loops/asks/message.ts";
-import { inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
+import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
 import { newRun } from "./backlog-context.ts";
 import { fileWaiting } from "./backlog-filing-queue.ts";
 import { hubErrorLine } from "./backlog-store-io.ts";
@@ -31,7 +31,8 @@ export function tickRead(
     env = process.env,
   }: { digest?: boolean; fetch?: boolean; env?: NodeJS.ProcessEnv } = {},
 ) {
-  const { config, path: configFile } = loadConfig({ env });
+  // MAIN's config, as the command run there finds it, not that of the folder the tick started in.
+  const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
   const planning = planningStore(config) !== null;
   try {
     const run = newRun(config, env, {
