@@ -1,15 +1,17 @@
 // The wake: a new message in the dispatcher's own mailbox ends its sleep
 // between ticks within a second. Unit: dispatch.mjs newMail and dispatch.mjs runLoop
 // with an injected sleep and `woken`. Integration: a temp main checkout whose mailbox
-// gets its messages as mailbox files (createMessage, as the pickup files one from the
-// hub); the loop is driven as the CLI drives it (each tick's `seen` from dispatch.mjs
-// undeliveredIds).
+// is on the file's one hub (test-support/hub-mailbox-fixture.ts): a message is a row
+// sent there (deliverLocal) and filed by this machine's pickup (hubPickup), which
+// writes the note undeliveredIds reads; the loop is driven as the CLI drives it (each
+// tick's `seen` from dispatch.mjs undeliveredIds).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
-import { createMessage, mailboxDir, markDelivered } from "../asks/messages.ts";
+import { listMessages, mailboxDir, markDelivered } from "../asks/messages.ts";
+import { hubDeliver, hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");
@@ -95,34 +97,40 @@ const PROJECT = "sample";
 const ENV = { RISA_MESSAGES_DIR: undefined };
 
 describe("the wake, with a temp main checkout", () => {
+  /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
   /** @type {string} */ let root;
   /** @type {string} */ let main;
+  /** @type {NodeJS.ProcessEnv} */ let env;
 
+  beforeAll(async () => {
+    hub = await mailboxHub("dispatch-wake-hub-");
+  });
+  afterAll(async () => {
+    await hub?.drop();
+  });
   beforeEach(() => {
     root = realpathSync(tempDir("dispatch-wake-"));
     main = join(root, "main");
     mkdirSync(join(main, ".loops"), { recursive: true });
+    env = { ...process.env, ...hubMailbox(main, hub).env, HOME: join(root, "home") };
   });
   afterEach(() => {
     removeTemp(root);
   });
 
-  /** A local `message` send: straight into the target's mailbox. */
-  const sendLocal = (text) =>
-    createMessage(mailboxDir(main), {
-      from: { project: "other", machine: "mac-a", session: "backlog" },
-      to: PROJECT,
-      text,
-    });
+  /** A send from MACHINE into the main checkout's mailbox, filed by that machine's pickup. */
+  const deliver = (/** @type {string} */ machine, /** @type {any} */ message) =>
+    hubDeliver(
+      main,
+      mailboxDir(main),
+      { from: { project: "other", machine, session: "backlog" }, to: PROJECT, ...message },
+      { ...env, RISA_MACHINE_NAME: machine },
+    );
+  /** A local `message` send: into the target's mailbox. */
+  const sendLocal = (/** @type {string} */ text) => deliver("mac-a", { text });
   /** A peer's message as the hub's pickup files it: its hub id kept. */
-  const pickedUp = (text) =>
-    createMessage(mailboxDir(main), {
-      from: { project: "other", machine: "mac-b", session: "backlog" },
-      to: PROJECT,
-      text,
-      sentAt: new Date().toISOString(),
-      storeId: `mac-b-${Date.now()}-000001`,
-    });
+  const pickedUp = (/** @type {string} */ text) =>
+    deliver("mac-b", { text, sentAt: new Date().toISOString(), storeId: `mac-b-${Date.now()}-000001` });
 
   /**
    * The loop as the CLI runs it: each tick sets `seen` from the mailbox, and the
@@ -169,7 +177,8 @@ describe("the wake, with a temp main checkout", () => {
     const { gaps, saw } = await run(
       {
         2: () => {
-          expect(pickedUp("from the phone")?.id).toBe("m1");
+          pickedUp("from the phone");
+          expect(listMessages(mailboxDir(main)).map((m) => m.id)).toEqual(["m1"]);
         },
       },
       3,
@@ -182,7 +191,11 @@ describe("the wake, with a temp main checkout", () => {
     sendLocal("waiting since before the start");
     const { gaps, saw } = await run(
       {
-        5: () => markDelivered(mailboxDir(main), ["m1"]),
+        5: () => {
+          markDelivered(mailboxDir(main), ["m1"]);
+          // The next pickup's note says so, as the watcher's does.
+          hubPickup(main, { ...env, RISA_MACHINE_NAME: "mac-a" });
+        },
         70: () => sendLocal("another"),
       },
       3,
@@ -192,6 +205,8 @@ describe("the wake, with a temp main checkout", () => {
     expect(saw).toEqual([["m1"], [], ["m2"]]);
   });
 
+  // file form: goes with direct-messaging-5 (a file where the mailbox folder is; a moved
+  // checkout's own read is its note's, no folder listed)
   it("an unreadable mailbox reads as nothing new", async () => {
     // A file where the mailbox folder should be: listing it fails.
     rmSync(join(main, ".loops"), { recursive: true });
