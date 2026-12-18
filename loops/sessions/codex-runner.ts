@@ -9,6 +9,7 @@
 //
 // runner.ts and this module import each other: both use the other only at run time, never at
 // module load (runnerFor reads codexRunner, this reads runner.ts's helpers inside its functions).
+// sessions.ts (which imports runner.ts) gives `state` its processOf, likewise at run time only.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +29,7 @@ import {
   type Launched,
   type Runner,
 } from "./runner.ts";
+import { processOf } from "./sessions.ts";
 
 /**
  * SIGTERM to a Codex driver PID's process tree and its process group (the runner starts it as
@@ -281,10 +283,10 @@ export const codexRunner: Runner = {
     if (!running(pid)) gone();
     return { ok: true, said: fell };
   },
-  /** By the driver's pid alone (no daemon): live while ps gives it a start. */
+  /** By the driver's pid alone (no daemon): live while it runs, a zombie gone (sessions.ts processOf, RISA-4091). */
   state(record) {
     if (!record?.pid) return { state: "gone" };
-    return startOf(record.pid) === null ? { state: "gone" } : { state: "live", pid: record.pid };
+    return processOf(record.pid) === null ? { state: "gone" } : { state: "live", pid: record.pid };
   },
   attachLine() {
     return null;
