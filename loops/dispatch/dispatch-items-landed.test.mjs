@@ -52,6 +52,21 @@ describe("the pick on a landed row with only triaged items left", () => {
     expect(p.action).toBe("none");
   });
 
+  // RISA-4334: a landed topic whose row stayed planned never runs again, so its dependent starts.
+  it("starts a topic that waits on it", () => {
+    const p = pick({
+      now: NOW,
+      rows: [
+        { topic: "t", state: "planned", flags: [], waiting: 1, open: 1, waitingIds: ["RC-15"] },
+        { topic: "u", state: "planned", flags: [], after: ["t"], waiting: 1, open: 1, waitingIds: ["RC-20"] },
+      ],
+      landed: withItemsLanded("/r", { t: { sha: "aaaaaaaa" } }, () => [triaged]),
+      caps: { fixesMin: 1 },
+    });
+    expect(p.action).toBe("start");
+    expect(p.topic).toBe("u");
+  });
+
   it("still starts a standing one", () => {
     const p = at({
       topic: "fixes-t",
