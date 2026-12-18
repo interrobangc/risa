@@ -94,7 +94,8 @@ export function useGateRepos() {
 }
 
 // One case's repo and its helpers. `g.tip` is the branch's tip the verdicts and the stub
-// PR head read; a case that moves the branch sets it.
+// PR head read; a case that moves the branch sets it. `g.branch` is prd/throwaway-x until
+// `g.hotfix()` renames it hotfix/throwaway-x.
 function gateCase(root, onFinished, cache) {
   const repo = join(root, "repo");
   const config = join(root, "config", "risa.json");
@@ -152,7 +153,13 @@ function gateCase(root, onFinished, cache) {
     env,
     run,
     fixture,
+    branch: "prd/throwaway-x",
     tip: git("rev-parse", "prd/throwaway-x"),
+    /** The branch becomes hotfix/throwaway-x, landed with --pr. */
+    hotfix: () => {
+      git("branch", "-m", g.branch, "hotfix/throwaway-x");
+      g.branch = "hotfix/throwaway-x";
+    },
     verdict: (kind, over = {}) => ({
       version: 1,
       commit: g.tip,
@@ -171,7 +178,8 @@ function gateCase(root, onFinished, cache) {
       fixture(f);
       const own =
         args.includes("--local") || args.includes("--no-review") ? [] : ["--no-review", "--by-user"];
-      return run("loops/landing/land.sh", ["throwaway-x", "-m", "feat(throwaway-x): t", ...own, ...args], {
+      const what = g.branch.startsWith("hotfix/") ? [g.branch, "--pr"] : ["throwaway-x"];
+      return run("loops/landing/land.sh", [...what, "-m", "feat(throwaway-x): t", ...own, ...args], {
         PR_HEAD: g.tip,
         CI_FILE_LOG: fileLog,
         RISA_CI_POLL: "0",
@@ -199,10 +207,10 @@ function gateCase(root, onFinished, cache) {
     worktree: () => git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x"),
     /** A commit of FILES on the branch, which becomes the tip. */
     onBranch: (files, msg) => {
-      git("checkout", "-q", "prd/throwaway-x");
+      git("checkout", "-q", g.branch);
       commit(files, msg);
       git("checkout", "-q", "dev");
-      g.tip = git("rev-parse", "prd/throwaway-x");
+      g.tip = git("rev-parse", g.branch);
     },
   };
   return g;
