@@ -2,7 +2,7 @@
 // dispatch/autostart-systemd.test.mjs): a temp main checkout, stub tools and node, a temp HOME, and
 // the host's env variables pointing at temp folders, so nothing touches the real launchd or
 // systemd. Each test file writes its own host's launchctl or systemctl stub.
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,7 @@ export function autostartFixture(host: "launchd" | "systemd", prefix: string) {
     RISA_NODE_BIN: join(root, "node24/node"),
     RISA_USAGE_DIR: join(main, ".loops/.usage"),
   };
-  const sleepers: ChildProcess[] = [];
+  const sleepers: ReturnType<typeof spawn>[] = [];
   return {
     root,
     main,
