@@ -148,7 +148,7 @@ describe("the release records on the hub", () => {
   });
 
   it("the hub's records.put takes the new kinds", async () => {
-    const db = await connect("pglite:");
+    const db = await connect("pglite:", { cache: true });
     try {
       await migrate(db);
       for (const kind of ["releases", "pin-bump", "usage-notice"]) {

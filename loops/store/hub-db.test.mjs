@@ -309,6 +309,26 @@ describe("connect's PGlite cache (RISA-4398)", () => {
       expect(readFileSync(planted).equals(dump)).toBe(true);
     },
   );
+
+  it(
+    "a lock left by a dead builder is taken over: the connect builds the dump and drops the lock (RISA-4424)",
+    { timeout: scaledWait(120_000) },
+    async () => {
+      const dir = testTempDir("hub-db-cache-lock-");
+      const docks = migrationsDir({ "002-docks.sql": "create table docks (id int);" });
+      const lock = `${pgliteCacheFile(dir, docks)}.lock`;
+      // No process runs as this pid: the builder that wrote it is gone.
+      writeFileSync(lock, "99999999");
+      const db = await connect("pglite:", { cache: { dir, migrations: docks, waitMs: 1_000_000 } });
+      try {
+        expect(await tables(db)).toEqual(["docks", "schema_migrations"]);
+      } finally {
+        await db.end();
+      }
+      expect(existsSync(pgliteCacheFile(dir, docks))).toBe(true);
+      expect(existsSync(lock)).toBe(false);
+    },
+  );
 });
 
 describe.skipIf(!SERVER)("a postgres hub's dropped or hung query (RISA-4349)", () => {

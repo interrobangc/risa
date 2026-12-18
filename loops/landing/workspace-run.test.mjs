@@ -343,34 +343,57 @@ describe("risa workspace migrate", () => {
     expect(existsSync(f.acme)).toBe(true);
   });
 
-  it("finishes on a second run after a stop after each step, the job loaded for the new path at the end", () => {
-    const ids = (/** @type {ReturnType<typeof home>} */ f) =>
-      migratePlan({
-        machine: loadMachineConfig({ env: f.env }),
-        env: f.env,
-        autostart: () => autostartState(f.env),
-      }).steps.map((s) => s.id);
-    const count = ids(home({ job: "acme" })).length;
-    for (let i = 0; i < count - 1; i++) {
+  // A stop after each step but the last, then a second run: one case per step, since each
+  // pair of runs installs the job again through a node child (RISA-4436). The plan's steps,
+  // the temp home dropped from the Claude ones; the first case holds the list to the plan's.
+  const STEPS = [
+    "unload",
+    "move:acme",
+    "move:acme-console",
+    "worktrees:acme",
+    "worktrees:acme-console",
+    "state:acme",
+    "state:acme-console",
+    "config:machine",
+    "config:services",
+    "claude:acme:.claude",
+    "claude:acme-console:.claude",
+    "claude:acme:.claude-pinned",
+    "claude:acme-console:.claude-pinned",
+    "autostart",
+    "doc",
+  ];
+  /** The plan's step ids for F, each with its label in STEPS. */
+  const steps = (/** @type {ReturnType<typeof home>} */ f) =>
+    migratePlan({
+      machine: loadMachineConfig({ env: f.env }),
+      env: f.env,
+      autostart: () => autostartState(f.env),
+    }).steps.map((s) => ({ id: s.id, label: s.id.replace(`${f.h}/`, "") }));
+
+  it("stops after each step in the list below, in the plan's order", () => {
+    expect(steps(home({ job: "acme" })).map((s) => s.label)).toEqual(STEPS);
+  });
+
+  it.each(STEPS.slice(0, -1))(
+    "finishes on a second run after a stop after %s, the job loaded for the new path at the end",
+    (label) => {
       const f = home({ job: "acme" });
-      const all = ids(f);
-      expect(all[0]).toBe("unload");
-      expect(all.slice(-2)).toEqual(["autostart", "doc"]);
-      const id = /** @type {string} */ (all[i]);
+      const id = /** @type {string} */ (steps(f).find((s) => s.label === label)?.id);
       expect(f.migrate({ RISA_WORKSPACE_STOP_AFTER: id }), id).toBe(3);
       expect(f.migrate(), `${id}: ${f.lines.join("\n")}`).toBe(0);
-      expect(existsSync(f.acme) || existsSync(f.console), id).toBe(false);
-      expect(
-        json(f.machineFile).repos.map((/** @type {any} */ r) => r.path),
-        id,
-      ).toEqual([f.to.acme, f.to.console]);
-      expect(hasConversation(f.to.acme, join(f.h, ".claude", "projects")), id).toBe(true);
-      expect(f.jobMain(), id).toBe(f.to.acme);
-      expect(f.isLoaded(), id).toBe(true);
-      expect(existsSync(join(f.root, "CLAUDE.md")), id).toBe(true);
-      expect(existsSync(journalPath(f.env)), id).toBe(false);
-    }
-  });
+      expect(existsSync(f.acme) || existsSync(f.console)).toBe(false);
+      expect(json(f.machineFile).repos.map((/** @type {any} */ r) => r.path)).toEqual([
+        f.to.acme,
+        f.to.console,
+      ]);
+      expect(hasConversation(f.to.acme, join(f.h, ".claude", "projects"))).toBe(true);
+      expect(f.jobMain()).toBe(f.to.acme);
+      expect(f.isLoaded()).toBe(true);
+      expect(existsSync(join(f.root, "CLAUDE.md"))).toBe(true);
+      expect(existsSync(journalPath(f.env))).toBe(false);
+    },
+  );
 
   it("with everything in the fleet folder says so, writes only the CLAUDE.md and exits 0", () => {
     const f = home({ there: true });
