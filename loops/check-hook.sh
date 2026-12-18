@@ -371,8 +371,14 @@ timed() {
   return "$code"
 }
 in_top() ( cd "$top" && "$@" )
+# RISA_STATIC_CHANGED: the slice's own changed paths, one a line (RISA-4447), so a project's
+# static check can run only what they affect (Risa's: static-all.ts); unset, it runs whole.
 static_check() {
-  if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
+  local changed
+  changed=$(own_diff) || changed=""
+  if config_get commands.staticCheck > /dev/null 2>&1; then
+    RISA_STATIC_CHANGED=$changed in_top run_project staticCheck
+  else RISA_STATIC_CHANGED=$changed in_top run_project typecheck; fi
 }
 # static_step: the static step, one time in `times`: the static check, then the import-load.
 static_step() { static_check && load_changed; }
@@ -1225,7 +1231,12 @@ if ((${#unit[@]})); then
   timed static static_step || exit
   check_gate
   step unit
-  timed unit in_top "${unit[@]}" || {
+  # The unit step's Vitest records the test files it ran (test-progress.mjs), which the
+  # tooling step's --ran skips by, a failing `vitest list` or not (RISA-4471). A unit
+  # step that isn't that Vitest writes none, and the tooling step asks Vitest's list.
+  unit_ran=""
+  [[ -z $state ]] || { unit_ran=$state/unit-ran && rm -f "$unit_ran"; }
+  RISA_UNIT_RAN=$unit_ran timed unit in_top "${unit[@]}" || {
     code=$?
     [[ -z $state ]] || printf '%s\n' "${failed[@]}" >> "$state/failed"
     exit "$code"
@@ -1248,6 +1259,7 @@ if ((narrow)); then
   echo "The tooling step runs only the slice's own test file(s) among the tooling tests, those the unit step didn't run: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
+  [[ -z ${unit_ran:-} || ! -s $unit_ran ]] || only+=(--unit-ran "$unit_ran")
 elif ((by_diff)); then
   only+=(--diff "$base")
   # A slice that merged the trunk: its own changes (RISA-1474), in the state's
