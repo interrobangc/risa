@@ -19,11 +19,16 @@
 //   source beside it, and its cursor dropped only after that send succeeds. A gone Codex
 //   source's turns file is first renamed aside (`<name>.codex.turns.aside-<stamp>.jsonl`), so a
 //   line the driver appends after it lands in a fresh turns file, its draft file removed and its
-//   cursor, with its sent draft, moved to the aside file, before any hub call;
+//   cursor, with its sent draft, moved to the aside file, before any hub call. A project the
+//   machine config no longer names (DIRS lacks it) counts as scanned for this: its sources go the
+//   gone way, a missing file read as no turns, so its cursors end (RISA-4370);
 //   each scan, before the live sources, every aside file in DIRS's `.headless` folders (and
 //   any a cursor names) is read from its cursor, its sent or unknown draft cleared (`text: null`)
 //   unless a live source holds its session, and removed after both succeed, kept for the next scan
-//   otherwise (RISA-4223, RISA-4307). A plain turns file no row names and no cursor knows (a
+//   otherwise (RISA-4223, RISA-4307). Only a live Codex source holds a session's name: a live
+//   Claude one sends no drafts, so the old draft is cleared; when a live Codex source of the name
+//   has a known-none draft, it is made unknown, so its own draft step clears or overwrites the
+//   row the same scan (RISA-4371). A plain turns file no row names and no cursor knows (a
 //   session that ended unseen, RISA-4303) gets a cursor and goes the gone way, unless it was
 //   written after AT (the rows' time, now by default): a session launched after the rows were
 //   made (RISA-4387). Each project's folder is read in its own attempt (RISA-4388). A line the driver had begun writing into the file at the
@@ -367,6 +372,8 @@ export async function publishTurns({
 
   // A project missing from SCANNED (its scan failed) is neither live nor gone this round (RISA-4304).
   const projects = new Set(scanned.map(([project]) => project));
+  // Settled: scanned, or no longer named by the machine config (its repo removed, RISA-4370).
+  const settled = (project: string) => projects.has(project) || !dirs.has(project);
   const live = new Map<string, Source>();
   for (const [project, rows] of scanned)
     for (const row of rows) {
@@ -395,7 +402,7 @@ export async function publishTurns({
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
     const source = cursor.source;
-    if (source && !projects.has(source.project)) continue;
+    if (source && !settled(source.project)) continue;
     if (!source) cursors.delete(key);
     else if (source.format === "claude") gone.push(source);
     else
@@ -407,7 +414,10 @@ export async function publishTurns({
 
   // Each aside file's turns sent, then its sent draft cleared unless a live session holds its name
   // (the hub keeps one draft per session); a failure at either keeps the file and cursor (RISA-4307).
-  const liveSessions = new Set([...live.values()].map((s) => `${s.project}\u0000${s.session}`));
+  // Only a live Codex source holds a name: a Claude one sends no drafts (RISA-4371).
+  const liveSessions = new Map<string, Source>();
+  for (const s of live.values())
+    if (s.format === "codex") liveSessions.set(`${s.project}\u0000${s.session}`, s);
   // Include newly renamed files and asides only a cursor names, after older files on disk.
   for (const [key, cursor] of cursors)
     if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
@@ -418,9 +428,14 @@ export async function publishTurns({
       // A sent or unknown draft (a cursor this run made: the hub may hold one) is cleared once.
       if (cursor.draft !== null) {
         // An unscanned project's live sessions are unknown: its draft waits for a scan.
-        if (!projects.has(source.project)) return n;
-        if (!liveSessions.has(`${source.project}\u0000${source.session}`))
-          await clearDraft(source, cursor, deps);
+        if (!settled(source.project)) return n;
+        const holder = liveSessions.get(`${source.project}\u0000${source.session}`);
+        if (!holder) await clearDraft(source, cursor, deps);
+        else {
+          // The live session's own draft step, later this scan, clears the row or overwrites it (RISA-4371).
+          const liveCursor = cursors.get(keyOf(holder));
+          if (liveCursor && liveCursor.draft === null) liveCursor.draft = undefined;
+        }
         cursor.draft = null;
       }
       rmSync(source.file, { force: true });
