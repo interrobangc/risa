@@ -163,6 +163,19 @@ describe("the Claude adapter", () => {
     expect(reads.map((c) => c.configDir).sort()).toEqual([a, b].sort());
   });
 
+  it("keeps a filtered read apart from an unfiltered one of the same config folder (RISA-4090)", () => {
+    const dir = configDir();
+    const { bgId, sessionId } = claudeRunner.launch(launchSpec(dir));
+    const pass = Date.now();
+    // The gone-pid filter's stand-in: every row's pid reads gone.
+    const goneFilter = (rows) => rows.map((r) => ({ ...r, pid: undefined }));
+    expect(claudeRunner.rows(dir, { pass })[0].pid).toBe(sleeperPid);
+    expect(claudeRunner.rows(dir, { pass, filter: goneFilter })[0].pid).toBeUndefined();
+    expect(claudeRunner.state({ bgId, sessionId, configDir: dir }, { pass, filter: goneFilter })).toEqual({
+      state: "gone",
+    });
+  });
+
   it("gives the attach line under the record's config folder", () => {
     const dir = configDir();
     expect(claudeRunner.attachLine({ bgId: "d4c3b2a1", configDir: dir })).toBe(
@@ -256,6 +269,22 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     expect(existsSync(spec.socket)).toBe(true);
     driver.stopGroup();
     removeTemp(dir);
+  });
+});
+
+describe("the Codex adapter's state (RISA-4091)", () => {
+  it("reads a running driver live and a zombie one gone", () => {
+    expect(codexRunner.state({ cli: "codex", pid: sleeperPid })).toEqual({ state: "live", pid: sleeperPid });
+    // Killed and left unreaped (this test holds the event loop): a zombie, which ps still lists.
+    const driver = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
+    process.kill(driver.pid, "SIGKILL");
+    const stat = () =>
+      runGroup("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" }).stdout.trim();
+    const until = Date.now() + 10_000;
+    while (!stat().startsWith("Z") && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    expect(stat()).toMatch(/^Z/);
+    expect(codexRunner.state({ cli: "codex", pid: driver.pid })).toEqual({ state: "gone" });
   });
 });
 
