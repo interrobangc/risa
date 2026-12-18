@@ -22,7 +22,7 @@ Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); 
 
 ## The state tender
 
-One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`), and every kept `session-record` and `job` (ended too; views `session_records`, `jobs`) to `machine_facts` in one insert, on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`), and every kept `session-record` and `job` (ended too; views `session_records`, `jobs`) to `machine_facts` in one insert, on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`: Codex turns file or transcript, numbered per run from `turns.last`, cursor moved after a good `turns.append`; a Claude run is its transcript's name, `claudeRunOf`; a gone Codex session's turns file is set aside before any hub call and its draft cleared after, unless a live session holds its name; a project whose scan failed keeps its sessions). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 

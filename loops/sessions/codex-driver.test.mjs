@@ -388,6 +388,21 @@ describe("codex-driver", CASE, () => {
     },
   );
 
+  it("seeds the counter past a torn turns line and logs it once", async () => {
+    const d = start([{ on: "turn/steer", send: items }]);
+    const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
+    const good = (n) => JSON.stringify({ run: "thread-fake-1", n, role: "assistant", text: "x" });
+    writeFileSync(file, [good(0), '{"run":"thread-fa', good(1)].join("\n") + "\n");
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => readFileSync(file, "utf8").trim().split("\n").length >= 4);
+    const lines = readFileSync(file, "utf8").trim().split("\n");
+    expect(JSON.parse(lines[3]).n).toBe(2);
+    const torn = d.logged().filter((e) => e.event === "turns line torn");
+    expect(torn).toHaveLength(1);
+    expect(torn[0]).toMatchObject({ file, run: "thread-fake-1", torn: 1, first: 2 });
+  });
+
   it("names a session's driver files under the dir, the socket outside it when too long", () => {
     const files = codexFiles("/d", "s", "abcdef123456");
     expect(files).toMatchObject({
