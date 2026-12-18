@@ -302,6 +302,7 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
       } catch (e) {
         throw new Error(
           `${e instanceof Error ? e.message : e}\nended: ${JSON.stringify(ended())}\nlog:\n${log()}\nwait: ${wait.err}`,
+          { cause: e },
         );
       } finally {
         for (const c of Object.values(children)) c.child.stopGroup();
