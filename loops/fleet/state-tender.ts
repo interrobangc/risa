@@ -629,14 +629,28 @@ export async function run({
   }
   const cache = new Map();
   // The default gather's last rows, for the turn publisher: null until a scan made them.
-  let rows: { scanned: [string, any[]][]; dirs: Map<string, string> } | null = null;
-  const keepRows = (scanned: [string, any[]][], repos: Map<string, string>) => {
-    rows = { scanned, dirs: new Map([...repos].map(([project, path]) => [project, sessionsDirOf(path)])) };
+  // `at`, the rows' time: a turns file written after it may be a session the rows missed (RISA-4387).
+  let rows: { scanned: [string, any[]][]; dirs: Map<string, string>; at: number } | null = null;
+  const keepRows = (scanned: [string, any[]][], repos: Map<string, string>, at: number) => {
+    rows = {
+      scanned,
+      dirs: new Map([...repos].map(([project, path]) => [project, sessionsDirOf(path)])),
+      at,
+    };
   };
   const gather =
     collect ??
-    (() =>
-      tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache, log, onRows: keepRows }));
+    (() => {
+      const at = now();
+      return tenderFacts({
+        env,
+        machine: loadMachineConfig({ env }),
+        now: at,
+        cache,
+        log,
+        onRows: (scanned, repos) => keepRows(scanned, repos, at),
+      });
+    });
   const machine = machineName(env);
 
   let db: any = null;
