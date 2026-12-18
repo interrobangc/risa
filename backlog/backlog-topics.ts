@@ -230,7 +230,7 @@ export function listItems(
 }
 
 export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
-  const { config, ARCHIVE_NAME } = run;
+  const { ARCHIVE_NAME } = run;
   const [sub, topic = "", ...pairs] = pos;
   switch (sub) {
     case "list":
