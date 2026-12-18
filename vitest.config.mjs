@@ -21,6 +21,7 @@ import { listByRunning } from "./loops/test-support/list-collect.ts";
 import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
 import {
   START_LIMITS,
+  testCores,
   testLimits,
   testLoad,
   testSpeed,
@@ -64,7 +65,7 @@ const reporting = report
   ? { reporters: ["default", "json", progress], outputFile: { json: report } }
   : { reporters: [...configDefaults.reporters, progress] };
 const load = testLoad();
-const { testTimeout, hookTimeout } = testLimits({ load, speed: testSpeed() });
+const { testTimeout, hookTimeout } = testLimits({ load, speed: testSpeed(), cores: testCores() });
 // Each file reads the load again as it starts, and its limits rise with it from these, never below
 // (loops/test-support/test-setup.mjs, test-load.ts fileLimits; RISA-4294).
 const provide = { [START_LIMITS]: { testTimeout, hookTimeout } };
