@@ -1050,6 +1050,7 @@ describe.concurrent("pnpm prd end", () => {
   it("ends a named session through its record, and its wrapper records the end", async (context) => {
     const { loops, state, scripts, record, stubPid, run, start } = await setup(context);
     // Its empty mailbox folder goes with it (RISA-2726).
+    // file form: goes with direct-messaging-5 (it reads only whether the folder exists)
     const box = join(loops, ".messages-to", "prd-t");
     mkdirSync(box, { recursive: true });
     const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
@@ -1073,6 +1074,7 @@ describe.concurrent("pnpm prd end", () => {
     const pickup = scripts("asks/message-pickup.ts");
     renameSync(pickup, `${pickup}.away`);
     try {
+      // file form: goes with direct-messaging-5 (it reads only whether the folder exists)
       const box = join(loops, ".messages-to", "prd-gone");
       mkdirSync(box, { recursive: true });
       mkdirSync(sessions, { recursive: true });
