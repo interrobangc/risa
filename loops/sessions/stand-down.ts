@@ -131,7 +131,7 @@ const detached = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
   }
 };
 
-export const liveActs = (env: NodeJS.ProcessEnv): StandDownActs => ({
+export const liveActs = (): StandDownActs => ({
   ownPid: () => ancestorClaude(process.pid, processTable(), claudeName(), { background: true }),
   recordLive: (record) => isLive(record, processOf(Number(record.pid))),
   pending: (dir, name) => pendingPid(dir, name) !== null,
@@ -162,7 +162,7 @@ export function standDown(
   name: string,
   dir: string,
   env: NodeJS.ProcessEnv,
-  acts: StandDownActs = liveActs(env),
+  acts: StandDownActs = liveActs(),
 ): string | null {
   const sessionId = typeof input?.session_id === "string" ? input.session_id : "";
   let own: number | null | undefined;
