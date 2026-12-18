@@ -603,9 +603,12 @@ unit_tier() {
 # tests and prints nothing past one bad file, so the rest, if any, go to one run that
 # collects them and runs none (-t '(?!)' matches no name), whose JSON report counts
 # skipped tests too. A file that fails to collect, a command that runs neither, or a
-# run that writes no report names none: the unit step decides as before.
+# run that fails without a report names none: the unit step decides as before. A run
+# that exits 0 with no report never started: a config whose import graph never settles
+# (an unsettled top-level await) makes Vitest print nothing and exit 0, so each file
+# is `silent FILE` (RISA-4280).
 testless() {
-  local cmd listed f report rest=()
+  local cmd listed f report code=0 rest=()
   cmd=$(config_get "commands.$1" 2>/dev/null) || return 0
   shift
   if [[ $cmd == *"vitest related"* ]]; then
@@ -622,7 +625,10 @@ testless() {
   report=$(mktemp "${TMPDIR:-/tmp}/risa-testless.XXXXXX") || return 0
   # Given twice, the flag is an error.
   [[ $cmd == *--passWithNoTests* ]] || cmd=${cmd/vitest run/vitest run --passWithNoTests}
-  (cd "$top" && eval "$cmd" '--reporter=json --outputFile.json="$report" -t "(?!)" "${rest[@]}"') > /dev/null 2>&1 || true
+  (cd "$top" && eval "$cmd" '--reporter=json --outputFile.json="$report" -t "(?!)" "${rest[@]}"') > /dev/null 2>&1 || code=$?
+  if [[ ! -s $report ]] && ((!code)); then
+    printf 'silent %s\n' "${rest[@]}"
+  fi
   [[ ! -s $report ]] || (cd "$top" && node -e '
     const [report, ...files] = process.argv.slice(1);
     const results = JSON.parse(require("node:fs").readFileSync(report, "utf8")).testResults;
@@ -642,7 +648,9 @@ no_test_run() {
   missing=$(testless "$@")
   [[ -n $missing ]] || return 0
   while read -r why f; do
-    if [[ $why == empty ]]; then
+    if [[ $why == silent ]]; then
+      echo "The slice's Check field names $f, but Vitest exited 0 with no report and ran nothing: its config likely never finished loading (a top-level await in its import graph that never settles), so the check would pass with nothing run: fix the config's imports, then check again (RISA-4280)." >&2
+    elif [[ $why == empty ]]; then
       echo "The slice's Check field names $f, which holds no test, so the check would pass with nothing of it run: restore its tests or fix the field, then check again (RISA-3471)." >&2
     else
       echo "The slice's Check field names $f, which no Vitest project includes, so its tests would never run: fix the path or the projects' include, then check again (RISA-3402)." >&2

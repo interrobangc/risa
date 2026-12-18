@@ -205,8 +205,13 @@ export function parseRecord(line: string): Route {
 /** A regular expression's text for S, every special character escaped. */
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The front door's process line: `node <root>/loops/commands/cli.ts [--route <record>] <word> …`. */
-const FRONT_DOOR = /^\S*node\s+\S*\/loops\/commands\/cli\.ts(?:\s+--route\s+\S+)?\s+(\S+)(.*)$/;
+/**
+ * The front door's process line: `node <root>/loops/commands/cli.ts [--route <record>] <word> …`,
+ * or the fast start's, whose process line stays the launch's (RISA-4449):
+ * `node <root>/loops/commands/launch.ts --exec [--no-pin] <word> …`.
+ */
+const FRONT_DOOR =
+  /^\S*node\s+\S*\/loops\/commands\/(?:cli\.ts(?:\s+--route\s+\S+)?|launch\.ts\s+--exec(?:\s+--no-pin)?)\s+(\S+)(.*)$/;
 
 /** bash running `bin/risa` before its exec: `[bash ]<path>/bin/risa <word> …`. */
 const BIN_RISA = /^(?:\S*\bbash\s+)?(?:\S*\/)?(?:bin\/)?risa\s+(\S+)(.*)$/;

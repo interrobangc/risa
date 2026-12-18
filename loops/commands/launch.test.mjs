@@ -170,6 +170,26 @@ describe("the entry", () => {
     });
   });
 
+  it("with --exec runs the plan itself: the front door in its process, any other exec'd (RISA-4449)", () => {
+    const refused = run(["--exec", "nope"]);
+    expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: "" });
+    expect(refused.err).toContain("unknown command 'nope'");
+    expect(run(["--exec", "--root"])).toEqual({ code: 0, out: `${tool.replace(/\/$/, "")}\n`, err: "" });
+  });
+
+  it("with --exec hands the plan SIGPIPE at its default, not Node's ignored one", () => {
+    // The reader is gone before the plan (printf) writes: it dies of SIGPIPE (141).
+    const r = runGroup(
+      "bash",
+      ["-c", 'node "$1" --exec --root | (exit 0); echo "${PIPESTATUS[0]}"', "x", entry],
+      {
+        encoding: "utf8",
+        limit: 30,
+      },
+    );
+    expect(String(r.stdout).trim()).toBe("141");
+  });
+
   it("looks up help for no arguments and passes none on", () => {
     const help = /** @type {import("./routes.ts").Route} */ (findRoute("help"));
     expect(run([]).out.split("\0").slice(2)).toEqual(["--route", recordOf(help), ""]);

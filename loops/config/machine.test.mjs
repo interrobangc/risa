@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
@@ -388,29 +388,49 @@ describe("the bash side", () => {
     expect(lifted.status).toBe(3);
   });
 
-  it("pnpm prd start, queue, plan and slice refuse; status-like reads don't ask", () => {
-    const f = machineFile({ repos: [{ path: MAIN, work: false }] });
-    const env = { ...process.env, RISA_MACHINE_CONFIG: f, RISA_WORK_SELF: "" };
-    for (const [cmd, ...args] of [
+  // The five front-door runs start together in one beforeAll (RISA-4423): one after
+  // another inside one case, five node starts of about a second each passed 20 s at a
+  // load of 13. Each command's case then reads its own run.
+  describe("pnpm prd start, queue, plan and slice refuse; status-like reads don't ask", () => {
+    /** @type {Map<string, Promise<{ status: number | null, stderr: string }>>} */
+    const runs = new Map();
+    const cli = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
+      new Promise((resolve, reject) => {
+        const child = spawnGroup(process.execPath, [join(HERE, "commands/cli.ts"), ...args], {
+          cwd: HERE,
+          env,
+          stdio: ["ignore", "ignore", "pipe"],
+          onFinished: () => {},
+        });
+        let stderr = "";
+        child.stderr?.setEncoding("utf8").on("data", (d) => (stderr += d));
+        child.on("error", reject);
+        child.on("close", (status) => {
+          child.stopGroup();
+          resolve({ status, stderr });
+        });
+      });
+    const REFUSED = [
       ["start", "nope"],
       ["queue", "nope"],
       ["plan", "nope"],
       ["slice", "nope", "1"],
-    ]) {
-      const r = spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), cmd, ...args], {
-        cwd: HERE,
-        encoding: "utf8",
-        env,
-      });
-      expect(r.status, cmd).toBe(3);
-      expect(r.stderr, cmd).toMatch(new RegExp(`^${cmd}: the work switch is off .*RISA_WORK_SELF=1`, "m"));
-    }
-    const doc = spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), "doc", "--help"], {
-      cwd: HERE,
-      encoding: "utf8",
-      env,
+    ];
+    beforeAll(() => {
+      const f = machineFile({ repos: [{ path: MAIN, work: false }] });
+      const env = { ...process.env, RISA_MACHINE_CONFIG: f, RISA_WORK_SELF: "" };
+      for (const args of [...REFUSED, ["doc", "--help"]]) runs.set(args[0], cli(args, env));
     });
-    expect(doc.stderr).not.toContain("work switch");
+
+    it.each(REFUSED.map(([cmd]) => cmd))("%s exits 3 with the work switch's line", async (cmd) => {
+      const r = await runs.get(cmd);
+      expect(r?.status, cmd).toBe(3);
+      expect(r?.stderr, cmd).toMatch(new RegExp(`^${cmd}: the work switch is off .*RISA_WORK_SELF=1`, "m"));
+    });
+
+    it("doc --help doesn't ask", async () => {
+      expect((await runs.get("doc"))?.stderr).not.toContain("work switch");
+    });
   });
 
   it("a bad machine config stops the command with the loader's line", () => {
