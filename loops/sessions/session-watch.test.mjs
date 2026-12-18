@@ -64,7 +64,20 @@ describe("watchDecision", () => {
   it("counts a record started in the same second as openingAt", () => {
     const r = opened("tides", T + 400);
     expect(decide(r, { sessions: [rec("tides", T, {}, true)], now: T + 2 * MIN })).toEqual(["confirm"]);
-    expect(decide(r, { sessions: [rec("tides", T - 1000, {}, true)], now: T + 2 * MIN })).toEqual(["wait"]);
+  });
+
+  // RISA-4453: a live session whose record's pid started before the open (a `claude --bg`
+  // session's can) failed 'no session confirmed within 3 minutes, twice' while it ran.
+  it("confirms a live record started before openingAt once 60 seconds past the open; still fails with none", () => {
+    const early = [rec("tides", T - 5 * MIN, {}, true)];
+    expect(decide(opened("tides"), { sessions: early, now: T + 30_000 })).toEqual(["wait"]);
+    expect(decide(opened("tides", T, { retried: 1 }), { sessions: early, now: T + 4 * MIN })).toEqual([
+      "confirm",
+    ]);
+    const gone = [rec("tides", T - 5 * MIN, { ended: sec(T - MIN), exit: 0 })];
+    expect(decide(opened("tides", T, { retried: 1 }), { sessions: gone, now: T + 4 * MIN })).toEqual([
+      "fail",
+    ]);
   });
 
   it("retries a record that ended at once non-zero; confirms one that lived 40 minutes and ended 143", () => {

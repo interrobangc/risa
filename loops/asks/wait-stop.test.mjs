@@ -2,7 +2,7 @@
 // command line, never a substring), which waits a stop takes (the caller session's, or the
 // orphans), and the runner over stub ps and kill.
 import { describe, expect, it } from "vitest";
-import { projectOf, runStop, toStop, waitProcesses } from "./wait-stop.ts";
+import { isAsksWatch, projectOf, runStop, toStop, waitProcesses } from "./wait-stop.ts";
 
 const row = (pid, ppid, command, env) => ({ pid, ppid, command, env });
 
@@ -153,5 +153,81 @@ describe("runStop", () => {
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("no project");
     expect(r.killed).toEqual([]);
+  });
+});
+
+// RISA-4347: a rotated or ended session's `asks --watch` is reaped by the same owner test.
+describe("asks --watch", () => {
+  const WATCH = "node /h/.risa/releases/v0.27.1/loops/asks/ask.ts asks --watch";
+  const WAIT = "node /h/loops/asks/message.ts messages --wait --main /m";
+
+  it("is a watch by its own command line, never a shell or prompt naming it", () => {
+    expect(isAsksWatch(WATCH)).toBe(true);
+    expect(isAsksWatch("node /h/loops/ask.mjs asks --watch")).toBe(true);
+    expect(isAsksWatch("/bin/bash -c eval 'risa asks --watch'")).toBe(false);
+    expect(isAsksWatch('claude "keep risa asks --watch running"')).toBe(false);
+    expect(isAsksWatch("node /h/loops/asks/ask.ts asks --list")).toBe(false);
+    const rows = [row(1, 1, WATCH), row(2, 1, WAIT)];
+    expect(waitProcesses(rows).map((r) => r.pid)).toEqual([2]);
+    expect(waitProcesses(rows, { watches: true }).map((r) => r.pid)).toEqual([1, 2]);
+  });
+
+  // A fake process table: 300 is a live session's claude, 400 a gone one's.
+  const ps = [
+    "  1     0 /sbin/launchd",
+    ` 50   300 ${WATCH}`,
+    ` 51   900 ${WATCH}`,
+    ` 52   300 ${WAIT}`,
+    ` 53   900 ${WAIT}`,
+    "300     1 claude --model opus",
+  ].join("\n");
+  const envs = {
+    50: { RISA_SESSION_NAME: "backlog", CLAUDE_PID: "300" },
+    51: { RISA_SESSION_NAME: "backlog", CLAUDE_PID: "400" },
+    52: { RISA_SESSION_NAME: "backlog", CLAUDE_PID: "300" },
+    53: { RISA_SESSION_NAME: "backlog", CLAUDE_PID: "400" },
+  };
+  const run = (opts) => {
+    const killed = [];
+    const code = runStop(
+      { session: null, sessionPid: null, project: null, self: [], ...opts },
+      {
+        ps: () => ps,
+        env: (pid) => envs[pid] ?? null,
+        kill: (pid) => killed.push(pid),
+        alive: (pid) => pid === 300,
+        out: () => {},
+        err: () => {},
+      },
+    );
+    return { code, killed };
+  };
+
+  it("--orphans stops a watch whose session is gone and leaves one whose session is live", () => {
+    expect(run({ orphans: true })).toEqual({ code: 0, killed: [51, 53] });
+  });
+
+  it("the own-waits stop leaves the session's watch, its listener", () => {
+    expect(run({ claudePid: 300 })).toEqual({ code: 0, killed: [52] });
+  });
+
+  it("--owner (bye's close, rotate's end) stops exactly that session's waits and watch", () => {
+    expect(run({ owner: 300 })).toEqual({ code: 0, killed: [50, 52] });
+    expect(run({ owner: 400 })).toEqual({ code: 0, killed: [51, 53] });
+    expect(run({ owner: 777 })).toEqual({ code: 0, killed: [] });
+  });
+});
+
+describe("bye's close", () => {
+  it("stops the caller's own waits and watch through wait-stop --owner with its session pid", async () => {
+    const { stopOwnWaits } = await import("../sessions/bye.ts");
+    const calls = [];
+    stopOwnWaits(4242, (bin, args) => {
+      calls.push(args);
+      return { status: 0 };
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toMatch(/\/asks\/wait-stop\.ts$/);
+    expect(calls[0].slice(1)).toEqual(["--owner", "4242"]);
   });
 });
