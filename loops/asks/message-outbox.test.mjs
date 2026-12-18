@@ -177,13 +177,32 @@ describe("send with no marker", () => {
   });
 });
 
+/**
+ * NODE_OPTIONS preloading a module that writes a line per Node started to a file: the extra
+ * environment, and the count of Nodes started since.
+ */
+function nodeStarts() {
+  const dir = testTempDir("message-outbox-nodes-");
+  const file = join(dir, "starts");
+  const hook = join(dir, "count.mjs");
+  writeFileSync(
+    hook,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(file)}, "node\\n");\n`,
+  );
+  const count = () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).length : 0);
+  return { env: { NODE_OPTIONS: `--import ${hook}` }, count };
+}
+
 describe("send with messages in the marker", () => {
   it("leaves the store's queue file untouched; the hub holds the row and the outbox the entry until it's taken", async () => {
     const s = sender(markerText(["messages"]));
     const before = s.head();
-    const r = s.run("the oven timer is back");
+    const nodes = nodeStarts();
+    const r = s.run("the oven timer is back", nodes.env);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
+    // The hub write runs in the sending Node: no hub-ops child (RISA-4461).
+    expect(nodes.count()).toBe(1);
     expect(r.stdout).toContain("sent to faraway over the hub (home: mac-b)");
     expect(s.head()).toBe(before);
     // Stamped synced (never sent): the hub's row is the record without it.

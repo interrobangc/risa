@@ -5,7 +5,19 @@
 // view's rows in a fixed order (its key columns), so a timestamp arrives as a string and a
 // numeric as a number whatever the driver. The query function may resolve to an array of rows
 // (postgres.js's `sql.unsafe`) or to `{ rows }` (PGlite's `query`). It imports nothing, so it
-// runs from a linked folder with no dependency of its own.
+// runs from a linked folder with no dependency of its own. console_sends and console_delivery
+// take an optional `{ project }`: only that store's rows, filtered in the statement's `where`
+// (an index serves it, db/migrations/028); with none, every project's (RISA-4375).
+
+/**
+ * TEXT as an SQL string literal whatever standard_conforming_strings is (as literal in
+ * loops/store/hub-reader.ts; this file imports nothing): the query function takes no parameters.
+ * @param {string} text
+ */
+const literal = (text) => {
+  const s = String(text).replace(/'/g, "''");
+  return s.includes("\\") ? `E'${s.replace(/\\/g, "\\\\")}'` : `'${s}'`;
+};
 
 /**
  * A reader over QUERY, with one function per `fleet_read` view.
@@ -13,9 +25,15 @@
  * @returns {import("./hub-read.mjs").HubReader}
  */
 export function createReader(query) {
-  /** The view's rows, ordered by ORDER (its key columns). @param {string} view @param {string} order */
-  const rows = async (view, order) => {
-    const got = await query(`select row_to_json(v) as row from fleet_read.${view} v order by ${order}`);
+  /**
+   * The view's rows, ordered by ORDER (its key columns); with PROJECT, only its rows.
+   * @param {string} view @param {string} order @param {string | undefined} [project]
+   */
+  const rows = async (view, order, project) => {
+    const where = project == null ? "" : ` where v.project = ${literal(project)}`;
+    const got = await query(
+      `select row_to_json(v) as row from fleet_read.${view} v${where} order by ${order}`,
+    );
     const list = Array.isArray(got) ? got : /** @type {{ rows: readonly any[] }} */ (got).rows;
     return list.map((/** @type {any} */ r) => (typeof r.row === "string" ? JSON.parse(r.row) : r.row));
   };
@@ -30,8 +48,8 @@ export function createReader(query) {
     jobs: () => rows("jobs", "v.machine, v.project, v.id"),
     accounts: () => rows("accounts", "v.machine, v.name"),
     console_replies: () => rows("console_replies", "v.seq"),
-    console_sends: () => rows("console_sends", "v.seq"),
-    console_delivery: () => rows("console_delivery", "v.seq"),
+    console_sends: (filter) => rows("console_sends", "v.seq", filter?.project),
+    console_delivery: (filter) => rows("console_delivery", "v.seq", filter?.project),
     asks_needs_user: () => rows("asks_needs_user", "v.project, v.asked_at, v.id"),
     console_activity: () => rows("console_activity", "v.machine, v.key"),
     session_tails: () => rows("session_tails", "v.machine, v.key"),

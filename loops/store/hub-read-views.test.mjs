@@ -567,6 +567,46 @@ describe("the read views", () => {
     expect(got[0].needs_user_at).toBeTruthy();
   });
 
+  it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {
+    const stores = ["larder", "o'scullery"];
+    const from = { project: "console", machine: "deck", session: "console" };
+    await OPS["messages.sync"](db, {
+      entries: stores.map((to, i) => ({
+        id: `cf-${i}`,
+        from,
+        to,
+        text: "t",
+        sentAt: T0,
+        via: "console",
+        console: { id: `cfc-${i}`, to, sentAt: T0, sig: "ab" },
+      })),
+    });
+    for (const [i, project] of stores.entries())
+      await OPS["mailbox.file"](db, {
+        project,
+        machine: "galley",
+        entries: [{ id: `cf-${i}`, box: `${project}-cook`, verified: true }],
+        now: T1,
+      });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const reader = createReader((text) => db.query(text));
+    const ours = (rows) => rows.filter((r) => stores.includes(r.project)).map((r) => r.project);
+    for (const view of ["console_sends", "console_delivery"]) {
+      for (const project of stores)
+        expect((await reader[view]({ project })).map((r) => r.project)).toEqual([project]);
+      expect(ours(await reader[view]())).toEqual(stores);
+    }
+    await db.query("set enable_seqscan = off");
+    try {
+      const plan = await db.query(
+        "explain select * from fleet_read.console_delivery v where v.project = 'larder' order by v.seq",
+      );
+      expect(plan.map((r) => r["QUERY PLAN"]).join("\n")).toContain("messages_console_project");
+    } finally {
+      await db.query("reset enable_seqscan");
+    }
+  });
+
   it("adds nothing to public", async () => {
     const dir = testTempDir("hub-read-views-before-");
     const views = viewsFile();

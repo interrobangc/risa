@@ -96,7 +96,7 @@ export function startScript(start: Start, file: string, args: string[], env: Env
 
 /** The worktree's session and topic arguments (`--here-topic`, `--here-session`), none outside one. */
 export function hereArgs(h: Here): string[] {
-  const name = hereName(h.dir, h.loops);
+  const name = hereName(h.dir, h.loops, h.top);
   if (!name) return [];
   if (name.startsWith("plan-")) return ["--here-topic", name.slice("plan-".length), "--here-session", name];
   const topic = topicOf(name, h.loops, h.prefixes);

@@ -14,7 +14,7 @@ import { answerAsk, createAsk } from "../loops/asks/asks.ts";
 import { createMessage, markDone } from "../loops/asks/messages.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.ts";
-import { crossProject, unblockPlan, waitState } from "./unblock.ts";
+import { crossProject, messagesById, unblockPlan, waitState } from "./unblock.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
 const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {
@@ -157,6 +157,27 @@ describe("waitState", () => {
     expect(waitState("m3", c)).toEqual({ state: "met", seen: "done" });
     expect(waitState("m4", c)).toEqual({ state: "open", seen: "open" });
     expect(waitState("m5", c)).toEqual({ state: "unknown", seen: null });
+  });
+
+  it("an m<n> both mailboxes list is unknown; one listed by one mailbox reads its state (RISA-4462)", () => {
+    const backlogBox = [
+      { id: "m1", doneAt: "2026-11-28T09:00:00Z" },
+      { id: "m2", doneAt: "2026-11-28T09:00:00Z" },
+    ];
+    const ownBox = [
+      { id: "m1", doneAt: null },
+      { id: "m3", doneAt: null },
+    ];
+    for (const boxes of [
+      [backlogBox, ownBox],
+      [ownBox, backlogBox],
+    ]) {
+      const c = { ...ctx, messages: messagesById(boxes, ["m1", "m2", "m3"]) };
+      expect(waitState("m1", c)).toEqual({ state: "unknown", seen: null });
+      expect(waitState("m2", c)).toEqual({ state: "met", seen: "done" });
+      expect(waitState("m3", c)).toEqual({ state: "open", seen: "open" });
+    }
+    expect(Object.keys(messagesById([backlogBox, ownBox], ["m2"]))).toEqual(["m2"]);
   });
 
   it("unblockPlan lifts the items waiting on an answered ask and a done message, and only those", () => {

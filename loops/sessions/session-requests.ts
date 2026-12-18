@@ -68,7 +68,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { type RetryOpts, withRetry } from "../landing/hub-retry.ts";
+import { type RetryOpts, connectFailure, withRetry } from "../landing/hub-retry.ts";
 import { servedFromHub, unserved } from "../landing/land-queue-wait.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
@@ -1274,6 +1274,67 @@ export function waitOutcome(
   return null;
 }
 
+/**
+ * Whether E, or an error it wraps (RequestsDown's cause), is a lost or refused hub connection:
+ * the hub client's HubDown naming a connect timeout, a refused or reset connect or a dropped
+ * connection (hub-retry.ts connectFailure; the client wraps the driver's lost connection so).
+ * A query error is not.
+ */
+export function droppedHub(e: unknown) {
+  for (let x: any = e, depth = 0; x && depth < 5; x = x.cause, depth++) if (connectFailure(x)) return true;
+  return false;
+}
+
+/** What `session wait`'s loop reads each poll: the request, its session's record and liveness. */
+export type WaitRead = () => { request: SessionRequest | null; record: SessionRecord | null; live: boolean };
+
+/**
+ * `session wait`'s loop: READ each POLL ms until waitOutcome says, or END (ms since the epoch,
+ * Infinity for none) passes ({ code: 2, line: "waiting" }). A read that fails to reach the hub
+ * (droppedHub) is tried again on the same cadence, one LOG line per outage, until END
+ * (RISA-4282); any other error ends the wait at once, thrown.
+ */
+export async function waitLoop(
+  read: WaitRead,
+  id: string,
+  {
+    end,
+    poll = WAIT_POLL_MS,
+    now = Date.now,
+    sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms)),
+    log = (line: string) => console.error(line),
+  }: {
+    end: number;
+    poll?: number;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    log?: (line: string) => void;
+  },
+): Promise<{ code: 0 | 1 | 2; line: string }> {
+  let down = false;
+  for (;;) {
+    let got: ReturnType<WaitRead> | null = null;
+    try {
+      got = read();
+    } catch (e) {
+      if (!droppedHub(e)) throw e;
+      if (!down)
+        log(
+          `session wait: the hub dropped the connection, retrying until the deadline (${oneLine(e instanceof Error ? e.message : String(e))})`,
+        );
+      down = true;
+    }
+    if (got) {
+      down = false;
+      if (!got.request) throw new RequestError(`no request ${id}`);
+      const outcome = waitOutcome(got.request, got.record, got.live);
+      if (outcome) return outcome;
+    }
+    if (now() >= end) return { code: 2, line: "waiting" };
+    await sleep(Math.min(poll, Math.max(0, end - now())));
+  }
+}
+
 /** `session wait <rN> [--timeout s]`: polls until waitOutcome says, or the timeout (exit 2, `waiting`). */
 async function waitFor(dir: string, args: string[]) {
   const usage = `usage: ${toolCmd.prd} session wait <rN> [--timeout s]`;
@@ -1286,30 +1347,27 @@ async function waitFor(dir: string, args: string[]) {
   }
   const sessionsDir = process.env.RISA_SESSIONS_DIR;
   if (!sessionsDir) throw new RequestError(`RISA_SESSIONS_DIR isn't set (run this through ${toolCmd.prd})`);
-  const end = Date.now() + timeout;
-  for (;;) {
-    const r = readRequest(dir, id);
-    if (!r) throw new RequestError(`no request ${id}`);
-    const record = r.state === "opened" && !r.openingAt ? readRecord(sessionsDir, r.session) : null;
-    const live = Boolean(record?.pid && recordLive(record));
-    const outcome = waitOutcome(r, record, live);
-    if (outcome) {
-      console.log(outcome.line);
-      return outcome.code;
-    }
-    if (Date.now() >= end) {
-      console.log("waiting");
-      return 2;
-    }
-    await new Promise((res) => setTimeout(res, Math.min(WAIT_POLL_MS, Math.max(0, end - Date.now()))));
-  }
+  const outcome = await waitLoop(
+    () => {
+      const request = readRequest(dir, id);
+      const record =
+        request && request.state === "opened" && !request.openingAt
+          ? readRecord(sessionsDir, request.session)
+          : null;
+      return { request, record, live: Boolean(record?.pid && recordLive(record)) };
+    },
+    id,
+    { end: Date.now() + timeout },
+  );
+  console.log(outcome.line);
+  return outcome.code;
 }
 
 /** The live session record of the calling shell's ancestor claude, by name, or null. */
 function callerName(sessionsDir: string | undefined) {
   if (!sessionsDir) return null;
   try {
-    const pid = ancestorClaude(process.pid, processTable(), claudeName());
+    const pid = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
     if (!pid) return null;
     return (
       readRecords(sessionsDir).find(

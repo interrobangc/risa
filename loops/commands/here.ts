@@ -95,6 +95,36 @@ const git = (dir: string, args: string[]): string | null => {
   }
 };
 
+/** What one git call tells of a folder: its repo's main checkout and its checkout's root (null in a `.git` folder). */
+export interface GitFacts {
+  main: string | null;
+  top: string | null;
+}
+
+/**
+ * DIR's main checkout and checkout root from one git child (RISA-4461): the common git dir
+ * (the main checkout's `.git`, so its parent is the main checkout, as `git worktree list`'s
+ * first line) and the top level; null outside a repo. In a `.git` folder git prints the
+ * common dir before it refuses the top level, so `top` is null there. A common dir not
+ * named `.git` (a bare repo's, a submodule's) asks `git worktree list` as before.
+ */
+export function gitFacts(dir: string): GitFacts | null {
+  let out: string;
+  try {
+    out = execFileSync(
+      "git",
+      ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+  } catch (e) {
+    out = String((e as { stdout?: unknown }).stdout ?? "");
+  }
+  const [common = "", top = ""] = out.split("\n");
+  if (!common) return null;
+  const main = basename(common) === ".git" ? dirname(common) : mainOf(dir);
+  return { main, top: top || null };
+}
+
 /**
  * The gone-folder rule at the top of `lib.sh`: a `RISA_GONE_CWD` naming a folder that
  * exists is stale and dropped; a PWD that is gone is marked and the nearest existing
@@ -122,7 +152,12 @@ export function installed(loops: string, env: Env): boolean {
  * CWD is in, else null. HERE is the folder the command runs in (a relative machine config
  * path starts there).
  */
-function machineRepo(cwd: string, here: string, file: string): { main: string; config: string } | null {
+function machineRepo(
+  cwd: string,
+  here: string,
+  file: string,
+  facts: (dir: string) => GitFacts | null,
+): { main: string; config: string } | null {
   let machine;
   try {
     machine = loadMachineConfig({ path: resolve(here, file) });
@@ -130,10 +165,11 @@ function machineRepo(cwd: string, here: string, file: string): { main: string; c
     if (!(e instanceof MachineConfigError)) throw e;
     throw new HereError(`machine config: ${e.problems.join("; ")}`, 2);
   }
-  const main = mainOf(cwd);
+  const at = facts(cwd);
+  const main = at?.main;
   if (!main || !repoEntry(machine, main)) return null;
   try {
-    return { main, config: configFor({ top: git(cwd, ["rev-parse", "--show-toplevel"]) || main, main }) };
+    return { main, config: configFor({ top: at.top || main, main }) };
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     throw new HereError(`machine.mjs: ${e.problems.join("; ")}`, 2);
@@ -145,6 +181,8 @@ export interface Repo {
   main: string;
   loops: string;
   env: Env;
+  /** The root of HERE's checkout when findRepo asked git (null: none), else undefined. */
+  top?: string | null;
 }
 
 /**
@@ -166,18 +204,24 @@ export function foreignOwner(key: string, value: string | undefined): string | n
  */
 export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Repo {
   const out: Env = { ...env };
+  // One git child per folder (RISA-4461): each folder's facts asked once, kept for the call.
+  const asked = new Map<string, GitFacts | null>();
+  const facts = (dir: string): GitFacts | null => {
+    if (!asked.has(dir)) asked.set(dir, gitFacts(dir));
+    return asked.get(dir)!;
+  };
   let from = "";
   let listedConfig = "";
   let cwd = here;
   let pinned = "";
   let listedMain = "";
-  if (out.RISA_MAIN && isDir(out.RISA_MAIN) && git(here, ["rev-parse", "--git-dir"]) === null) {
+  if (out.RISA_MAIN && isDir(out.RISA_MAIN) && facts(here) === null) {
     cwd = out.RISA_MAIN;
     pinned = out.RISA_MAIN;
   }
   const machineFile = out.RISA_MACHINE_CONFIG ?? `${out.HOME ?? ""}/.risa/machine.json`;
   if (machineFile && isFile(resolve(here, machineFile))) {
-    const listed = machineRepo(cwd, here, machineFile);
+    const listed = machineRepo(cwd, here, machineFile, facts);
     if (listed) ({ main: from, config: listedConfig } = listed);
     listedMain = from;
   }
@@ -218,7 +262,12 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
       if (isFile(join(owner, "risa.json")) || isFile(join(owner, ".risa", "config.json")))
         out[key] = `${main}/.loops/${basename(value!)}`;
     }
-  return { main, loops: `${main}/.loops`, env: out };
+  return {
+    main,
+    loops: `${main}/.loops`,
+    env: out,
+    ...(asked.has(here) ? { top: asked.get(here)?.top ?? null } : {}),
+  };
 }
 
 /**
@@ -249,9 +298,12 @@ export function prefixesOf(config: Record<string, any>): Prefixes {
   return { prd: one("prd"), slice: one("slice") };
 }
 
-/** `here_name`: the name of the `.loops` worktree DIR is in (LOOPS: the repo's `.loops`), or null. */
-export function hereName(dir: string, loops: string): string | null {
-  const top = git(dir, ["rev-parse", "--show-toplevel"]);
+/**
+ * `here_name`: the name of the `.loops` worktree DIR is in (LOOPS: the repo's `.loops`), or null.
+ * TOP: DIR's checkout root when already known (here()'s `top`; null: none), so no git starts.
+ */
+export function hereName(dir: string, loops: string, known?: string | null): string | null {
+  const top = known !== undefined ? known : git(dir, ["rev-parse", "--show-toplevel"]);
   return top !== null && top.startsWith(`${loops}/`) ? basename(top) : null;
 }
 
@@ -271,9 +323,15 @@ export function topicOf(name: string, loops: string, prefixes: Prefixes): string
  * `here_session` (prd.sh's, for the notice board): `RISA_SESSION`, else a plan
  * worktree's name, else `prd-<topic>` in a worktree; null outside one.
  */
-export function hereSession(dir: string, env: Env, loops: string, prefixes: Prefixes): string | null {
+export function hereSession(
+  dir: string,
+  env: Env,
+  loops: string,
+  prefixes: Prefixes,
+  top?: string | null,
+): string | null {
   if (env.RISA_SESSION) return env.RISA_SESSION;
-  const h = hereName(dir, loops);
+  const h = hereName(dir, loops, top);
   if (!h) return null;
   return h.startsWith("plan-") ? h : `prd-${topicOf(h, loops, prefixes)}`;
 }
@@ -356,8 +414,8 @@ export function factText(fact: string, h: Here): string {
     return EXPORTS.filter((k) => h.env[k] !== undefined)
       .map((k) => `${k}=${h.env[k]}\n`)
       .join("");
-  if (fact === "hereName") return line(hereName(h.dir, h.loops));
-  if (fact === "hereSession") return line(hereSession(h.dir, h.env, h.loops, h.prefixes));
+  if (fact === "hereName") return line(hereName(h.dir, h.loops, h.top));
+  if (fact === "hereSession") return line(hereSession(h.dir, h.env, h.loops, h.prefixes, h.top));
   if (fact === "nodeDir") return line(nodeDir(h.dir, h.main, h.env));
   if (fact.startsWith("topicOf=")) return line(topicOf(fact.slice("topicOf=".length), h.loops, h.prefixes));
   throw new Error(`here.ts: unknown fact ${fact}`);
