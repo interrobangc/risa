@@ -131,13 +131,17 @@ export function reload(env: NodeJS.ProcessEnv = process.env): void {
   if (!r.ok) throw new Error(`dispatcher service: ${r.out}`);
 }
 
-/** Unload, delete the file and forget the unit; false when nothing was installed or loaded. */
+/**
+ * Unload, delete the file and forget the unit; false when nothing was installed or loaded.
+ * An installed unit is unloaded even when not loaded: on systemd a crashed unit waiting to
+ * restart isn't active (RISA-4160).
+ */
 export function remove(env: NodeJS.ProcessEnv = process.env): boolean {
   const h = host(env);
   const f = file(env);
   const was = h.loaded(label());
-  if (was) h.unload(label());
   const had = existsSync(f);
+  if (had || was) h.unload(label());
   rmSync(f, { force: true });
   rmSync(`${f}.tmp`, { force: true });
   if (had || was) {

@@ -12,6 +12,7 @@ import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.t
 import { listMessages, sessionMailbox } from "./messages.ts";
 import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,10 @@ const LAUNCH = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const BG = "5a6b7c8d";
 // Past any pid the OS hands out: the pid the record names, gone since the daemon's restart.
 const GONE = 99_999_999;
+
+// A send is a send and a pickup, several hub calls in child processes: 10 to 35 s each under a
+// loaded check, and the first case makes two, past the default limit (RISA-4503).
+vi.setConfig({ testTimeout: scaledWait(120_000) });
 
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
 beforeAll(async () => {

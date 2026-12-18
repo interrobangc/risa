@@ -20,9 +20,10 @@ import { unnoticed } from "../test-support/hub-notice.ts";
 import { tell } from "../dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
-import { backlogMailbox, listMessages, mailboxDir } from "./messages.ts";
+import { backlogMailbox, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { hubDeliver, hubFile, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+import { fileHere, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
   REPORT,
@@ -40,7 +41,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await hub?.drop();
 });
-const setup = () => setupOn(hub);
+// The CLI's node starts, and the hub children they run, share one compile cache (RISA-4495).
+const compileCache = useCompileCache();
+const setup = () => {
+  const s = setupOn(hub);
+  Object.assign(s.env, compileCache(s.root));
+  return s;
+};
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
@@ -96,10 +103,10 @@ const addressed = (env) => Object.fromEntries(outboxOf(env).map((e) => [e.text, 
 
 /**
  * Files the outbox as the pickup does: `backlog` in the backlog session's own folder, else the
- * project mailbox. On the live hub (s.env): ENV's is the dead one.
+ * project mailbox. On the live hub (s.env), in this process: ENV's is the dead one.
  */
 const pickedUp = (s, env) =>
-  hubFile(
+  fileHere(
     s.root,
     outboxOf(env).map((e) => ({
       dir: e.session === "backlog" ? backlogMailbox(s.root) : s.box,
@@ -140,7 +147,7 @@ const mainBox = (s) => {
 };
 
 describe("the backlog session's own folder", () => {
-  it("a live coordinator's send to its own project goes there, to the backlog session's wait, done at once", () => {
+  it("a live coordinator's send to its own project goes there, to the backlog session's wait, done at once", async () => {
     const s = setup();
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -163,21 +170,21 @@ describe("the backlog session's own folder", () => {
         [REPORT]: null,
         "a peer's note": null,
       });
-      pickedUp(s, env);
-      expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT, "a peer's note"]);
-      expect(listMessages(own)).toHaveLength(1);
+      await pickedUp(s, env);
+      expect((await listHere(s.box)).map((m) => m.text)).toEqual([REPORT, "a peer's note"]);
+      expect(await listHere(own)).toHaveLength(1);
       // The backlog session's wait takes its own, no yield line, and it is done.
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
       expect(w.stdout).toContain("item 12 is triaged");
-      expect(listMessages(own)).toEqual([]);
+      expect(await listHere(own)).toEqual([]);
     } finally {
       coord.stop();
       backlog.stop();
     }
   });
 
-  it("with no backlog session live, the coordinator's send is addressed to the project", () => {
+  it("with no backlog session live, the coordinator's send is addressed to the project", async () => {
     const s = setup();
     const coord = liveProcess();
     try {
@@ -191,7 +198,7 @@ describe("the backlog session's own folder", () => {
     }
   });
 
-  it("a backlog-declared wake lands in the backlog session's own folder; a coordinator-declared one in the project mailbox", () => {
+  it("a backlog-declared wake lands in the backlog session's own folder; a coordinator-declared one in the project mailbox", async () => {
     const s = mainBox(setup());
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -200,29 +207,29 @@ describe("the backlog session's own folder", () => {
       s.write("backlog", "backlog", backlog.pid);
       const own = backlogMailbox(s.root);
       expect(wakeFrom(s, "backlog")?.to).toBe("backlog");
-      hubPickup(s.root, s.env);
-      expect(listMessages(own)).toHaveLength(1);
-      expect(listMessages(mailboxDir(s.root))).toEqual([]);
+      await pickupHere(s.root, s.env);
+      expect(await listHere(own)).toHaveLength(1);
+      expect(await listHere(mailboxDir(s.root))).toEqual([]);
       // One the coordinator declared lands in the project mailbox.
       wakeFrom(s, "coordinator");
-      hubPickup(s.root, s.env);
-      expect(listMessages(own)).toHaveLength(1);
-      expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
+      await pickupHere(s.root, s.env);
+      expect(await listHere(own)).toHaveLength(1);
+      expect(await listHere(mailboxDir(s.root))).toHaveLength(1);
     } finally {
       coord.stop();
       backlog.stop();
     }
   });
 
-  it("with no backlog session live, a backlog-declared wake goes to the project mailbox", () => {
+  it("with no backlog session live, a backlog-declared wake goes to the project mailbox", async () => {
     const s = mainBox(setup());
     wakeFrom(s, "backlog");
-    hubPickup(s.root, s.env);
-    expect(listMessages(backlogMailbox(s.root))).toEqual([]);
-    expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
+    await pickupHere(s.root, s.env);
+    expect(await listHere(backlogMailbox(s.root))).toEqual([]);
+    expect(await listHere(mailboxDir(s.root))).toHaveLength(1);
   });
 
-  it("messages --done as the backlog session marks only the project mailbox's message of that id", () => {
+  it("messages --done as the backlog session marks only the project mailbox's message of that id", async () => {
     const s = setup();
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -230,19 +237,25 @@ describe("the backlog session's own folder", () => {
       s.write("coordinator", "coordinator", coord.pid);
       s.write("backlog", "backlog", backlog.pid);
       const own = backlogMailbox(s.root);
-      hubDeliver(s.root, own, { from, to: "lighthouse", text: "for the backlog alone" }, s.env);
-      s.send("for the project");
+      await fileHere(
+        s.root,
+        [
+          { dir: own, message: { from, to: "lighthouse", text: "for the backlog alone" } },
+          { dir: s.box, message: { from, to: "lighthouse", text: "for the project" } },
+        ],
+        s.env,
+      );
       const w = wait(s, "backlog");
       expect(w.stdout).toContain("for the backlog alone");
       expect(w.stdout).not.toContain("for the project");
-      expect(listMessages(own)).toEqual([]);
+      expect(await listHere(own)).toEqual([]);
       const d = runGroup("node", [CLI, "messages", "--done", "m1", "--main", s.root], {
         encoding: "utf8",
         limit: 30,
         env: { ...s.env, RISA_SESSION_NAME: "backlog" },
       });
       expect(d.status).toBe(0);
-      expect(listMessages(s.box)).toEqual([]);
+      expect(await listHere(s.box)).toEqual([]);
     } finally {
       coord.stop();
       backlog.stop();
@@ -262,7 +275,7 @@ function sendFromJob(s, env, owner, text) {
 }
 
 describe("a send from a session the backlog session owns", () => {
-  it("a backlog side job's send reaches the backlog session's wait, never the coordinator; others' go to the project mailbox", () => {
+  it("a backlog side job's send reaches the backlog session's wait, never the coordinator; others' go to the project mailbox", async () => {
     const s = setup();
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -284,24 +297,24 @@ describe("a send from a session the backlog session owns", () => {
         "the coordinator's side note": null,
         "the orchestrator's side note": null,
       });
-      pickedUp(s, env);
-      expect(listMessages(s.box).map((m) => m.text)).toEqual([
+      await pickedUp(s, env);
+      expect((await listHere(s.box)).map((m) => m.text)).toEqual([
         REPORT,
         "the coordinator's side note",
         "the orchestrator's side note",
       ]);
-      expect(listMessages(own)).toHaveLength(1);
+      expect(await listHere(own)).toHaveLength(1);
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
       expect(w.stdout).toContain("the side check passed");
-      expect(listMessages(own)).toEqual([]);
+      expect(await listHere(own)).toEqual([]);
     } finally {
       coord.stop();
       backlog.stop();
     }
   });
 
-  it("a backlog task session's send lands in the backlog folder; a plain requested backlog session's does not", () => {
+  it("a backlog task session's send lands in the backlog folder; a plain requested backlog session's does not", async () => {
     const s = setup();
     const coord = liveProcess();
     const backlog = liveProcess();
@@ -327,7 +340,7 @@ describe("a send from a session the backlog session owns", () => {
     }
   });
 
-  it("with no backlog session live, a backlog side job's send is addressed to the project", () => {
+  it("with no backlog session live, a backlog side job's send is addressed to the project", async () => {
     const s = setup();
     const coord = liveProcess();
     try {

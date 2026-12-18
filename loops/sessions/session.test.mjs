@@ -387,19 +387,23 @@ describe("session.sh's start steps (RISA-1963)", () => {
   };
 
   it("a start step that never answers ends at its bound, says so, and the session still starts; the trace times each step", () => {
-    // The tool's session-names.ts marks that it was entered, then never answers.
+    // The tool's session-names.ts marks that it was entered, then never answers. The bound
+    // covers the whole answers step (one node start of session-start.ts), which a busy machine
+    // stretches past a fixed second before session-names is entered; the record's write, a second
+    // node start under the same bound, past 5 s at a load of 30 on 8 cores (RISA-4470): so 2 s, scaled.
     const mark = join(state, "names-entered");
+    const bound = Math.ceil(scaledWait(2000) / 1000);
     const r = withNames(
       `import { writeFileSync } from "node:fs";\nexport function startNamed() {\n  writeFileSync(${JSON.stringify(mark)}, "");\n  return new Promise(() => setInterval(() => {}, 1 << 30));\n}\n`,
       () =>
         runGroup(
           "bash",
           [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
-          { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: "1" } },
+          { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: String(bound) } },
         ),
     );
     expect(existsSync(mark)).toBe(true);
-    expect(r.stderr).toMatch(/start step session-names gave no answer in 1s/);
+    expect(r.stderr).toContain(`start step session-names gave no answer in ${bound}s`);
     expect(r.status).toBe(0);
     // The exec came: claude got the plain qualified name.
     expect(readFileSync(join(state, "args"), "utf8")).toContain("quay (project)");
