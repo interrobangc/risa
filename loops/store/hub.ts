@@ -1,6 +1,6 @@
 // The bridge to the hub (fleet-state, RISA-1325): callers stay synchronous, so each call
 // is one child process (loops/store/hub-ops.ts) that connects, runs the named operation and
-// prints its JSON result.
+// prints its JSON result; an async caller runs it in its own process instead (hubCallHere).
 //
 // hubCall(op, args, { env, timeoutMs, maxBuffer }) returns the operation's result, or throws:
 // HubDown when the hub can't be reached (no URL, no client package, no answer, or the child
@@ -55,6 +55,34 @@ export function hubOpsArgs({
 }) {
   const hooked = env.NODE_OPTIONS?.includes(TS_HOOK);
   return file.split(/[\\/]/).includes("node_modules") && !hooked ? ["--import", TS_HOOK, HUB_OPS] : [HUB_OPS];
+}
+
+/**
+ * Run hub operation OP with ARGS in this process (RISA-4461): hub-ops.ts's runOp, loaded on
+ * the first call, with the URL from ENV; a promise of hubCall's answer, its errors the same
+ * (HubDown past TIMEOUTMS too). For an async caller, whose line then starts no second Node.
+ */
+export async function hubCallHere(
+  op: string,
+  args: any = null,
+  { env = process.env, timeoutMs = HUB_TIMEOUT_MS }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+): Promise<any> {
+  const { runOp } = await import("./hub-ops.ts");
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new HubDown(`the hub call ${op} took over ${Math.round(timeoutMs / 1000)} s`)),
+      timeoutMs,
+    );
+    timer.unref();
+  });
+  try {
+    const v: any = await Promise.race([runOp(env.RISA_HUB_URL, { op, args }), late]);
+    if (!v.ok) throw rethrown(v.error);
+    return v.result;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Run hub operation OP with ARGS in a child process; its result, or a thrown error. */

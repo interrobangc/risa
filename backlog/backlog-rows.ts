@@ -222,6 +222,33 @@ export function normal(texts: Texts): true | { first: string } {
   return true;
 }
 
+/**
+ * AFTER's rows, for an edit of the texts toTexts(BEFORE) gave, or what normal() names when
+ * AFTER isn't in normal form. KEPT says the edit left the archive's text as it was given:
+ * then only the backlog is checked and parsed, the archived rows BEFORE's own; the archive
+ * is most of a project's bytes and a second of every write (RISA-4332).
+ */
+export function editedRows(before: Rows, after: Texts, kept: boolean): Rows | { first: string } {
+  if (!kept) {
+    const ok = normal(after);
+    return ok === true ? toRows(after) : ok;
+  }
+  const ok = normal({ backlog: after.backlog, archive: null });
+  if (ok !== true) return ok;
+  const rows = toRows({ backlog: after.backlog, archive: null });
+  const archived = before.items.filter((r) => r.archived);
+  const ids = new Set(archived.map((r) => r.id));
+  // An id in both the backlog and the archive is one row: a duplicate, as normal() says.
+  const both = rows.items.find((r) => ids.has(r.id));
+  if (both) return { first: both.id };
+  return {
+    items: [...rows.items, ...archived],
+    topics: [...rows.topics, ...before.topics.filter((t) => t.archived)],
+    preamble: rows.preamble,
+    archivePreamble: before.archivePreamble,
+  };
+}
+
 const sameItem = (a: ItemRow, b: ItemRow) =>
   a.archived === b.archived &&
   ITEM_COLUMNS.every(

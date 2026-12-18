@@ -270,6 +270,11 @@ export interface SessionDraftRow {
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
+/** A filter for the console's reads: only this project's (store's) rows. */
+export interface ConsoleFilter {
+  project?: string;
+}
+
 /** One function per view, each resolving to its rows in the view's key order. */
 export interface HubReader {
   claims(): Promise<ClaimRow[]>;
@@ -282,8 +287,8 @@ export interface HubReader {
   jobs(): Promise<JobRow[]>;
   accounts(): Promise<AccountRow[]>;
   console_replies(): Promise<ConsoleReplyRow[]>;
-  console_sends(): Promise<ConsoleSendRow[]>;
-  console_delivery(): Promise<ConsoleDeliveryRow[]>;
+  console_sends(filter?: ConsoleFilter): Promise<ConsoleSendRow[]>;
+  console_delivery(filter?: ConsoleFilter): Promise<ConsoleDeliveryRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
   session_tails(): Promise<SessionTailRow[]>;

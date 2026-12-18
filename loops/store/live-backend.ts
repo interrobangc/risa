@@ -23,7 +23,7 @@ import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
-import { hubCall } from "./hub.ts";
+import { hubCall, hubCallHere } from "./hub.ts";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
 /** The marker's store name. */
@@ -178,6 +178,15 @@ export const defaultHub =
   (env: NodeJS.ProcessEnv = process.env) =>
   (op: string, args?: any): any =>
     hubCall(op, args, { env: hubEnv(env) });
+
+/**
+ * defaultHub run in this process (hubCallHere, RISA-4461): each call a promise, for an async
+ * caller that would otherwise start a hub-ops Node per call.
+ */
+export const hereHub =
+  (env: NodeJS.ProcessEnv = process.env) =>
+  (op: string, args?: any): Promise<any> =>
+    hubCallHere(op, args, { env: hubEnv(env) });
 
 /** The default logger: one line to stderr, the dispatcher's log when it runs as one. */
 export const defaultLog = (line: string) => void process.stderr.write(`${line}\n`);

@@ -119,6 +119,7 @@
 //                                            a waiting item into a topic with no PRD row, or a done
 //                                            (retired) one, is refused (RISA-1623; set prd= the same)
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify waits
+//                                            several ids take the same fields in one write: one call, not one per item;
 //                                            --note (or a note=TEXT pair, alone too): each item gets the note, in the same commit;
 //                                            waits=<id> blocks the item (status blocked) on an item, an ask (a<n>) or a message (m<n>); waits= or another status unblocks it
 //                                            notify+=<project> adds one to the notify list once, keeping the others;

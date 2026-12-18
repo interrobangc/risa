@@ -240,7 +240,7 @@ if (route.notices && !listsOnly(word, rest)) {
     const node = onPath("node", env);
     let self = "";
     try {
-      self = hereSession(h.dir, h.env, h.loops, h.prefixes) ?? "";
+      self = hereSession(h.dir, h.env, h.loops, h.prefixes, h.top) ?? "";
     } catch {
       self = "";
     }
