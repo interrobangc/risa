@@ -11,7 +11,7 @@ import { quarantineCheckHook } from "../loops/config/hooks.ts";
 import { hasContextClaim, hotPrefixes } from "../loops/context-map.ts";
 import { refreshStatuses } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
-import { registryFacts, repoMap } from "./backlog-topics.ts";
+import { followRedirect, registryFacts, repoMap } from "./backlog-topics.ts";
 import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
@@ -63,15 +63,19 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
   /** The findings applied to B and the trunk HEAD's quarantine list. */
   const applyCi = (b: Backlog) =>
     filing.applyFindings(b, headText(QUARANTINE_REL), findings, {
-      add: (f) =>
-        fmt.add(b, {
+      add: (f) => {
+        const item = fmt.add(b, {
           type: "bug",
           title: f.title,
           prd: f.prd,
           status: "triaged",
           note: f.note,
           ...ctx(),
-        }),
+        });
+        // A flake or failure into a topic the project redirects lands in its target (RISA-4346).
+        followRedirect(run, item);
+        return item;
+      },
       // ci/filing.mjs's items are the backlog's (format.ts), seen through the fields it reads.
       note: (it, text) => fmt.addNote(it as Item, { text, ...ctx() }),
       hasFix: (it, commit) =>

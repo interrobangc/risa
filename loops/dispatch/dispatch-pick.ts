@@ -44,7 +44,8 @@
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (drain-core.ts drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
-//      is `done`, no running topic shares a hot-file prefix with it, no earlier
+//      is `done` or landed (rule 8's guard: a finished topic whose row stayed planned,
+//      RISA-4334), no running topic shares a hot-file prefix with it, no earlier
 //      planned topic held back only by a running topic's hot files shares one
 //      with it (that topic reserves them against later rows, RISA-2041), no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
@@ -91,7 +92,7 @@
 //      planner stopped: the new one reads the hand-over; it needs no waiting items,
 //      and past MAX_REOPENS restarts it is an ask, rule 2's count)
 //      may be `plan`ned, in row order, when every
-//      `After` topic is `done` and no planner runs, other than ones whose
+//      `After` topic is `done` or landed (rule 4) and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
 //      the lookahead has room: the planned topics waiting to start (state
 //      `planned`, not `standing`, not `hold`, not running, not spent, not parked, not on a
@@ -903,7 +904,10 @@ export function pick(facts: PickFacts): Pick {
   const slotFree = lanesHeld < caps.prds;
   const share = fixesShare(caps.prds);
   const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
-  const unmet = (r: PickRow): string[] => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
+  // An `After` topic is met once done, or once landed with its row left planned (RISA-4334: its
+  // close-out never marked it, and its dependents waited on a topic that would never run again).
+  const unmet = (r: PickRow): string[] =>
+    (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done" && !landedWhy(t));
 
   const sharesText = (h: { topic: string; file: string }): string => `shares ${h.file} with ${h.topic}`;
   /**

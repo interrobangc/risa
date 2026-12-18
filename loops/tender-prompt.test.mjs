@@ -111,7 +111,7 @@ describe("prompt.sh tender", () => {
 
   it("names the clerk's steps and the hand-over to the coordinator, with no report for them", () => {
     const t = text();
-    for (const step of ["`to-coordinator`", "`file`", "`ingest`"]) expect(t, step).toContain(step);
+    for (const step of ["`to-coordinator`", "`file`", "`read`", "`ingest`"]) expect(t, step).toContain(step);
     for (const name of [
       "`pnpm prd asks --to-coordinator <id>`",
       "`pnpm prd messages --done <id>`",
@@ -122,7 +122,7 @@ describe("prompt.sh tender", () => {
       "--prd <fix topic> --status triaged",
     ])
       expect(t, name).toContain(name);
-    expect(t).toContain("(`to-coordinator`, `file` and `ingest` file no report)");
+    expect(t).toContain("(`to-coordinator`, `file`, `read` and `ingest` file no report)");
     expect(t).toContain("the coordinator took it: carry on");
     expect(t).toContain("Triage of what it files is not yours");
     expect(t).toContain("talk to no one but the sessions you nudge and the coordinator");

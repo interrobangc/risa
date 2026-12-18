@@ -36,6 +36,8 @@ import {
 } from "./dispatch-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { requestStep } from "./steps.ts";
+import { pathsOf } from "./state.ts";
 
 useDispatchRepo();
 
@@ -276,5 +278,62 @@ describe("the session-request tick", () => {
     expect(launchesOf("real-up")).toHaveLength(1);
     const atOpen = JSON.parse(readFileSync(join(state, "at-open.json"), "utf8"));
     expect(atOpen).toMatchObject({ state: "pending", openingAt: new Date(T0 * 1000).toISOString() });
+  });
+});
+
+// RISA-4513: a rotation earlier in the tick left its gathered record live, and the tick
+// served a request with a session that had ended.
+describe("a served request's recheck", () => {
+  const at = realpathSync(tempDir("dispatch-recheck-"));
+  afterAll(() => removeTemp(at));
+  const now = T0 * 1000;
+
+  /** A request for backlog-NAME, whose gathered record reads live beside another live backlog session, served or not by RECHECK. */
+  const tick = (/** @type {string} */ name, /** @type {string} */ recheck) => {
+    const p = pathsOf(join(at, name));
+    mkdirSync(p.sessions, { recursive: true });
+    const live = [`backlog-${name}`, "backlog-other"];
+    for (const s of live)
+      writeFileSync(join(p.sessions, `${s}.json`), JSON.stringify({ kind: "backlog", pid: 1 }));
+    const procs = join(at, `${name}.processes`);
+    writeFileSync(procs, "");
+    const r = createRequest(p.requests, { name, now });
+    const read = [];
+    const g = {
+      facts: { now, work: null },
+      records: live.map((s) => ({
+        name: s,
+        record: { kind: "backlog", pid: 1 },
+        live: true,
+        rotatingAt: null,
+      })),
+      processes: () => new Map(),
+    };
+    requestStep(/** @type {any} */ (p), /** @type {any} */ (g), {
+      dryRun: false,
+      env: { RISA_PROCESS_FILE: procs, RISA_MAX_BACKLOG_SESSIONS: "1" },
+      out: () => {},
+      starting: [],
+      tell: () => {},
+      recheck: (record) => {
+        read.push(record);
+        return /** @type {any} */ (recheck);
+      },
+    });
+    return { stored: JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8")), read };
+  };
+
+  it("serves a request whose session's record still reads live", () => {
+    const { stored, read } = tick("still", "live");
+    expect(stored.state).toBe("opened");
+    expect(stored.confirmedAt).toBeTruthy();
+    expect(read).toEqual([{ kind: "backlog", pid: 1 }]);
+  });
+
+  it("leaves one whose session has ended since the tick's gather to the open path", () => {
+    const { stored } = tick("ended", "dead");
+    // The open path counts only backlog-other against the limit of 1: refused, never served.
+    expect(stored.state).toBe("refused");
+    expect(stored.confirmedAt).toBeFalsy();
   });
 });

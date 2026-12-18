@@ -11,7 +11,7 @@ import { UsageError } from "./backlog-context.ts";
 import { onHubNow, read, ids } from "./backlog-store-io.ts";
 import { containment, hotfixNamed, looksLikeNote, refreshStatuses, similarPool } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
-import { refuseFiling } from "./backlog-topics.ts";
+import { followRedirect, refuseFiling } from "./backlog-topics.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Describe, WriteContext } from "./backlog-store-commit.ts";
 
@@ -63,6 +63,7 @@ export function six(
       if (opts.note !== undefined && opts.details !== undefined)
         throw new UsageError("add: --note and --details are one flag; give one");
       const note = (opts.note ?? opts.details) as string | undefined;
+      const redirected: { from: string; to: string }[] = [];
       const it = write(
         run,
         "add",
@@ -84,11 +85,15 @@ export function six(
             ...ctx(),
           });
           if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
+          const asked = item.prd;
+          const to = followRedirect(run, item);
+          if (to) redirected.push({ from: asked, to });
           refuseFiling(run, b.preamble, [item]);
           return item;
         },
       );
       say(`added ${it.id}`);
+      for (const r of redirected) say(`${it.id} filed in ${r.to}: the project redirects ${r.from} there`);
       return it.id;
     }
     case "set": {
