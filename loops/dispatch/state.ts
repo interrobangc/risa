@@ -27,6 +27,7 @@ import type { DigestState } from "../fleet/fleet-digest.ts";
 import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
+import { landingDirOf } from "../landing/journal-store.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import type { Offer } from "../fleet/fleet-claims.ts";
 
@@ -179,7 +180,7 @@ export function pathsOf(main: string, env = process.env) {
     waveGo: join(loops, ".wave-go"),
     watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
     usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
-    landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
+    landing: landingDirOf(main, env),
   };
 }
 
