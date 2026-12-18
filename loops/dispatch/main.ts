@@ -63,10 +63,11 @@
 //     "reopen again" resets the count, "hold the topic" flags the row `hold`.
 // The session record (managed, auto) is written before a new session's tab
 // opens, so a tab that opens but never starts is reopened like a dead session.
-// An opener that fails (the tab never opened) is no death: a reopen isn't
-// counted, a kept session's quick deaths stay as they were, and a start's or
-// plan's worktree made on that tick is removed (commands/rm.sh); one line is logged and
-// a later tick tries again. So is one whose commands/new.sh failed after making it.
+// An opener that fails (the tab never opened) counts as a death (RISA-4117): a reopen's
+// toward MAX_REOPENS, a kept session's as a quick death, so one that keeps failing ends in
+// its ask. A start's or plan's failed launch or commands/new.sh counts the same (RISA-4035,
+// RISA-4460), and its worktree made on that tick is removed (commands/rm.sh); one line is
+// logged and a later tick tries again, up to the ask.
 //
 // After the keep-alive, the release cycle (release-cycle.ts, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the target's (cycleTarget: the linked release
