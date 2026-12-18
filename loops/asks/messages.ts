@@ -76,7 +76,7 @@ import { raiseSeq, readSeq } from "./notices.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
-import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.ts";
+import { defaultHub, hereHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.ts";
 
 /** The longest text a message may carry, and the most the outbox may hold. */
 export const MAX_TEXT = 2000;
@@ -322,7 +322,7 @@ export const hubFailed = (e: unknown): boolean => unserved(e) || (e instanceof E
  * Operation OP on the hub mailbox AT; HubDown when the hub can't serve. Through viaHub, or
  * with TIMEOUTMS straight to the hub in that limit: no call in a quiet period viaHub
  * recorded, and none recorded, as claims and sends share that state and one slow hook must
- * not stop them.
+ * not stop them. A HUB whose calls answer promises (hereHub) makes the result one.
  */
 function onMailbox(
   { project, machine, box }: { project: string; machine: string; box: string },
@@ -332,30 +332,44 @@ function onMailbox(
 ): any {
   const full = { project, machine, box, ...args };
   let failure: any = null;
-  const call = () => {
-    try {
-      if (timeoutMs == null) return (hub ?? defaultHub())(op, full);
-      return hub ? hub(op, full, { timeoutMs }) : hubCall(op, full, { env: hubEnv(process.env), timeoutMs });
-    } catch (e) {
-      if (unserved(e)) failure = e;
-      else if (e instanceof Error) failedCalls.add(e);
-      throw e;
-    }
+  const failed = (e: unknown): never => {
+    if (unserved(e)) failure = e;
+    else if (e instanceof Error) failedCalls.add(e);
+    throw e;
   };
+  const call = () => {
+    let r: any;
+    try {
+      if (timeoutMs == null) r = (hub ?? defaultHub())(op, full);
+      else
+        r = hub ? hub(op, full, { timeoutMs }) : hubCall(op, full, { env: hubEnv(process.env), timeoutMs });
+    } catch (e) {
+      return failed(e);
+    }
+    return typeof r?.then === "function" ? r.then(undefined, failed) : r;
+  };
+  const down = (): HubDown =>
+    failure?.name === "HubDown"
+      ? failure
+      : new HubDown(failure?.message ?? "the hub didn't answer a moment ago: not asked again yet", {
+          cause: failure,
+        });
   if (timeoutMs == null) {
-    const r: { down: boolean; result?: any } = viaHub(call, { kind: "messages", dir: stateDir });
-    if (!r.down) return r.result;
-  } else if (!inQuietPeriod({ dir: stateDir })) {
+    const answer = (r: { down: boolean; result?: any }): any => {
+      if (r.down) throw down();
+      return r.result;
+    };
+    const r: any = viaHub(call, { kind: "messages", dir: stateDir });
+    return typeof r.then === "function" ? r.then(answer) : answer(r);
+  }
+  if (!inQuietPeriod({ dir: stateDir })) {
     try {
       return call();
     } catch (e) {
       if (!failure) throw e;
     }
   }
-  if (failure?.name === "HubDown") throw failure;
-  throw new HubDown(failure?.message ?? "the hub didn't answer a moment ago: not asked again yet", {
-    cause: failure,
-  });
+  throw down();
 }
 
 /** The number of a message id as a hub row keeps it (an int), else null. */
@@ -718,6 +732,16 @@ export function listMessages(
     .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
 }
 
+/** listMessages with its hub call in this process (hereHub, RISA-4482): no hub-ops Node starts. */
+export async function listMessagesHere(dir: string, opts?: { now?: number; done?: boolean }): Promise<any[]> {
+  return listMessages(dir, opts, { hub: hereHub() });
+}
+
+/** markDone with its hub call in this process (hereHub, RISA-4482): no hub-ops Node starts. */
+export async function markDoneHere(dir: string, id: string, now?: number): Promise<any> {
+  return markDone(dir, id, now, { hub: hereHub() });
+}
+
 // ---- shown stamps: a claim per stamp (RISA-2424) ----
 //
 // A message's shown stamps (deliveredAt, shownTo) count up in `shown`, its stamp
@@ -1033,9 +1057,12 @@ export function markDone(dir: string, id: string, now: number = Date.now(), hubO
   if (moved) {
     const num = numOf(id);
     const at = new Date(now).toISOString();
+    const recordOf = (r: any): any => {
+      if (!r?.record) throw new MessageError(`no undone message ${id}`);
+      return r.record;
+    };
     const r = num === null ? null : onMailbox(moved, "mailbox.done", { num, now: at }, hubOpts);
-    if (!r?.record) throw new MessageError(`no undone message ${id}`);
-    return r.record;
+    return typeof r?.then === "function" ? r.then(recordOf) : recordOf(r);
   }
   const m = /^m\d+$/.test(String(id ?? "")) ? readAll(dir, now).find((x) => x.id === id && !x.doneAt) : null;
   if (!m) throw new MessageError(`no undone message ${id}`);

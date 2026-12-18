@@ -99,30 +99,36 @@ const git = (dir: string, args: string[]): string | null => {
 export interface GitFacts {
   main: string | null;
   top: string | null;
+  /** The branch, "" on a detached HEAD, as `git branch --show-current`; undefined: not told (no commit yet). */
+  branch?: string;
 }
 
 /**
- * DIR's main checkout and checkout root from one git child (RISA-4461): the common git dir
+ * DIR's main checkout, checkout root and branch from one git child (RISA-4461, RISA-4482): the common git dir
  * (the main checkout's `.git`, so its parent is the main checkout, as `git worktree list`'s
  * first line) and the top level; null outside a repo. In a `.git` folder git prints the
  * common dir before it refuses the top level, so `top` is null there. A common dir not
  * named `.git` (a bare repo's, a submodule's) asks `git worktree list` as before.
  */
 export function gitFacts(dir: string): GitFacts | null {
+  const asked = ["--git-common-dir", "--show-toplevel", "--symbolic-full-name", "HEAD"];
   let out: string;
+  let whole = false;
   try {
-    out = execFileSync(
-      "git",
-      ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    );
+    out = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", ...asked], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    whole = true;
   } catch (e) {
     out = String((e as { stdout?: unknown }).stdout ?? "");
   }
-  const [common = "", top = ""] = out.split("\n");
+  const [common = "", top = "", head = ""] = out.split("\n");
   if (!common) return null;
   const main = basename(common) === ".git" ? dirname(common) : mainOf(dir);
-  return { main, top: top || null };
+  const heads = "refs/heads/";
+  const branch = !whole ? undefined : head.startsWith(heads) ? head.slice(heads.length) : "";
+  return { main, top: top || null, ...(branch === undefined ? {} : { branch }) };
 }
 
 /**
@@ -183,6 +189,8 @@ export interface Repo {
   env: Env;
   /** The root of HERE's checkout when findRepo asked git (null: none), else undefined. */
   top?: string | null;
+  /** HERE's branch ("": detached) when findRepo's git call told it, else undefined. */
+  branch?: string;
 }
 
 /**
@@ -266,7 +274,7 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
     main,
     loops: `${main}/.loops`,
     env: out,
-    ...(asked.has(here) ? { top: asked.get(here)?.top ?? null } : {}),
+    ...(asked.has(here) ? { top: asked.get(here)?.top ?? null, branch: asked.get(here)?.branch } : {}),
   };
 }
 
@@ -307,9 +315,16 @@ export function hereName(dir: string, loops: string, known?: string | null): str
   return top !== null && top.startsWith(`${loops}/`) ? basename(top) : null;
 }
 
-/** `topic_of`: the PRD topic of a worktree name or a branch (prd/x, slice/x/3, x → x). */
-export function topicOf(name: string, loops: string, prefixes: Prefixes): string {
-  const b = git(`${loops}/${name}`, ["branch", "--show-current"]) ?? name;
+/** The branch of the folder H stands for: here()'s, else asked of git; null outside a repo. */
+export const branchOf = (h: Pick<Here, "dir" | "branch">): string | null =>
+  h.branch ?? git(h.dir, ["branch", "--show-current"]);
+
+/**
+ * `topic_of`: the PRD topic of a worktree name or a branch (prd/x, slice/x/3, x → x). BRANCH:
+ * the worktree's branch when already known, so no git starts.
+ */
+export function topicOf(name: string, loops: string, prefixes: Prefixes, branch?: string | null): string {
+  const b = branch ?? git(`${loops}/${name}`, ["branch", "--show-current"]) ?? name;
   const { prd, slice } = prefixes;
   if (b.startsWith(slice) && b.slice(slice.length).includes("/")) {
     const rest = b.slice(slice.length);
@@ -321,7 +336,8 @@ export function topicOf(name: string, loops: string, prefixes: Prefixes): string
 
 /**
  * `here_session` (prd.sh's, for the notice board): `RISA_SESSION`, else a plan
- * worktree's name, else `prd-<topic>` in a worktree; null outside one.
+ * worktree's name, else `prd-<topic>` in a worktree; null outside one. TOP and BRANCH: DIR's
+ * checkout root and branch when already known (here()'s), so no git starts.
  */
 export function hereSession(
   dir: string,
@@ -329,11 +345,14 @@ export function hereSession(
   loops: string,
   prefixes: Prefixes,
   top?: string | null,
+  branch?: string | null,
 ): string | null {
   if (env.RISA_SESSION) return env.RISA_SESSION;
   const h = hereName(dir, loops, top);
   if (!h) return null;
-  return h.startsWith("plan-") ? h : `prd-${topicOf(h, loops, prefixes)}`;
+  if (h.startsWith("plan-")) return h;
+  // A worktree nested deeper is not the folder topicOf reads: its branch isn't that one's.
+  return `prd-${topicOf(h, loops, prefixes, top === `${loops}/${h}` ? branch : undefined)}`;
 }
 
 /** A file's text with its trailing newlines dropped (as `$(cat …)`), or null when it can't be read. */
@@ -415,7 +434,7 @@ export function factText(fact: string, h: Here): string {
       .map((k) => `${k}=${h.env[k]}\n`)
       .join("");
   if (fact === "hereName") return line(hereName(h.dir, h.loops, h.top));
-  if (fact === "hereSession") return line(hereSession(h.dir, h.env, h.loops, h.prefixes, h.top));
+  if (fact === "hereSession") return line(hereSession(h.dir, h.env, h.loops, h.prefixes, h.top, h.branch));
   if (fact === "nodeDir") return line(nodeDir(h.dir, h.main, h.env));
   if (fact.startsWith("topicOf=")) return line(topicOf(fact.slice("topicOf=".length), h.loops, h.prefixes));
   throw new Error(`here.ts: unknown fact ${fact}`);

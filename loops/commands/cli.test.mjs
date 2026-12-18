@@ -63,11 +63,13 @@ if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`ran ${rel} \${p
 process.stdout.write(\`\${out.join("\\n")}\\n\`);
 `;
 
-/** The notice board's stub: logs its arguments, prints one line (NOTICE_FAIL: fails instead). */
+/** The notice board's gate, stubbed: logs its session, gives one line (NOTICE_FAIL: throws instead). */
 const NOTICE_STUB = `import { appendFileSync } from "node:fs";
-if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`notice \${process.argv.slice(2).join(" ")}\\n\`);
-if (process.env.NOTICE_FAIL) { process.stderr.write("the board broke\\n"); process.exit(3); }
-process.stdout.write("notice: a line from the board\\n");
+export function gateText({ self }) {
+  if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`notice gate --self \${self} \${process.pid}\\n\`);
+  if (process.env.NOTICE_FAIL) throw new Error("the board broke");
+  return "notice: a line from the board\\n";
+}
 `;
 
 /** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
@@ -90,8 +92,7 @@ function fixture({ warn = false, board = false } = {}) {
     ["commit.gpgsign", "false"],
   ])
     git(repo, "config", k, v);
-  const roots = ["loops/commands/cli.ts", ...(board ? ["loops/asks/notice.ts"] : [])];
-  copyLoops(repo, { roots, extra: ["commands/cli.ts"] });
+  copyLoops(repo, { roots: ["loops/commands/cli.ts"], extra: ["commands/cli.ts"] });
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
@@ -99,7 +100,7 @@ function fixture({ warn = false, board = false } = {}) {
     writeFileSync(join(repo, rel), text, { mode: 0o755 });
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
-  if (!board) stub("loops/asks/notice.ts", NOTICE_STUB);
+  if (!board) stub("loops/asks/notice-gate.ts", NOTICE_STUB);
   stub("loops/check-times.ts", NODE_STUB("loops/check-times.ts"));
   // A module that warns as it loads (config.ts, which the setup imports).
   if (warn)
@@ -323,7 +324,8 @@ describe("the front door's steps before a start", () => {
     const ready = run(f, ["ready", "x"], { env: { STUB_LOG: log } });
     expect(ready.status, ready.err).toBe(0);
     expect(ready.err).toBe("notice: a line from the board\n");
-    expect(logOf(log)[0]).toMatch(/^notice gate --self/);
+    // The gate ran in the command's own process: no Node of its own (RISA-4482).
+    expect(logOf(log)[0]).toMatch(new RegExp(`^notice gate --self .* ${ready.pid}$`));
     expect(logOf(log)[1]).toMatch(/^ran loops\/landing\/ready\.sh /);
     rmSync(log);
     const times = { STUB_LOG: log, RISA_CHECK_LOG: join(f.root, "none.log") };
