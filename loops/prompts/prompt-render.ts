@@ -9,8 +9,9 @@
 // no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
 // `<root>/home`, empty, never the caller's.
 //
-//   renderPrompts(config, { cases, env })   the config's path → the rendered text:
+//   renderPrompts(config, { cases, env, compileCache })   the config's path → the rendered text:
 //     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
+//     and COMPILE_CACHE (useCompileCache's function) linking each render's root to one compile cache
 //   renderSections(config, { cases, env })   each case's { text, stderr, sections }:
 //     its part of that text, its stderr (normalized as the text is), and the names of the blocks the prompt chose, in order
 //     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
@@ -70,7 +71,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit
 // Each case: the arguments (<id> is the config's backlog id prefix), and whether the dispatcher runs (a lock naming a live pid).
 type Case = (string | { dispatcher: boolean })[];
 
-type RenderOptions = { cases?: Case[]; env?: Record<string, string> };
+// compileCache: useCompileCache's function (test-support/compile-cache.ts), so the shells' node
+// starts share one compiled copy of the modules across a file's renders (RISA-4528).
+type RenderOptions = {
+  cases?: Case[];
+  env?: Record<string, string>;
+  compileCache?: (root: string) => Record<string, string>;
+};
 
 type Section = { text: string; stderr: string; sections: string[] };
 
@@ -148,7 +155,7 @@ export function renderSections(config: string, opts: RenderOptions = {}): Sectio
  */
 function renderCases(
   config: string,
-  { cases = CASES, env: extra = {} }: RenderOptions,
+  { cases = CASES, env: extra = {}, compileCache }: RenderOptions,
   withSections: boolean,
 ): Section[] {
   // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
@@ -168,6 +175,7 @@ function renderCases(
     RISA_CAPTAIN: "Nechayev",
     RISA_TOOL_DIR: TOOL_DIR,
     ...extra,
+    ...compileCache?.(root),
   };
   try {
     const main = join(root, "main");
