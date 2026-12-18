@@ -1736,7 +1736,13 @@ describe("pnpm prd check's check lease", SLOW, () => {
         /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
           r.err,
         );
-      const settled = (n) => () => lines().length === 2 && runs.filter(waiting).length === n;
+      // A taker that announced a wait can take on its next poll: one that found a slot
+      // "(being taken)" by a racer that then yielded to the queue (RISA-3961: CI's run
+      // 50329056830, run 2 waited, then "Took check lease 2"), so the count is of those
+      // still waiting, not of every announcement.
+      const took = (r) => /Took check lease \d+ of 2/.test(r.err);
+      const settled = (n) => () =>
+        lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === n;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
         [
@@ -1764,7 +1770,8 @@ describe("pnpm prd check's check lease", SLOW, () => {
       const ended = (r) => r.child.exitCode !== null || r.child.signalCode !== null;
       await until(() => runs.every(ended), 20_000, state);
       expect(await Promise.all(runs.map((r) => r.exit))).toEqual([0, 0, 0, 0, 0]);
-      expect(runs.filter(waiting)).toHaveLength(3);
+      // The three beyond the limit waited, and took after it (a racer may have waited a poll too).
+      expect(runs.filter((r) => waiting(r) && took(r)).length).toBeGreaterThanOrEqual(3);
       let running = 0;
       let most = 0;
       for (const line of lines()) {
