@@ -12,6 +12,7 @@ import { listMessages } from "../asks/messages.ts";
 import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -463,5 +464,41 @@ describe("tend through the front door", () => {
     expect(child.exitCode).toBe(null);
     expect(calls().length).toBeGreaterThan(before); // the polls ran and read the store
     expect(fetches()).toBe(first);
+  });
+});
+
+describe("tend --watch during a hub outage (RISA-4335)", () => {
+  const down = Object.assign(new Error("CONNECT_TIMEOUT"), { code: "CONNECT_TIMEOUT" });
+  /** A watch over reads that fail or succeed in turn; the waits it took and the lines it said. */
+  const watch = async (reads) => {
+    const said = [];
+    const waits = [];
+    const keys = await watchLoop({
+      poll: 1000,
+      backoff: asksBackoff({ say: (line) => said.push(line), maxMs: 60_000 }),
+      wait: async (ms) => void waits.push(ms),
+      check: async () => reads.shift(),
+    });
+    return { keys, said, waits };
+  };
+  const fail = { keys: [], asksError: down };
+  const ok = { keys: [] };
+
+  it("says ten failures at most twice and waits longer between them", async () => {
+    const { keys, said, waits } = await watch([...Array(10).fill(fail), { keys: ["stall:a"] }]);
+    expect(keys).toEqual(["stall:a"]);
+    expect(said.length).toBeLessThanOrEqual(2);
+    expect(said.at(-1)).toMatch(/after 10 tries/);
+    for (let i = 2; i < waits.length; i++) expect(waits[i]).toBeGreaterThanOrEqual(waits[i - 1]);
+    expect(waits.at(-1)).toBeGreaterThan(waits[1]);
+    expect(Math.max(...waits)).toBe(60_000);
+  });
+
+  it("starts the backoff over after a success", async () => {
+    const { said, waits } = await watch([fail, fail, fail, ok, fail, { keys: ["stall:a"] }]);
+    // waits[i] comes before read i: read 4 follows the success, read 5 one failure after it.
+    expect(waits[4]).toBe(1000);
+    expect(waits[5]).toBe(2000);
+    expect(said.filter((l) => /can't list the asks/.test(l))).toHaveLength(2);
   });
 });

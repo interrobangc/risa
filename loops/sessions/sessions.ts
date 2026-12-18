@@ -459,7 +459,8 @@ export function resumedRecord(
 /**
  * The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid.
  * A background session's versioned claude counts (isClaudeProcess with BACKGROUND, RISA-4463): its
- * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it.
+ * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it. Claude
+ * Code's own daemon and terminal host (isClaudeService) are no session: never counted (RISA-4491).
  */
 export function liveIn(
   dir: string,
@@ -468,7 +469,8 @@ export function liveIn(
   const root = dir.replace(/\/+$/, "");
   if (!root) return [];
   return [...table.keys()].filter((pid) => {
-    if (!isClaudeProcess(table.get(pid)?.args ?? "", claude, true)) return false;
+    const args = table.get(pid)?.args ?? "";
+    if (!isClaudeProcess(args, claude, true) || isClaudeService(args)) return false;
     const cwd = cwdOf(pid);
     return !!cwd && (cwd === root || cwd.startsWith(`${root}/`));
   });

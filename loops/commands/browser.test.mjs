@@ -78,6 +78,12 @@ const SPECS = {
     `console.log("FAIL polls (timed out)\\n  Error: expect(received).toBe(expected)\\n  Timeout 15000ms exceeded while waiting on the predicate\\n  Error: locator.waitFor: Timeout 10000ms exceeded.\\n0/1 passed");`,
     `process.exitCode = 1;`,
   ].join("\n"),
+  // Throws at module load, before any test (RISA-4442): one line per attempt in specimport.runs.
+  specimport: [
+    `import { appendFileSync } from "node:fs";`,
+    `appendFileSync(process.env.FAKE_STATE + "/specimport.runs", "run\\n");`,
+    `undefined.noindex();`,
+  ].join("\n"),
   // Prints its last line and then never exits: commands/browser.sh stops it (never-exits yes).
   spechang: [`console.log("1/1 passed");`, `await new Promise((r) => setTimeout(r, 60_000));`].join("\n"),
   specslow: [
@@ -95,6 +101,7 @@ specbusy   15  no   no
 specsilent 90  no   no
 specflaky  30  no   no
 specpoll   30  no   no
+specimport 30  no   no
 spechang   30  yes  no
 specslow   60  no   no
 `;
@@ -448,6 +455,43 @@ describe("one spec", SLOW, () => {
     ]);
     expect(out).toMatch(/^■ specflaky\.mjs: FLAKY/m);
     expect(readFileSync(env.RISA_BROWSER_FLAKES, "utf8")).toMatch(/\tspecflaky\.mjs\t/);
+  });
+});
+
+// A busy load (RISA_LOAD_FILE over RISA_BROWSER_BUSY) is a sign of contention, so
+// any failure under it would retry after the load wait (RISA-4442).
+describe("a failure under a busy load", SLOW, () => {
+  let loadFile;
+  const busyLoad = () => {
+    loadFile = join(root, "retry-load");
+    writeFileSync(loadFile, "99 99 99\n");
+    return { RISA_LOAD_FILE: loadFile, RISA_BROWSER_BUSY: "50", RISA_BROWSER_LOAD_POLL: "1" };
+  };
+
+  it("fails a spec that throws at import once, with no load wait and no retry", async () => {
+    const runs = join(env.FAKE_STATE, "specimport.runs");
+    rmSync(runs, { force: true });
+    const { out, status } = await run(["specimport"], busyLoad());
+    expect(status, out).toBe(1);
+    expect(readFileSync(runs, "utf8"), out).toBe("run\n");
+    expect(out).toMatch(/^\(not retried: it failed before any test ran, .*TypeError/m);
+    expect(out).not.toMatch(/Waiting for the load|↻/);
+  });
+
+  it("retries a timed-out spec once the load drops", async () => {
+    const extra = busyLoad();
+    const r = start(["--timeout", "6", "specbusy"], { ...extra, RISA_BROWSER_SILENCE: "60" });
+    let out = "";
+    r.child.stdout.on("data", (d) => (out += d));
+    expect(await until(() => /^Waiting for the load/m.test(out), 60_000), out).toBe(true);
+    // Still waiting while the load stays up: no retry yet.
+    await new Promise((res) => setTimeout(res, 2000));
+    expect(out).not.toMatch(/↻/);
+    writeFileSync(loadFile, "1 1 1\n");
+    const { stdout, status } = await r.done;
+    expect(status, stdout).toBe(124);
+    expect(stdout).toMatch(/^↻ retrying specbusy\.mjs once \(load 99→99, over 50\)/m);
+    expect(stdout.match(/^TIMEOUT \(killed at its 6s --timeout\)$/gm), stdout).toHaveLength(2);
   });
 });
 

@@ -273,6 +273,18 @@ describe("the pure part", () => {
     expect(supersededOf("prd-a", facts("node /x/server.mjs", null))).toEqual({ end: [], busy: [] });
   });
 
+  it("never counts Claude Code's daemon or terminal host live in liveIn, a resumed session there still (RISA-4491)", () => {
+    const table = new Map([
+      [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
+      [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
+      [30, { ppid: 1, args: "claude --resume s" }],
+    ]);
+    const all = () => "/x/.loops/a";
+    const services = new Map([...table].filter(([pid]) => pid !== 30));
+    expect(liveIn("/x/.loops/a", { table: services, cwdOf: all, claude: "claude" })).toEqual([]);
+    expect(liveIn("/x/.loops/a", { table, cwdOf: all, claude: "claude" })).toEqual([30]);
+  });
+
   it("merges fields into a record and removes empty ones", () => {
     const dir = testTempDir("sessions-unit-");
     expect(

@@ -15,7 +15,8 @@ import { runGroup } from "../test-support/test-temp.mjs";
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty), its head prd/throwaway-x's tip and
 // $PR_COMMENTS its comments (Codex's summary); create and edit log their call to
-// $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body. The
+// $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body; a
+// comment ("@codex review") logs to $GH_LOG.comment. The
 // first $CREATE_FAILS creates fail with $CREATE_ERR; with $CREATE_LEAVES a failed
 // create still leaves PR #9 open. With $GH_NOISE each call first prints gh's
 // event-subscriptions preview warning on stderr.
@@ -30,7 +31,7 @@ case "$1 $2" in
     echo https://example.test/pr/8 ;;
   "pr edit") keep "$@" ;;
   "pr view") echo "https://example.test/pr/$3" ;;
-  "pr comment") ;;
+  "pr comment") echo "pr comment" >> "$GH_LOG.comment" ;;
   "api graphql") printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$(git rev-parse prd/throwaway-x)" "\${PR_COMMENTS:-[]}" ;;
   "run list") echo "[]" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -319,6 +320,23 @@ describe("pr.sh", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/verdict carries \(codex: clean on \w+ \(approved on \w+/);
       expect(r.stdout).not.toContain(NEEDS);
+    });
+
+    // RISA-4124: land lands a Markdown-only prd/ diff without a verdict, so pr asks none.
+    it("asks no review of a Markdown-only diff, saying why; one code file still asks", () => {
+      branch({ "docs/x.md": "d" });
+      const r = pr(standing, "throwaway-x");
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("updated PR #7");
+      expect(r.stdout).toMatch(/no Codex review: .*Markdown only/);
+      expect(read(".comment")).toBe("");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "web/c.ts": "3" }, "code");
+      git("checkout", "-q", "dev");
+      const code = pr(standing, "throwaway-x");
+      expect(code.status, code.stderr).toBe(0);
+      expect(code.stdout).toContain(NEEDS);
+      expect(read(".comment")).toBe("pr comment\n");
     });
 
     it("says a code push needs a review", () => {

@@ -202,6 +202,25 @@ export const currentAccountOf = (machine: Machine | null, env: Env = process.env
   currentAccount(accountsOf(machine), readAccountState(accountStatePath(env)));
 
 /**
+ * The env a fresh background session (`claude --bg`) starts under (RISA-4379): ENV with
+ * CLAUDE_CONFIG_DIR set from host.ts claudeChoiceFor for MAIN's repo, ROLE and SESSION (a
+ * repo's pin, the session record's account, else the current account), never the folder ENV
+ * carries from whoever started it: Claude Code runs one daemon per folder, and an inherited
+ * folder hands the start a spare from that folder's daemon, on its account. ENV as it is when
+ * nothing names a folder (no `accounts`, no pin). No MAIN (a launch whose cwd is outside every
+ * repo, an inbox's): ENV's RISA_MAIN, so the repo's pin still holds. Throws on a machine config
+ * that doesn't load.
+ */
+export function startEnv<E extends Env>(
+  env: E,
+  { main, role, session }: { main?: string | null; role?: string; session?: string | null } = {},
+): E {
+  const host = hostLayer();
+  const repo = main || env.RISA_MAIN || null;
+  return host.claudeEnv(env, host.claudeChoiceFor({ main: repo, role, session, env })) as E;
+}
+
+/**
  * How used READING (an account's merged usage, usage.mjs mergeReadings) is: its fullest
  * plan window that hasn't reset by NOW, in percent; null when nothing is known.
  */

@@ -133,6 +133,30 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     expect(calls("session")).toHaveLength(MAX_REOPENS);
   });
 
+  // RISA-4460: a commands/new.sh that fails every tick counts as a failed launch does.
+  it("a commands/new.sh that keeps failing is retried MAX_REOPENS times, then waits on an ask; a start resets it", async () => {
+    const { MAX_REOPENS } = await import(scripts("dispatch/dispatch-pick.ts"));
+    setRows([{ topic: "t", state: "planned" }]);
+    const dstate = () => JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8"));
+    for (let i = 1; i <= MAX_REOPENS; i++) expect((await tickOnce(NEW_FAILS)).action).toBe("start");
+    expect(dstate().reopens["prd-t"]).toBe(MAX_REOPENS);
+    expect((await tickOnce(NEW_FAILS)).action).toBe("ask");
+    expect((await tickOnce(NEW_FAILS)).action).not.toBe("start");
+    expect(calls("new")).toHaveLength(MAX_REOPENS);
+    expect(calls("session")).toEqual([]);
+  });
+
+  it("a start that succeeds after a failed commands/new.sh clears its count", async () => {
+    setRows([{ topic: "t", state: "planned" }]);
+    const dstate = () => JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8"));
+    await tickOnce(NEW_FAILS);
+    expect(dstate().reopens["prd-t"]).toBe(1);
+    expect((await tickOnce({ STUB_NEW_FAIL: "", STUB_NEW_MAKE: "1" })).action).toBe("start");
+    expect(calls("session")).toHaveLength(1);
+    expect(dstate().reopens?.["prd-t"]).toBeUndefined();
+    expect(dstate().codexFailed?.["prd-t"]).toBeUndefined();
+  });
+
   it.each([
     ["commands/new.sh fails", NEW_FAILS, 0],
     ["launch fails", LAUNCH_FAILS, 1],

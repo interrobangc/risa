@@ -39,7 +39,9 @@
 # `review --again` does without waiting (a failed comment warns; the PR stays open),
 # says a push needs that review, and `review <topic> --wait` waits for the verdict.
 # A topic's branch (no row, or a row unread, counts as one) asks nothing: its code
-# review gates the wave (`risa prompt skeptic code`).
+# review gates the wave (`risa prompt skeptic code`). Nor does a prd/ branch whose
+# whole diff is Markdown (lib.sh, docs_only, as land's verdict skip): it says so in
+# one line (RISA-4124).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -189,6 +191,12 @@ else
   done
   url=$out
   echo "opened $url"
+fi
+# A prd/ branch whose whole diff is Markdown (lib.sh, docs_only, the test land's
+# verdict skip uses) asks none: land lands it without a verdict (RISA-4124).
+if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
+  echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"
+  exit 0
 fi
 # Codex is asked only by hotfixes and fix topics (a `standing` row); a row that
 # can't be read counts as a topic's, which its code review gates.

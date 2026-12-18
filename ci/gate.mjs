@@ -152,7 +152,9 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
 
 /**
  * The trunk's side of a sync's vouch, for a sync that BROUGHT no file the branch
- * TOUCHED (one that did is never vouched for): walking the trunk's first parent from the sync's
+ * TOUCHED (one that did is never vouched for), past shared files that alone keep a
+ * verdict (`keepsShared`: docs, as a hotfix and dev's landing both editing a runbook,
+ * RISA-4229): walking the trunk's first parent from the sync's
  * second parent, the newest commit with a verdict `verdictAt` takes, past only commits
  * whose own diff keeps one (`keeps`). A landing merge with no verdict of its own reads
  * its landed branch tip's (`landedAt`: the merge's second parent when the two share a
@@ -163,11 +165,21 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
  * `verdictAt` and `landedAt` are null when GitHub can't be read.
  * @param {{ brought: string[], touched: string[], commits: string[], verdictAt: (sha: string) => Found | null,
  *   landedAt: (sha: string) => (Found & { unsynced?: boolean }) | null, keeps: (sha: string) => boolean,
- *   held?: (sha: string) => boolean }} request
+ *   held?: (sha: string) => boolean, keepsShared?: (files: string[]) => boolean }} request
  * @returns {{ tip: string, kind: string, ranTier: string } | null} null when it can't vouch
  */
-export function trunkVouch({ brought, touched, commits, verdictAt, landedAt, keeps, held = () => false }) {
-  if (brought.some((f) => touched.includes(f))) return null;
+export function trunkVouch({
+  brought,
+  touched,
+  commits,
+  verdictAt,
+  landedAt,
+  keeps,
+  held = () => false,
+  keepsShared = () => false,
+}) {
+  const shared = brought.filter((f) => touched.includes(f));
+  if (shared.length && !keepsShared(shared)) return null;
   /** @type {{ tip: string, kind: string, ranTier: string } | null} */ let landing = null;
   for (const commit of commits) {
     if (landing && held(commit)) return landing;
