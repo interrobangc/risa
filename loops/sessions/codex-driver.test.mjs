@@ -620,6 +620,30 @@ describe("codex-driver mail", CASE, () => {
     expect(d.sent("turn/start")).toHaveLength(1);
   });
 
+  it.each([
+    ["is ended", (pid) => ({ pid, ended: true })],
+    ["names another pid", (pid) => ({ pid: pid + 1 })],
+  ])(
+    "claims nothing filed once the record %s during a run, its last verdict mine (RISA-4261)",
+    async (_, turned) => {
+      const d = mailDriver();
+      await d.running();
+      d.writeRecord();
+      const first = d.mail(SECRET);
+      // The hand-over read the record: its verdict, mine, is kept for the running thread's looks.
+      await wait(() => shown(d.message(first.id)));
+      writeFileSync(
+        join(d.sessions, `${NAME}.json`),
+        JSON.stringify({ kind: "slice", cli: "codex", started: STARTED, ...turned(d.state().pid) }),
+      );
+      const { id } = d.mail("a later message");
+      await sleep(500);
+      expect(d.message(id).deliveredAt).toBeFalsy();
+      expect(shown(d.message(id))).toBe(false);
+      expect(d.sent("turn/steer")).toHaveLength(1);
+    },
+  );
+
   it("starts a turn carrying a message filed while idle", async () => {
     const d = mailDriver([{ on: "turn/start", send: [completed("turn-1")] }]);
     // Idle once the prompt's turn ended (the thread is idle a moment before it starts).
@@ -722,12 +746,12 @@ describe("recordGate", () => {
     );
     return { record, gate };
   };
-  it("reads a running thread's record at most once over its polls", () => {
+  it("reads the record at most once over the looks that may not hand mail over", () => {
     const { record, gate } = gated();
     for (let i = 0; i < 20; i++, record.now += 50) expect(gate(false)).toEqual({ mine: null });
     expect(record.reads).toBe(1);
   });
-  it("sees a session ended during a run on the first idle poll", () => {
+  it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
     const { record, gate } = gated();
     gate(false);
     record.says = { end: "the session's record is ended" };
