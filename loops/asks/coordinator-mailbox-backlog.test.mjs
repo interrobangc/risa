@@ -5,11 +5,12 @@
 // session (RISA-2211). A send is the signed envelope in the machine's outbox (its project's inbox
 // store has `messages` on the hub, none reachable): its `session` is where the pickup files
 // it, `backlog` for the backlog session's own folder, and `pickedUp` files the outbox that way.
-// The live coordinator's reading: coordinator-mailbox.test.mjs; the fixture:
-// test-support/mailbox-fixture.ts.
+// The mailboxes are on the file's one hub (test-support/hub-mailbox-fixture.ts); a filing is
+// this machine's pickup (hubPickup). The live coordinator's reading: coordinator-mailbox.test.mjs;
+// the fixture: test-support/mailbox-fixture.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
@@ -19,9 +20,27 @@ import { unnoticed } from "../test-support/hub-notice.ts";
 import { tell } from "../dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
-import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.ts";
+import { backlogMailbox, listMessages, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { CLI, REPORT, from, liveProcess, setup, strayStores, wait } from "../test-support/mailbox-fixture.ts";
+import { hubDeliver, hubFile, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import {
+  CLI,
+  REPORT,
+  from,
+  liveProcess,
+  setup as setupOn,
+  strayStores,
+  wait,
+} from "../test-support/mailbox-fixture.ts";
+
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("coordinator-mailbox-backlog-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
+const setup = () => setupOn(hub);
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
@@ -38,7 +57,9 @@ const IDENTITY = {
 
 /**
  * SETUP's main checkout made a project named `lighthouse` on a machine config of its own, for
- * `message`: its inbox store a bare repo with `messages` on the hub and no hub reachable.
+ * `message`: its inbox store a bare repo with `messages` on the hub and no hub reachable. Its
+ * HOME (its outbox and hub outage state) is its own: the mailboxes' live hub (SETUP's env) never
+ * reads the dead one's outage and backs off.
  */
 function asProject(s) {
   const remote = join(s.root, "store.git");
@@ -53,7 +74,7 @@ function asProject(s) {
   const env = {
     ...s.env,
     ...IDENTITY,
-    HOME: join(s.root, "home"),
+    HOME: join(s.root, "home", "dead-hub"),
     RISA_CONFIG: join(s.root, "risa.json"),
     RISA_MACHINE_CONFIG: machine,
     RISA_INBOX_STORE: join(s.root, "clones"),
@@ -73,15 +94,19 @@ const outboxOf = (env) => entries({ dir: outboxDir(env) }).sort((a, b) => a.sent
 /** The outbox's texts and the session each is addressed to (null: the project's). */
 const addressed = (env) => Object.fromEntries(outboxOf(env).map((e) => [e.text, e.session ?? null]));
 
-/** Files the outbox as the pickup does: `backlog` in the backlog session's own folder, else the project mailbox. */
-const pickedUp = (s, env) => {
-  for (const e of outboxOf(env))
-    createMessage(e.session === "backlog" ? backlogMailbox(s.root) : s.box, {
-      from: e.from,
-      to: e.to,
-      text: e.text,
-    });
-};
+/**
+ * Files the outbox as the pickup does: `backlog` in the backlog session's own folder, else the
+ * project mailbox. On the live hub (s.env): ENV's is the dead one.
+ */
+const pickedUp = (s, env) =>
+  hubFile(
+    s.root,
+    outboxOf(env).map((e) => ({
+      dir: e.session === "backlog" ? backlogMailbox(s.root) : s.box,
+      message: { from: e.from, to: e.to, text: e.text, sentAt: e.sentAt },
+    })),
+    s.env,
+  );
 
 /** `message lighthouse TEXT` run as NAME. */
 const sendAs = (s, env, name, text) =>
@@ -175,10 +200,12 @@ describe("the backlog session's own folder", () => {
       s.write("backlog", "backlog", backlog.pid);
       const own = backlogMailbox(s.root);
       expect(wakeFrom(s, "backlog")?.to).toBe("backlog");
+      hubPickup(s.root, s.env);
       expect(listMessages(own)).toHaveLength(1);
       expect(listMessages(mailboxDir(s.root))).toEqual([]);
       // One the coordinator declared lands in the project mailbox.
       wakeFrom(s, "coordinator");
+      hubPickup(s.root, s.env);
       expect(listMessages(own)).toHaveLength(1);
       expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
     } finally {
@@ -190,6 +217,7 @@ describe("the backlog session's own folder", () => {
   it("with no backlog session live, a backlog-declared wake goes to the project mailbox", () => {
     const s = mainBox(setup());
     wakeFrom(s, "backlog");
+    hubPickup(s.root, s.env);
     expect(listMessages(backlogMailbox(s.root))).toEqual([]);
     expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
   });
@@ -202,7 +230,7 @@ describe("the backlog session's own folder", () => {
       s.write("coordinator", "coordinator", coord.pid);
       s.write("backlog", "backlog", backlog.pid);
       const own = backlogMailbox(s.root);
-      createMessage(own, { from, to: "lighthouse", text: "for the backlog alone" });
+      hubDeliver(s.root, own, { from, to: "lighthouse", text: "for the backlog alone" }, s.env);
       s.send("for the project");
       const w = wait(s, "backlog");
       expect(w.stdout).toContain("for the backlog alone");

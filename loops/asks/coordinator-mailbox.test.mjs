@@ -1,22 +1,40 @@
 // A live coordinator is the mailbox's one reader (agent-roles slice 7): `messages --wait`
 // (message.ts) leaves a waiting message to the coordinator while its record is live, and
 // takes it as today when it is dead. Each run is a child (runGroup) on a temp main checkout,
-// mailbox and sessions folder; the live coordinator is a sleeping child under a record that
-// started with it. The posted mail's readers, the tender's held reports among them:
-// inbox-sweep.test.mjs.
+// mailbox (on the file's one hub: hub-mailbox-fixture.ts) and sessions folder; the live
+// coordinator is a sleeping child under a record that started with it. The posted mail's
+// readers, the tender's held reports among them: inbox-sweep.test.mjs.
 // The backlog session's own folder and the senders it owns: coordinator-mailbox-backlog.test.mjs.
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { backlogMailbox, listMessages } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { CLI, PID, from, liveProcess, setup, strayStores, wait } from "../test-support/mailbox-fixture.ts";
+import { mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import {
+  CLI,
+  PID,
+  from,
+  liveProcess,
+  setup as setupOn,
+  strayStores,
+  wait,
+} from "../test-support/mailbox-fixture.ts";
+
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("coordinator-mailbox-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
+const setup = () => setupOn(hub);
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
 afterEach(() => expect(strayStores()).toEqual([]));
 
-const MESSAGES = new URL("./messages.ts", import.meta.url).href;
+const HUB_MAILBOX = new URL("../test-support/hub-mailbox-fixture.ts", import.meta.url).href;
 const STORE = new URL("../../backlog/inbox-store-write.ts", import.meta.url).href;
 
 describe("the fixture's env", () => {
@@ -64,9 +82,11 @@ describe("with a live coordinator", () => {
       s.write("backlog", "backlog", backlog.pid);
       // The wait starts with no coordinator record; a second later the record, then a
       // project message, then one to the backlog's own folder, which ends the wait.
-      const create = `import { createMessage } from ${JSON.stringify(MESSAGES)};
-createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });
-createMessage(process.env.WAIT_OWN, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" });`;
+      // Both sent, then filed by one pickup, as this machine's would.
+      const create = `import { hubPickup, hubSend } from ${JSON.stringify(HUB_MAILBOX)};
+hubSend(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" }, process.env);
+hubSend(process.env.WAIT_OWN, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" }, process.env);
+hubPickup(process.env.WAIT_MAIN, process.env);`;
       const script = `node "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
 w=$!
 sleep 1
