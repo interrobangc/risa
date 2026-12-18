@@ -38,8 +38,6 @@ import {
   askFile,
   T0,
   until,
-  env,
-  dispatch,
 } from "./dispatch-fixture.mjs";
 import { parse } from "./main.ts";
 import { prdCapOf } from "./state.ts";
