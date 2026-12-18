@@ -42,6 +42,14 @@ describe("jobState", () => {
     expect(lostNext({ cmd: ["risa", "check"] })).not.toMatch(/land --resume/);
   });
 
+  it("names a landing only as the command itself, and quotes a rerun's args (RISA-4512)", () => {
+    expect(lostNext({ cmd: ["echo", "risa", "land"] })).not.toMatch(/land --resume/);
+    const line = lostNext({ cmd: ["bash", "-c", "echo 'a b'"] });
+    const rerun = /risa job run -- (.*)\)$/.exec(line)?.[1] ?? "";
+    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${rerun}`], { encoding: "utf8" });
+    expect(r.stdout).toBe("bash\n-c\necho 'a b'\n");
+  });
+
   it("reads lost for a runner that is gone and for a reused pid", () => {
     const started = new Date(Date.now() - 60_000).toISOString();
     const gone = spawnSync("true").pid;
@@ -158,6 +166,44 @@ describe("risa job", () => {
     expect(lines.some((l) => l.includes(id))).toBe(false);
     expect(readRecord(dir, id)).toMatchObject({ state: "running", commandExit: 0 });
     expect(readRecord(dir, id).rearmed).toBeUndefined();
+  });
+
+  it("a command's plain exit 147 ends it failed with that exit, no signal sent itself (RISA-4512)", () => {
+    // 128 + SIGSTOP's number: 147 on Linux, 145 on macOS.
+    for (const code of [145, 147]) {
+      const id = startJob(["--", "bash", "-c", `exit ${code}`]);
+      expect(cli(["wait", id]).status).toBe(code);
+      expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: code, signal: null });
+    }
+  });
+
+  it("wait reads the end a gone runner's command wrote, and the record carries it ended (RISA-4512)", () => {
+    const id = "sample-recovered";
+    const gone = spawnSync("true").pid;
+    const started = new Date(Date.now() - 60_000).toISOString();
+    writeRecord(dir, {
+      id,
+      kind: "command",
+      state: "running",
+      cmd: ["true"],
+      cwd: dir,
+      started,
+      runnerPid: gone,
+    });
+    writeFileSync(join(dir, `${id}.exit`), "3\n");
+    const w = cli(["wait", id]);
+    expect(w.status).toBe(3);
+    expect(w.err).not.toMatch(/lost/);
+    expect(Date.parse(readRecord(dir, id).ended)).toBeGreaterThan(Date.parse(started));
+  });
+
+  it("wait exits non-zero on a failed job, never 0, and 0 on a done one (RISA-4429)", () => {
+    const started = new Date().toISOString();
+    const rec = { kind: "command", cmd: ["true"], cwd: dir, started, ended: started, signal: null };
+    writeRecord(dir, { ...rec, id: "sample-failed", state: "failed", exit: 0 });
+    writeRecord(dir, { ...rec, id: "sample-done", state: "done", exit: 0 });
+    expect(cli(["wait", "sample-failed"]).status).not.toBe(0);
+    expect(cli(["wait", "sample-done"]).status).toBe(0);
   });
 
   it("stop lets the command's own cleanup finish within the grace (RISA-4407)", async () => {
