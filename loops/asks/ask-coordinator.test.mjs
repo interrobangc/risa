@@ -3,7 +3,8 @@
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
 // `handedAt`, then it reaches the user by itself. Pure checks against asks.ts; command
 // checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders;
-// the mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
+// the mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4), which the
+// cases' own pickup and lists reach in this process (RISA-4546).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +23,7 @@ import {
   relayOverdue,
 } from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { listMessages } from "./messages.ts";
-import { hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -186,18 +186,18 @@ describe("handToCoordinator", () => {
 });
 
 describe("asks --to-coordinator", () => {
-  it("with a coordinator live writes the hold and one mailbox message naming the id and both commands", () => {
+  it("with a coordinator live writes the hold and one mailbox message naming the id and both commands", async () => {
     live("coordinator", "coordinator");
     createAsk(dir, stall());
     const r = prd(["asks", "--to-coordinator", "a1"]);
     expect(r.status, r.stderr).toBe(0);
     // The message is a row on the hub; the pickup files it in the box.
-    hubPickup(root, env());
+    await pickupHere(root, env());
     expect(r.stdout.trim().split("\n")).toHaveLength(1);
     expect(r.stdout).toMatch(/^a1 handed to the coordinator/);
     expect(stored("a1").for).toBe("coordinator");
     expect(Date.parse(stored("a1").handedAt)).toBeGreaterThan(0);
-    const box_ = listMessages(box);
+    const box_ = await listHere(box);
     expect(box_).toHaveLength(1);
     const [m] = box_;
     expect(m.text).toMatch(/^The tender: /);
@@ -212,17 +212,17 @@ describe("asks --to-coordinator", () => {
     // Again: not handed, no second message.
     const again = prd(["asks", "--to-coordinator", "a1"]);
     expect(again.stdout).toMatch(/^a1 not handed: it is the coordinator's already/);
-    expect(listMessages(box)).toHaveLength(1);
+    expect(await listHere(box)).toHaveLength(1);
   });
 
-  it("with none live exits non-zero, changes nothing and names --to-user", () => {
+  it("with none live exits non-zero, changes nothing and names --to-user", async () => {
     createAsk(dir, stall());
     const before = stored("a1");
     const r = prd(["asks", "--to-coordinator", "a1"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/asks --to-user a1/);
     expect(stored("a1")).toEqual(before);
-    expect(listMessages(box)).toEqual([]);
+    expect(await listHere(box)).toEqual([]);
   });
 
   it("RISA_COORDINATOR_MIN=0 makes the handed question relay at once", () => {

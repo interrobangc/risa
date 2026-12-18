@@ -8,6 +8,9 @@
 // The mailboxes are on the file's one hub (test-support/hub-mailbox-fixture.ts); a filing is
 // this machine's pickup (hubPickup). The live coordinator's reading: coordinator-mailbox.test.mjs;
 // the fixture: test-support/mailbox-fixture.ts.
+// A dead-hub send is cheap (the connect is refused at once); its node start and the project's
+// store were the cost, so the file has one store and only the first case sends through the CLI
+// (RISA-4545).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -17,11 +20,13 @@ import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
+import { callerSession, sendResultHere } from "./message.ts";
 import { tell } from "../dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, mailboxDir } from "./messages.ts";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import {
@@ -35,10 +40,13 @@ import {
 } from "../test-support/mailbox-fixture.ts";
 
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+/** @type {{ dir: string, remote: string, clones: string }} */ let store;
 beforeAll(async () => {
+  store = lighthouseStore();
   hub = await mailboxHub("coordinator-mailbox-backlog-hub-");
 });
 afterAll(async () => {
+  if (store) removeTemp(store.dir);
   await hub?.drop();
 });
 // The CLI's node starts, and the hub children they run, share one compile cache (RISA-4495).
@@ -63,36 +71,58 @@ const IDENTITY = {
 };
 
 /**
+ * The file's one inbox store: a bare repo with `lighthouse` at home on test-machine and
+ * `messages` on the hub, and the folder of its clone, made here. The sends only read it (its
+ * last fetched copy), so the cases share it; its wake-up calls no hub.
+ */
+function lighthouseStore() {
+  const dir = tempDir("coordinator-mailbox-backlog-store-");
+  const remote = join(dir, "store.git");
+  const clones = join(dir, "clones");
+  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+  const env = childEnv({
+    PATH: process.env.PATH,
+    HOME: join(dir, "home"),
+    ...IDENTITY,
+    RISA_INBOX_STORE: clones,
+  });
+  const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
+  storeFor(remote, { env, hub: () => null }).writeFiles(
+    [HOMES_FILE, MARKER_FILE],
+    () => ({
+      [HOMES_FILE]: `${JSON.stringify({ lighthouse: home })}\n`,
+      [MARKER_FILE]: markerText(["messages"]),
+    }),
+    "homes and fixture marker",
+    { log: () => {} },
+  );
+  return { dir, remote, clones };
+}
+
+/**
  * SETUP's main checkout made a project named `lighthouse` on a machine config of its own, for
- * `message`: its inbox store a bare repo with `messages` on the hub and no hub reachable. Its
- * HOME (its outbox and hub outage state) is its own: the mailboxes' live hub (SETUP's env) never
- * reads the dead one's outage and backs off.
+ * `message`: its inbox store the file's (lighthouseStore) and no hub reachable. Its HOME (its
+ * outbox and hub outage state) is its own: the mailboxes' live hub (SETUP's env) never reads the
+ * dead one's outage and backs off.
  */
 function asProject(s) {
-  const remote = join(s.root, "store.git");
-  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(
     join(s.root, "risa.json"),
-    JSON.stringify({ ...fixture, name: "lighthouse", inbox: { repo: remote } }),
+    JSON.stringify({ ...fixture, name: "lighthouse", inbox: { repo: store.remote } }),
   );
   const machine = join(s.root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: s.root }] }));
-  const env = {
+  return {
     ...s.env,
     ...IDENTITY,
     HOME: join(s.root, "home", "dead-hub"),
     RISA_CONFIG: join(s.root, "risa.json"),
     RISA_MACHINE_CONFIG: machine,
-    RISA_INBOX_STORE: join(s.root, "clones"),
+    RISA_INBOX_STORE: store.clones,
     RISA_HUB_URL: DEAD,
     RISA_MACHINE_KEY: join(s.root, "test-machine.key"),
   };
-  const store = storeFor(remote, { env });
-  const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
-  store.write(HOMES_FILE, () => `${JSON.stringify({ lighthouse: home })}\n`, "homes", { log: () => {} });
-  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
-  return env;
 }
 
 /** The signed envelopes in ENV's outbox, oldest first. */
@@ -115,13 +145,20 @@ const pickedUp = (s, env) =>
     s.env,
   );
 
-/** `message lighthouse TEXT` run as NAME. */
-const sendAs = (s, env, name, text) =>
+/** `message lighthouse TEXT` run as NAME, through the CLI. */
+const cliSendAs = (s, env, name, text) =>
   runGroup("node", [CLI, "message", "lighthouse", text, "--main", s.root], {
     encoding: "utf8",
     limit: 30,
     env: { ...env, RISA_SESSION_NAME: name },
   });
+
+/** The same send in this process: the CLI's own (sendResultHere, from its callerSession), with no node start. */
+function sendAs(s, env, name, text) {
+  const as = { ...env, RISA_SESSION_NAME: name };
+  const session = callerSession(s.root, as);
+  return sendResultHere({ main: s.root, project: "lighthouse", text, session, env: as, log: () => {} });
+}
 
 /** A `--tell backlog` wait declared by OWNER, ended with a result, in the main checkout's jobs folder; its tell run. */
 function wakeFrom(s, owner) {
@@ -155,16 +192,16 @@ describe("the backlog session's own folder", () => {
       s.write("coordinator", "coordinator", coord.pid);
       s.write("backlog", "backlog", backlog.pid);
       const env = asProject(s);
-      const r = sendAs(s, env, "coordinator", "item 12 is triaged");
+      const r = cliSendAs(s, env, "coordinator", "item 12 is triaged");
       expect(unnoticed(r.stderr)).toBe("");
       expect(r.status).toBe(0);
       const own = backlogMailbox(s.root);
       expect(addressed(env)).toEqual({ "item 12 is triaged": "backlog" });
       // The coordinator's own report stays addressed to the project, the tender's and the coordinator's.
-      expect(sendAs(s, env, "coordinator", REPORT).status).toBe(0);
+      await sendAs(s, env, "coordinator", REPORT);
       expect(addressed(env)).toEqual({ "item 12 is triaged": "backlog", [REPORT]: null });
       // Another session's send is still the project's, the coordinator's.
-      expect(sendAs(s, env, "inbox", "a peer's note").status).toBe(0);
+      expect(cliSendAs(s, env, "inbox", "a peer's note").status).toBe(0);
       expect(addressed(env)).toEqual({
         "item 12 is triaged": "backlog",
         [REPORT]: null,
@@ -190,8 +227,7 @@ describe("the backlog session's own folder", () => {
     try {
       s.write("coordinator", "coordinator", coord.pid);
       const env = asProject(s);
-      const r = sendAs(s, env, "coordinator", "item 12 is triaged");
-      expect(r.status).toBe(0);
+      await sendAs(s, env, "coordinator", "item 12 is triaged");
       expect(addressed(env)).toEqual({ "item 12 is triaged": null });
     } finally {
       coord.stop();
@@ -284,13 +320,13 @@ describe("a send from a session the backlog session owns", () => {
       s.write("backlog", "backlog", backlog.pid);
       const env = asProject(s);
       const own = backlogMailbox(s.root);
-      expect(sendFromJob(s, env, "backlog", "the side check passed").status).toBe(0);
+      await sendFromJob(s, env, "backlog", "the side check passed");
       expect(addressed(env)).toEqual({ "the side check passed": "backlog" });
       // A report from it stays the project's.
-      expect(sendFromJob(s, env, "backlog", REPORT).status).toBe(0);
+      await sendFromJob(s, env, "backlog", REPORT);
       // Side jobs the coordinator or an orchestrator own go to the project mailbox.
-      expect(sendFromJob(s, env, "coordinator", "the coordinator's side note").status).toBe(0);
-      expect(sendFromJob(s, env, "prd-tide", "the orchestrator's side note").status).toBe(0);
+      await sendFromJob(s, env, "coordinator", "the coordinator's side note");
+      await sendFromJob(s, env, "prd-tide", "the orchestrator's side note");
       expect(addressed(env)).toEqual({
         "the side check passed": "backlog",
         [REPORT]: null,
@@ -331,8 +367,8 @@ describe("a send from a session the backlog session owns", () => {
         JSON.stringify({ pid: backlog.pid, kind: "backlog", started }),
       );
       const env = asProject(s);
-      expect(sendAs(s, env, "backlog-sweep", "the sweep is done").status).toBe(0);
-      expect(sendAs(s, env, "backlog-study", "the study is done").status).toBe(0);
+      await sendAs(s, env, "backlog-sweep", "the sweep is done");
+      await sendAs(s, env, "backlog-study", "the study is done");
       expect(addressed(env)).toEqual({ "the sweep is done": "backlog", "the study is done": null });
     } finally {
       coord.stop();
@@ -346,7 +382,7 @@ describe("a send from a session the backlog session owns", () => {
     try {
       s.write("coordinator", "coordinator", coord.pid);
       const env = asProject(s);
-      expect(sendFromJob(s, env, "backlog", "the side check passed").status).toBe(0);
+      await sendFromJob(s, env, "backlog", "the side check passed");
       expect(addressed(env)).toEqual({ "the side check passed": null });
     } finally {
       coord.stop();
