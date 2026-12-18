@@ -73,7 +73,7 @@
     "sessions -> dispatch": 19,
     "sessions -> fleet": 4,
     "sessions -> landing": 8,
-    "sessions -> prompts": 6,
+    "sessions -> prompts": 7,
     "sessions -> store": 22,
     "store -> asks": 6,
     "store -> checks": 4,
