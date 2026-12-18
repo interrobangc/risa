@@ -31,7 +31,8 @@
 # removes it without marking it done) or --replan; a standing topic never does. With no slice
 # left and only blocked or triaged items left (RISA-1268, RISA-2504), it removes it without --force,
 # marking nothing done (`Not marking <topic> done: <ids> blocked`, `… <ids> triaged`, or both as
-# `<ids> blocked; <ids> triaged`: RISA-3930): the row parks until the item unblocks or is rehomed.
+# `<ids> blocked; <ids> triaged`: RISA-3930): the row parks until the item unblocks or is rehomed,
+# its branch kept so the dispatcher's landed guard still reads its landing (RISA-4141).
 # A held topic with nothing of its own (RISA-2227: its row flagged hold, its branch no commit
 # past the trunk, its worktree clean, no live prd-/plan- session) is removed without --force
 # all the same, never marked done and its hold kept: its worktree alone made it read running.
@@ -620,6 +621,11 @@ if [[ -n $detached_plan ]]; then
   echo "$done_what (a detached plan checkout: no branch to delete)"
 elif [[ -n $keep || -z $branch ]]; then
   echo "$done_what (branch ${branch:-?} kept)"
+elif [[ -n $parked ]]; then
+  # A parked topic keeps its branch (RISA-4141): its row stays planned with its items waiting, and
+  # the dispatcher's landed guard (landed.ts landedTopics) reads the landing on the branch; deleted,
+  # the topic read as planned work and was started again every tick, each start closing at once.
+  echo "$done_what (branch $branch kept: it marks $topic landed, so the dispatcher never starts it again while its parked items wait)"
 elif [[ -n $drop_tail ]]; then
   git -C "$main" branch -D "$branch" >/dev/null
   echo "$done_what and its branch $branch, dropping its $tail_n commit(s) past its last landing in $parent ($([[ $tail_kind == plan ]] && echo "they change only plans/$mark_done-plan.md" || echo "they change nothing"))"
