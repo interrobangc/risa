@@ -323,9 +323,21 @@ export async function runBacklog(): Promise<void> {
     // Only a claim reads main's log for commits naming its items (RISA-1734).
     landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,
   };
+  // The command's backlog reads and writes on the hub run in this process, on one connection
+  // (RISA-4475); to-hub's move keeps hubCall. The URL is looked up at the first call.
+  const { home } = loaded;
+  const held = home ? (await import("../loops/store/hub-worker.ts")).heldHub() : null;
+  if (home && held) {
+    let call: BacklogRun["hub"];
+    run.hub = (op, args) => (call ??= home.hubOf(config, process.env, undefined, held.call))(op, args);
+  }
+  let failed: { e: unknown } | null = null;
   try {
     await main(run, argv, queueLoaded);
   } catch (e) {
-    exitFor(e, config, store);
+    failed = { e };
   }
+  // Before exitFor, which ends the process.
+  held?.drop();
+  if (failed) exitFor(failed.e, config, store);
 }
