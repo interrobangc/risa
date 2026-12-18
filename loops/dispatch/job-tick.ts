@@ -71,6 +71,8 @@ import {
   jobState,
   jobsDir,
   logPath,
+  exitPath,
+  lostNext,
   mainCheckout,
   readRecord,
   readRecords,
@@ -384,6 +386,7 @@ export function oldJobFiles(
         join(dir, `${j.id}.result.json`),
         lastMessagePath(dir, j.id),
         logPath(dir, j.id),
+        exitPath(dir, j.id),
         join(dir, `${j.id}.json`),
       ],
     }));
@@ -393,7 +396,7 @@ export function oldJobFiles(
 
 /** A lost job's report. */
 const lostText = (record: any, why: string) =>
-  `Job ${record.id} (${record.label}, owner ${record.owner}) is ${why}; see \`risa job show ${record.id}\`.`;
+  `Job ${record.id} (${record.label}, owner ${record.owner}) is ${why}; its end can't be told, so ${lostNext(record)}; see \`risa job show ${record.id}\`.`;
 
 /**
  * Files TEXT as a report under the `jobs` topic; returns null, or why it couldn't.

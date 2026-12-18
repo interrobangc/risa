@@ -9,6 +9,7 @@ import {
   exitOf,
   idNameOf,
   jobState,
+  lostNext,
   newId,
   ownerOf,
   readRecord,
@@ -29,6 +30,15 @@ describe("jobState", () => {
     }
     expect(jobState({ state: "running" }, true)).toBe("running");
     expect(jobState({ state: "running" }, false)).toBe("lost");
+  });
+
+  it("reads a gone runner's job by the exit its command wrote, else lost (RISA-4407)", () => {
+    expect(jobState({ state: "running", commandExit: 0 }, false)).toBe("done");
+    expect(jobState({ state: "running", commandExit: 2 }, false)).toBe("failed");
+    expect(jobState({ state: "running", commandExit: 0 }, true)).toBe("running");
+    expect(exitOf({ exit: undefined, signal: null, commandExit: 2 })).toBe(2);
+    expect(lostNext({ cmd: ["risa", "land", "fixes-bug"] })).toMatch(/land --resume/);
+    expect(lostNext({ cmd: ["risa", "check"] })).not.toMatch(/land --resume/);
   });
 
   it("reads lost for a runner that is gone and for a reused pid", () => {
@@ -109,6 +119,24 @@ describe("risa job", () => {
     expect(w.out).toBe("finished\n");
     expect(w.status).toBe(0);
     expect(readRecord(dir, id)).toMatchObject({ state: "done", exit: 0 });
+  });
+
+  it("reads done when its runner is cut off but its command then ends 0; lost with no exit (RISA-4407)", async () => {
+    const finishes = startJob(["--", "bash", "-c", held()]);
+    const vanishes = startJob(["--", "bash", "-c", `${held()}; true`]);
+    const [a, b] = [readRecord(dir, finishes), readRecord(dir, vanishes)];
+    process.kill(a.runnerPid, "SIGKILL");
+    process.kill(b.runnerPid, "SIGKILL");
+    // The second's command dies with no exit written: its runner vanished without one.
+    process.kill(-b.pid, "SIGKILL");
+    await until(() => !runnerAlive(a) && !runnerAlive(b) && !live(b.pid));
+    letGo();
+    await until(() => !live(a.pid));
+    const jobs = JSON.parse(cli(["list", "--json", "--all"]).out);
+    expect(jobs.find((j) => j.id === finishes).state).toBe("done");
+    expect(jobs.find((j) => j.id === vanishes).state).toBe("lost");
+    expect(cli(["wait", finishes]).status).toBe(0);
+    expect(cli(["wait", vanishes]).status).toBe(1);
   });
 
   it("reads lost once its runner is killed, and wait exits 1", async () => {
