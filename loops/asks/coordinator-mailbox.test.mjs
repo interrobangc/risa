@@ -89,11 +89,13 @@ describe("with a live coordinator", () => {
       s.write("backlog", "backlog", backlog.pid);
       // The wait starts with no coordinator record; a second later the record, then a
       // project message, then one to the backlog's own folder, which ends the wait.
-      // Both sent, then filed by one pickup, as this machine's would.
-      const create = `import { hubPickup, hubSend } from ${JSON.stringify(HUB_MAILBOX)};
-hubSend(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" }, process.env);
-hubSend(process.env.WAIT_OWN, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" }, process.env);
-hubPickup(process.env.WAIT_MAIN, process.env);`;
+      // Both filed at once, as one pickup leaves them, in that child's own process (RISA-4544).
+      const message = (text) => `{ from: ${JSON.stringify(from)}, to: "lighthouse", text: "${text}" }`;
+      const create = `import { fileHere } from ${JSON.stringify(HUB_MAILBOX)};
+await fileHere(process.env.WAIT_MAIN, [
+  { dir: process.env.WAIT_BOX, message: ${message("the tide is in")} },
+  { dir: process.env.WAIT_OWN, message: ${message("for the backlog")} },
+], process.env);`;
       const script = `node "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
 w=$!
 sleep 1
