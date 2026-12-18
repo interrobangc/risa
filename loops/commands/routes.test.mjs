@@ -4,6 +4,10 @@
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
 // (loops/commands/commands.ts), and `help`, the first, run end to end.
+//
+// Each started command pays launch.ts and cli.ts, ~5 s at a load of 13: so each describe
+// that starts them builds its fixture once, in a beforeAll (whose limit is the hooks'), and
+// each case starts one or two commands, never a fixture of its own (RISA-4362).
 import { once } from "node:events";
 import {
   chmodSync,
@@ -17,7 +21,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.ts";
@@ -27,7 +31,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
@@ -210,7 +214,7 @@ describe("the lookup", () => {
     }
   });
 
-  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.ts spells the rule (RISA-3128)", () => {
+  it("landing/land.sh's skeptic folder is skepticDir's (RISA-3128)", () => {
     // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
     const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
@@ -237,6 +241,9 @@ describe("the lookup", () => {
       expect(r.status, String(r.stderr)).toBe(0);
       expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));
     }
+  });
+
+  it("only card-section.ts spells the skeptic folder's rule (RISA-3128)", () => {
     const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
     const files = String(ls.stdout)
       .split("\n")
@@ -312,7 +319,8 @@ describe("help, the first ts command", () => {
 
   /** A temp git repo with the sample config, bin/risa and the loops/ files the front door reaches; its lib.sh records each source. */
   function fixture() {
-    const root = realpathSync(testTempDir("routes-help-"));
+    const root = realpathSync(tempDir("routes-help-"));
+    roots.push(root);
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: secs(60) }).status).toBe(0);
@@ -329,9 +337,16 @@ describe("help, the first ts command", () => {
     mkdirSync(home);
     return { repo, home, sourced };
   }
+  /** @type {string[]} */
+  const roots = [];
+  /** @type {ReturnType<typeof fixture>} */
+  let f;
+  beforeAll(() => {
+    f = fixture();
+  });
+  afterAll(() => roots.forEach((r) => removeTemp(r)));
 
   it("lists every route through bin/risa and loops/commands/cli.ts by path, exit 0, sourcing no shell library", async () => {
-    const f = fixture();
     const env = {
       ...Object.fromEntries(
         Object.entries(process.env).filter(
@@ -389,7 +404,8 @@ describe("help, the first ts command", () => {
 describe("bin/risa's start (RISA-2585)", () => {
   /** The help fixture with stubs for a pass and a front command, and a `node` on PATH that logs each start. */
   function startFixture() {
-    const root = realpathSync(testTempDir("routes-start-"));
+    const root = realpathSync(tempDir("routes-start-"));
+    roots.push(root);
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: secs(60) }).status).toBe(0);
@@ -438,9 +454,16 @@ describe("bin/risa's start (RISA-2585)", () => {
     return { repo, env, risa };
   }
   const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
+  /** @type {string[]} */
+  const roots = [];
+  /** @type {ReturnType<typeof startFixture>} */
+  let f;
+  beforeAll(() => {
+    f = startFixture();
+  });
+  afterAll(() => roots.forEach((r) => removeTemp(r)));
 
-  it("routes a pass and a front command to the same file with the same arguments, in no more node starts than the change allows", () => {
-    const f = startFixture();
+  it("routes a pass to its file with its arguments, in no more node starts than the change allows", () => {
     const pass = f.risa("message", "--sent", "x");
     expect(pass.stderr).toBe("");
     expect(JSON.parse(pass.stdout)).toEqual([
@@ -456,6 +479,9 @@ describe("bin/risa's start (RISA-2585)", () => {
     // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.ts"]);
+  });
+
+  it("routes a front command, and --help, in no more node starts than the change allows", () => {
     const front = f.risa("report", "a", "b");
     expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.ts", "a", "b"]);
     expect(front.starts).toEqual(["launch.ts", "report.ts"]);
@@ -465,19 +491,25 @@ describe("bin/risa's start (RISA-2585)", () => {
   });
 
   it("passes an argument holding a space and a newline to the command intact (RISA-1939)", () => {
-    const f = startFixture();
     const r = f.risa("report", "a b\nc", "");
     expect(r.stderr).toBe("");
     expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {
-    const f = startFixture();
-    writeFileSync(join(f.repo, "loops/landing/pin.ts"), 'throw new Error("the pin broke");\n');
+    // The shared fixture: the pin and the env come back for any case after this one.
+    const pin = join(f.repo, "loops/landing/pin.ts");
+    const kept = readFileSync(pin, "utf8");
+    writeFileSync(pin, 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
-    const r = f.risa("report", "a");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a"]);
-    expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
+    try {
+      const r = f.risa("report", "a");
+      expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a"]);
+      expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
+    } finally {
+      writeFileSync(pin, kept);
+      f.env.RISA_NO_PIN = "1";
+    }
   });
 });
 
@@ -487,7 +519,8 @@ describe("orchestrator start (RISA-2214)", () => {
 
   /** A temp repo on the sample config with bin/risa, the front door, the digest and a fictional plan for `gizmo`. */
   function fixture() {
-    const root = realpathSync(testTempDir("routes-orchestrator-"));
+    const root = realpathSync(tempDir("routes-orchestrator-"));
+    roots.push(root);
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     mkdirSync(join(repo, plans), { recursive: true });
@@ -541,9 +574,17 @@ describe("orchestrator start (RISA-2214)", () => {
       RISA_JOBS_DIR: join(root, "jobs"),
     };
     const risa = (/** @type {string[]} */ ...args) =>
-      runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: secs(60) });
+      runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: secs(40) });
     return { risa };
   }
+  /** @type {string[]} */
+  const roots = [];
+  /** @type {ReturnType<typeof fixture>} */
+  let f;
+  beforeAll(() => {
+    f = fixture();
+  });
+  afterAll(() => roots.forEach((r) => removeTemp(r)));
 
   it("routes to arms.ts in the dispatch context", () => {
     expect(findRoute("orchestrator")).toMatchObject({
@@ -553,8 +594,10 @@ describe("orchestrator start (RISA-2214)", () => {
     });
   });
 
-  it("prints the digest's seven parts for a topic, and the usage with exit 2 for any other subcommand", () => {
-    const f = fixture();
+  // Three node starts over large graphs (launch.ts, cli.ts, then arms.ts's start-digest.ts):
+  // ~11 s at a load of 13 before the scale starts, so more than the default limit allows
+  // (RISA-4362). The child's own 40 s bound ends a hang first, naming its output.
+  it("prints the digest's seven parts for a topic", { timeout: scaledWait(45_000) }, () => {
     const r = f.risa("orchestrator", "start", "gizmo");
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -571,6 +614,9 @@ describe("orchestrator start (RISA-2214)", () => {
       "### Anchors",
       "### Preferences",
     ]);
+  });
+
+  it("prints the usage with exit 2 for any other subcommand", () => {
     const nope = f.risa("orchestrator", "nope");
     expect(nope.status).toBe(2);
     expect(String(nope.stderr)).toContain("orchestrator start <topic>");
