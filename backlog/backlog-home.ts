@@ -21,7 +21,7 @@ import { hubEnv } from "../loops/store/live-backend.ts";
 import { HUB_VAR } from "../loops/config/machine.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.ts";
 import type { Hub } from "./backlog-confirm.ts";
-import type { Texts } from "./backlog-rows.ts";
+import type { Rows } from "./backlog-rows.ts";
 import type { EditedText } from "./inbox-store-read.ts";
 import { StoreError, TRIES, backoffMs } from "./inbox-store-read.ts";
 import { storeFor } from "./inbox-store-write.ts";
@@ -401,7 +401,7 @@ function hubWrite(
   const planning = planningStore(config) as NonNullable<ReturnType<typeof planningStore>>;
   const project = storeNameOf(config);
   const call = hubOf(config, env, hub);
-  const { changes, normal, toRows, toTexts } = rowsModule();
+  const { changes, editedRows, toTexts } = rowsModule();
   const inboxFile = inbox ? (inboxStore(config) as { file: string }).file : null;
   const store = storeFor(planning.repo, { env });
   const inboxText = inboxFile ? store.read(inboxFile) : null;
@@ -422,17 +422,19 @@ function hubWrite(
     }
     const rows = rowsOf(read);
     const texts = toTexts(rows);
-    let after: Texts;
+    let afterRows: Rows;
     try {
       const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
       if (typeof message === "function") message();
       inboxAfter = next.inbox;
-      after = { backlog: next.backlog ?? texts.backlog, archive: next.archive ?? texts.archive };
-      const ok = normal(after);
-      if (ok !== true)
+      const after = { backlog: next.backlog ?? texts.backlog, archive: next.archive ?? texts.archive };
+      // An edit that never rendered the archive (a set, a note) leaves its rows as read.
+      const ok = editedRows(rows, after, after.archive === texts.archive);
+      if ("first" in ok)
         throw new (fmtModule().BacklogError)(
           `the edit holds what the hub's rows don't carry (first at ${ok.first}); nothing was written`,
         );
+      afterRows = ok;
     } catch (e) {
       // An edit refused on a project not yet live: the rows may be another machine's older
       // import, lacking what only the switch's frozen files hold. Repaired once, edited again.
@@ -447,7 +449,7 @@ function hubWrite(
       tries--;
       continue;
     }
-    const diff = changes(rows, toRows(after));
+    const diff = changes(rows, afterRows);
     const changed =
       diff.put.length || diff.drop.length || Object.keys(diff).some((k) => k !== "put" && k !== "drop");
     if (!changed && !queue) break;
