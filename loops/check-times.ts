@@ -143,10 +143,11 @@ const median = (xs: number[]): number => {
 /**
  * Why a run didn't pass, one kind each: `budget` or `silence` (a limit stopped
  * it), `time` (it passed its tests but its armed time gate failed), `test` (any
- * other failure: a test, lint, a type error); null for a pass.
+ * other failure: a test, lint, a type error); null for a pass, or a run whose tree moved
+ * while it ran (`moved`: it checked no commit, RISA-4490).
  */
 export function failureKind(run: Run): FailureKind | null {
-  if (run.exit === 0) return null;
+  if (run.exit === 0 || run.breach === "moved") return null;
   if (run.breach === "budget" || run.breach === "silence") return run.breach;
   if (run.verdict === "fail") return "time";
   return "test";
