@@ -34,7 +34,8 @@
 //     gone, the daemon's row (RISA-3329): the reader status, `message --to`
 //     and `messages --wait` share.
 //   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
-//     directory is DIR or under it, recorded or not (landing/finish.ts, tidy).
+//     directory is DIR or under it, recorded or not (landing/finish.ts, tidy), a
+//     background session's versioned claude among them (RISA-4463).
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, default .loops/.sessions of
 // the main checkout):
@@ -455,7 +456,11 @@ export function resumedRecord(
   return hits[0] ? { name: hits[0].name } : { none: true };
 }
 
-/** The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid. */
+/**
+ * The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid.
+ * A background session's versioned claude counts (isClaudeProcess with BACKGROUND, RISA-4463): its
+ * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it.
+ */
 export function liveIn(
   dir: string,
   { table, cwdOf, claude }: { table: ProcTable; cwdOf: (pid: number) => string | null; claude: string },
@@ -463,7 +468,7 @@ export function liveIn(
   const root = dir.replace(/\/+$/, "");
   if (!root) return [];
   return [...table.keys()].filter((pid) => {
-    if (!runs(table.get(pid)?.args ?? "", claude)) return false;
+    if (!isClaudeProcess(table.get(pid)?.args ?? "", claude, true)) return false;
     const cwd = cwdOf(pid);
     return !!cwd && (cwd === root || cwd.startsWith(`${root}/`));
   });
