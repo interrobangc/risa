@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.4
+
 ### Changes a project may need to act on
 
 - **rm keeps a parked topic's branch:** `rm` no longer deletes the `prd/` branch of a landed topic it parks with only triaged follow-ups or blocked items left. The dispatcher's landed guard reads the landing on that branch, so the row used to read as planned work and was started every tick. A project does nothing. (RISA-4141)
