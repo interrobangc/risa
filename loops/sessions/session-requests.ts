@@ -38,7 +38,9 @@
 // recorded, rotating within the grace, opened by hand (a claude process under a
 // backlog Remote Control name), or just opened and not up yet. With the repo's
 // work switch off (machine.ts, the dispatcher's facts.work) a pending request
-// is refused, saying so, and nothing opens. A pause doesn't hold one: a request
+// is refused, saying so, and nothing opens. A request whose session is up
+// already (a live record or process of its name) is served by it: settled opened
+// and confirmed, nothing opened (RISA-4453). A pause doesn't hold one: a request
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).
 //
@@ -766,11 +768,14 @@ export function settleRequest(
     state,
     why,
     noticeFailed,
+    confirmed = false,
     now = Date.now(),
   }: {
     state: "opened" | "refused" | "failed" | "cancelled";
     why?: string;
     noticeFailed?: string;
+    /** opened and confirmed at once: served by its session already live (RISA-4453) */
+    confirmed?: boolean;
     now?: number;
   },
 ) {
@@ -779,6 +784,7 @@ export function settleRequest(
     state,
     ...(why ? { why } : {}),
     ...(noticeFailed ? { noticeFailed } : {}),
+    ...(confirmed ? { confirmedAt: new Date(now).toISOString() } : {}),
     doneAt: new Date(now).toISOString(),
   });
   const hub = hubOf(dir);
@@ -911,6 +917,16 @@ export function backlogRemoteOf(args: string, claude: string = CLAUDE) {
   return m[2] ? sessionNameOf(m[2]) : "backlog";
 }
 
+/** The backlog names a live record or a running process holds: sessions up now, not just starting or rotating. */
+function upBacklog(sessions: RequestSession[], processes: string[], claude: string) {
+  const up = new Set(sessions.filter((s) => s.kind === "backlog" && s.live).map((s) => s.name));
+  for (const args of processes) {
+    const name = backlogRemoteOf(args, claude);
+    if (name) up.add(name);
+  }
+  return up;
+}
+
 /** How many sessions hold each backlog name: a name's records and its processes are the same sessions. */
 function liveBacklog({
   sessions,
@@ -944,7 +960,9 @@ function liveBacklog({
 }
 
 /**
- * What this tick does with the oldest pending request.
+ * What this tick does with the oldest pending request. A request whose session is up
+ * already (a live record or a running process of its name) is served, never refused:
+ * that session is the one it asked for (RISA-4453); one only starting or rotating is refused.
  * @param facts starting: backlog sessions opened moments ago that aren't up yet; work: the repo's work switch
  */
 export function requestDecision({
@@ -968,7 +986,8 @@ export function requestDecision({
 }):
   | { action: "none"; why: string }
   | { action: "open"; request: SessionRequest; why: string }
-  | { action: "refuse"; request: SessionRequest; why: string } {
+  | { action: "refuse"; request: SessionRequest; why: string }
+  | { action: "serve"; request: SessionRequest; why: string } {
   const pending = requests.filter((r) => r.state === "pending");
   if (!pending.length) return { action: "none", why: "no pending request" };
   const workOff = workOffWhy(work);
@@ -980,6 +999,8 @@ export function requestDecision({
     .filter((r) => r.state === "opened" && now - Date.parse(r.doneAt ?? "") < START_GRACE_MS)
     .map((r) => r.session);
   const held = liveBacklog({ sessions, processes, starting: [...starting, ...opened], now, claude });
+  if (upBacklog(sessions, processes, claude).has(request.session))
+    return { action: "serve", request, why: `served by the live \`${request.remote}\`` };
   if (held.has(request.session))
     return { action: "refuse", request, why: `\`${request.remote}\` is already live` };
   const count = [...held.values()].reduce((a, b) => a + b, 0);
@@ -1144,6 +1165,13 @@ export function watchDecision({
       else if (s.record.ended && s.record.exit === 0)
         out.push({ action: "confirm", request, why: "ended with exit 0" });
       else miss(`${request.session} ended with exit ${s.record.exit ?? "unknown"}`);
+      continue;
+    }
+    // Its session live on a record whose pid started before the open (a `claude --bg`
+    // session's pid can predate its launch, RISA-4453): up all the same, timed from the open.
+    if (sessions.some((x) => x.name === request.session && x.live)) {
+      if (now - at >= CONFIRM_LIVED_MS) out.push({ action: "confirm", request, why: "live 60 seconds" });
+      else out.push({ action: "wait", request, why: "live, not yet 60 seconds" });
       continue;
     }
     const c = claims.find((x) => x.name === request.session && secondOf(x.started) >= since);

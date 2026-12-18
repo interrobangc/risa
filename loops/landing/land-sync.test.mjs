@@ -1,7 +1,8 @@
 // ./land.sh's CI gate on a synced tip (RISA-3700): a sync that brought only an unsynced
 // landing's files, sharing none with the branch, keeps the branch's green verdict with no
 // new run; a sync that brought a trunk change to the branch's own files gets one run, on the
-// synced tip. The shared helpers are test-support/land-gate-fixture.mjs's.
+// synced tip. A hotfix's sync keeps it too, past a doc both sides edited (RISA-4229).
+// The shared helpers are test-support/land-gate-fixture.mjs's.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
@@ -28,10 +29,10 @@ const watchRuns = (g) => {
 
 /** The branch takes dev's tip in a sync merge; it becomes the tip. */
 const sync = (/** @type {any} */ g) => {
-  g.git("checkout", "-q", "prd/throwaway-x");
+  g.git("checkout", "-q", g.branch);
   g.git("merge", "-q", "--no-ff", "-m", "chore(throwaway-x): merge dev", "dev");
   g.git("checkout", "-q", "dev");
-  g.tip = g.git("rev-parse", "prd/throwaway-x");
+  g.tip = g.git("rev-parse", g.branch);
 };
 
 describe.concurrent("landing/land.sh on a synced tip", GATE_LANDING, () => {
@@ -64,6 +65,42 @@ describe.concurrent("landing/land.sh on a synced tip", GATE_LANDING, () => {
     });
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
+    expect(requested()).toEqual([]);
+  });
+
+  it("a hotfix green at its tier, synced past a landing sharing only a doc with it, lands with no new run", async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const g = gate({ onTestFinished });
+    g.hotfix();
+    const runbook = "1\n2\n3\n4\n5\n6\n";
+    g.commit({ "docs/runbook.md": runbook }, "a runbook");
+    sync(g);
+    g.onBranch({ "web/b.ts": "3", "docs/runbook.md": runbook.replace("1", "one") }, "the hotfix");
+    const green = g.verdict("green");
+    // Another topic lands synced: code the hotfix lacks, and a line of the same runbook.
+    g.git("checkout", "-qb", "prd/other", "dev");
+    const other = g.commit(
+      { "web/l.ts": "l", "docs/runbook.md": runbook.replace("6", "six") },
+      "the other topic",
+    );
+    g.git("checkout", "-q", "dev");
+    g.git("merge", "-q", "--no-ff", "-m", "feat(other): land", "prd/other");
+    g.git("push", "-q", "origin", "dev");
+    sync(g);
+    const otherGreen = { ...g.verdict("green"), commit: other, runId: "12" };
+    const requested = watchRuns(g);
+    const r = await g.land({
+      byCommit: {
+        [green.commit]: [{ id: 11, tier: "components", verdict: green }],
+        [other]: [{ id: 12, tier: "components", verdict: otherGreen }],
+      },
+      requested: g.verdict("green"),
+    });
+    expect(r.status, out(r)).toBe(0);
+    // The landing removed the hotfix's branch: its tip is in dev.
+    expect(g.git("merge-base", "dev", g.tip)).toBe(g.tip);
     expect(requested()).toEqual([]);
   });
 

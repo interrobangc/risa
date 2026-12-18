@@ -686,6 +686,17 @@ export async function gather({
   };
 }
 
+/**
+ * Stops the waits and `asks --watch` processes whose session process is SESSIONPID (wait-stop.ts
+ * --owner), so a closed session leaves none running (RISA-4347). A failure is said, never fatal.
+ */
+export function stopOwnWaits(sessionPid: number, run = spawnSync): void {
+  const script = join(here, "..", "asks", "wait-stop.ts");
+  const r = run(process.execPath, [script, "--owner", String(sessionPid)], { stdio: "inherit" });
+  if (r.status !== 0)
+    console.error(`bye: stopping ${sessionPid}'s waits failed (exit ${r.status ?? r.signal}); carrying on`);
+}
+
 /** The one role bye hands off (--hand-off): the rest rotate with `rotate --self`. */
 export const HANDS_OFF = "coordinator";
 
@@ -811,6 +822,8 @@ if (isMain(import.meta.url)) {
         `bye: no pid to wait on, so no fresh ${facts.name} was opened: ${toolCmd.prd} open ${facts.name}`,
       );
   }
+  // Its own mail waits and `asks --watch` go with it, by its exact pid (RISA-4347).
+  if (facts.sessionPid) stopOwnWaits(facts.sessionPid);
   // end-session.sh prints its own line, then ends the session (and with it, this command).
   const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
     stdio: "inherit",
