@@ -2430,9 +2430,17 @@ describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, (
     const two = await hold("check", "two", { ...extra, RISA_LEASE_CORES: "8" });
     expect([one.n, two.n]).toEqual([1, 2]);
     rmSync(log, { force: true });
-    const r = cli(["take", "check", "--wait", "2", "--pid", String(process.pid)], shimmed(extra));
-    expect(r.status).toBe(75);
-    expect(started("sleep").length).toBeGreaterThanOrEqual(5);
+    // The waiter polls until five sleeps have started, not for a fixed --wait: under
+    // load a round slows and a 2 s wait saw one poll (RISA-3961, slice 245).
+    const w = start(["take", "check", "--wait", "600", "--pid", String(process.pid)], shimmed(extra));
+    await until(
+      () => started("sleep").length >= 5,
+      20_000,
+      () => readFileSync(log, "utf8") + w.err,
+    );
+    w.child.kill("SIGTERM");
+    await w.exit;
+    expect(holdLine(w)).toBeNull();
     expect(started("sysctl").filter((l) => l === "sysctl -n hw.ncpu")).toHaveLength(1);
     for (const h of [one, two]) h.child.stdin.end();
     await Promise.all([one.exit, two.exit]);
