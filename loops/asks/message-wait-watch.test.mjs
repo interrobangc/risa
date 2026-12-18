@@ -19,7 +19,15 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
+import {
+  createMessage,
+  listMessages,
+  localRecord,
+  mailboxDir,
+  movedBox,
+  sessionMailbox,
+} from "./messages.ts";
+import { hubCall } from "../store/hub.ts";
 import { hubFile, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.ts";
 import { PICKUP_SEC } from "./message-pickup.ts";
@@ -71,10 +79,10 @@ function liveRecord(sessions, name, kind) {
  * A temp main checkout, mailbox, console and records folder, and the env a waiter runs with:
  * the coordinator, its record live, the project mailbox's reader.
  */
-function setup(poll) {
+function setup(poll, files = false) {
   const root = testTempDir("message-wait-watch-");
-  const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
-  const box = moved.box;
+  const moved = files ? null : hubMailbox(root, { ...hub, machine: "test-machine" });
+  const box = moved ? moved.box : mailboxDir(root);
   const sessions = join(root, "sessions");
   mkdirSync(sessions, { recursive: true });
   const { RISA_SESSION_PID: _, ...inherited } = process.env;
@@ -87,7 +95,7 @@ function setup(poll) {
     RISA_MESSAGES_POLL_MS: String(poll),
     RISA_MACHINE_NAME: "test-machine",
     HOME: join(root, "home"),
-    ...moved.env,
+    ...moved?.env,
   };
   /**
    * Files TEXT in DIR (a mailbox of ROOT) as the pickup leaves it, in two hub calls (hubFile):
@@ -96,7 +104,28 @@ function setup(poll) {
    */
   const send = (dir, text, session) =>
     hubFile(root, [{ dir, message: { from, to: "lighthouse", text, ...(session ? { session } : {}) } }], env);
-  return { root, box, sessions, env, send };
+  /**
+   * TEXT's row synced to the hub now, and a function that files it in DIR (one hub call, as the
+   * pickup's filing is): a message made while a watch starts is filed inside the settle window,
+   * which the sync's call would outlast.
+   */
+  const stage = (dir, text) => {
+    const record = localRecord(dir, { from, to: "lighthouse", text });
+    hubCall("messages.sync", { entries: [record] }, { env });
+    const at = movedBox(dir);
+    const main = movedBox(mailboxDir(root));
+    return () =>
+      hubCall(
+        "mailbox.file",
+        {
+          project: main.project,
+          machine: main.machine,
+          entries: [{ id: record.id, box: at.box, verified: true }],
+        },
+        { env },
+      );
+  };
+  return { root, box, sessions, env, send, stage };
 }
 
 /** Resolves once TEST holds, looking every 20 ms; fails past MS, scaled for the load. */
@@ -165,11 +194,11 @@ syncBuiltinESMExports();
 
 /**
  * Waits on ROOT's mailbox with ENV (its watch WATCH, as armedPreload's): once the waiter
- * has armed its watch and made its first pass, and AFTER_MS more, a message is made there and
+ * has armed its watch and made its first pass, and AFTER_MS more, a message (staged: synced, then filed) is made there and
  * a `told` watch gives its notice; returns what the waiter printed, failing unless it exits 0
  * with nothing on stderr.
  */
-async function waitAndSend(root, send, env, watch, afterMs = 0) {
+async function waitAndSend(root, file, env, watch, afterMs = 0) {
   const armed = join(root, "armed");
   const { exited } = startWait(root, env, [armedPreload(root, armed, watch)]);
   let done = false;
@@ -177,7 +206,7 @@ async function waitAndSend(root, send, env, watch, afterMs = 0) {
   await until(() => done || existsSync(armed), 15_000, "the waiter's first pass");
   if (afterMs) await new Promise((resolve) => setTimeout(resolve, afterMs));
   expect(done).toBe(false);
-  send("the tide is in");
+  file();
   writeFileSync(`${armed}.notice`, "");
   const r = await exited;
   expect(r.stderr).toBe("");
@@ -187,12 +216,12 @@ async function waitAndSend(root, send, env, watch, afterMs = 0) {
 
 describe("messages --wait", () => {
   it("wakes on a message made in the mailbox, well before a 60 s interval", async () => {
-    const { root, box, sessions, env, send } = setup(INTERVAL_MS);
+    const { root, box, sessions, env, stage } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
     // Past the settle window and its last read, so its reads can't stand in for the watch.
     const out = await waitAndSend(
       root,
-      (t) => send(box, t),
+      stage(box, "the tide is in"),
       env,
       "told",
       WATCH_SETTLE_MS + 2 * WATCH_SETTLE_POLL_MS,
@@ -202,17 +231,25 @@ describe("messages --wait", () => {
   });
 
   it("falls back to the interval when the watch throws", async () => {
-    const { root, box, sessions, env, send } = setup(200);
+    const { root, box, sessions, env, stage } = setup(200);
     liveRecord(sessions, "coordinator", "coordinator");
-    const out = await waitAndSend(root, (t) => send(box, t), env, "throw");
+    const out = await waitAndSend(root, stage(box, "the tide is in"), env, "throw");
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
 
   it("finds a message made while the watch is still starting, before a 60 s interval (RISA-3741)", async () => {
-    const { root, box, sessions, env, send } = setup(INTERVAL_MS);
+    // file form: goes with direct-messaging-5 (the settle window's reads, 250 ms apart, are hub
+    // calls of about a second each on the hub: the window ends before one sees the message).
+    const { root, box, sessions, env } = setup(INTERVAL_MS, true);
     liveRecord(sessions, "coordinator", "coordinator");
-    const out = await waitAndSend(root, (t) => send(box, t), env, "silent", 100);
+    const out = await waitAndSend(
+      root,
+      () => createMessage(box, { from, to: "lighthouse", text: "the tide is in" }),
+      env,
+      "silent",
+      100,
+    );
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
