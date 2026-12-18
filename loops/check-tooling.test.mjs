@@ -109,8 +109,8 @@ describe("toolingStep's limits under load", () => {
   });
 });
 
-// RISA-1369: with --ran, the slice's unit step already ran every --file, so once
-// Vitest's list answers, no Vitest run starts. A stub vitest whose list holds the
+// RISA-1369: with --ran, the slice's unit step already ran every --file, so no
+// Vitest run starts, whatever Vitest's list says (RISA-4471). A stub vitest whose list holds the
 // files of $STUB_LIST (its exit $STUB_LIST_EXIT) and whose runs it counts in $STUB_RUNS.
 const LIST_STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -191,11 +191,11 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     expect(r.lines).toHaveLength(1);
   });
 
-  it("runs a file the list can't say the unit step covered, as before", async () => {
-    const r = await ranStep(["loops/a.test.mjs"], null);
+  it("runs no file the unit step ran again, though Vitest's list fails under load (RISA-4471)", async () => {
+    const r = await ranStep(["loops/sessions/rotate.test.mjs"], null);
     expect(r.code).toBe(0);
-    expect(r.runs).toEqual(["run --project t:unit --passWithNoTests loops/a.test.mjs"]);
-    expect(r.lines).toEqual([]);
+    expect(r.runs).toEqual([]);
+    expect(r.lines).toHaveLength(1);
   });
 
   it("runs the files as before without --ran", async () => {

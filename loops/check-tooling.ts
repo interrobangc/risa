@@ -11,10 +11,10 @@
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
 // With --ran too, those files already passed a run of their own (the slice's unit
-// step, RISA-1021): any the projects hold (Vitest's own list) is skipped, and one
-// the projects don't hold has nothing to run, so once the list answers no Vitest
-// run starts, in one line (RISA-1369): a Check file that is also a tooling test
-// (Risa's own repo) runs once. A list that fails runs the files as before.
+// step, RISA-1021): any the projects hold is skipped, and one the projects don't
+// hold has nothing to run, so no Vitest run starts, in one line (RISA-1369): a
+// Check file that is also a tooling test (Risa's own repo) runs once, even under a
+// load that fails Vitest's list (RISA-4471).
 // With --hook-ran (check-hook.sh, after the project's check hook: the projects
 // it wrote to its state's `projects`, RISA-1273), those Vitest projects already
 // ran in full and passed in the hook: they're skipped, in one line, so a full
@@ -60,7 +60,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   GUARD_TESTS,
@@ -578,51 +578,6 @@ export function checkProjects(
 }
 
 /**
- * The files of `files` the projects hold, by Vitest's own list (`vitest list
- * --filesOnly`), as given; null when the list fails, so each file runs as before.
- */
-export function projectFiles({
-  root,
-  projects,
-  files,
-  vitest,
-}: {
-  root: string;
-  projects: string[];
-  files: string[];
-  vitest?: string;
-}): string[] | null {
-  if (!files.length) return [];
-  const work = mkdtempSync(join(tmpdir(), `tooling-list-rt${process.pid}-`));
-  const out = join(work, "list.json");
-  try {
-    const r = spawnSync(
-      vitest ?? join(root, "node_modules/.bin/vitest"),
-      [
-        "list",
-        "--filesOnly",
-        `--json=${out}`,
-        ...projects.flatMap((p: string) => ["--project", p]),
-        ...files,
-      ],
-      { cwd: root, encoding: "utf8" },
-    );
-    if (r.status !== 0) return null;
-    const listed = new Set(
-      (JSON.parse(readFileSync(out, "utf8")) as { file: string }[]).map((e) =>
-        normalize(isAbsolute(e.file) ? relative(root, e.file) : e.file),
-      ),
-    );
-    return files.filter((f: string) => listed.has(normalize(f)));
-  } catch {
-    // fallback: a list that fails runs each file as before
-    return null;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
-/**
  * The check's tooling step: the tooling tests under the check's rerun rules. A
  * failed run reruns only its failed files, once, one at a time; a pass there
  * passes the step and names them as flakes. No rerun after an unhandled error (no
@@ -632,9 +587,9 @@ export function projectFiles({
  * was one: tooling-run.ts, RISA-3217) and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
  * first run's ten slowest files, `<seconds> <file>` lines). With `files`, only
  * those files of the projects (none of them there: nothing runs, and it passes);
- * with `ran` too, those files already passed on their own: the projects' own
- * among them are skipped and the rest have nothing to run, so once Vitest's list
- * answers no Vitest run starts, in one line, and it passes (RISA-1369). With
+ * with `ran` too, those files already passed in the unit step: the projects' own
+ * among them are skipped and the rest have nothing to run, so no Vitest run starts,
+ * in one line, and it passes (RISA-1369, RISA-4471). With
  * `hookRan`, projects the project's check hook already ran in full and passed:
  * they're skipped, in one line (none left: nothing runs, and it passes).
  *
@@ -693,13 +648,12 @@ export async function toolingStep({
     }
     if (ran) {
       // The unit step ran every file: those the projects hold passed there, and
-      // the rest are in none of them, so a Vitest run would find no test file.
-      if (projectFiles({ root, projects, files, vitest })) {
-        console.log(
-          `tooling: the slice's unit step already ran and passed every one of ${files.join(" ")}, so the tooling step starts no Vitest`,
-        );
-        return 0;
-      }
+      // the rest are in none of them, so a Vitest run would find no test file. No
+      // list is asked first: one failing under load ran them all again (RISA-4471).
+      console.log(
+        `tooling: the slice's unit step already ran and passed every one of ${files.join(" ")}, so the tooling step starts no Vitest`,
+      );
+      return 0;
     }
     const before = load();
     const first = join(work, "first.json");

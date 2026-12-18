@@ -1251,7 +1251,7 @@ if ((narrow)); then
     echo "The slice changed no test file, so the tooling step runs no tooling test."
     exit 0
   }
-  echo "The tooling step runs only the slice's own test file(s) among the tooling tests, those the unit step didn't run: ${own_files[*]}."
+  echo "The tooling step runs none of the slice's own test file(s) again: the unit step ran them: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
 elif ((by_diff)); then
