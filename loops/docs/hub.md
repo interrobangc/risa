@@ -10,7 +10,7 @@ One Postgres the machines share. No hub or marker: git.
 - **The URL:** `RISA_HUB_URL` (empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.ts`): digests, machine records: latest-wins `records` rows; answers: numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete a row, else `nothing dropped:` (off the hub, unserved, none, or inside its stale limit: 45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker; costs: `cost/hub-cost.ts`.
 - **Messages** (`outbox.ts`): a send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); a taken row stays 90 days; `risa message --thread <id>`: the reply chain.
-- **Mailboxes**, per project and machine: files in `.loops/.messages`, `.messages-to/<name>`; once moved (`.on-hub`), hub rows (number, shown, done) the watcher picks up into files; pruned 90 days after done (an older release: after taken, open or not). `.waiting.json` says who has mail; at 90 s a hook starts a pickup.
+- **Mailboxes**, per project and machine: files in `.loops/.messages`, `.messages-to/<name>`; once moved (`.on-hub`), hub rows (number, shown, done) the watcher picks up into files; pruned 90 days after done. Tests move one with `test-support/hub-mailbox-fixture.ts`; a case left on files says `// file form`. `.waiting.json` says who has mail; at 90 s a hook starts a pickup.
 - **Their move** (`mailbox-move.ts`): `risa messages --move [--dry-run]`, once per checkout; moved files: `m<N>.json.moved`; files left: exit 1, rerun. Refused, exit 1: no hub, down or old; no inbox store; the watcher, a wait or a session on another release.
 - **The watcher** listens on `messages` (drains the outbox; also every 60 s), `store` (fetches on `store.moved`).
 
@@ -22,14 +22,14 @@ One Postgres the machines share. No hub or marker: git.
 
 One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or ≤ 1/s on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (30 turns), `presence`, every kept `session-record` and `job` to `machine_facts` in one insert, on a change and every 20 s (60 s life), and new turns each connected round (`fleet/turn-publish.ts`). `RISA_STATE_TENDER=off`: none; `risa db state [--json]` reads them.
 
-- **Turns:** a Codex turns file or a transcript (named by its Claude run, `claudeRunOf`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`; one attempt per project folder; a file written in or after the rows' second waits a round (whole-second clocks).
+- **Turns:** a Codex turns file or a transcript (named by its Claude run, `claudeRunOf`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`; one attempt per project folder; a file written in or after the rows' second waits a round.
 - **Gone:** a gone or unseen Codex turns file is set aside before any hub call, then sent, its draft cleared unless a live Codex session holds the name. A failed project scan keeps its sessions; a repo off the config ends them.
 - **Drafts:** sent in their own attempt (`draft of …`); a restarted tender clears once (`text: null`) each session with no draft file (`HubOld`: done); an unparsable draft file reads as none, logged once.
 
 ## Releases and machines
 
 - **Bootstrap:** `risa install` fetches the peer `postgres` (failed: links nothing).
-- **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`. Sessions read the machine config by `risa machine show` (password masked); a Read or `cat` of it is refused.
+- **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`. Sessions read it by `risa machine show` (password masked), never a Read or `cat`.
 - **`risa ship` migrates the hub** (`risa db migrate [--dry-run]`); `db status` shows it.
 
 ## Records
@@ -41,7 +41,7 @@ The fleet brief is a `fleet-brief` record. Hub-backed projects keep skeptic reco
 One queue per project: `asks` rows by project and filing machine once moved (`.on-hub` in the folder, `asks-store.ts`); else files.
 
 - **The move** (`asks/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release; away, clashes renumber; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Refused, exit 1: no hub, down or old; home not moved; claims unreadable.
-- The dispatcher moves nothing: it says once that asks are in files, naming strays. Waits wake on `asks` notifications (60 s check); on files they poll.
+- The dispatcher moves nothing: it says once asks are in files, naming strays. Waits wake on `asks` notifications (60 s check); on files they poll.
 
 ## The cutover
 
@@ -49,7 +49,7 @@ One queue per project: `asks` rows by project and filing machine once moved (`.o
 
 - **`risa db cutover claims [--dry-run]`**, dispatchers stopped (refused while one runs, the hub is down or behind, or a pin is below 0.6.0): imports `fleet-claims.json`, lists `claims`; `--back` undoes it unless a later kind is listed.
 - **Messages** are hub only (`risa db clear messages`: leftover `*.messages.json`).
-- **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub's down (`--force --by-user` skips).
+- **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's claim holds it or the hub's down (`--force --by-user` skips).
 - **The re-claim:** each tick re-claims its topics: stop a lane before `fleet claims drop`.
 - **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`; each imports the store's files (kept till `db clear`).
 - **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files; refused if the kind isn't listed or a project is below its first release. `db status` counts leftovers.
