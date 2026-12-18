@@ -28,6 +28,13 @@
 //   other failure, or both refused, is HubDown for the first URL. A PGlite URL never looks.
 //   STAGED false (`risa db migrate --db`, a URL that isn't the hub's) skips the staged URL
 //   and the promote: a refused password is HubDown at once.
+//   On `postgres`, a query, exec or tx whose connection is lost mid-call (lostConnection: the
+//   driver's closed or destroyed connection, an unanswered cancel, a socket error, a server
+//   shutdown's 57P0x) rejects with HubDown "the hub at <url> dropped the connection: …", the
+//   driver's error its cause; the client connects again for the next call. Each call is limited
+//   to RISA_HUB_QUERY_SECS (ENV; QUERY_SECONDS by default), the driver's query_timeout, which
+//   cancels it: past it the call rejects with HubDown "… took over <n> s" (RISA-4349). Every
+//   other error (a SQL error, a bad parameter) passes through as the driver threw it.
 // - migrate(db, { dir, pins, dryRun }): under an advisory lock, applies each numbered file
 //   in dir (NNN-<name>.sql) not yet recorded in schema_migrations, each in a transaction of
 //   its own that records it, in number order. A file opening with `-- contract: <version>`
@@ -39,7 +46,8 @@
 // - LOWEST_SCHEMA: the lowest schema this release needs; HubOld says the hub is below it.
 // - connectFailure, retryConnect, withRetry, sleepSync: a hub call that rides out a brief
 //   outage (RISA-3412; here since RISA-3446, so .mjs modules reach it; landing/hub-retry.ts
-//   re-exports them, typed, and says what they do).
+//   re-exports them, typed, and says what they do). connectFailure takes a failed connect, a
+//   connection dropped mid-query and a query past its deadline (RISA-4349).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +59,8 @@ export const MIGRATIONS_DIR = fileURLToPath(new URL("../../db/migrations/", impo
 export const LOWEST_SCHEMA = 3;
 /** Seconds a `postgres:` connect waits for the server. */
 export const CONNECT_SECONDS = 5;
+/** Seconds a `postgres:` query, exec or transaction may take (RISA_HUB_QUERY_SECS overrides). */
+export const QUERY_SECONDS = 60;
 // pg_advisory_lock's key for migrate: one migrator at a time, across machines.
 const MIGRATE_LOCK = 1325_0001;
 const FILE = /^(\d+)-(.+)\.sql$/;
@@ -79,7 +89,7 @@ export const RETRY_DELAYS = [5, 10, 20, 40];
 export const RETRY_BUDGET_MS = 120_000;
 
 const CONNECT_FAILED =
-  /CONNECT_TIMEOUT|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|took over \d+ s/;
+  /CONNECT_TIMEOUT|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|took over \d+ s|dropped the connection/;
 
 /**
  * Whether E is a failure to reach the hub (never a query error or an old schema); by its
@@ -208,7 +218,7 @@ export async function connect(
     open = openPostgres,
     env = process.env,
     staged = true,
-  }: { open?: (url: string) => Promise<any>; env?: Env; staged?: boolean } = {},
+  }: { open?: (url: string, env?: Env) => Promise<any>; env?: Env; staged?: boolean } = {},
 ): Promise<Db> {
   const u = String(url ?? "");
   if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env, staged);
@@ -221,18 +231,18 @@ const BAD_PASSWORD = "28P01";
 
 async function connectPostgres(
   url: string,
-  open: (url: string) => Promise<any>,
+  open: (url: string, env?: Env) => Promise<any>,
   env: Env,
   staged: boolean,
 ): Promise<Db> {
   try {
-    return await open(url);
+    return await open(url, env);
   } catch (err) {
     if (err instanceof HubDown) throw err;
     const e = err as any;
     const next = staged && e?.code === BAD_PASSWORD ? stagedUrl({ env }) : null;
     if (next && next !== url && sameServer(url, next)) {
-      const db = await open(next).catch(() => null);
+      const db = await open(next, env).catch(() => null);
       if (db) {
         try {
           promote({ env, refused: url });
@@ -246,17 +256,61 @@ async function connectPostgres(
   }
 }
 
+// The driver's codes for a connection lost or abandoned mid-call (postgres 4.1.1: CONNECTION_CLOSED
+// on a socket closed under it, CONNECTION_DESTROYED with CANCEL_UNANSWERED when a cancel got no
+// answer), the socket's own errors, and the server's shutdowns (57P01 on pg_terminate_backend or
+// a fast shutdown, 57P02 a crash, 57P03 still starting). CONNECTION_ENDED is our own end(): not lost.
+const LOST =
+  /^(CONNECTION_CLOSED|CONNECTION_DESTROYED|CANCEL_UNANSWERED|CONNECT_TIMEOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENETDOWN|EAI_AGAIN|ENOTFOUND|57P0[123])$/;
+
+/** Whether E, the driver's error, says the connection was lost mid-call (never a SQL error). */
+export const lostConnection = (e: unknown) => LOST.test(String((e as any)?.code ?? ""));
+
+/** The query deadline in seconds: ENV's RISA_HUB_QUERY_SECS when a positive number, else QUERY_SECONDS. */
+export const querySeconds = (env: Env = process.env) => {
+  const n = Number(env.RISA_HUB_QUERY_SECS);
+  return Number.isFinite(n) && n > 0 ? n : QUERY_SECONDS;
+};
+
+/**
+ * CALL's answer; the driver's lost connection or query timeout as HubDown (the driver's error its
+ * cause), any other error unchanged. URL names the hub, SECS the deadline.
+ */
+async function hubCall<T>(url: string, secs: number, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    const code = (e as any)?.code;
+    if (code === "QUERY_TIMEOUT")
+      throw new HubDown(`the hub at ${redact(url)} didn't answer: the call took over ${secs} s`, {
+        cause: e,
+      });
+    if (lostConnection(e))
+      throw new HubDown(`the hub at ${redact(url)} dropped the connection: ${(e as Error).message}`, {
+        cause: e,
+      });
+    throw e;
+  }
+}
+
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
-async function openPostgres(url: string): Promise<Db> {
+async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
   // Loaded here, not at the top: landing/install.ts's own run imports modules that reach this one
   // (release-cycle.ts, through the asks module), and a static import back would never settle.
   const { peerRepairLine } = await import("../landing/install.ts");
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
-  const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
+  const secs = querySeconds(env);
+  const sql = postgres(url, {
+    max: 1,
+    connect_timeout: CONNECT_SECONDS,
+    query_timeout: secs,
+    onnotice: false,
+    idle_timeout: 0,
+  });
   // The client is loaded by name, so its connections and transactions are untyped here.
   const face = (s: any): Tx => ({
-    query: async (text, params = []) => [...(await s.unsafe(text, params))],
-    exec: async (script) => void (await s.unsafe(script).simple()),
+    query: (text, params = []) => hubCall(url, secs, async () => [...(await s.unsafe(text, params))]),
+    exec: (script) => hubCall(url, secs, async () => void (await s.unsafe(script).simple())),
   });
   try {
     await sql.unsafe("select 1");
@@ -266,7 +320,7 @@ async function openPostgres(url: string): Promise<Db> {
   }
   return {
     ...face(sql),
-    tx: (fn) => sql.begin((t: unknown) => fn(face(t))),
+    tx: (fn) => hubCall(url, secs, () => sql.begin((t: unknown) => fn(face(t)))),
     end: () => sql.end({ timeout: CONNECT_SECONDS }),
     listen: async (channel, onNotify, onListen) => {
       const { unlisten } = await sql.listen(
