@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { backlogMailbox } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
@@ -28,7 +29,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await hub?.drop();
 });
-const setup = () => setupOn(hub);
+// The CLI's node starts, and the hub children they run, share one compile cache (RISA-4495).
+const compileCache = useCompileCache();
+const setup = () => {
+  const s = setupOn(hub);
+  Object.assign(s.env, compileCache(s.root));
+  return s;
+};
 
 // The case's own seeds and reads reach the hub in this process (RISA-4495): the waits it runs
 // are the children under test.

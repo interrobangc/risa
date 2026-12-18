@@ -22,6 +22,7 @@ import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
@@ -40,7 +41,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await hub?.drop();
 });
-const setup = () => setupOn(hub);
+// The CLI's node starts, and the hub children they run, share one compile cache (RISA-4495).
+const compileCache = useCompileCache();
+const setup = () => {
+  const s = setupOn(hub);
+  Object.assign(s.env, compileCache(s.root));
+  return s;
+};
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
