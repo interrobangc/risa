@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
@@ -17,6 +18,13 @@ import {
 import { codexFiles } from "./codex-runner.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
+
+// Sized from solo runs at a load of 12-15 on 16 cores (RISA-4359): a driver's start (node loading the driver, then
+// the fake) takes ~3 s of it, a case with one start 2.5-8 s, the relaunching case three starts, 12 s. A parallel run
+// slows each start several times, so a wait, an ask and a case get room over those, scaled for the load; a wait's
+// bound stays under its case's, so a condition that never comes fails naming itself.
+const WAIT_MS = 20_000;
+const CASE = { timeout: scaledWait(40_000) };
 
 /** A driver on the fake with CUES (the fake's script lines) and SPEC's fields over the defaults. */
 function start(cues = [], spec = {}) {
@@ -56,7 +64,7 @@ function start(cues = [], spec = {}) {
   const { child, exited } = run();
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
-  const ask = (req) => driverRequest(full.socket, req);
+  const ask = (req) => driverRequest(full.socket, req, scaledWait(WAIT_MS));
   const logged = () =>
     existsSync(full.log)
       ? readFileSync(full.log, "utf8")
@@ -99,8 +107,9 @@ function mailDriver(cues = []) {
 const wait = (cond) =>
   new Promise((resolve, reject) => {
     const t0 = Date.now();
+    const ms = scaledWait(WAIT_MS);
     const tick = () =>
-      cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
+      cond() ? resolve() : Date.now() - t0 > ms ? reject(new Error("timed out")) : setTimeout(tick, 20);
     tick();
   });
 
@@ -121,7 +130,7 @@ const completed = (turnId, status = "completed") => ({
   params: { threadId: "thread-fake-1", turn: { id: turnId, status } },
 });
 
-describe("codex-driver", () => {
+describe("codex-driver", CASE, () => {
   it("starts the thread with the spec, steers a running turn, starts one when idle, and stops by interrupting", async () => {
     const d = start();
     await wait(() => d.state()?.status === "running");
@@ -236,7 +245,8 @@ describe("codex-driver", () => {
   it("ends, its state file saying so, when app-server dies under it", async () => {
     const d = start([{ on: "turn/steer", exit: 5 }]);
     await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "mail is waiting" }).catch(() => {});
+    // The ask isn't awaited: a driver that exits mid-ask leaves it to its own deadline, not the case's.
+    void d.ask({ op: "input", text: "mail is waiting" }).catch(() => {});
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/exited/);
@@ -345,33 +355,38 @@ describe("codex-driver", () => {
     d.cue([{ on: "turn/steer", send: items }]);
   };
 
-  it("numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file", async () => {
-    const d = start([{ on: "turn/steer", send: items }]);
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "go" });
-    await wait(
-      () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
-    );
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
-    await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
-    await stopIt(d, d.exited);
-    // A relaunch on the same thread continues at 2.
-    const again = d.again();
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "more" });
-    await wait(() => turnLines(d).length >= 4);
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
-    await stopIt(d, again.exited);
-    // A state with no counter and two lines for the run starts at 2 again.
-    const { nextN: _, ...bare } = d.state();
-    writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
-    const third = d.again();
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "again" });
-    await wait(() => turnLines(d).length >= 6);
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
-    await stopIt(d, third.exited);
-  });
+  // Three starts of the driver: three times a one-start case's room.
+  it(
+    "numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file",
+    { timeout: scaledWait(3 * 40_000) },
+    async () => {
+      const d = start([{ on: "turn/steer", send: items }]);
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "go" });
+      await wait(
+        () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
+      );
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
+      await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
+      await stopIt(d, d.exited);
+      // A relaunch on the same thread continues at 2.
+      const again = d.again();
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "more" });
+      await wait(() => turnLines(d).length >= 4);
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
+      await stopIt(d, again.exited);
+      // A state with no counter and two lines for the run starts at 2 again.
+      const { nextN: _, ...bare } = d.state();
+      writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
+      const third = d.again();
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "again" });
+      await wait(() => turnLines(d).length >= 6);
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
+      await stopIt(d, third.exited);
+    },
+  );
 
   it("seeds the counter past a torn turns line and logs it once", async () => {
     const d = start([{ on: "turn/steer", send: items }]);
@@ -413,7 +428,7 @@ describe("codex-driver", () => {
   });
 });
 
-describe("codex-driver draft", () => {
+describe("codex-driver draft", CASE, () => {
   const user = {
     method: "item/completed",
     params: {
@@ -480,7 +495,7 @@ describe("codex-driver draft", () => {
   });
 });
 
-describe("codex-driver mail", () => {
+describe("codex-driver mail", CASE, () => {
   const SECRET = "the orchestrator's private words";
   const shown = (m) => (m.shownTo ?? []).some((w) => w.session === NAME && w.started === STARTED);
   const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
