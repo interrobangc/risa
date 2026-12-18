@@ -203,7 +203,7 @@ describe("risa messages with no pickup watcher", () => {
 });
 
 describe("message --sent for a project with no pickup watcher", () => {
-  it("notes the stopped watcher on a row still queued, and not beside a live one", () => {
+  it("notes the stopped watcher on a row still queued, and not beside a live one", async () => {
     const p = project();
     const sent = (/** @type {string} */ id, /** @type {string} */ state) => ({
       record: { ...row(id, id), from: { project: "sample", machine: "alpha", session: null } },
@@ -223,19 +223,19 @@ describe("message --sent for a project with no pickup watcher", () => {
       outbox: join(p.dir, "outbox"),
       stateDir: p.stateDir,
     };
-    const notes = () => sentList(opts).rows.map((r) => [r.id, r.note]);
-    expect(notes()).toEqual([
+    const notes = async () => (await sentList(opts)).rows.map((r) => [r.id, r.note]);
+    expect(await notes()).toEqual([
       ["h1", expect.any(String)],
       ["h2", null],
     ]);
     p.watcherUp();
-    expect(notes()).toEqual([
+    expect(await notes()).toEqual([
       ["h1", null],
       ["h2", null],
     ]);
   });
 
-  it("notes a queued row only for a project whose home is this machine, or has none (RISA-2595)", () => {
+  it("notes a queued row only for a project whose home is this machine, or has none (RISA-2595)", async () => {
     const p = project();
     const queued = (/** @type {string} */ id, /** @type {string} */ to) => ({
       record: { ...row(id, id), to, from: { project: "sample", machine: "alpha", session: null } },
@@ -247,28 +247,30 @@ describe("message --sent for a project with no pickup watcher", () => {
       if (op === "messages.sent") return { rows: [queued("s1", "sample"), queued("p1", "fleetpeer")] };
       throw new Error(`fake hub: no ${op}`);
     };
-    const notes = () =>
-      sentList({
+    const notes = async () => {
+      const { rows } = await sentList({
         main: p.main,
         env: p.env,
         hub,
         log: () => {},
         outbox: join(p.dir, "outbox"),
         stateDir: p.stateDir,
-      }).rows.map((r) => [r.id, r.note]);
+      });
+      return rows.map((r) => [r.id, r.note]);
+    };
 
     p.setHomes({ sample: { machine: "beta" }, fleetpeer: { machine: "beta" } });
-    expect(notes()).toEqual([
+    expect(await notes()).toEqual([
       ["s1", null],
       ["p1", null],
     ]);
     p.setHomes({ sample: { machine: "alpha" }, fleetpeer: { machine: "alpha" } });
-    expect(notes()).toEqual([
+    expect(await notes()).toEqual([
       ["s1", expect.any(String)],
       ["p1", expect.any(String)],
     ]);
     p.setHomes({});
-    expect(notes()).toEqual([
+    expect(await notes()).toEqual([
       ["s1", expect.any(String)],
       ["p1", expect.any(String)],
     ]);

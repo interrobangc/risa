@@ -4,8 +4,9 @@
 //   notice "<text>" [--for <minutes>] [--topic <t>]   post one; prints its id (60 minutes, 24 hours at most)
 //   notices [--json]                                 the live ones, oldest first
 //   notices --done <id>                              withdraw one
-//   gate [--self <session>]   (prd.sh, before check, sync, slice, browser, pr, ready and land)
-//                             other sessions' live notices, newest first, five lines at most;
+//   gate [--self <session>]   what the front door (commands/cli.ts, in its own process:
+//                             notice-gate.ts) shows before check, sync, slice, browser, pr,
+//                             ready and land: other sessions' live notices, newest first, five lines at most;
 //                             each shown to a session once (none: every call lists them all);
 //                             from a slice branch nothing: notices are for top-level
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
@@ -23,14 +24,14 @@
 // can't change the exit code of the command they decorate.
 import { execFileSync } from "node:child_process";
 import { branchKinds, toolCmd } from "../config/config.ts";
-import { gateLine, line as outageLine } from "../store/hub-outage.ts";
+import { line as outageLine } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { gateText } from "./notice-gate.ts";
 import {
   NoticeError,
   createNotice,
   formatNotices,
   listNotices,
-  sessionGateLines,
   statusPart,
   withdrawNotice,
 } from "./notices.ts";
@@ -92,11 +93,10 @@ function notices(argv: string[]) {
   console.log(outage ? `${outage}\n${formatNotices(live)}` : formatNotices(live));
 }
 
-// Whether the checkout in the current directory is on a slice branch (the
-// config's slice prefix, `slice/` when it can't be read): a slice's own commands
-// print no notices, which only its orchestrator can act on (RISA-1479).
-function onSliceBranch() {
-  let branch;
+// The branch of the checkout in the current directory (null: none) and the config's slice
+// prefix ("" when it can't be read).
+function hereBranch(): { branch: string | null; prefix: string } {
+  let branch: string | null = null;
   try {
     branch = execFileSync("git", ["branch", "--show-current"], {
       cwd: process.cwd(),
@@ -104,15 +104,14 @@ function onSliceBranch() {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
-    return false;
+    // fallback: outside a repo there is no branch
   }
-  let prefix = "slice/";
   try {
-    prefix = branchKinds().prefixes.slice || prefix;
+    return { branch, prefix: branchKinds().prefixes.slice };
   } catch {
-    /* the default */
+    // fallback: the gate's own default prefix
+    return { branch, prefix: "" };
   }
-  return branch !== "" && branch.startsWith(prefix);
 }
 
 // FN's value, or null when it throws: advisory only.
@@ -144,16 +143,9 @@ const main = (cmd: string | undefined, argv: string[]) => {
   if (cmd === "gate") {
     const i = argv.indexOf("--self");
     const self = i >= 0 ? argv[i + 1] || null : null;
-    try {
-      if (onSliceBranch()) return;
-      const outage = advisory(() => gateLine({ session: self }));
-      if (outage) process.stdout.write(`${outage}\n`);
-      const dir = process.env.RISA_NOTICES_DIR;
-      const lines = dir ? sessionGateLines(dir, self) : [];
-      if (lines.length) process.stdout.write(lines.map((l) => l + "\n").join(""));
-    } catch {
-      /* advisory only */
-    }
+    const { branch, prefix } = hereBranch();
+    const dir = process.env.RISA_NOTICES_DIR;
+    process.stdout.write(gateText({ self, dir, env: process.env, branch, slicePrefix: prefix }));
     return;
   }
   if (cmd === "status") return quietly((live) => statusPart(live));

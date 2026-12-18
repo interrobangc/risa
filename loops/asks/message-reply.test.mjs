@@ -129,10 +129,10 @@ const doneAt = (/** @type {string} */ box, /** @type {string} */ id) =>
   listMessages(box, { done: true }).find((m) => m.id === id)?.doneAt ?? null;
 
 describe("reply", () => {
-  it("sends to the original's project and session, linked by inReplyTo, and marks it done", () => {
+  it("sends to the original's project and session, linked by inReplyTo, and marks it done", async () => {
     const p = project();
     const m = peerMessage(p.box);
-    reply({ ...p.opts, id: m.id, text: "landed at noon", session: "prd-sample" });
+    await reply({ ...p.opts, id: m.id, text: "landed at noon", session: "prd-sample" });
     const [sent] = synced(p.calls);
     expect(sent).toMatchObject({
       to: "other",
@@ -145,27 +145,29 @@ describe("reply", () => {
     expect(doneAt(p.box, m.id)).toEqual(expect.any(String));
   });
 
-  it("answers a console message with a row to project console for the console's sender", () => {
+  it("answers a console message with a row to project console for the console's sender", async () => {
     const p = project();
     const m = consoleMessage(p.box);
-    reply({ ...p.opts, id: m.id, text: "paused", session: "coordinator" });
+    await reply({ ...p.opts, id: m.id, text: "paused", session: "coordinator" });
     expect(synced(p.calls)).toMatchObject([
       { to: "console", session: "console", inReplyTo: "c-7", text: "paused" },
     ]);
     expect(doneAt(p.box, m.id)).toEqual(expect.any(String));
   });
 
-  it("leaves the original undone when the hub refuses the send", () => {
+  it("leaves the original undone when the hub refuses the send", async () => {
     const p = project();
     const m = peerMessage(p.box);
     p.answers["keys.publish"] = () => {
       throw new Error("keys.publish: machine alpha already has a different public key on the hub");
     };
-    expect(() => reply({ ...p.opts, id: m.id, text: "landed" })).toThrow(/refused this machine's key/);
+    await expect(reply({ ...p.opts, id: m.id, text: "landed" })).rejects.toThrow(
+      /refused this machine's key/,
+    );
     expect(doneAt(p.box, m.id)).toBeNull();
   });
 
-  it("a reply whose drain fails past the hub is said, and its retry sends that one reply", () => {
+  it("a reply whose drain fails past the hub is said, and its retry sends that one reply", async () => {
     const p = project();
     const m = peerMessage(p.box);
     let fail = true;
@@ -173,20 +175,20 @@ describe("reply", () => {
       if (fail) throw new Error("fictional sync fault");
       return { taken: [] };
     };
-    expect(() => reply({ ...p.opts, id: m.id, text: "landed" })).toThrow(/fictional sync fault/);
+    await expect(reply({ ...p.opts, id: m.id, text: "landed" })).rejects.toThrow(/fictional sync fault/);
     expect(doneAt(p.box, m.id)).toEqual(expect.any(String));
     fail = false;
-    reply({ ...p.opts, id: m.id, text: "landed" });
+    await reply({ ...p.opts, id: m.id, text: "landed" });
     const ids = new Set(synced(p.calls).map((e) => e.id));
     expect(ids.size).toBe(1);
     expect(entries({ dir: p.outbox })).toHaveLength(1);
   });
 
-  it("takes the bare number the wait printed for its m id, in a reply and in messages --done (RISA-3603)", () => {
+  it("takes the bare number the wait printed for its m id, in a reply and in messages --done (RISA-3603)", async () => {
     const p = project();
     const m = peerMessage(p.box);
     expect(m.id).toBe("m1");
-    reply({ ...p.opts, id: "1", text: "landed", session: "prd-sample" });
+    await reply({ ...p.opts, id: "1", text: "landed", session: "prd-sample" });
     expect(synced(p.calls)).toMatchObject([{ to: "other", inReplyTo: "beta-1-abcdef" }]);
     expect(doneAt(p.box, "m1")).toEqual(expect.any(String));
     const n = createMessage(p.box, {
@@ -201,29 +203,29 @@ describe("reply", () => {
     });
     expect(done.status).toBe(0);
     expect(doneAt(p.box, n.id)).toEqual(expect.any(String));
-    expect(() => reply({ ...p.opts, id: "7", text: "landed" })).toThrow(/no message m7\b/);
+    await expect(reply({ ...p.opts, id: "7", text: "landed" })).rejects.toThrow(/no message m7\b/);
   });
 
-  it("refuses a reply to a notice from Risa, leaving it undone", () => {
+  it("refuses a reply to a notice from Risa, leaving it undone", async () => {
     const p = project();
     const m = createMessage(p.box, {
       from: { project: "other", machine: "beta", session: "risa" },
       to: "sample",
       text: "your message was dropped unread",
     });
-    expect(() => reply({ ...p.opts, id: m.id, text: "thanks" })).toThrow(/notice from Risa/);
+    await expect(reply({ ...p.opts, id: m.id, text: "thanks" })).rejects.toThrow(/notice from Risa/);
     expect(p.calls).toEqual([]);
     expect(doneAt(p.box, m.id)).toBeNull();
   });
 
-  it("to its own project sends the reply through the hub with inReplyTo", () => {
+  it("to its own project sends the reply through the hub with inReplyTo", async () => {
     const p = project();
     const m = createMessage(p.box, {
       from: { project: "sample", machine: "alpha", session: "backlog" },
       to: "sample",
       text: "take the fictional fix",
     });
-    reply({ ...p.opts, id: m.id, text: "taken" });
+    await reply({ ...p.opts, id: m.id, text: "taken" });
     expect(synced(p.calls)).toMatchObject([
       { to: "sample", session: "backlog", inReplyTo: m.id, text: "taken" },
     ]);
@@ -232,7 +234,7 @@ describe("reply", () => {
 });
 
 describe("a named session's send and its reply", () => {
-  it("the tender answers a reply in its own folder, not the project mailbox's message of its id", () => {
+  it("the tender answers a reply in its own folder, not the project mailbox's message of its id", async () => {
     const p = project();
     const env = { ...p.env, RISA_SESSION_NAME: "tender" };
     const project_ = ownMailbox(p.main, env);
@@ -248,7 +250,7 @@ describe("a named session's send and its reply", () => {
     expect(e).toMatchObject({ to: "sample", session: "backlog", from: { session: "tender" } });
     // As the pickup files it in the backlog session's folder; the backlog session answers it.
     const asked = pickedUp(backlogMailbox(p.main), e);
-    reply({
+    await reply({
       ...p.opts,
       env: { ...p.env, RISA_SESSION_NAME: "backlog" },
       id: asked.id,
@@ -268,14 +270,14 @@ describe("a named session's send and its reply", () => {
     // The project mailbox's m1 (the tender reads it too, PROJECT_READERS) clashes with earlier.
     const theirs = createMessage(project_, { ...mail, text: "the project's" });
 
-    reply({ ...p.opts, env, id: "m2", text: "thanks", session: "tender" });
+    await reply({ ...p.opts, env, id: "m2", text: "thanks", session: "tender" });
     expect(synced(p.calls).filter((x) => x.text === "thanks")).toMatchObject([
       { to: "sample", session: "backlog", inReplyTo: back.id },
     ]);
     expect(doneAt(own, "m2")).toEqual(expect.any(String));
     expect(doneAt(project_, theirs.id)).toBeNull();
     // m1 is in both folders: refused, neither done.
-    expect(() => reply({ ...p.opts, env, id: earlier.id, text: "which?" })).toThrow(/both/);
+    await expect(reply({ ...p.opts, env, id: earlier.id, text: "which?" })).rejects.toThrow(/both/);
     expect(doneAt(project_, theirs.id)).toBeNull();
     expect(doneAt(own, earlier.id)).toBeNull();
   });
@@ -329,14 +331,14 @@ describe("a named session's send and its reply", () => {
     scaledWait(60_000),
   );
 
-  it("refuses an id in both of the backlog session's folders, marking neither done", () => {
+  it("refuses an id in both of the backlog session's folders, marking neither done", async () => {
     const p = project(false);
     const env = { ...p.env, RISA_SESSION_NAME: "backlog" };
     const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
     const a = createMessage(ownMailbox(p.main, env), { ...mail, text: "the project's" });
     const b = createMessage(backlogMailbox(p.main), { ...mail, text: "the backlog's own" });
     expect(a.id).toBe(b.id);
-    expect(() => reply({ ...p.opts, env, id: a.id, text: "which?" })).toThrow(
+    await expect(reply({ ...p.opts, env, id: a.id, text: "which?" })).rejects.toThrow(
       /the project's.*the backlog's own/,
     );
     expect(doneAt(ownMailbox(p.main, env), a.id)).toBeNull();
@@ -396,7 +398,7 @@ describe("sentList", () => {
     dropReason,
   });
 
-  it("gives the hub's rows by state and the outbox's own entries as queued", () => {
+  it("gives the hub's rows by state and the outbox's own entries as queued", async () => {
     const p = project();
     p.answers["messages.sent"] = () => ({
       rows: [
@@ -416,7 +418,7 @@ describe("sentList", () => {
     put(own, { dir: p.outbox });
     put({ ...row("h1", "queued").record }, { dir: p.outbox });
     put({ ...own, id: "o2", from: { ...own.from, session: "backlog" } }, { dir: p.outbox });
-    const { rows, hubDown } = sentList({ ...p.opts, session: "prd-sample" });
+    const { rows, hubDown } = await sentList({ ...p.opts, session: "prd-sample" });
     expect(hubDown).toBe(false);
     expect(p.calls.find((c) => c.op === "messages.sent")?.args).toEqual({
       project: "sample",
@@ -432,7 +434,7 @@ describe("sentList", () => {
     expect(rows[3].dropReason).toBe("bad signature");
   });
 
-  it("with the hub down lists the outbox and says so", () => {
+  it("with the hub down lists the outbox and says so", async () => {
     const p = project();
     p.answers["messages.sent"] = () => {
       throw new HubDown("connection refused");
@@ -447,7 +449,7 @@ describe("sentList", () => {
       },
       { dir: p.outbox },
     );
-    const { rows, hubDown } = sentList(p.opts);
+    const { rows, hubDown } = await sentList(p.opts);
     expect(hubDown).toBe(true);
     expect(rows.map((r) => [r.id, r.state])).toEqual([["o1", "queued"]]);
     expect(entries({ dir: p.outbox })).toHaveLength(1);
