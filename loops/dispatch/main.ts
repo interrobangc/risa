@@ -151,6 +151,11 @@
 // .dispatch.json `finish.reported`). Never while paused or draining; --dry-run prints
 // `finish: would …`.
 //
+// Then the dead lanes (dead-lane.ts, deadLaneStep; RISA-4392): a prd/ worktree whose orchestrator
+// is gone, with no reopen, resume or ask to come (the pick's `down` reasons), holds its lane and
+// its fleet claim. One still so after DEAD_LANE_MIN (30) minutes is told once to the
+// coordinator's mailbox, with the line that clears it. State: .dispatch.json `deadLanes`.
+//
 // Then the land-idle backstop (landing/land-idle.ts, landIdleStep): a managed live prd-<topic>
 // session of a standing topic, or one flagged replan, that landed after it started, has no
 // rotate event since, and sat idle RISA_LAND_IDLE_MIN (10) minutes with nothing runnable

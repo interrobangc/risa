@@ -258,7 +258,8 @@ export type StandingRun = { items: string[]; by: string[]; parked?: boolean; coo
  * its waiting items a declared wait named
  */
 export type SelfEnd = { at?: string | boolean; items: string[]; by: string[]; waited: string[] };
-export type Reason = { topic?: string; why: string };
+/** down: its worktree's orchestrator is gone and nothing brings it back by itself (RISA-4392, dead-lane.ts). */
+export type Reason = { topic?: string; why: string; down?: true };
 /**
  * counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
  * hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.ts loneUrgent)
@@ -657,8 +658,8 @@ export function coordinatorTells(
     if (kind === "park") return parks.some((t) => t.key === key);
     if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
     if (kind === "hotfix") return lone?.name === name;
-    // A pin bump's failed opening: kept here, dropped by the pin step (resume.ts), which reads what is due.
-    if (kind === "pin") return true;
+    // A pin bump's failed opening, a dead lane: kept here, dropped by their own steps (resume.ts, dead-lane.ts).
+    if (kind === "pin" || kind === "dead") return true;
     return false;
   };
   const kept = Object.fromEntries(Object.entries(told).filter(([k]) => holds(k)));
@@ -785,6 +786,8 @@ export function pick(facts: PickFacts): Pick {
   // ---- rule 2: the sessions in the worktrees ----
   // Why each worktree's topic is passed over.
   const worktreeWhy = new Map<string, string>();
+  // The topics whose orchestrator is gone with no reopen, resume, ask or lander to come (RISA-4392).
+  const down = new Set<string>();
   for (const w of worktrees) {
     const s = sessions.get(w.session);
     const what = w.kind === "plan" ? "its planner" : "its orchestrator";
@@ -796,13 +799,20 @@ export function pick(facts: PickFacts): Pick {
     // A landed planner's worktree is tidy's; the topic speaks for itself.
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
-    if (finished) why = "done; its worktree is left over";
+    /** WHY, for an orchestrator that nothing here brings back: its topic is down once it is known gone. */
+    const staysDown = (text: string): string => {
+      if (w.kind === "prd" && !s?.live && !s?.unknown) down.add(w.topic);
+      return text;
+    };
+    if (finished) why = staysDown("done; its worktree is left over");
     // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
     // done lander wave included (RISA-2571).
     else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
     // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
     else if (s?.bye && !s.live)
-      why = `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
+      why = staysDown(
+        `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
     // The lander's wave (fix-lander): its orchestrator was ended on purpose, and comes back once.
     else if (w.kind === "prd" && s?.lander === "running" && !s.live)
       why = `its wave is run by the lander (\`${toolCmd.prd} lander state ${w.topic}\`): not reopened`;
@@ -826,11 +836,13 @@ export function pick(facts: PickFacts): Pick {
         };
       }
     } else if (landed && !s?.live)
-      why = `${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`;
+      why = staysDown(`${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`);
     // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
     // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
     else if (s?.removing && !s.live)
-      why = `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`;
+      why = staysDown(
+        `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`,
+      );
     else if (!s?.managed)
       why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
     else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
@@ -843,7 +855,9 @@ export function pick(facts: PickFacts): Pick {
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
       why = `${what} died; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
     else if (w.kind === "prd" && idleStanding(row))
-      why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
+      why = staysDown(
+        `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
     else if (
       w.kind === "prd" &&
       s.selfEnded &&
@@ -853,11 +867,15 @@ export function pick(facts: PickFacts): Pick {
       !facts.waveGo?.[w.topic] &&
       selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
     )
-      why = `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`;
+      why = staysDown(
+        `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
     else if (w.kind === "prd" && s.selfEnded && row && standing(row) && !hasSlice(w.topic) && short(row))
       // A self-ended standing orchestrator's reopen is its topic's start (RISA-2759): under the wave
       // minimum with no go it stays down, whatever came or went since its end.
-      why = `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`;
+      why = staysDown(
+        `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
     else if (reopensOf(w) >= MAX_REOPENS) {
       const open = reopenAskOf(w.topic);
       if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
@@ -1131,11 +1149,15 @@ export function pick(facts: PickFacts): Pick {
       if (!why)
         why = `waits a tick: ${chosen?.action === "plan" || chosen?.action === "ask" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
     } else why = `state ${r.state}`;
-    reasons.push({ topic: r.topic, why });
+    reasons.push({ topic: r.topic, why, ...(down.has(r.topic) ? { down: true as const } : {}) });
   }
   for (const w of worktrees)
     if (!byTopic.has(w.topic) && reopen?.topic !== w.topic)
-      reasons.push({ topic: w.topic, why: `${worktreeWhy.get(w.topic)} (no registry row)` });
+      reasons.push({
+        topic: w.topic,
+        why: `${worktreeWhy.get(w.topic)} (no registry row)`,
+        ...(down.has(w.topic) ? { down: true as const } : {}),
+      });
 
   if (reopen) return { ...reopen, reasons };
   if (chosen?.action === "hotfix" && lone)

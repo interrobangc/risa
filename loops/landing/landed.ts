@@ -60,7 +60,7 @@
 //     truly left (RISA-1308), what finish's decision and the dispatcher's guard
 //     both read: LEFT (itemsLeft), less INPROGRESS once no slice is left
 //     (slicesLeft is []): rm's close-out sweep lands those (RISA-1293); less
-//     BLOCKED then too, and less TRIAGED when given (only rm's work-left passes
+//     BLOCKED then too, and less TRIAGED when given (rm's work-left, finish and the guard pass
 //     it): a topic left with only blocked or triaged items frees its lane, never
 //     marked done (itemsLeft still lists them). Inbox and open items stay left.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
@@ -465,7 +465,7 @@ export function parkedPhrase(items: Item[]): string {
  * The item ids truly left of a topic's work (RISA-1308): LEFT (itemsLeft), less INPROGRESS when the
  * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293),
  * and less BLOCKED then too: a topic left with only blocked items is closed, not done (RISA-1268);
- * less TRIAGED as well when given (rm's work-left only, RISA-2504): follow-ups awaiting rehome.
+ * less TRIAGED as well when given (RISA-2504; rm, finish and the guard alike, RISA-4392): follow-ups awaiting rehome.
  * A slice left, or no table to read (null), keeps them left.
  */
 export function workItemsLeft(
