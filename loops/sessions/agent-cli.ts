@@ -167,13 +167,18 @@ export function oneShot({
     return [claudeBin(env), "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
-  // A workspace-write run reaches the hub and writes Risa's home folders (homeFolders: `risa ask`, `risa message`, `risa check`).
+  // A workspace-write run reaches the hub and writes Risa's home folders (homeFolders: `risa ask`, `risa message`, `risa check`),
+  // and, in a worktree, its gitdir (worktreeGitdir: a planner's commits, plans save's base, its own rm; RISA-4373, RISA-4378).
+  const gitdir = sandbox === "workspace-write" ? worktreeGitdir(cwd) : null;
   const writes =
     sandbox === "workspace-write"
       ? [
           "-c",
           "sandbox_workspace_write.network_access=true",
-          ...[...homeFolders(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
+          ...[...homeFolders(env), ...writable, ...(gitdir ? [gitdir] : [])].flatMap((dir) => [
+            "--add-dir",
+            dir,
+          ]),
         ]
       : [];
   const hooks = codexHooks({ hook });

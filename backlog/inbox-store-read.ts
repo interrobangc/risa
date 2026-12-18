@@ -40,6 +40,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
@@ -242,6 +243,9 @@ export interface Clone {
   showMany: (rev: string | null, files: string[]) => Record<string, string | null>;
 }
 
+/** Input files this process has written (cloneOf's git): one count for every clone, as they share the temp folder. */
+let inputs = 0;
+
 /**
  * The clone of REPO in ROOT (inbox-store-write.ts's storeRoot), made on first use; EXEC runs
  * each git command in it.
@@ -253,10 +257,10 @@ export function cloneOf(
 ): Clone {
   const dir = join(root, cloneName(repo));
   const state = { step: "", fetchError: "" };
-  let inputs = 0;
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
-   * an INPUT is written to a file in the clone and given as stdin, and a call with none
+   * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
+   * read the store still reads it, RISA-4373) and given as stdin, and a call with none
    * gets no stdin, so git never waits on a pipe to close; no prompt (GIT_TERMINAL_PROMPT)
    * either. A local command times out at LOCAL_TIMEOUT_MS, a NETWORK one at
    * GIT_TIMEOUT_MS (RISA-3110). The state's step names the command a failure stops at.
@@ -267,7 +271,8 @@ export function cloneOf(
     raw: boolean,
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
-    const inFile = input === undefined ? null : join(dir, `inbox-store-input-${process.pid}-${++inputs}`);
+    const inFile =
+      input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
     try {
       if (inFile) {

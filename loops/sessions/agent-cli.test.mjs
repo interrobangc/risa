@@ -120,6 +120,17 @@ describe("worktreeGitdir", () => {
     expect(realpathSync(r.stdout.trim())).toBe(gitdir);
     expect(worktreeGitdir(main)).toBeNull();
     expect(worktreeGitdir(root)).toBeNull();
+    // A workspace-write run in the worktree (a planner's job) may write it: plans save's base and rm (RISA-4373, RISA-4378).
+    const argv = oneShot({
+      ...CODEX,
+      prompt: "Do it.",
+      cwd: tree,
+      sandbox: "workspace-write",
+      lastMessage: join(root, "last"),
+      env: { HOME: "/home/test" },
+    });
+    const added = argv.filter((_, i) => argv[i - 1] === "--add-dir");
+    expect(realpathSync(added.at(-1))).toBe(gitdir);
   });
 });
 
