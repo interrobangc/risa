@@ -44,7 +44,9 @@
 #                                 and a failure files one report (prd ask
 #                                 --report, topic recover; RISA_RECOVER_REPORT=off
 #                                 files none: the watchdog's later tries in one
-#                                 incident). A stay-down mark (prd down
+#                                 incident; =dispatcher files none when the
+#                                 dispatcher is all that failed: the machine's
+#                                 incident report names it). A stay-down mark (prd down
 #                                 --stay) makes it do nothing
 #   recover.sh --at HH:MM         sleep until then (tomorrow's when it has
 #                                 passed), then recover: after a usage limit
@@ -126,6 +128,10 @@ release_lock() {
 # terminal). Filing it failing is only a warning.
 report() {
   [[ ${RISA_RECOVER_REPORT:-on} != off ]] || { echo "recover: (not reported again this incident) $1" >&2; return 0; }
+  if [[ ${RISA_RECOVER_REPORT:-on} == dispatcher && -z $reason && ${#failed[@]} -eq 1 && ${failed[0]} == dispatcher ]]; then
+    echo "recover: (the dispatcher alone: the machine's incident reports it) $1" >&2
+    return 0
+  fi
   RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/../asks/ask.ts" ask --topic recover --session recover \
     --report "$1" </dev/null >/dev/null 2>&1 || echo "recover: couldn't file the report: $1" >&2
 }
