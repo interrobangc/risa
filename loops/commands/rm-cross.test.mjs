@@ -106,6 +106,16 @@ beforeAll(() => {
 }, scaledWait(60_000));
 
 describe("rm.sh on a cross-repo topic's PRD worktree", () => {
+  // First, as the cheapest: the file's first rm also fills the compile cache for the rest.
+  it("removes a topic with no Repo field as today", () => {
+    homeTopic("t5", null);
+    const r = rmSides(["t5"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/Side |side's/);
+    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
+    expect(existsSync(join(loops, "t5"))).toBe(false);
+  });
+
   it("removes a merged side's slice and topic worktrees and its marker, then the home's worktree", () => {
     homeTopic("t1");
     const s = sideTopic("t1", { merged: true });
@@ -158,24 +168,14 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
 
   it("skips a side worktree already removed, and still drops the marker", () => {
     homeTopic("t4");
-    const s = sideTopic("t4", { merged: true });
-    // The side's own tidy removed them, and their merged branches.
-    git(side, "worktree", "remove", s.slice);
-    git(side, "worktree", "remove", s.wt);
-    git(side, "branch", "-D", `task/${HOME}-t4/1`, `feature/${HOME}-t4`);
+    // The side's own tidy removed its worktrees and their merged branches: only the marker is left.
+    writeMarker(side, { home: HOME, homeMain: main, topic: "t4" });
+    const marker = markerPath(side, `${HOME}-t4`);
+    expect(existsSync(marker)).toBe(true);
     const r = rm(["t4"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`Side side: ${HOME}-t4 is already gone; skipped`);
-    expect(existsSync(s.marker)).toBe(false);
+    expect(existsSync(marker)).toBe(false);
     expect(existsSync(join(loops, "t4"))).toBe(false);
-  });
-
-  it("removes a topic with no Repo field as today", () => {
-    homeTopic("t5", null);
-    const r = rmSides(["t5"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).not.toMatch(/Side |side's/);
-    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
-    expect(existsSync(join(loops, "t5"))).toBe(false);
   });
 });
