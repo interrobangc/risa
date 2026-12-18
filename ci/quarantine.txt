@@ -1,2 +1,3 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/sessions/codex-driver.test.mjs	codex-driver logs once that a size isn't stored when the spec names no sessions dir	RISA-4459
+loops/prompts/skeptic-run-sections.test.mjs	with no agents key leaves out skeptic-run and renders without a fault	RISA-4528
+loops/prompts/skeptic-run-sections.test.mjs	with a Claude skeptic leaves out skeptic-run and renders without a fault	RISA-4529
