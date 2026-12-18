@@ -64,10 +64,47 @@ export function tempDir(prefix) {
   return dir;
 }
 
-/** Remove a dir tempDir made (or any path), quietly. */
+/**
+ * Remove a dir tempDir made (or any path), quietly when it is gone already. A write landing
+ * in it as it goes (a late flush) fails the remove ENOTEMPTY, so it retries a few times, a
+ * moment apart; still failing, it throws (RISA-4444).
+ */
 export function removeTemp(dir) {
   dirs.delete(dir);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+/**
+ * End every process group with a process whose command line names DIR (a path under it):
+ * a fixture's detached children, which no test waits on, still writing into DIR as it is
+ * removed (RISA-4444). SIGKILL to each group, then a wait of up to WAIT_MS for them to be gone.
+ * This process's own group is never signalled: its members found are killed one by one.
+ * @param {string} dir @param {number} [waitMs]
+ */
+export async function stopGroupsUnder(dir, waitMs = 5000) {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,pgid=,args="], { encoding: "utf8" });
+  const own = ps.stdout.match(new RegExp(`^\\s*${process.pid}\\s+(\\d+)`, "m"))?.[1];
+  const groups = new Set();
+  const pids = new Set();
+  for (const line of ps.stdout.split("\n")) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m || !m[3].includes(`${dir}/`) || Number(m[1]) === process.pid) continue;
+    if (m[2] === own) pids.add(Number(m[1]));
+    else groups.add(Number(m[2]));
+  }
+  const signal = (/** @type {number} */ id) => {
+    try {
+      process.kill(id, "SIGKILL");
+    } catch {
+      // Gone already.
+    }
+  };
+  for (const g of groups) signal(-g);
+  for (const p of pids) signal(p);
+  const end = Date.now() + waitMs;
+  const left = () => [...[...groups].map((g) => -g), ...pids].filter(alive);
+  // Async, so this process reaps a killed child of its own (a zombie answers kill 0).
+  while (left().length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
 }
 
 /**
