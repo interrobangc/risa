@@ -406,8 +406,18 @@ export function otherRelease({
     file: w.file,
     runs: job?.entry ?? null,
     log: unknownKeyTail(jobLogOf(w.kind, text)),
-    ...(job?.form === "pin" && !existsSync(job.entry) ? { gone: true } : {}),
+    ...(launcherGone(w.kind, text) ? { gone: true } : {}),
   };
+}
+
+/**
+ * Whether a job's TEXT names a launcher that is gone: a pin-following job (`bin/risa
+ * watchdog`) whose `bin/risa` no longer exists. Other forms are never gone here. Reads
+ * the one file; otherRelease and the machine sweep both read it through this.
+ */
+export function launcherGone(kind: Kind, text: string): boolean {
+  const job = jobOf(kind, text);
+  return job?.form === "pin" && !existsSync(job.entry);
 }
 
 /** The one warning line for otherRelease's answer, with the fix. Pure. */
