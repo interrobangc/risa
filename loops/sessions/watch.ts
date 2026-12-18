@@ -103,6 +103,10 @@
 // or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
 // One whose record is marked rotating within the grace (sessions.ts rotatingNow, RISA-3511)
 // is ok, with no action but its hand-off: its fresh session is on its way.
+// One whose tip, with commits past its fork, is already in `prd/<topic>` (a fast-forward or
+// another merge took it, readTipMerged) has nothing to hand off: merged, action none, never
+// restarted (RISA-4468). A final hand-off naming a head other than the branch tip is flagged
+// in its raise's reason (a restart's hand-off of an old head, RISA-4468).
 //
 // Never acted on, but for a hand-off to read (above): a worker running a command or holding
 // or queuing for a lease; a slice _Status_ marks handed off or merged; a stopped or unknown
@@ -257,6 +261,8 @@ const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
+ *   `tipsMerged`: whether each slice's tip, with commits past its fork, is in its PRD branch
+ *   (readTipMerged: a fast-forward or another slice's merge took it, RISA-4468), by number;
  *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
  *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number;
@@ -277,6 +283,7 @@ export type WatchFactsInput = {
   handoffs?: Record<string, any>;
   handoffsMerged?: Record<string, boolean>;
   branchesMerged?: Record<string, boolean>;
+  tipsMerged?: Record<string, boolean>;
   mergedAt?: Record<string, string>;
   jobs?: WatchJob[];
   checks?: Record<string, { head: string | null; checked: string | null }>;
@@ -291,6 +298,7 @@ export function watchFacts({
   handoffs = {},
   handoffsMerged = {},
   branchesMerged = {},
+  tipsMerged = {},
   mergedAt = {},
   jobs = [],
   checks = {},
@@ -377,7 +385,8 @@ export function watchFacts({
       !job &&
       !wait &&
       !statusDone({ status: plan[n] ?? null, statusStale }) &&
-      branchesMerged[n] !== true;
+      branchesMerged[n] !== true &&
+      tipsMerged[n] !== true;
     workers.push({
       n,
       name: f.name,
@@ -391,6 +400,10 @@ export function watchFacts({
       // Marked rotating within the grace: its fresh session is on its way (RISA-3511).
       rotating: Boolean(f.headless?.rotating),
       handoff: h,
+      // A final hand-off naming a head other than the branch tip (RISA-4468): a restart's
+      // hand-off of an old head while the tip is a newer fix commit.
+      handoffOffTip:
+        h?.final === true && h.head && head && h.head !== head ? { named: h.head, tip: head } : null,
       handoffMissing: handoffMissing
         ? {
             head,
@@ -402,6 +415,7 @@ export function watchFacts({
         : null,
       handoffMerged: handoffsMerged[n] === true,
       branchMerged: branchesMerged[n] === true,
+      tipMerged: tipsMerged[n] === true,
       mergedAt: mergedAt[n] ?? null,
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
@@ -541,11 +555,15 @@ export function decide({
           : action === "restart"
             ? `restart with ${w.headless.restart}`
             : "";
+    // A hand-off naming another head than the tip is flagged where it is raised (RISA-4468).
+    const offTip = w.handoffOffTip
+      ? `its hand-off names ${String(w.handoffOffTip.named).slice(0, 7)}, not its branch tip ${String(w.handoffOffTip.tip).slice(0, 7)}`
+      : "";
     const result = (action: string, why: string = "") => ({
       ...base,
       state: s.state,
       action,
-      reason: [s.reason, why, how(action)].filter(Boolean).join("; "),
+      reason: [s.reason, why, action === "handoff" ? offTip : "", how(action)].filter(Boolean).join("; "),
       since: s.since === null ? null : iso(s.since),
     });
 
@@ -600,7 +618,7 @@ export function decide({
 
     // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
     // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
-    const handedOff = h?.final === true || w.branchMerged || statusDone(w);
+    const handedOff = h?.final === true || w.branchMerged || w.tipMerged || statusDone(w);
     const unreadAt = ms(w.unreadSince);
     if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
       const unreadFor = now - unreadAt;
@@ -625,6 +643,8 @@ export function decide({
 
     if (statusDone(w)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
+    // Its tip already in the PRD branch (RISA-4468): merged, nothing to hand off, no restart.
+    if (w.tipMerged) return result("none", "merged: its tip is in the PRD branch");
     if (w.handoffMissing) {
       const restarted = [...(marks[w.n] ?? [])].filter((m) => m.mark === "restarted").pop();
       const markedFor = restarted ? now - (ms(restarted.at) ?? now) : null;
@@ -968,6 +988,31 @@ export function readBranchesMerged(slices: { n: string; name: string; dir: strin
 }
 
 /**
+ * Whether HEAD, DIR's tip on BRANCH, is in PRD (an ancestor) with commits past its fork, the
+ * oldest commit of BRANCH's reflog (RISA-4468): merged by a fast-forward or inside another
+ * merge, which readBranchMerged doesn't count. A fresh branch, its tip still its fork, isn't.
+ * False on any error or with no reflog.
+ */
+export function readTipMerged(dir: string, head: string, branch: string, prd: string) {
+  try {
+    const git = (args: string[]) =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    const fork = git(["log", "-g", "--format=%H", `refs/heads/${branch}`])
+      .split("\n")
+      .pop();
+    if (!fork || fork === head) return false;
+    git(["merge-base", "--is-ancestor", head, prd]);
+    return true;
+  } catch {
+    // fallback: not an ancestor (exit 1), detached or unreadable: not merged
+    return false;
+  }
+}
+
+/**
  * When DIR's slice branch last merged into the topic's PRD branch (ms), or null: the newest
  * merge commit on the PRD branch's first-parent chain naming, as a later parent, a commit
  * on HEAD's first-parent chain (an earlier tip of the slice, before a fix round's merge and
@@ -1120,6 +1165,17 @@ export function reading({
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
+  // Read only where a lost hand-off could follow (RISA-4468): checked or headless, no final
+  // hand-off of HEAD, the branch not merged.
+  const tipsMerged: Record<string, boolean> = {};
+  for (const f of facts) {
+    const n = slices.find((s) => s.name === f.name)?.n;
+    const head = n ? checks[n]?.head : null;
+    if (!n || !head || branchesMerged[n] === true) continue;
+    if (handoffs[n]?.final === true && handoffs[n].head === head) continue;
+    if (checks[n]?.checked !== head && !f.headless) continue;
+    tipsMerged[n] = readTipMerged(f.dir, head, f.branch, branchKinds().branch("prd", topic));
+  }
   // A row saying done on a branch not merged now (RISA-2151): when it merged once, the row is stale.
   for (const s of slices)
     if (
@@ -1150,6 +1206,7 @@ export function reading({
     handoffs,
     handoffsMerged,
     branchesMerged,
+    tipsMerged,
     mergedAt,
     jobs,
     checks,

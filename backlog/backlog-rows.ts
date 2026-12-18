@@ -255,8 +255,15 @@ const sameItem = (a: ItemRow, b: ItemRow) =>
     (c) => (a as unknown as Record<string, any>)[c] === (b as unknown as Record<string, any>)[c],
   );
 
+// Key-sorted JSON: the hub returns jsonb columns with their keys reordered.
+const sortedJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x,
+  );
 const topicKey = (r: TopicRow) =>
-  JSON.stringify([r.archived, r.pos, ...TOPIC_COLUMNS.map((c) => (r as unknown as Record<string, any>)[c])]);
+  sortedJson([r.archived, r.pos, ...TOPIC_COLUMNS.map((c) => (r as unknown as Record<string, any>)[c])]);
 const topicsKey = (topics: TopicRow[]) =>
   JSON.stringify(
     [...topics].sort((a, b) => Number(a.archived) - Number(b.archived) || a.pos - b.pos).map(topicKey),
