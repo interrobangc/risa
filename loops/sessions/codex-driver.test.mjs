@@ -1,5 +1,5 @@
 // codex-driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, sandboxDenial } from "./codex-driver.ts";
 import {
   SOCKET_PATH_MAX,
   codexDraftFile,
@@ -347,6 +347,42 @@ describe("codex-driver", CASE, () => {
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
   });
 
+  // The slice that stalled (RISA-4381): git's lock refused by the sandbox, the turn ending "completed".
+  const LOCK = "fatal: Unable to create '/r/.git/worktrees/w/index.lock': Operation not permitted";
+  const denied = (id, output, status = "failed") =>
+    item({
+      type: "commandExecution",
+      id,
+      command: "git commit -m x",
+      status,
+      exitCode: 128,
+      aggregatedOutput: output,
+    });
+
+  it("files the first sandbox denial of a run with risa report, once, naming the session and the line", async () => {
+    const d = start([
+      {
+        on: "turn/steer",
+        send: [denied("c1", `warning: x\n${LOCK}\n`), denied("c2", "EPERM: mkdir '/h/.risa/workers'")],
+      },
+    ]);
+    // A stub risa on the driver's PATH, writing its arguments one a line.
+    const calls = join(d.dir, "risa-calls");
+    writeFileSync(join(d.dir, "bin", "risa"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\n`);
+    chmodSync(join(d.dir, "bin", "risa"), 0o755);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.logged().some((l) => l.event === "sandbox denial reported"));
+    const args = readFileSync(calls, "utf8").trim().split("\n");
+    expect(args[0]).toBe("report");
+    expect(args[1]).toContain("slice-fable-1");
+    expect(args).toContain("--evidence");
+    expect(args.join("\n")).toContain(LOCK);
+    // One report a run: the second denial is not filed.
+    expect(args.filter((a) => a === "report")).toHaveLength(1);
+    expect(d.logged().filter((l) => l.event === "sandbox denial")).toHaveLength(1);
+  });
+
   const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
   const stopIt = async (d, exited) => {
     d.cue(interrupt);
@@ -577,5 +613,30 @@ describe("codex-driver mail", CASE, () => {
     expect(log().split("mail not handed over").length - 1).toBe(1);
     d.cue([]);
     await wait(() => shown(d.message(id)));
+  });
+});
+
+describe("sandboxDenial", () => {
+  const cmd = (extra) => ({ type: "commandExecution", command: "x", ...extra });
+  it("finds the refused write in a failed command's output", () => {
+    const out =
+      "bash: warning: locale\nError: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'\n  at y";
+    expect(sandboxDenial(cmd({ status: "failed", aggregatedOutput: out }))).toBe(
+      "Error: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'",
+    );
+    expect(
+      sandboxDenial(
+        cmd({ status: "completed", exitCode: 1, aggregatedOutput: "touch: /a: Operation not permitted" }),
+      ),
+    ).toBe("touch: /a: Operation not permitted");
+  });
+  it("passes a command that succeeded, one with no denial, and any other item", () => {
+    const out = "touch: /a: Operation not permitted";
+    expect(sandboxDenial(cmd({ status: "completed", exitCode: 0, aggregatedOutput: out }))).toBeNull();
+    expect(
+      sandboxDenial(cmd({ status: "failed", aggregatedOutput: "fatal: not a git repository" })),
+    ).toBeNull();
+    expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
+    expect(sandboxDenial(null)).toBeNull();
   });
 });
