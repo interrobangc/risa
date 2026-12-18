@@ -34,11 +34,13 @@ let live;
 /** @type {any} */
 let scratch;
 
+// Two PGlite boots and the whole migrate: the hook limit, scaled for the load as each file starts
+// (test-load.ts fileLimits), not a fixed 30 s under it (RISA-4362: 31 s at a load of ~20).
 beforeAll(async () => {
   live = await connect("pglite:");
   await migrate(live);
   scratch = await connect("pglite:");
-}, scaledWait(30_000));
+});
 
 afterAll(async () => {
   await live?.end();
