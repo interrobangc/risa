@@ -93,6 +93,6 @@
     "test-support -> landing": 4,
     "test-support -> prompts": 1,
     "test-support -> sessions": 5,
-    "test-support -> store": 1
+    "test-support -> store": 2
   }
 }
