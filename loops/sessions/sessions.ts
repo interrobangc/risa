@@ -24,6 +24,10 @@
 //     record ended): the one ended or dead record whose dir is its cwd, the
 //     latest started of one kind; a live record of another claude there, or
 //     candidates of two kinds, are refused.
+//   - claudeSessionId(args, env) / resumedRecord(pid, id, records, live): a
+//     claude the daemon resumed under a new pid (RISA-4166) finds the record of
+//     its session id (its `--resume <id>`, else CLAUDE_CODE_SESSION_ID), which
+//     `caller` takes before adoptRecord.
 //   - liveState(record, opts) / recordLive(record, opts): whether a record's
 //     session runs now, by its pid or, for a headless record whose pid is
 //     gone, the daemon's row (RISA-3329): the reader status, `message --to`
@@ -69,7 +73,9 @@
 //                                             ancestor claude: "<name>\t<kind>\t<pid>\t<topic>"
 //                                             (exit 1, saying why: no ancestor, or
 //                                             it has no live record); with none,
-//                                             it adopts the ended record of its
+//                                             it takes the record of its session
+//                                             id (resumedRecord), else adopts the
+//                                             ended record of its
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
@@ -357,6 +363,43 @@ export function adoptRecord(
   };
   const best = free.reduce((a, b) => (at(b.record) > at(a.record) ? b : a));
   return { name: best.name };
+}
+
+/**
+ * The Claude session id a claude runs (RISA-4166): its own command line's `--resume <id>`
+ * (`-r`, `--session-id`, or `=<id>`), as the daemon resumes a headless session; else ENV's
+ * CLAUDE_CODE_SESSION_ID, which Claude Code gives the shells it runs. Null: neither. Pure.
+ */
+export function claudeSessionId(args: string, env: NodeJS.ProcessEnv): string | null {
+  const words = (args ?? "").trim().split(/\s+/);
+  for (let i = 0; i < words.length; i++) {
+    const m = /^(--resume|-r|--session-id)(?:=(.+))?$/.exec(words[i] as string);
+    const id = m ? (m[2] ?? words[i + 1]) : undefined;
+    if (id && /^[0-9a-f][0-9a-f-]{7,}$/i.test(id)) return id;
+  }
+  return env.CLAUDE_CODE_SESSION_ID || null;
+}
+
+/**
+ * The record of a claude the daemon resumed under a new pid (RISA-4166): the one record whose
+ * sessionId is ID, the claude's own, and that isn't live under another pid; else none (no id, no
+ * such record) or a refusal (two such records). Never a guess. PID is the calling claude.
+ */
+export function resumedRecord(
+  pid: number,
+  id: string | null,
+  records: { name: string; record: SessionRecord }[],
+  live: (record: SessionRecord) => boolean,
+): { name: string } | { refuse: string } | { none: true } {
+  if (!id) return { none: true };
+  const hits = records.filter(
+    ({ record }) => record?.sessionId === id && (record.pid === pid || !live(record)),
+  );
+  if (hits.length > 1)
+    return {
+      refuse: `session ${id} is in more than one record (${hits.map((r) => r.name).join(", ")}): refusing to guess which is this claude's`,
+    };
+  return hits[0] ? { name: hits[0].name } : { none: true };
 }
 
 /** The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid. */
@@ -1220,11 +1263,15 @@ if (isMain(import.meta.url)) {
         const records = readRecords(dir);
         let hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
         if (!hit) {
-          // A session reopened by hand after its record ended: adopt that record.
-          const a = adoptRecord(p as number, records, {
-            cwd: cwdOf(p as number),
-            live: (r) => isLive(r, processOf(r.pid ?? 0)),
-          });
+          const live = (r: SessionRecord) => isLive(r, processOf(r.pid ?? 0));
+          // A session the daemon resumed under a new pid: the record of its session id (RISA-4166);
+          // else one reopened by hand after its record ended: adopt that record.
+          const id = claudeSessionId(processTable().get(p as number)?.args ?? "", process.env);
+          const resumed = resumedRecord(p as number, id, records, live);
+          const a =
+            "none" in resumed
+              ? adoptRecord(p as number, records, { cwd: cwdOf(p as number), live })
+              : resumed;
           if ("refuse" in a) fail(`its claude (pid ${p}) has no live session record; ${a.refuse}`);
           else if ("name" in a) {
             const started = new Date(proc ? proc.startedMs : Date.now())
