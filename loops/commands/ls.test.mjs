@@ -105,6 +105,7 @@ beforeAll(() => {
   main = repoAt(join(root, "repo"));
   // A repo standing as a release install, v0.2.0: ls.sh runs from it.
   release = repoAt(join(home, ".risa", "releases", "v0.2.0"));
+  withoutParts(release);
   env = {
     ...process.env,
     HOME: home,
@@ -129,7 +130,14 @@ const status = (/** @type {string} */ tool, /** @type {string | null} */ pin = n
     input: "",
   });
 
+/** TOOL's status without its Node parts (status-extra.test.mjs's): a blank module in their place. */
+const withoutParts = (/** @type {string} */ tool) =>
+  writeFileSync(join(tool, "loops/commands/status-extra.ts"), "");
+
 describe("prd status: holds", () => {
+  // The holds alone come from the Node parts: every later block reads ls.sh's own lines, many runs each.
+  afterAll(() => withoutParts(main));
+
   it("shows a hold's date and reason beside it, and a hold with none alone (RISA-986)", () => {
     const r = status(main);
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
@@ -200,14 +208,7 @@ describe("prd status: the pinned risa against the release running (RISA-1050)", 
 describe("prd status: its own steps are bounded (RISA-1129)", () => {
   /** A config whose stackReady and testDb hooks answer at once, or block for a minute under RISA_TEST_BLOCK=1. */
   let hooked;
-  // Its Node parts stay out: their bounds are status-extra.test.mjs's, and a one-second bound
-  // cuts each of them too on a busy machine.
-  const extra = () => join(main, "loops/commands/status-extra.ts");
-  let extraText = "";
-  afterAll(() => writeFileSync(extra(), extraText));
   beforeAll(() => {
-    extraText = readFileSync(extra(), "utf8");
-    writeFileSync(extra(), "");
     const hook = join(root, "slow-hook.sh");
     writeFileSync(
       hook,
