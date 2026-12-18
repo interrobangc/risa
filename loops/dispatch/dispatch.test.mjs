@@ -488,6 +488,31 @@ describe("the load gate and the rules through a tick", () => {
     expect(calls("new")).toEqual(["prd fixes-a"]);
   });
 
+  it("a fixes topic whose waiting items the project files in a held topic starts only on a go, then spent (RISA-4233)", () => {
+    setRows([
+      {
+        topic: "fixes-a",
+        state: "planned",
+        flags: ["standing"],
+        waiting: 3,
+        waitingIds: ["B-1", "B-2", "B-3"],
+        redirect: "fixes-a-later",
+      },
+      { topic: "fixes-a-later", state: "hold", flags: ["hold"], waiting: 1 },
+    ]);
+    const res = result();
+    expect(res.pick.action).toBe("none");
+    expect(res.pick.reasons.find((r) => r.topic === "fixes-a").why).toContain("fixes-a-later");
+    expect(calls("new")).toEqual([]);
+    const goFile = join(loops, ".wave-go", "fixes-a.json");
+    writeGo(join(loops, ".wave-go"), "fixes-a", { by: "user", why: "ship it", at: "2026-01-01T00:00:00Z" });
+    expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({
+      action: "start",
+      topic: "fixes-a",
+    });
+    expect(existsSync(goFile)).toBe(false);
+  });
+
   it("--wave-go <topic> none takes a go back (RISA-1658)", () => {
     const goFile = join(loops, ".wave-go", "fixes-a.json");
     writeGo(join(loops, ".wave-go"), "fixes-a", { by: "user", why: "ship it", at: "2026-01-01T00:00:00Z" });
