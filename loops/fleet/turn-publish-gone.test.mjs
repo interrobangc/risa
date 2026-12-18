@@ -168,6 +168,8 @@ describe("publishTurns' gone rule", () => {
     await pr.scan(rows);
     expect(pr.cursors.size).toBe(2);
     expect(await pr.drafts()).toEqual(["thr-5 1 Bung"]);
+    // A turn written after the last scan: only the once-more read of the gone source sends it.
+    writeFileSync(claude, entry("Skimmed.") + entry("Strained."));
 
     const out = await publishTurns({
       scanned: [],
@@ -181,6 +183,11 @@ describe("publishTurns' gone rule", () => {
     expect(pr.cursors.size).toBe(0);
     expect(await pr.drafts()).toEqual([]);
     expect(pr.asides()).toEqual([]);
+    expect(await pr.stored()).toEqual([
+      `${pr.name}-claude 0 Skimmed.`,
+      `${pr.name}-claude 1 Strained.`,
+      "thr-5 0 Racked.",
+    ]);
   });
 
   it("ends a removed repo's cursors with its folder deleted too, and no failure repeats", async () => {
@@ -216,45 +223,45 @@ describe("publishTurns' gone rule", () => {
     expect(pr.asides()).toEqual([]);
   });
 
-  it("hands the old draft's clear to a live Codex session of the name", async () => {
-    const none = project();
-    writeFileSync(none.turns, none.line("thr-8", 0, "Old."));
-    none.writeDraft("thr-8", 1, "Stale");
-    await none.scan(none.rows);
-    // The live session ran a scan with no draft: its cursor holds none.
-    const live = [...none.cursors.values()][0];
-    rmSync(none.draft);
-    live.draft = null;
-    // The old session's aside carries the sent draft, as a same-name relaunch leaves it.
-    const asideFile = join(none.headless, "cellar-cask.codex.turns.aside-1.jsonl");
-    writeFileSync(asideFile, "");
-    const asideSource = { ...live.source, file: asideFile, aside: true };
-    none.cursors.set(`${none.name}\u0000cellar-cask\u0000${asideFile}`, {
-      offset: 0,
-      runs: new Map(),
-      draft: { run: "thr-8", n: 1, text: "Stale" },
-      source: asideSource,
-    });
-    await none.scan(none.rows);
-    expect(await none.drafts()).toEqual([]);
-    expect(none.asides()).toEqual([]);
+  it("hands the old draft's clear to a live Codex session of the name whose cursor holds none", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-8", 0, "Old."));
+    pr.writeDraft("thr-8", 1, "Stale");
+    await pr.scan(pr.rows);
+    // The old session writes one more turn and ends; the hub refuses every append this round,
+    // so its aside keeps its sent draft.
+    writeFileSync(pr.turns, pr.line("thr-8", 0, "Old.") + pr.line("thr-8", 1, "Late."));
+    /** @param {(args: any) => boolean} refuse */
+    const refusing = (refuse) => async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.append" && refuse(args)) throw new Error("hub down");
+      return call(op, args);
+    };
+    expect(await pr.scan([], { call: refusing(() => true) })).toEqual({ sent: 0, failed: 1 });
+    expect(pr.asides()).toHaveLength(1);
 
-    const some = project();
-    writeFileSync(some.turns, some.line("thr-9", 0, "Old."));
-    some.writeDraft("thr-9", 1, "Stale");
-    await some.scan(some.rows);
-    const live2 = [...some.cursors.values()][0];
-    live2.draft = null;
-    const aside2 = join(some.headless, "cellar-cask.codex.turns.aside-1.jsonl");
-    writeFileSync(aside2, "");
-    some.cursors.set(`${some.name}\u0000cellar-cask\u0000${aside2}`, {
-      offset: 0,
-      runs: new Map(),
-      draft: { run: "thr-9", n: 1, text: "Stale" },
-      source: { ...live2.source, file: aside2, aside: true },
-    });
-    some.writeDraft("thr-10", 2, "Fresh");
-    await some.scan(some.rows);
-    expect(await some.drafts()).toEqual(["thr-10 2 Fresh"]);
+    // A new session of the name, no draft yet: its draft step clears and its cursor holds none,
+    // while the old session's aside still fails.
+    writeFileSync(pr.turns, pr.line("thr-9", 0, "New."));
+    const old = refusing((args) => args.turns.some((/** @type {any} */ t) => t.run === "thr-8"));
+    expect(await pr.scan(pr.rows, { call: old })).toEqual({ sent: 1, failed: 1 });
+    expect(pr.asides()).toHaveLength(1);
+    expect(await pr.drafts()).toEqual([]);
+
+    // The aside goes through: the live session, its draft none, clears the name once more.
+    /** @type {any[]} */
+    const clears = [];
+    const recording = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.draft" && args.text === null) clears.push(args.session);
+      return call(op, args);
+    };
+    expect(await pr.scan(pr.rows, { call: recording })).toEqual({ sent: 1, failed: 0 });
+    expect(clears).toEqual(["cellar-cask"]);
+    expect(pr.asides()).toEqual([]);
+    expect(await pr.drafts()).toEqual([]);
+    expect(await pr.stored()).toEqual(["thr-8 0 Old.", "thr-8 1 Late.", "thr-9 0 New."]);
+
+    pr.writeDraft("thr-9", 1, "Fresh");
+    await pr.scan(pr.rows);
+    expect(await pr.drafts()).toEqual(["thr-9 1 Fresh"]);
   });
 });

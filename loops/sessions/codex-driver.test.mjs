@@ -374,10 +374,14 @@ describe("codex-driver", CASE, () => {
     };
     const d = start([{ on: "turn/steer", send: [usage, usage] }]);
     await d.running();
+    // The fake answers the steer before it sends the usages, so "steered" can come before either is read (RISA-4458):
+    // wait for the line, then steer again, whose answer follows both usages, so every one of them has been read.
+    const sizeLines = () => d.logged().filter((l) => /size not stored/.test(l.event));
     await d.ask({ op: "input", text: "go" });
-    await wait(() => d.logged().some((l) => l.event === "steered"));
-    await d.ask({ op: "state" });
-    expect(d.logged().filter((l) => /size not stored/.test(l.event))).toHaveLength(1);
+    await wait(() => sizeLines().length > 0, "the size-not-stored line");
+    await d.ask({ op: "input", text: "again" });
+    await wait(() => d.logged().filter((l) => l.event === "steered").length === 2, "the second steer");
+    expect(sizeLines()).toHaveLength(1);
   });
 
   const item = (item) => ({

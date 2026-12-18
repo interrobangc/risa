@@ -29,7 +29,7 @@ import { displayName } from "../sessions/session-names.ts";
 import { useCompileCache } from "./compile-cache.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, spawnGroup, stopGroupsUnder, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.ts). */
@@ -431,7 +431,11 @@ export function useRotateRepo() {
     addWorktree(p);
     ({ root, main, loops, sessions, state, stub, env, wt } = p);
   }, scaledWait(60_000));
-  afterAll(() => {
+  // rotate.sh's rotate-into.sh runs detached, past the test that started it, and writes into
+  // the repo (its log, the fresh session's record and stub state) as it goes: end it, and
+  // whatever else runs from the root, before the remove (RISA-4444).
+  afterAll(async () => {
+    await stopGroupsUnder(root);
     stopBackground(state);
     removeTemp(root);
   });
@@ -492,7 +496,8 @@ export function rotateSelfLane() {
     for (const f of readdirSync(template)) cpSync(join(template, f), join(p.root, f), { recursive: true });
     addWorktree(p);
   }, scaledWait(60_000));
-  afterAll(() => {
+  afterAll(async () => {
+    await stopGroupsUnder(p.root);
     stopBackground(p.state);
     removeTemp(p.root);
   });
