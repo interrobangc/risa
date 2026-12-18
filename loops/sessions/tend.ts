@@ -23,7 +23,9 @@
 //                                     It fetches the inbox store on its first read and then
 //                                     once every INBOX_FETCH_POLLS polls' time (ten minutes at
 //                                     the default poll), however often it wakes; plain `tend`
-//                                     always fetches it
+//                                     always fetches it. While the asks can't be listed (a hub
+//                                     outage) it backs off and says so once, and once more when
+//                                     they can again (sessions/tend-backoff.ts, RISA-4335)
 //
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
 // found from the asks folder (RISA_ASKS_DIR, as asks.ts factsPaths does): the dispatcher's
@@ -112,6 +114,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
+import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
 
@@ -461,13 +464,14 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     console.error(`tend: can't list the sessions, so none count as live: ${(e as Error).message}`);
   }
   let asks: Ask[] = [];
+  let asksError: unknown;
   try {
     // This machine's dispatcher's only (RISA-1798): another's stall question is its own tender's.
     asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)));
   } catch (e) {
     // No asks folder is normal: no open questions.
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`tend: can't list the asks: ${(e as Error).message}`);
+    // Another error is the caller's to say: once a run, or once an outage (tend-backoff.ts).
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") asksError = e;
   }
   let project;
   try {
@@ -509,13 +513,13 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     inboxNew: await inboxPending(p.main, { fetch }),
     waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
   };
-  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
+  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true, asksError };
 }
 
 const minutes = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
 
 async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
-  const { facts, live, coordinator } = await gather(p, process.env, { fetch });
+  const { facts, live, coordinator, asksError } = await gather(p, process.env, { fetch });
   const items = tendPlan(facts, readJson(p.state), Date.now(), {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
     cmd: toolCmd.prd,
@@ -523,8 +527,10 @@ async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
     reportMin: reportMinOf(),
     waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
-  return { live, coordinator, items };
+  return { live, coordinator, items, asksError };
 }
+
+const sayAsksError = (e: unknown) => e && console.error(`tend: can't list the asks: ${(e as Error).message}`);
 
 async function main(argv: string[]) {
   const asksDir = process.env.RISA_ASKS_DIR;
@@ -560,7 +566,8 @@ async function main(argv: string[]) {
     // Only the one still stuck: the lock still names it, alive, its tick still stale. One
     // already a zombie or exiting (facts read it stopped) still goes to stopPid, which takes
     // it for stopped (RISA-2295, RISA-2512).
-    const { facts } = await gather(p);
+    const { facts, asksError } = await gather(p);
+    sayAsksError(asksError);
     const named = facts.lock?.pid === pid;
     const dying = named && !facts.lock!.alive && pidDying(pid);
     if (!named || !isStuck(facts.lock!.alive || dying, facts.tickAge, facts.staleS)) {
@@ -579,34 +586,45 @@ async function main(argv: string[]) {
   if (argv[0] === "--watch" && argv.length === 1) {
     const poll =
       (Number(process.env.RISA_TEND_POLL) > 0 ? Number(process.env.RISA_TEND_POLL) : POLL_S) * 1000;
-    const seen = new Set((await plan(p, { fetch: true })).items.map((i) => `${i.key} ${i.step}`));
+    const first = await plan(p, { fetch: true });
+    const seen = new Set(first.items.map((i) => `${i.key} ${i.step}`));
+    const backoff = asksBackoff();
+    if (first.asksError) backoff.failed(first.asksError);
     // The inbox fetch is by time (one in INBOX_FETCH_POLLS polls' worth), however often a notification wakes it.
     let fetchedAt = Date.now();
     let waiter: ReturnType<typeof asksWaiter> | null = null;
     try {
-      for (;;) {
-        let hub = false;
-        try {
-          hub = storeFor(p.asks).form === "hub";
-        } catch {
-          // fallback: an unreadable config: poll as on files
-        }
-        if (hub) {
-          waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });
-          await waiter.next(poll);
-        } else {
-          await waiter?.close();
-          waiter = null;
-          await new Promise((r) => setTimeout(r, poll));
-        }
-        const fetch = Date.now() - fetchedAt >= INBOX_FETCH_POLLS * poll;
-        if (fetch) fetchedAt = Date.now();
-        const woke = (await plan(p, { fetch })).items.filter((i) => !seen.has(`${i.key} ${i.step}`));
-        if (woke.length) {
-          console.log(woke.map((i) => i.key).join(" "));
-          return 0;
-        }
-      }
+      const keys = await watchLoop({
+        poll,
+        backoff,
+        // Backing off, a plain timer: the asks channel's hub is the one not answering.
+        wait: async (ms, backingOff) => {
+          let hub = false;
+          try {
+            hub = !backingOff && storeFor(p.asks).form === "hub";
+          } catch {
+            // fallback: an unreadable config: poll as on files
+          }
+          if (hub) {
+            waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });
+            return waiter.next(ms);
+          }
+          if (!backingOff) {
+            await waiter?.close();
+            waiter = null;
+          }
+          await new Promise((r) => setTimeout(r, ms));
+        },
+        check: async () => {
+          const fetch = Date.now() - fetchedAt >= INBOX_FETCH_POLLS * poll;
+          if (fetch) fetchedAt = Date.now();
+          const { items, asksError } = await plan(p, { fetch });
+          const keys = items.filter((i) => !seen.has(`${i.key} ${i.step}`)).map((i) => i.key);
+          return { keys, asksError };
+        },
+      });
+      console.log(keys.join(" "));
+      return 0;
     } finally {
       await waiter?.close();
     }
@@ -616,7 +634,8 @@ async function main(argv: string[]) {
     console.error(`tend: unexpected ${argv.join(" ")}`);
     return 2;
   }
-  const { live, coordinator, items } = await plan(p, { fetch: true });
+  const { live, coordinator, items, asksError } = await plan(p, { fetch: true });
+  sayAsksError(asksError);
   console.log(
     json
       ? JSON.stringify(
