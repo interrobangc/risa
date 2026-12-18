@@ -49,6 +49,7 @@ import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-t
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks/asks.ts";
 import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
+import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
 import {
   codeHash,
   codeTarget,
@@ -191,13 +192,16 @@ export function dispatcherPart(
   // The tick's own heartbeat; a state an older release wrote has only the stuck watch's.
   const tickAt = typeof st.lastTickAt === "number" ? st.lastTickAt : st.stuck?.lastTickAt;
   const ticked = typeof tickAt === "number" && Number.isFinite(tickAt);
+  // With the dispatcher service installed, a plain start reloads it (RISA-4164).
+  const start = () =>
+    `start it ${serviceInstalled() ? "" : "in a tab of its own "}with ${toolCmd.prd} dispatch`;
   const state = pid
     ? `running (pid ${pid})${code}${paused ? `, ${why} (${toolCmd.prd} dispatch --resume)` : ""}`
     : gone && !marked
       ? `dead (pid ${gone} gone; ${ticked ? `last tick ${span(now - tickAt)} ago, ` : ""}no clean stop)${paused ? `, and ${why}` : ""}: restart it with ${toolCmd.prd} dispatch --restart`
       : marked
-        ? `stopped (${stopText(marked)}${markAge}${paused ? `; and ${why}` : ""}): start it in a tab of its own with ${toolCmd.prd} dispatch`
-        : `stopped${paused ? ` (and ${why})` : ""}: start it in a tab of its own with ${toolCmd.prd} dispatch`;
+        ? `stopped (${stopText(marked)}${markAge}${paused ? `; and ${why}` : ""}): ${start()}`
+        : `stopped${paused ? ` (and ${why})` : ""}: ${start()}`;
   const last = lastEntry(files.log);
   const tick = ticked
     ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})${pid && isStuck(true, tickAgeS(st, now), staleLimitS()) ? " · stuck: alive but not ticking (RISA_DISPATCH_STALE)" : ""}`

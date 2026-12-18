@@ -15,6 +15,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createAsk, settleAsk } from "../asks/asks.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
+import { label } from "../dispatch/dispatcher-service.ts";
+import { serviceHost } from "../config/host.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
@@ -258,6 +260,21 @@ describe("the dispatcher's part", () => {
         RISA_DISPATCH_MAIN: main,
       },
     }).stdout;
+
+  it("with the dispatcher service installed, a stopped line names the plain start (RISA-4164)", () => {
+    const services = testTempDir("status-unit-");
+    const env = {
+      RISA_HOST_AUTOSTART: "systemd",
+      RISA_SYSTEMD_USER_DIR: services,
+      RISA_SYSTEMCTL: join(services, "no-systemctl"),
+    };
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    writeFileSync(serviceHost().fileOf(label(), true), "");
+    const out = cli();
+    expect(out).toMatch(/^DISPATCHER: stopped: start it with .+ dispatch\n/);
+    expect(out).not.toContain("a tab of its own");
+  });
 
   it("prints its three states: stopped, running, paused and why", () => {
     expect(cli()).toBe("DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n");
