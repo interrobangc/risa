@@ -271,6 +271,35 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(reports()).toEqual([]);
   });
 
+  it("--unattended with RISA_RECOVER_REPORT=dispatcher reports any failure but the dispatcher alone", () => {
+    crashed();
+    const r = recover(["--unattended"], {
+      SAMPLE_STACK_FAIL: "start:t",
+      RISA_RECOVER_REPORT: "dispatcher",
+      RISA_RECOVER_DISPATCH_SECS: "10",
+    });
+    expect(r.status).toBe(1);
+    expect(reports()).toEqual([expect.objectContaining({ topic: "recover" })]);
+    expect(JSON.stringify(reports()[0])).toMatch(/stack t/);
+  });
+
+  it(
+    "--unattended with RISA_RECOVER_REPORT=dispatcher files none when the dispatcher is all that failed",
+    () => {
+      crashed();
+      put("dispatch-fails", "");
+      const r = recover(["--unattended"], {
+        RISA_RECOVER_REPORT: "dispatcher",
+        RISA_RECOVER_DISPATCH_SECS: "0",
+      });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher\n/);
+      expect(r.stderr).toMatch(/the dispatcher alone: the machine's incident reports it/);
+      expect(reports()).toEqual([]);
+    },
+    REOPEN_LIMIT,
+  );
+
   it("down --stay marks stay-down: --unattended then does nothing, and a recover by hand deletes the mark", () => {
     const stay = join(loops, ".stay-down.json");
     put("running", "");

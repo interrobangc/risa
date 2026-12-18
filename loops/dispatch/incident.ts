@@ -194,10 +194,12 @@ export function quietFor(
 }
 
 /**
- * quietFor on this machine's record. With no machine config there is no leader, so no incident:
- * never quiet (and a test's run never reads the machine's own record). A working repo whose own
- * dispatcher is down (DOWN) is quiet too: that is an incident cause the leader's tick opens, maybe
- * only after this recover, so its report would be a second notice for the same outage.
+ * What a recover's own report does (RISA_RECOVER_REPORT): "off" while an incident is open or a
+ * reboot or gap is about to open one (quietFor on this machine's record); "dispatcher" for a
+ * working repo whose own dispatcher is down (DOWN), an incident cause the leader's tick opens,
+ * maybe only after this recover: recover then stays quiet only when the dispatcher is all that
+ * failed, and reports any other failure; "on" otherwise. With no machine config there is no
+ * leader, so no incident: "on" (and a test's run never reads the machine's own record).
  */
 export function quiet({
   env = process.env,
@@ -211,18 +213,19 @@ export function quiet({
   bootAt: number | null;
   main?: string;
   down?: boolean;
-}) {
+}): "off" | "dispatcher" | "on" {
   let working: boolean;
   try {
     const config = loadMachineConfig({ env });
-    if (!config) return false;
+    if (!config) return "on";
     working =
       main !== undefined && config.repos.some((r) => r.work === true && resolve(r.path) === resolve(main));
   } catch (e) {
     console.log(`incident: no machine config read, so no incident (${(e as Error).message})`);
-    return false;
+    return "on";
   }
-  return (down && working) || quietFor(readRecord(env), { now, bootAt });
+  if (quietFor(readRecord(env), { now, bootAt })) return "off";
+  return down && working ? "dispatcher" : "on";
 }
 
 const readObject = (p: string) => {

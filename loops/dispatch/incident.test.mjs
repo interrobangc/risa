@@ -4,8 +4,11 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { HERE as TOOL, plist } from "./autostart.ts";
 import { quietFor, readRecord, step, tick } from "./incident.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const at = (/** @type {number} */ t) => iso(t).replace(".000Z", "Z");
@@ -140,7 +143,7 @@ describe("quiet", () => {
       incident: { start: iso(NOW - 5 * MIN), cause: "the hub is down", things: {}, asked: false },
     };
     writeFileSync(join(home, ".risa", "incident.json"), JSON.stringify(record));
-    const env = {
+    const env = toolChildEnv({
       PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
       HOME: home,
       TMPDIR: process.env.TMPDIR ?? "",
@@ -155,7 +158,7 @@ describe("quiet", () => {
       RISA_HUB_URL: "",
       RISA_STATE_TENDER: "off",
       RISA_MACHINE_CONFIG: machine,
-    };
+    });
     const run = () =>
       runGroup(process.execPath, [join(HERE, "watchdog.ts"), "--main", main], { encoding: "utf8", env });
     const again = (/** @type {boolean} */ work) => {
@@ -167,15 +170,51 @@ describe("quiet", () => {
     };
     run();
     // No record open yet, but a working repo's dispatcher down is an incident cause the leader's
-    // tick opens after this recover: quiet, so the outage leaves one report. A repo off on this
-    // machine opens no incident, so its recover reports.
+    // tick opens after this recover: its recover leaves the dispatcher to the incident's report
+    // and reports anything else (recover.sh's own test). A repo off on this machine opens no
+    // incident, so its recover reports.
     again(true);
     again(false);
     expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
       "report=off",
-      "report=off",
+      "report=dispatcher",
       "report=on",
     ]);
+
+    // The dispatcher-only path closes cleanly: recover brings it back (a live lock), so the
+    // watchdog's own incident clears and the leader's tick (this repo leads: its job, in a temp
+    // LaunchAgents folder, runs this release) finds nothing to open or report.
+    const agents = join(root, "agents");
+    mkdirSync(agents);
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "alpha" }),
+    );
+    writeFileSync(
+      join(agents, "com.alpha.prd-watchdog.plist"),
+      plist({ main, path: "/usr/bin", tool: TOOL }),
+    );
+    Object.assign(env, {
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: agents,
+      RISA_LAUNCHCTL: "/bin/false",
+    });
+    writeFileSync(
+      join(bin, "recover"),
+      `#!/bin/sh\necho "report=\${RISA_RECOVER_REPORT:-on}" >> "${log}"\necho ${process.pid} > "${join(loops, ".dispatch.lock")}"\n`,
+    );
+    writeFileSync(log, "");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
+    writeFileSync(join(home, ".risa", "incident.json"), JSON.stringify({ lastTick: iso(NOW - 5 * MIN) }));
+    writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
+    writeFileSync(join(loops, ".watchdog.json"), "{}");
+    const out = run();
+    expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual(["report=dispatcher"]);
+    expect(out.stdout).toMatch(/recover succeeded/);
+    expect(out.stdout).not.toMatch(/incident: (opened|closed|still down)/);
+    expect(JSON.parse(readFileSync(join(loops, ".watchdog.json"), "utf8")).incident ?? null).toBeNull();
+    // The leader ticked (its lastTick moved) and left no incident open.
+    expect(readRecord({ HOME: home })).toEqual({ lastTick: at(NOW) });
   });
 });
 

@@ -37,7 +37,8 @@
 // failure of an incident files recover's report (RISA_RECOVER_REPORT=off for
 // the rest); a healthy tick or a good recover ends the incident. While the machine's incident
 // record is open (incident.ts quiet: ~/.risa/incident.json), no recover reports at all: the
-// leader's incident tick, run after its sweep, files one report for the machine (RISA-4351). recover exiting
+// leader's incident tick, run after its sweep, files one report for the machine (RISA-4351); a
+// working repo's recover with its dispatcher down reports anything but the dispatcher. recover exiting
 // 75 means another one runs: no failure.
 //
 // The restart cap: every recover it runs, good or failed, is a dispatcher restart (`restarts`,
@@ -773,22 +774,25 @@ async function main() {
   }
   if (act.action === "recover" && code === null) {
     const recover = env.RISA_RECOVER_BIN || join(here, "..", "commands/recover.sh");
-    // An open incident (RISA-4351) reports for the whole machine: this recover files none, nor
-    // does one whose dispatcher is down (a stale lock, a kept intent, a stuck one stopped): the
-    // leader's tick opens an incident for it, after this recover if need be.
+    // An open incident (RISA-4351) reports for the whole machine: this recover files none. One
+    // whose dispatcher is down (a stale lock, a kept intent, a stuck one stopped) leaves the
+    // dispatcher to the leader's tick, which opens an incident for it after this recover if need
+    // be, and still reports any other failure (RISA_RECOVER_REPORT=dispatcher).
     const { quiet } = await import("./incident.ts");
     const down =
       act.stop !== undefined ||
       facts.dispatcher.lock === "stale" ||
       (Boolean(facts.intent) && facts.dispatcher.lock !== "live");
-    const quietNow = quiet({ env, now: nowOf(env), bootAt: facts.bootAt, main: mainDir, down });
+    const mode = act.report
+      ? quiet({ env, now: nowOf(env), bootAt: facts.bootAt, main: mainDir, down })
+      : "off";
     // stderr kept for the cap's ask (its "Didn't recover" lines) and passed on to the log.
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
       stdio: ["ignore", "inherit", "pipe"],
       encoding: "utf8",
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...env, ...(act.report && !quietNow ? {} : { RISA_RECOVER_REPORT: "off" }) },
+      env: { ...env, ...(mode === "on" ? {} : { RISA_RECOVER_REPORT: mode }) },
     });
     if (r.stderr) process.stderr.write(r.stderr);
     failed = failedLinesOf(r.stderr ?? "");
