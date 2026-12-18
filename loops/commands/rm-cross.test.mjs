@@ -64,6 +64,13 @@ const sideTopic = (topic, { merged }) => {
 
 const rm = (args) => run("commands/rm.sh", args, machineEnv);
 
+/**
+ * rm short of the home's registry step: the done check, the close-out sweep and the mark are
+ * eight of a plain rm's fourteen or so node starts, and the sides are read and removed the same
+ * without them (RISA-4476). rm-done.test.mjs covers that step; t4's plain rm runs it with a side.
+ */
+const rmSides = (args) => rm([...args, "--no-registry"]);
+
 beforeAll(() => {
   side = join(root, "side");
   sideLoops = join(side, ".loops");
@@ -86,11 +93,10 @@ beforeAll(() => {
   git(side, "add", ".");
   git(side, "commit", "-q", "-m", "chore: init");
   mkdirSync(sideLoops, { recursive: true });
-  // The home's registry: rm marks a finished topic done there, and refuses one it can't read (RISA-1976).
-  const rows = ["t1", "t2", "t3", "t4", "t5"].map((t) => `| \`${t}\` | — | — | — | cross |`).join("\n");
+  // The home's registry, for t4's plain rm: it marks a finished topic done there, and refuses one it can't read (RISA-1976).
   writeFileSync(
     join(main, "plans/backlog.md"),
-    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n${rows}\n\n## Items\n`,
+    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`t4\` | — | — | — | cross |\n\n## Items\n`,
   );
   git(main, "add", "plans/backlog.md");
   git(main, "commit", "-q", "-m", "chore: registry");
@@ -100,10 +106,20 @@ beforeAll(() => {
 }, scaledWait(60_000));
 
 describe("rm.sh on a cross-repo topic's PRD worktree", () => {
+  // First, as the cheapest: the file's first rm also fills the compile cache for the rest.
+  it("removes a topic with no Repo field as today", () => {
+    homeTopic("t5", null);
+    const r = rmSides(["t5"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/Side |side's/);
+    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
+    expect(existsSync(join(loops, "t5"))).toBe(false);
+  });
+
   it("removes a merged side's slice and topic worktrees and its marker, then the home's worktree", () => {
     homeTopic("t1");
     const s = sideTopic("t1", { merged: true });
-    const r = rm(["t1"]);
+    const r = rmSides(["t1"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(
       `Removed ${HOME}-t1-1 and its branch task/${HOME}-t1/1 (merged into feature/${HOME}-t1)`,
@@ -118,26 +134,33 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     expect(at(`Removed ${HOME}-t1 `)).toBeLessThan(at("Removed t1 "));
   });
 
-  it("refuses an unmerged side before anything in either repo is removed; --force takes it all", () => {
+  it("refuses an unmerged side before anything in either repo is removed", () => {
     homeTopic("t2");
     const s = sideTopic("t2", { merged: false });
-    let r = rm(["t2"]);
+    const r = rmSides(["t2"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(
       `rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side}): land it there first, or pass --force; nothing was removed`,
     );
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(true);
+  });
 
-    r = rm(["t2", "--force"]);
+  it("--force takes an unmerged side all the same, keeping its topic branch", () => {
+    homeTopic("t6");
+    const s = sideTopic("t6", { merged: false });
+    // The side is untouched and unmerged, as the refusal above leaves one.
+    for (const p of [s.slice, s.wt, s.marker, join(loops, "t6")]) expect(existsSync(p), p).toBe(true);
+    expect(git(side, "branch", "--no-merged", "main", "--list", `feature/${HOME}-t6`)).not.toBe("");
+    const r = rmSides(["t6", "--force"]);
     expect(r.status, r.stderr).toBe(0);
-    for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(false);
+    for (const p of [s.slice, s.wt, s.marker, join(loops, "t6")]) expect(existsSync(p), p).toBe(false);
     // Unmerged, the side's topic branch is kept.
-    expect(git(side, "branch", "--list", `feature/${HOME}-t2`)).not.toBe("");
+    expect(git(side, "branch", "--list", `feature/${HOME}-t6`)).not.toBe("");
   });
 
   it("skips a side never started (no marker)", () => {
     homeTopic("t3");
-    const r = rm(["t3"]);
+    const r = rmSides(["t3"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`Side side: ${HOME}-t3 was never started there (no marker); skipped`);
     expect(r.stdout).toContain("Removed t3 and its branch prd/t3");
@@ -145,24 +168,14 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
 
   it("skips a side worktree already removed, and still drops the marker", () => {
     homeTopic("t4");
-    const s = sideTopic("t4", { merged: true });
-    // The side's own tidy removed them, and their merged branches.
-    git(side, "worktree", "remove", s.slice);
-    git(side, "worktree", "remove", s.wt);
-    git(side, "branch", "-D", `task/${HOME}-t4/1`, `feature/${HOME}-t4`);
+    // The side's own tidy removed its worktrees and their merged branches: only the marker is left.
+    writeMarker(side, { home: HOME, homeMain: main, topic: "t4" });
+    const marker = markerPath(side, `${HOME}-t4`);
+    expect(existsSync(marker)).toBe(true);
     const r = rm(["t4"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`Side side: ${HOME}-t4 is already gone; skipped`);
-    expect(existsSync(s.marker)).toBe(false);
+    expect(existsSync(marker)).toBe(false);
     expect(existsSync(join(loops, "t4"))).toBe(false);
-  });
-
-  it("removes a topic with no Repo field as today", () => {
-    homeTopic("t5", null);
-    const r = rm(["t5"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).not.toMatch(/Side |side's/);
-    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
-    expect(existsSync(join(loops, "t5"))).toBe(false);
   });
 });
