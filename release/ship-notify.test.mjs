@@ -65,8 +65,7 @@ describe("notify", () => {
     const id = Math.random().toString(36).slice(2);
     const remote = join(root, `store-${id}.git`);
     const clones = join(root, `clones-${id}`);
-    // raw-child: moved unchanged from ship-smoke.test.mjs (slice 3); a one-shot git init
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]); // raw-child: moved unchanged; a one-shot git init
     const s = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: clones } });
     for (const f of files) s.write(f, () => `# ${f}\n`, `seed ${f}`, { log: () => {} });
     return { remote, clones };
