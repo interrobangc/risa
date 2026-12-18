@@ -46,7 +46,8 @@ export async function freshHub(
     cpSync(template.slice("pglite:".length), folder, { recursive: true });
   }
   if (doMigrate && !template) {
-    const db = await connect(url);
+    // A PGlite folder loads the run's migrated dump instead of a fresh boot (RISA-4398).
+    const db = await connect(url, { cache: true });
     try {
       await migrate(db);
     } finally {
