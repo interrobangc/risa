@@ -113,13 +113,14 @@ export const onHub = (config: Config, opts: ReadOpts = {}) => switchOf(config, o
 export type HubOpts = ReadOpts & { hub?: Hub };
 
 /**
- * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call.
+ * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call. RUN makes the
+ * call (default: hubCall's child; the backlog command's: hub-worker.ts heldHub's).
  */
-export function hubOf(config: Config, env: Env, hub?: Hub): Hub {
+export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall = hubCall): Hub {
   if (hub) return hub;
   const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
-  return (op, args) => hubCall(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
+  return (op, args) => run(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
 }
 
 /** One hub read of PROJECT's rows; a project the hub holds none of is refused. */

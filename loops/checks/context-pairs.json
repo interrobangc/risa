@@ -20,7 +20,7 @@
     "commands -> checks": 2,
     "commands -> config": 28,
     "commands -> cost": 1,
-    "commands -> dispatch": 12,
+    "commands -> dispatch": 13,
     "commands -> fleet": 1,
     "commands -> landing": 9,
     "commands -> sessions": 12,

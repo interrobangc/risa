@@ -191,6 +191,11 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           .map((i) => i.id),
         open: open.get(r.topic) ?? 0,
         blocked: facts.blocked?.get(r.topic) ?? 0,
+        // Where the project files this topic's waiting items (backlog.redirects): the dispatcher
+        // doesn't count the ones still here (RISA-4233).
+        ...(redirectedTopic(config, r.topic) === r.topic
+          ? {}
+          : { redirect: redirectedTopic(config, r.topic) }),
       }));
       // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
       // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read

@@ -423,7 +423,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/landing/dev-brought.test.mjs",
     "loops/dev-sync.test.mjs",
     "loops/shared/disk.test.mjs",
-    "loops/dispatch/autostart.test.mjs",
     "loops/dispatch/dispatch-code.test.mjs",
     "loops/dispatch/dispatch-context.test.mjs",
     "loops/dispatch/dispatch-deaths.test.mjs",

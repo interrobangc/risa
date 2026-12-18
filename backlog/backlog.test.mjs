@@ -1457,6 +1457,12 @@ describe("backlog CLI: a project's topic redirect", () => {
     expect(prdOf(out.filed[0].id)).toBe("fixes-tooling-later");
   });
 
+  it("prd list names the redirect on the redirected topic's row alone (RISA-4233)", () => {
+    const rows = JSON.parse(run5(["prd", "list", "--json"]));
+    expect(rows.find((r) => r.topic === "fixes-tooling").redirect).toBe("fixes-tooling-later");
+    expect(rows.find((r) => r.topic === "fixes-tooling-later").redirect).toBeUndefined();
+  });
+
   it("refuses moving a waiting item into the redirected topic", () => {
     const id = `${sample.backlog.idPrefix}-2`;
     expect(() => run5(["set", id, "prd=fixes-tooling"])).toThrow();

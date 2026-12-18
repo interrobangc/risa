@@ -1568,19 +1568,31 @@ const errorOf = (e: unknown) => ({
 });
 
 /**
+ * A connection kept from one runOp to the next (hub-worker.ts, RISA-4475): its holder closes
+ * it. A PGlite one is never kept: an open folder shuts every other process out.
+ */
+export type KeptDb = { db?: Db; url?: string };
+
+/**
  * The child's run: OP on the hub at URL, schema checked first. Returns what it prints. SIGNAL
  * (hubCallHere's deadline, RISA-4486) aborts the connection when it fires: the calls in flight
- * are cancelled and the connection closed before the run returns.
+ * are cancelled and the connection closed before the run returns. With KEEP the run uses the
+ * connection kept for URL, its schema checked when it was opened, and leaves it open unless the
+ * run was stopped or found the hub down. ENV is connect's.
  */
 export async function runOp(
   url: string | undefined,
   { op, args }: { op: string; args?: any } = {} as any,
-  { signal }: { signal?: AbortSignal } = {},
+  { signal, env, keep }: { signal?: AbortSignal; env?: NodeJS.ProcessEnv; keep?: KeptDb } = {},
 ) {
   try {
     if (!Object.hasOwn(OPS, op)) throw new Error(`no hub operation ${JSON.stringify(op)}`);
     if (!url) throw new HubDown("no hub: RISA_HUB_URL is empty");
-    const db = await connect(url);
+    const kept = keep?.url === url ? keep?.db : undefined;
+    if (keep?.db && !kept) await keep.db.end().catch(() => {});
+    if (keep) keep.db = undefined;
+    const db = kept ?? (await connect(url, { env }));
+    let keeping = false;
     let stopping: Promise<void> | undefined;
     const stop = () => {
       stopping ??= (db.abort ? db.abort() : db.end()).catch(() => {});
@@ -1589,15 +1601,20 @@ export async function runOp(
     else signal?.addEventListener("abort", stop, { once: true });
     try {
       if (stopping) throw new HubDown(`the hub call ${op} was stopped`);
-      const schema = await schemaOf(db);
-      if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
-      return {
-        ok: true,
-        result: (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null,
-      };
+      if (!kept) {
+        const schema = await schemaOf(db);
+        if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
+      }
+      keeping = keep !== undefined && !url.startsWith("pglite:");
+      const result = (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null;
+      return { ok: true, result };
+    } catch (e) {
+      if (e instanceof HubDown) keeping = false;
+      throw e;
     } finally {
       signal?.removeEventListener("abort", stop);
-      await (stopping ?? db.end().catch(() => {}));
+      if (keep && keeping && !stopping) Object.assign(keep, { db, url });
+      else await (stopping ?? db.end().catch(() => {}));
     }
   } catch (e) {
     return { ok: false, error: errorOf(e) };
