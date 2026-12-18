@@ -290,7 +290,7 @@ if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf("--owner");
   const owner = at >= 0 ? pidOf(argv[at + 1]) : null;
-  const rest = at >= 0 ? argv.filter((_, i) => i !== at && i !== at + 1) : argv;
+  const rest = at >= 0 ? argv.filter((_: string, i: number) => i !== at && i !== at + 1) : argv;
   if ((at >= 0 && (owner === null || rest.length)) || rest.some((a: string) => a !== "--orphans")) {
     console.error("usage: wait-stop.ts [--orphans | --owner <pid>]");
     process.exit(2);
