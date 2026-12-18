@@ -170,6 +170,13 @@ describe("the entry", () => {
     });
   });
 
+  it("with --exec runs the plan itself: the front door in its process, any other exec'd (RISA-4449)", () => {
+    const refused = run(["--exec", "nope"]);
+    expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: "" });
+    expect(refused.err).toContain("unknown command 'nope'");
+    expect(run(["--exec", "--root"])).toEqual({ code: 0, out: `${tool.replace(/\/$/, "")}\n`, err: "" });
+  });
+
   it("looks up help for no arguments and passes none on", () => {
     const help = /** @type {import("./routes.ts").Route} */ (findRoute("help"));
     expect(run([]).out.split("\0").slice(2)).toEqual(["--route", recordOf(help), ""]);

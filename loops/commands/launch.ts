@@ -13,8 +13,11 @@
 //                                A leading `--no-pin` is dropped and skips the pin. A line
 //                                with no plan (Node under 24 for the front door) exits 1,
 //                                writing nothing: bin/risa retries on nvm's Node 24.
+//   node loops/commands/launch.ts --exec [<word> [<argument>…]]
+//                                the same, run here instead of printed (launchExec,
+//                                RISA-4449): bin/risa's start on a Node it knows is 24+.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -194,8 +197,11 @@ function executable(file: string): boolean {
   }
 }
 
-/** The entry: the pin first, then the lookup, then the plan on stdout. */
-async function launch(argv: string[]): Promise<void> {
+/** What the entry works out: the plan (null: none runs on this Node), or the pin's refusal, and a warning. */
+type Resolved = { plan: string[] | null; warning: string } | { refusal: string };
+
+/** The pin first, then the lookup, then the plan for ARGV (bin/risa's arguments). */
+async function resolve(argv: string[]): Promise<Resolved> {
   // A hidden leading `--no-pin`: this release runs, whatever the project pins.
   const noPin = argv[0] === "--no-pin";
   const args = noPin ? argv.slice(1) : argv;
@@ -213,10 +219,7 @@ async function launch(argv: string[]): Promise<void> {
         // Installed here and run (RISA-1538); a failed install refuses as before.
         const got = installMissing(t, { root, run: runInstall, executable });
         if ("pin" in got) pin = got.pin;
-        else {
-          process.stderr.write(`${got.refusal}\n`);
-          process.exit(2);
-        }
+        else return { refusal: got.refusal };
       }
     } catch (e) {
       // Fails open: no pin followed, said in one line.
@@ -226,7 +229,7 @@ async function launch(argv: string[]): Promise<void> {
   const route = lookup(word, args.slice(1));
   // Said only for a line that takes its route: an unknown word, `--root` and `db migrate`
   // print what they run prints and nothing more.
-  if (warning && route && !isDbMigrate(args)) process.stderr.write(warning);
+  if (!(route && !isDbMigrate(args))) warning = "";
   const unset = foreignDirs(process.env, process.cwd());
   const plan = decide({
     args,
@@ -236,9 +239,85 @@ async function launch(argv: string[]): Promise<void> {
     nodeMajor: Number(process.versions.node.split(".")[0]),
     unset,
   });
-  // No plan: exit 1 with nothing written, so bin/risa's retry runs.
-  if (!plan) process.exit(1);
-  process.stdout.write(plan!.map((item) => `${item}\0`).join(""));
+  return { plan, warning };
 }
 
-if (isMain(import.meta.url)) await launch(process.argv.slice(2));
+/** The entry printing the plan: on stdout, each item ended by a NUL, for bin/risa to exec. */
+async function launch(argv: string[]): Promise<void> {
+  const r = await resolve(argv);
+  if ("refusal" in r) {
+    process.stderr.write(`${r.refusal}\n`);
+    return process.exit(2);
+  }
+  if (r.warning) process.stderr.write(r.warning);
+  // No plan: exit 1 with nothing written, so bin/risa's retry runs.
+  if (!r.plan) return process.exit(1);
+  process.stdout.write(r.plan.map((item) => `${item}\0`).join(""));
+}
+
+/** NAME's file along PATH, as bash's exec finds it, or null. */
+function onPath(name: string): string | null {
+  for (const d of (process.env.PATH ?? "").split(":"))
+    if (d && executable(join(d, name)) && statSync(join(d, name)).isFile()) return join(d, name);
+  return null;
+}
+
+/** Writes TEXT whole to descriptor FD (never through process.stderr, which a start would inherit non-blocking). */
+function put(fd: number, text: string): void {
+  const buf = Buffer.from(text);
+  try {
+    for (let at = 0; at < buf.length;) at += writeSync(fd, buf, at);
+  } catch {
+    // fallback: a reader gone (a closed pipe) loses the line, as bash's printf would
+  }
+}
+
+/**
+ * The entry that runs the plan itself (`--exec`, RISA-4449): bin/risa execs it when the
+ * PATH's Node is 24 or newer, so no plan goes through a file and the front door runs in this
+ * process, not a second Node's (each Node's start is most of a line's wait on a loaded
+ * machine). The front door's plan imports commands/cli.ts with its arguments; any other is
+ * exec'd as bin/risa would. A refusal exits 2 and no plan exits 1, as bin/risa's own path
+ * says them; it writes by descriptor only, as cli.ts does.
+ */
+async function launchExec(argv: string[]): Promise<void> {
+  for (const [method, fd] of [
+    ["log", 1],
+    ["error", 2],
+  ] as const)
+    console[method] = (...a: unknown[]) => put(fd, `${a.join(" ")}\n`);
+  const r = await resolve(argv);
+  if ("refusal" in r) {
+    put(2, `${r.refusal}\n`);
+    return process.exit(2);
+  }
+  if (r.warning) put(2, r.warning);
+  if (!r.plan) {
+    put(2, `risa: the route lookup needs Node 24 or newer (this is ${process.version})\n`);
+    return process.exit(1);
+  }
+  const plan = r.plan;
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const [node, cli] = frontDoor(root);
+  if (plan[0] === node && plan[1] === cli) {
+    process.argv = [process.execPath, cli, ...plan.slice(2)];
+    await import("./cli.ts");
+    return;
+  }
+  const file = plan[0].includes("/") ? plan[0] : onPath(plan[0]);
+  if (!file) {
+    put(2, `risa: ${plan[0]}: command not found\n`);
+    return process.exit(127);
+  }
+  process.execve(
+    file,
+    plan,
+    Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined)),
+  );
+}
+
+if (isMain(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  if (argv[0] === "--exec") await launchExec(argv.slice(1));
+  else await launch(argv);
+}
