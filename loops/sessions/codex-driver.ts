@@ -45,7 +45,8 @@
 // a carry-on turn once the thread has been idle RISA_CODEX_WAKE_MS (15 minutes by default). Before each wake or
 // hand-over it reads the session's record (RISA_SESSIONS_DIR): ended, or past the start's slack gone or naming
 // another pid (within it the start's own write may still be to come), it ends itself, closing app-server (an idle
-// thread only; a running one is left its turn). A look runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
+// thread only; a running one is left its turn). A look while a turn runs reuses the record's last verdict, read at
+// most every RUNNING_RECORD_MS (recordGate); an idle look reads it afresh (RISA-4261). A look runs in the control requests' order, and a carry-on only on a thread still idle with no stop asked. With no
 // RISA_SESSIONS_DIR there is no record to read and nothing wakes.
 import { spawn } from "node:child_process";
 import {
@@ -121,6 +122,29 @@ export const MAIL_RETRY_MAX_MS = 5 * 60_000;
 /** The wait before the next hand-over after FAILURES failed ones in a row: POLLMS doubled each time, capped. Pure. */
 export const mailRetryMs = (failures: number, pollMs: number, maxMs: number = MAIL_RETRY_MAX_MS): number =>
   failures <= 0 ? 0 : Math.min(pollMs * 2 ** Math.min(failures - 1, 30), maxMs);
+
+/** The least time between two reads of the session's record while a turn runs, ms (RISA-4261). */
+export const RUNNING_RECORD_MS = 60_000;
+
+/**
+ * READ's verdict gated by the thread's state (RISA-4261): an idle look reads afresh each time, so an ended
+ * session is seen on its first idle poll; a look while a turn runs reuses the last kept verdict (KEEP says
+ * which: never an unsure one) younger than RUNNING_MS, reading only when there is none. NOW is the clock.
+ */
+export function recordGate<T>(
+  read: () => T,
+  keep: (says: T) => boolean,
+  runningMs: number = RUNNING_RECORD_MS,
+  now: () => number = Date.now,
+): (idle: boolean) => T {
+  let last: { at: number; says: T } | null = null;
+  return (idle) => {
+    if (!idle && last && now() - last.at < runningMs) return last.says;
+    const says = read();
+    last = keep(says) ? { at: now(), says } : null;
+    return says;
+  };
+}
 
 /** The least time between two writes of the draft file, ms. */
 export const DRAFT_MS = 250;
@@ -591,6 +615,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
       mine: typeof record.started === "string" ? { session: spec.session, started: record.started } : null,
     };
   };
+  // A running thread's looks read the record at most every RUNNING_RECORD_MS; an idle one's each time.
+  const recordNow = recordGate(recordSays, (says) => says !== "unsure");
   /** Claims MAIL, hands its text to the thread, then marks it shown to WHO; a failure releases the claim. */
   const handOver = async (mail: any[], who: Who | null): Promise<void> => {
     const dir = mailbox();
@@ -642,7 +668,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       const idle = state.status === "idle";
       // Who the mail is shown to waits for the record; a first pass with no one filters by delivery alone.
       if (!newMail(null).length && !(idle && Date.now() - idleSince >= wakeMs)) return;
-      const says = recordSays();
+      const says = recordNow(idle);
       if (says === "unsure") return;
       if (!("mine" in says)) {
         if (state.status !== "idle") return;

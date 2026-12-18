@@ -7,7 +7,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, sandboxDenial } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, recordGate, sandboxDenial } from "./codex-driver.ts";
 import {
   SOCKET_PATH_MAX,
   codexDraftFile,
@@ -707,5 +707,33 @@ describe("sandboxDenial", () => {
     ).toBeNull();
     expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
     expect(sandboxDenial(null)).toBeNull();
+  });
+});
+
+describe("recordGate", () => {
+  /** A gate over a record that says RECORD.says, counting its reads, on a clock the test moves. */
+  const gated = () => {
+    const record = { says: { mine: null }, reads: 0, now: 0 };
+    const gate = recordGate(
+      () => (record.reads++, record.says),
+      (says) => says !== "unsure",
+      60_000,
+      () => record.now,
+    );
+    return { record, gate };
+  };
+  it("reads a running thread's record at most once over its polls", () => {
+    const { record, gate } = gated();
+    for (let i = 0; i < 20; i++, record.now += 50) expect(gate(false)).toEqual({ mine: null });
+    expect(record.reads).toBe(1);
+  });
+  it("sees a session ended during a run on the first idle poll", () => {
+    const { record, gate } = gated();
+    gate(false);
+    record.says = { end: "the session's record is ended" };
+    record.now += 50;
+    expect(gate(false)).toEqual({ mine: null });
+    record.now += 50;
+    expect(gate(true)).toEqual({ end: "the session's record is ended" });
   });
 });
