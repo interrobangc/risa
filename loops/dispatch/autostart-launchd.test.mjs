@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL, pathOf } from "./autostart.ts";
 import { autostartFixture, stub } from "../test-support/autostart-fixture.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runShort } from "../test-support/test-temp.mjs";
 import { label as dispatcherLabel } from "./dispatcher-service.ts";
 import { alive } from "./state.ts";
@@ -220,8 +221,10 @@ esac`,
     // the running release is a copy under HOME/.risa/releases; the pinned one has no dispatcher-service.ts
     const releases = join(fx.env.HOME, ".risa", "releases");
     const running = join(releases, "v1.0.0");
-    for (const d of ["bin", "loops", "backlog", "ci", "package.json"])
-      cpSync(join(HERE, "..", d), join(running, d), { recursive: true });
+    // autostart.ts loads install on demand, so it is a root of its own
+    const roots = ["loops/dispatch/autostart.ts", "loops/dispatch/autostart-install.ts"];
+    copyLoops(running, { roots });
+    cpSync(join(HERE, "..", "package.json"), join(running, "package.json"));
     mkdirSync(join(releases, "v1.0.1", "bin"), { recursive: true });
     writeFileSync(join(releases, "v1.0.1", "bin", "risa"), "");
     const config = join(root, "pinned.json");
