@@ -1079,7 +1079,7 @@ export function reply({
   try {
     if (waiting) {
       queued();
-      line = drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env });
+      line = settled(drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env }), "reply");
     } else line = sendReply(main, id, m, text, session, linked, { ...hubOpts, outbox, env, queued });
   } catch (e) {
     if (!queuedReply) throw e;
@@ -1445,7 +1445,7 @@ export function consoleTo(
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
+  return `${queued}: ${settled(sendViaHub(message, home, { ...hubOpts, now, env }), "consoleTo").line}`;
 }
 
 /**
