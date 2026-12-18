@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **rm keeps a parked topic's branch:** `rm` no longer deletes the `prd/` branch of a landed topic it parks with only triaged follow-ups or blocked items left. The dispatcher's landed guard reads the landing on that branch, so the row used to read as planned work and was started every tick. A project does nothing. (RISA-4141)
+- **recover reopens the dispatcher whatever service failed:** `recover` now reopens the dispatcher regardless of which service failed. A project does nothing. (RISA-4349)
+- **Recovery agent's hold reads one gate:** the recovery agent's hold reads a single gate, and its header names that gate. A project does nothing. (RISA-4349)
+- **Hung or dropped hub queries are HubDown:** the postgres hub's query, exec and tx wrap a lost connection in HubDown "dropped the connection". A call running past `RISA_HUB_QUERY_SECS` (default 60, the driver's `query_timeout`) becomes HubDown "took over N s". `withRetry` retries both. A project sets `RISA_HUB_QUERY_SECS` to change the 60 s limit, or does nothing to keep the default. (RISA-4349)
+
+### Other changes
+
+- **Dispatcher rides out hub errors:** the dispatcher's loop now continues through a hub error. (RISA-4349)
+- **Dispatcher restarts are capped:** the watchdog caps dispatcher restarts at three an hour, then asks. A capped tick keeps its ask while the dispatcher is live, so the ask is filed once and read. (RISA-4350)
+- **Unseen sessions are found on disk:** a session that ended unseen is found on disk and set aside, and a file written after a set-aside is sent as unseen the same round. (RISA-4303)
+- **Hub turn publisher drafts and folder reads:** drafts get their own attempt, a restart clear and a tolerant read. Folder reads skip new files and fail per project. (RISA-4387)
+- **Hub turn publisher, settled projects:** settled projects finish their sources, and a live Codex session takes over the old draft's clear. (RISA-4370, RISA-4371)
+- **Old hubs' draft clears and row times:** an old hub's refused draft clear counts as done, and the rows' time is the start of their second. The fleet to store pair counts the publisher's HubOld import. (RISA-4401, RISA-4402)
+
 ## v0.27.3
 
 ### Changes a project may need to act on
