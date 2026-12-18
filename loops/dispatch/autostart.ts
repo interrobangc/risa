@@ -68,6 +68,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
+// lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
+import { lockHolder, pathsOf, readStateFile, stopHolder } from "./lock-holder.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -463,8 +465,6 @@ function restartDispatcher(main: string, env: NodeJS.ProcessEnv) {
  * whose pid holds the lock (or with no holder) is left alone, its file changed or not.
  */
 async function installService(main: string, env: NodeJS.ProcessEnv) {
-  // state.ts reaches the whole dispatcher: read when needed, so the commands that only read this file stay light
-  const { lockHolder, pathsOf, readState } = await import("./state.ts");
   const every = dispatcherService.unitEvery(env);
   const { changed, file } = dispatcherService.write(main, every ? { every } : {}, env);
   const p = pathsOf(main, env);
@@ -478,7 +478,11 @@ async function installService(main: string, env: NodeJS.ProcessEnv) {
     );
     return;
   }
-  if (!on && holder === null && readState(p.state).stopped?.by === "--stop") {
+  if (
+    !on &&
+    holder === null &&
+    readStateFile<{ stopped?: { by?: string } | null }>(p.state).stopped?.by === "--stop"
+  ) {
     dispatcherService.reload(env);
     console.log(
       `${what}: loaded; the dispatcher stays down, stopped by --stop (${toolCmd.prd} dispatch --restart starts it).`,
@@ -544,7 +548,6 @@ async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
 
 /** The dispatcher service's part of remove: stop its dispatcher on purpose first, remove the unit, then start a loose one. */
 async function removeService(main: string, env: NodeJS.ProcessEnv) {
-  const { lockHolder, pathsOf, stopHolder } = await import("./state.ts");
   const p = pathsOf(main, env);
   const holder = lockHolder(p.lock);
   const running = holder !== null && dispatcherService.loaded(env) && dispatcherService.pid(env) === holder;

@@ -1,6 +1,7 @@
 // The dispatcher's state (moved from loops/dispatch.mjs): the loop and its wake on
 // new mail, the paths under .loops/, the PRD cap, the state file, and the lock with its
-// takeover.
+// takeover. The lock's reads and stop, the paths and the state file's read and write are
+// lock-holder.ts's (light, RISA-4173), re-exported here.
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -17,7 +18,7 @@ import { dirname, join } from "node:path";
 import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { staleCode } from "./base.ts";
-import { pidAlive } from "./dispatch-tick.ts";
+import { lockHolder, pathsOf as lockPaths, readStateFile, updateStateFile } from "./lock-holder.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
@@ -30,6 +31,8 @@ import type { LandIdleState } from "../landing/land-idle.ts";
 import { landingDirOf } from "../landing/journal-store.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import type { Offer } from "../fleet/fleet-claims.ts";
+
+export { alive, lockHolder, stopHolder } from "./lock-holder.ts";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
@@ -162,26 +165,9 @@ export function projectName(env = process.env) {
   }
 }
 
+/** The dispatcher's paths: lock-holder.ts's, with the landing folder read through landingDirOf (RISA-4216). */
 export function pathsOf(main: string, env = process.env) {
-  const loops = join(main, ".loops");
-  return {
-    main,
-    loops,
-    lock: join(loops, ".dispatch.lock"),
-    state: join(loops, ".dispatch.json"),
-    log: join(loops, ".dispatch.log"),
-    sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
-    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
-    requests: env.RISA_REQUESTS_DIR || join(loops, ".requests"),
-    notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
-    cap: join(loops, ".prd-cap"),
-    allow: join(loops, ".drain-allow"),
-    waveMin: join(loops, ".wave-min"),
-    waveGo: join(loops, ".wave-go"),
-    watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
-    usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
-    landing: landingDirOf(main, env),
-  };
+  return { ...lockPaths(main, env), landing: landingDirOf(main, env) };
 }
 
 /** The highest --cap: the slots (lib.sh, 1-19). */
@@ -278,27 +264,11 @@ export type DispatchState = {
   offer?: Offer | null;
 };
 
-export function readState(file: string): DispatchState {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (e) {
-    // fallback: no state file yet (written by rename, so never half read)
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
-    return {};
-  }
-}
+export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);
 
 /** Re-reads the state, applies FN, writes it atomically: a --pause written mid-tick survives. */
-export function updateState(file: string, fn: (s: DispatchState) => void) {
-  const s = readState(file);
-  fn(s);
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
-  renameSync(tmp, file);
-  return s;
-}
+export const updateState = (file: string, fn: (s: DispatchState) => void) =>
+  updateStateFile<DispatchState>(file, fn);
 
 /** NOW as the log's and the state's time: ISO to the second. */
 export const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
@@ -316,22 +286,6 @@ export function logEntry({ loops, log }: { loops: string; log: string }, lines: 
 export const countRestart = (s: DispatchState, topic: string) => {
   s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
 };
-
-/** Whether PID is alive; a zombie or exiting process isn't (dispatch-tick.ts pidAlive, RISA-2295). */
-export const alive = (pid: number) => !!pid && pidAlive(pid);
-
-/** The running dispatcher's pid, or null (no lock, or its pid is gone). */
-export function lockHolder(lock: string) {
-  try {
-    const pid = Number(readFileSync(lock, "utf8").trim());
-    return alive(pid) ? pid : null;
-  } catch (e) {
-    // fallback: no lock
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`state: the lock ${lock} unreadable: ${(e as Error).message}`);
-    return null;
-  }
-}
 
 /** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
 export const TAKEOVER_STALE_MS = 10_000;
@@ -503,31 +457,6 @@ export function takeLock(
       dropGuard(guard, owner);
     }
   }
-}
-
-/**
- * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (10) for it to free the lock:
- * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
- * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
- */
-export async function stopHolder(
-  { lock, state }: { lock: string; state: string },
-  holder: number,
-  by: string,
-) {
-  try {
-    updateState(state, (s) => {
-      s.stopRequest = { pid: holder, by };
-    });
-  } catch (e) {
-    // the TERM still stops it; its mark just won't say who sent it
-    console.error(`state: the stop request failed to save: ${(e as Error).message}`);
-  }
-  process.kill(holder, "SIGTERM");
-  const held = () => lockHolder(lock) === holder;
-  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || 10) * 10));
-  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
-  return !held();
 }
 
 /** The running dispatcher's --every: the one its start wrote, else its command line's, else null. */
