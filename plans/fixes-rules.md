@@ -16,7 +16,8 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 ## Tests
 
 - A fix gets a test beside the module it changes, on the sample or fixture project or a throwaway git repo in a temp dir, never this checkout's own config or files.
-- **A cache or shortcut guards what the read it replaces guarded:** a cached verdict never gates an act (a mail claim) the fresh read gated, and a shortcut reading local refs checks them against the PR head (wave 87, two Codex P2s).
+- **A cache or shortcut guards what the read it replaces guarded:** a cached verdict never gates an act the fresh read gated; a shortcut on local refs checks them against the PR head (wave 87).
+- **A child moved in-process loses its fresh start:** pass the config of the folder the child ran in, and check what its modules keep from load (wave 89).
 - **A shell lock takes its folder with `_mkdir_excl` (`loops/lib.sh`), never the `mkdir` command:** CI's `mkdir` (uutils) isn't exclusive, so two racers both succeed (RISA-1430, RISA-1593).
 
 ## Checks
