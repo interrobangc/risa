@@ -1245,7 +1245,8 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
         facts: { now: NOW, work: { on: true, why: "" } },
         records: [{ name: "backlog-tides", record, live: true }],
       }),
-      { dryRun: false, env, out: () => {}, starting: [] },
+      // The gathered record is a fixture with no file or process behind it: the fresh read agrees it is live.
+      { dryRun: false, env, out: () => {}, starting: [], recheck: () => "live" },
     );
     expect(acted).toBe(true);
     expect(box()).toHaveLength(0);
