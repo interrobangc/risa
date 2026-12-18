@@ -113,6 +113,12 @@
 # A failed slice check whose step is `static` and whose output's only section is
 # Prettier's list (checks/check-digest.ts --format-only) logs step `format`: no real
 # failure for the rerun count (RISA-3204).
+# RISA_CHECK_HEAD: the commit the check named as it started (commands/arms-checkout.ts
+# sets it; unset here, so no check COMMAND runs inherits it). A tree that moved while
+# COMMAND ran (HEAD another commit, or `git status` listing anything) checked no commit:
+# its line logs `moved` in the limit field, with no step, failed, flaky or timed-out files
+# and no verdict, and it gets no digest and no after-check, so it never counts as a
+# failure; risa check then refuses it (RISA-4452, RISA-4490).
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -122,6 +128,8 @@ source "$here/shared/lib.sh"
 mode=${1:?mode}; why=${2:-}; shift 2
 [[ ${1:-} == -- ]] && shift
 log=${RISA_CHECK_LOG:-$loops/.check-times.log}
+named=${RISA_CHECK_HEAD:-}
+unset RISA_CHECK_HEAD
 if [[ $mode == full ]]; then hard=2400; else hard=1200; fi
 [[ ${RISA_CHECK_LIMIT:-} =~ ^[0-9]+$ ]] && ((RISA_CHECK_LIMIT > 0)) && hard=$RISA_CHECK_LIMIT
 sleep_gap=${RISA_CHECK_SLEEP_GAP:-30}
@@ -307,6 +315,13 @@ wait "$child" 2>/dev/null
 code=$?
 tees_done
 trap - TERM INT
+# The tree moved while it ran: no commit was checked (RISA-4490).
+moved=""
+if [[ -n $named ]]; then
+  [[ $(git rev-parse HEAD 2> /dev/null) == "$named" ]] || moved=moved
+  tree_st=$(git status --porcelain 2> /dev/null) || moved=moved
+  [[ -z $tree_st ]] || moved=moved
+fi
 # A last beat the loop missed (the take ended between two readings).
 lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
 [[ -z $lw || $lw == "$beat" ]] || lease_beat "$lw"
@@ -357,13 +372,13 @@ steps_file=$state/steps; : > "$steps_file"
 step_times=$(awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $2, $1 }' "$steps_file")
 list() { [[ -f $1 ]] && sort -u "$1" | paste -sd, - ; }
 failed="" flaky="" timed_out=""
-if [[ -z $breach ]] && ((code)); then
+if [[ -z $breach && -z $moved ]] && ((code)); then
   node "$here/checks/timed-out.ts" --out "$out" --state "$state" || echo "The check couldn't tell which failed test files only timed out." >&2
   timed_out=$(list "$state/timed-out")
 fi
 if [[ -n $breach ]]; then failed=""; elif ((code)); then failed=$(list "$state/failed"); else step=""; fi
 # Prettier's list alone: step format, no real failure for the rerun count (RISA-3204).
-if [[ $mode == slice && -z $breach && $step == static ]] && ((code)) &&
+if [[ $mode == slice && -z $breach && -z $moved && $step == static ]] && ((code)) &&
   node "$here/checks/check-digest.ts" --format-only --out "$out" 2> /dev/null; then
   step=format
 fi
@@ -374,7 +389,7 @@ estimate=$to_run
 files_run=${RISA_CHECK_FILES_RUN:-${crun:-$estimate}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
 secs=$(($(now) - t0 - slept - paused)); ((secs >= 0)) || secs=0; l1=$(load5)
 verdict=""
-if [[ -z $breach ]] && ((code == 0)); then
+if [[ -z $breach && -z $moved ]] && ((code == 0)); then
   gate_args=(--mode "$mode" --seconds "$secs" --load-start "$l0" --load-end "$l1" --steps "$steps_file")
   [[ ! -f $state/slowest ]] || gate_args+=(--slowest "$state/slowest")
   if gate=$(node "$here/time-gate.ts" "${gate_args[@]}" 2> "$state/gate-err"); then
@@ -396,7 +411,7 @@ if [[ -z $breach ]]; then
   fi
 fi
 # A slice check that failed: the digest of its output.
-if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
+if [[ $mode == slice && -z $breach && -z $moved ]] && ((code != 0 && code != 124)); then
   node "$here/checks/check-digest.ts" --out "$out" --step "$step" --exit "$code" \
     --failed "$(cat "$state/failed" 2>/dev/null)" \
     --test-file "$(config_get commands.testFile 2>/dev/null || true)" \
@@ -404,11 +419,13 @@ if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
     echo "The digest couldn't be made; the full log: $last_log"
 fi
 rm -rf "$state"
+# A moved tree's run records no failure: no step, no files, no verdict (RISA-4490).
+[[ -z $moved ]] || step="" failed="" flaky="" timed_out="" verdict=""
 clean() { printf '%s' "$1" | tr '\t\n' '  '; }
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \
-  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" "$load_gated" \
+  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "${breach:-$moved}" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" "$load_gated" \
   "$(clean "$end5")" "$(clean "$end1")" "$(clean "$end_rising")" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
@@ -417,7 +434,7 @@ node "$here/check-times.ts" signals --log "$log" --start "$start" --checkout "$(
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun, or as usual when a failure only timed
 # out and passes alone, at most 8 minutes more (sessions/slice-failures.ts; RISA-2117, RISA-3217).
-if [[ $why == "slice hand-off" ]] && ((code != 0)); then
+if [[ $why == "slice hand-off" && -z $moved ]] && ((code != 0)); then
   node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" || true
 fi
 exit "$code"
