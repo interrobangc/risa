@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAsk, dismissAsk } from "../asks/asks.ts";
 import { KEEP_SESSION } from "./dispatch-pick.ts";
-import { KEEP_OPTIONS } from "./keep-alive.ts";
+import { KEEP_OPTIONS, MAX_QUICK_DEATHS } from "./keep-alive.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { mailboxDir } from "../asks/messages.ts";
 import {
@@ -96,17 +96,27 @@ describe("the keep-alive tick", () => {
     expect(calls("new")).toEqual(["prd a"]);
   });
 
-  it("a kept session whose launch fails records no quick death, and opens on a later tick", () => {
+  // RISA-4117: a kept session whose opener keeps failing counts each failure as a quick death,
+  // so MAX_QUICK_DEATHS of them file the ask instead of a retry every tick.
+  it("a kept session whose launch fails counts a quick death: at MAX_QUICK_DEATHS it asks, opening no more", () => {
     openedAtT0();
-    const before = dstate().keepAlive.backlog;
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ keepAlive: { backlog: { deaths: MAX_QUICK_DEATHS - 2, openedAt: T0 * 1000 } } }),
+    );
+    const fails = { ...on, STUB_OPEN_FAIL: "backlog" };
+    // Its last quick death before the limit: opened, and the open fails.
     setClock(T0 + 180);
-    const out = ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
-    expect(out).toContain("  backlog: its launch failed, not counted as a death");
-    expect(dstate().keepAlive.backlog).toEqual(before);
-    // A first open that fails leaves no entry at all: a later tick opens as from none (the first test).
-    rmSync(join(loops, ".dispatch.json"));
-    ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
-    expect(dstate().keepAlive?.backlog).toBeUndefined();
+    ok(["--once"], fails);
+    expect(keptOpens()).toHaveLength(1);
+    // The failure is the next death: the ask, no open.
+    setClock(T0 + 360);
+    ok(["--once"], fails);
+    expect(keptOpens()).toHaveLength(1);
+    expect(dstate().keepAlive.backlog).toMatchObject({
+      deaths: MAX_QUICK_DEATHS,
+      asked: { id: expect.any(String) },
+    });
   });
 
   it("counts a session whose session.sh is still starting it (its start claim) as live, recorded or not (RISA-1961)", async () => {

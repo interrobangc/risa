@@ -188,6 +188,8 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     if (due.status === 3) return 3;
   }
   sub.RISA_CHECK_CAPPED = p.capped;
+  // The commit the check named: check-run.sh logs a run whose tree moved as refused, never failed (RISA-4490).
+  sub.RISA_CHECK_HEAD = p.head;
   const hook = join(LOOPS_DIR, "check-hook.sh");
   const hookArgs = [p.mode, p.base, p.tooling, ...p.own.split(/[ \t\n]+/).filter(Boolean)];
   const quiet = (file: string, args: string[]): string =>
@@ -263,7 +265,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   });
 }
 
-/** What the check runs on: the plan's mode, tooling flag and own-tests words, the base, the why, the lease priority, the capped mark. */
+/** What the check runs on: the plan's mode, tooling flag and own-tests words, the base, the why, the lease priority, the capped mark, the commit it names. */
 interface Plan {
   mode: string;
   tooling: string;
@@ -272,6 +274,7 @@ interface Plan {
   why: string;
   priority: string;
   capped: string;
+  head: string;
 }
 
 /**
@@ -344,7 +347,7 @@ const check: Command = (_word, args, h, start) => {
   const on = branch();
   const priority = on.startsWith(h.prefixes.prd) || on.startsWith(hotfix) ? "1" : "";
   const capped = cappedMark(env);
-  const rc = leaseRun(dir, h, env, { mode, tooling, own, base, why, priority, capped });
+  const rc = leaseRun(dir, h, env, { mode, tooling, own, base, why, priority, capped, head: named });
   const cappedText = capped && existsSync(capped) ? " --capped" : "";
   if (capped) rmSync(capped, { force: true });
   const short = named.slice(0, 7);

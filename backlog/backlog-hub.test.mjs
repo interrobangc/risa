@@ -358,6 +358,24 @@ describe("a moved project's writes", () => {
   );
 
   it(
+    "set waits= with --note blocks the item, waiting, with the note (RISA-4489)",
+    async () => {
+      const r = await backlog(hubSide, ["set", "B-2", "waits=B-1", "--note", "after the gate"]);
+      expect(r.status, r.err).toBe(0);
+      const it = call("backlog.read", { project: "sample" }).items.find(
+        (/** @type {any} */ x) => x.id === "B-2",
+      );
+      expect(it).toMatchObject({ status: "blocked", waits: "B-1" });
+      expect(it.notes).toMatch(/: after the gate$/);
+      const shown = JSON.parse((await backlog(hubSide, ["list", "--all", "--json"])).out).find(
+        (/** @type {any} */ x) => x.id === "B-2",
+      );
+      expect(shown).toMatchObject({ status: "blocked", waits: "B-1" });
+    },
+    scaledWait(120_000),
+  );
+
+  it(
     "prd add brings an archived standing topic back as its one row, live (RISA-3593)",
     async () => {
       const done = await both([
