@@ -289,7 +289,9 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
           until(() => wait.ended, "the wait to take the message"),
           until(() => late.ended, "the backlog's wait to take its message"),
         ]);
-        expect([watch.code, watch.out.trim()]).toEqual([0, question.id]);
+        // The question filed during the drop reaches it; the dispatcher's own full tick may file
+        // one beside it (the fixture's stub launch fails twice, which asks), printed with it.
+        expect([watch.code, watch.out.trim().split(" ")]).toEqual([0, expect.arrayContaining([question.id])]);
         expect(dispatcher.ended).toBe(false);
         expect(
           log()
