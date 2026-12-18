@@ -7,7 +7,9 @@
 // install replaces a loose dispatcher through `dispatch --restart`, but never restarts
 // one the unit already runs (a relink reruns install on every release); remove stops the
 // unit's dispatcher on purpose, then restarts it loose. Nothing else installs them: only
-// the user's own `autostart install`.
+// the user's own `autostart install`. This module keeps the job's text, its readers and
+// the CLI; install and remove are autostart-install.ts's, status autostart-status.ts's,
+// each loaded on demand.
 //
 //   node autostart.ts install --main DIR   write the host's files and load them (a
 //       job already loaded is unloaded first, so a second install changes nothing
@@ -46,20 +48,15 @@
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
 // all required under Vitest). Env: RISA_NODE_BIN (the Node 24 to put first; default
 // this one when it is 24, else nvm's newest v24, which the host layer finds).
-import { spawnSync } from "node:child_process";
 import {
   accessSync,
   closeSync,
   constants,
   existsSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readSync,
-  renameSync,
-  rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -67,9 +64,6 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
-import * as dispatcherService from "./dispatcher-service.ts";
-// lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
-import { lockHolder, pathsOf, readStateFile, stopHolder } from "./lock-holder.ts";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -431,8 +425,6 @@ export function otherReleaseLine(r: OtherRelease, cmd: string = toolCmd.prd): st
   }, so recovery may have stopped: ${cmd} autostart install`;
 }
 
-const same = (file: string, text: string) => existsSync(file) && readFileSync(file, "utf8") === text;
-
 /**
  * The PATH the watchdog's job gets, from ENV's PATH (Node 24's folder first, then each
  * tool's), and the tools this PATH lacks. Throws when no Node 24 is found.
@@ -448,204 +440,6 @@ export function watchdogJobPath(env: NodeJS.ProcessEnv = process.env): { path: s
   return { path, missing: found.filter(([, p]) => !p).map(([t]) => t) };
 }
 
-/** `dispatch --restart` in MAIN (slice 2's path: stops a loose dispatcher, starts the unit, or one loose when there is none). */
-function restartDispatcher(main: string, env: NodeJS.ProcessEnv) {
-  const r = spawnSync("/bin/sh", ["-c", `${toolCmd.prd} dispatch --restart`], {
-    cwd: main,
-    env,
-    stdio: "inherit",
-  });
-  if (r.status !== 0)
-    throw new Error(`autostart: ${toolCmd.prd} dispatch --restart failed (${r.status ?? r.error?.message})`);
-}
-
-/**
- * The dispatcher service's part of install: write its unit, then restart only when a loose
- * dispatcher holds the lock or the unit isn't loaded and a dispatcher is wanted. A loaded unit
- * whose pid holds the lock (or with no holder) is left alone, its file changed or not.
- */
-async function installService(main: string, env: NodeJS.ProcessEnv) {
-  const every = dispatcherService.unitEvery(env);
-  const { changed, file } = dispatcherService.write(main, every ? { every } : {}, env);
-  const p = pathsOf(main, env);
-  const holder = lockHolder(p.lock);
-  const on = dispatcherService.loaded(env);
-  const unitPid = on ? dispatcherService.pid(env) : null;
-  const what = `${changed ? "Installed" : "Kept"} ${file}`;
-  if (on && (holder === null || holder === unitPid)) {
-    console.log(
-      `${what}: the dispatcher service is loaded; ${changed ? "the new file takes effect at the next dispatch --restart or login" : "nothing to restart"}.`,
-    );
-    return;
-  }
-  if (
-    !on &&
-    holder === null &&
-    readStateFile<{ stopped?: { by?: string } | null }>(p.state).stopped?.by === "--stop"
-  ) {
-    dispatcherService.reload(env);
-    console.log(
-      `${what}: loaded; the dispatcher stays down, stopped by --stop (${toolCmd.prd} dispatch --restart starts it).`,
-    );
-    return;
-  }
-  console.log(
-    `${what}: ${holder === null ? "starting" : "replacing the loose dispatcher with"} the dispatcher service.`,
-  );
-  restartDispatcher(main, env);
-}
-
-async function install(main: string, env: NodeJS.ProcessEnv = process.env) {
-  const w = where(env);
-  const { path, missing } = watchdogJobPath(env);
-  const texts = render(w.kind, { main, path });
-  mkdirSync(w.dir, { recursive: true });
-  const unchanged = w.files.every((f, i) => same(f, texts[i]));
-  w.files.forEach((f, i) => {
-    if (same(f, texts[i])) return;
-    writeFileSync(`${f}.tmp`, texts[i]);
-    renameSync(`${f}.tmp`, f);
-  });
-  if (w.loaded(LABEL)) w.unload(LABEL);
-  const r = w.load(LABEL);
-  if (!r.ok) throw new Error(`autostart: ${r.out}`);
-  console.log(
-    `${unchanged ? "Reloaded" : "Installed"} ${w.files.join(" and ")}: the watchdog runs at login and every ${INTERVAL_SECS / 60} minutes, from ${main}.`,
-  );
-  if (w.kind === "systemd")
-    console.log(
-      "The timer stops when you log out: loginctl enable-linger $USER keeps it running after logout (and starts it at boot).",
-    );
-  if (missing.length)
-    console.log(
-      `Not found on this PATH, so not on the job's: ${missing.join(", ")} (${toolCmd.prd} autostart status)`,
-    );
-  console.log(
-    `${toolCmd.prd} down --stay keeps everything down; ${toolCmd.prd} autostart remove uninstalls it.`,
-  );
-  await installService(main, env);
-}
-
-async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
-  const w = where(env);
-  const was = w.loaded(LABEL);
-  if (was) w.unload(LABEL);
-  const had = w.files.some((f) => existsSync(f));
-  for (const f of w.files) {
-    rmSync(f, { force: true });
-    rmSync(`${f}.tmp`, { force: true });
-  }
-  // systemd keeps a deleted unit loaded until a daemon-reload (RISA-1468); not fatal.
-  const forgot = had || was ? w.forget(LABEL) : { ok: true, out: "" };
-  console.log(
-    had || was
-      ? `Removed the watchdog's ${w.what} (${w.files.join(", ")}).`
-      : `No watchdog ${w.what} ${w.kind === "launchd" ? "was" : "were"} installed.`,
-  );
-  if (!forgot.ok) console.log(`  ${forgot.out}`);
-  await removeService(main, env);
-}
-
-/** The dispatcher service's part of remove: stop its dispatcher on purpose first, remove the unit, then start a loose one. */
-async function removeService(main: string, env: NodeJS.ProcessEnv) {
-  const p = pathsOf(main, env);
-  const holder = lockHolder(p.lock);
-  const running = holder !== null && dispatcherService.loaded(env) && dispatcherService.pid(env) === holder;
-  if (running && !(await stopHolder(p, holder, "autostart remove")))
-    throw new Error(
-      `autostart: sent TERM to the dispatcher (pid ${holder}); it hasn't exited, so its service stays`,
-    );
-  const had = dispatcherService.remove(env);
-  console.log(had ? "Removed the dispatcher service." : "No dispatcher service was installed.");
-  if (running) restartDispatcher(main, env);
-}
-
-const readObject = (p: string) => {
-  try {
-    const v = JSON.parse(readFileSync(p, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch (e) {
-    // fallback: no such file
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`autostart: reading ${p} failed: ${(e as Error).message}`);
-    return null;
-  }
-};
-
-async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  const watchdog = await watchdogStatus(main, env);
-  const lines = dispatcherService.statusLines(env);
-  for (const l of lines) console.log(l);
-  const service = dispatcherService.installed(env) && dispatcherService.loaded(env);
-  if (!service) console.log(`  not running as a service: ${toolCmd.prd} autostart install`);
-  return watchdog && service;
-}
-
-async function watchdogStatus(main: string, env: NodeJS.ProcessEnv): Promise<boolean> {
-  const w = where(env);
-  let ok = true;
-  const files = w.files.join(", ");
-  if (!w.files.every((f) => existsSync(f))) {
-    console.log(`autostart: not installed (${files}); ${toolCmd.prd} autostart install`);
-    return false;
-  }
-  const isLoaded = w.loaded(LABEL);
-  ok &&= isLoaded;
-  const up = w.kind === "launchd" ? "loaded" : "active";
-  console.log(
-    `autostart: installed (${files}), ${isLoaded ? up : `NOT ${up}: ${toolCmd.prd} autostart install`}`,
-  );
-  const text = readFileSync(w.file, "utf8");
-  const systemd = w.kind === "systemd";
-  const path = (systemd ? unitPathOf(text) : pathOf(text)) ?? "";
-  if (!runsRelease(w.kind, text, HERE, env.HOME || homedir())) {
-    ok = false;
-    const job = jobOf(w.kind, text);
-    console.log(
-      job?.form === "pin" && !existsSync(job.entry)
-        ? `  its launcher ${job.entry} is gone: ${toolCmd.prd} autostart install`
-        : `  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`,
-    );
-  }
-  const node = which("node", path);
-  const version = node ? spawnSync(node, ["-v"], { encoding: "utf8" }).stdout.trim() : "";
-  if (!node || !/^v24\./.test(version)) {
-    ok = false;
-    console.log(
-      `  node: ${node ? `${node} is ${version || "unknown"}, not Node 24` : "doesn't resolve on the job's PATH"}`,
-    );
-  } else console.log(`  node: ${node} (${version})`);
-  for (const t of TOOLS(env)) {
-    const p = which(t, path);
-    if (!p) ok = false;
-    console.log(
-      `  ${t}: ${p ?? `doesn't resolve on the job's PATH (install it, then ${toolCmd.prd} autostart install)`}`,
-    );
-  }
-  const loops = join(main, ".loops");
-  const stay = readObject(join(loops, ".stay-down.json"));
-  if (stay)
-    console.log(
-      `  stay-down since ${stay.at ?? "?"}${stay.why ? ` (${stay.why})` : ""}: nothing comes back until ${toolCmd.prd} recover`,
-    );
-  const st = readObject(join(loops, ".watchdog.json"));
-  if (st?.lastLine) console.log(`  last decision: ${st.lastLine}`);
-  if (st?.lastAttempt)
-    console.log(
-      `  last recover: ${new Date(st.lastAttempt).toISOString()}${st.failures ? `, ${st.failures} failed in a row (backing off)` : ", succeeded"}`,
-    );
-  try {
-    const { readUsage } = await import("../cost/usage.ts");
-    if (readUsage(env.RISA_USAGE_DIR || join(loops, ".usage"), { env }).spendLimit)
-      console.log(
-        "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",
-      );
-  } catch (e) {
-    console.error(`autostart: reading the spend limit failed: ${(e as Error).message}`);
-  }
-  return ok;
-}
-
 export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const cmd = argv[0];
@@ -655,9 +449,10 @@ export async function main(): Promise<void> {
     else throw new Error(`autostart: unknown argument ${argv[i]}`);
   }
   if (!mainDir) throw new Error(`autostart: --main DIR (${toolCmd.prd} autostart passes it)`);
-  if (cmd === "install") await install(mainDir);
-  else if (cmd === "remove") await remove(mainDir);
-  else if (cmd === "status") process.exit((await status(mainDir)) ? 0 : 1);
+  if (cmd === "install") await (await import("./autostart-install.ts")).install(mainDir);
+  else if (cmd === "remove") await (await import("./autostart-install.ts")).remove(mainDir);
+  else if (cmd === "status")
+    process.exit((await (await import("./autostart-status.ts")).status(mainDir)) ? 0 : 1);
   else {
     console.error(`usage: ${toolCmd.prd} autostart install|remove|status`);
     process.exit(2);
