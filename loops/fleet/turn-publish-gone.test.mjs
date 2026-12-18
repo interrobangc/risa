@@ -1,7 +1,7 @@
 // The turn publisher's gone rule (loops/fleet/turn-publish.ts, RISA-4304, RISA-4307) on one
 // freshHub for the file: a failed scan loses no session, and a gone Codex session is set aside
 // before any hub call. Projects, machines, sessions and runs are fictional.
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
@@ -149,5 +149,112 @@ describe("publishTurns' gone rule", () => {
       "thr-4 0 A new cask, filled and sealed.",
       "thr-4 1 Done.",
     ]);
+  });
+
+  it("finishes a repo dropped from the machine config: Claude read once more, Codex set aside and its draft cleared", async () => {
+    const pr = project();
+    const claude = join(dir, `${pr.name}-claude.jsonl`);
+    const entry = (/** @type {string} */ text) =>
+      JSON.stringify({
+        type: "assistant",
+        sessionId: "sid-1",
+        timestamp: at(0),
+        message: { role: "assistant", content: [{ type: "text", text }] },
+      }) + "\n";
+    writeFileSync(claude, entry("Skimmed."));
+    writeFileSync(pr.turns, pr.line("thr-5", 0, "Racked."));
+    pr.writeDraft("thr-5", 1, "Bung");
+    const rows = [...pr.rows, { name: "claude-cask", transcript: claude }];
+    await pr.scan(rows);
+    expect(pr.cursors.size).toBe(2);
+    expect(await pr.drafts()).toEqual(["thr-5 1 Bung"]);
+
+    const out = await publishTurns({
+      scanned: [],
+      dirs: new Map(),
+      machine: MACHINE,
+      cursors: pr.cursors,
+      call,
+      log: () => {},
+    });
+    expect(out.failed).toBe(0);
+    expect(pr.cursors.size).toBe(0);
+    expect(await pr.drafts()).toEqual([]);
+    expect(pr.asides()).toEqual([]);
+  });
+
+  it("ends a removed repo's cursors with its folder deleted too, and no failure repeats", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-6", 0, "Racked."));
+    pr.writeDraft("thr-6", 1, "Bung");
+    await pr.scan(pr.rows);
+    rmSync(join(dir, pr.name), { recursive: true, force: true });
+    const gone = () =>
+      publishTurns({
+        scanned: [],
+        dirs: new Map(),
+        machine: MACHINE,
+        cursors: pr.cursors,
+        call,
+        log: () => {},
+      });
+    expect(await gone()).toEqual({ sent: 0, failed: 0 });
+    expect(pr.cursors.size).toBe(0);
+    expect(await pr.drafts()).toEqual([]);
+    expect(await gone()).toEqual({ sent: 0, failed: 0 });
+  });
+
+  it("clears an ended Codex session's draft when a live Claude session has its name", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-7", 0, "Old."));
+    pr.writeDraft("thr-7", 1, "Stale");
+    await pr.scan(pr.rows);
+    const claude = join(dir, `${pr.name}-c.jsonl`);
+    writeFileSync(claude, "");
+    expect(await pr.scan([{ name: "cellar-cask", transcript: claude }])).toEqual({ sent: 0, failed: 0 });
+    expect(await pr.drafts()).toEqual([]);
+    expect(pr.asides()).toEqual([]);
+  });
+
+  it("hands the old draft's clear to a live Codex session of the name", async () => {
+    const none = project();
+    writeFileSync(none.turns, none.line("thr-8", 0, "Old."));
+    none.writeDraft("thr-8", 1, "Stale");
+    await none.scan(none.rows);
+    // The live session ran a scan with no draft: its cursor holds none.
+    const live = [...none.cursors.values()][0];
+    rmSync(none.draft);
+    live.draft = null;
+    // The old session's aside carries the sent draft, as a same-name relaunch leaves it.
+    const asideFile = join(none.headless, "cellar-cask.codex.turns.aside-1.jsonl");
+    writeFileSync(asideFile, "");
+    const asideSource = { ...live.source, file: asideFile, aside: true };
+    none.cursors.set(`${none.name}\u0000cellar-cask\u0000${asideFile}`, {
+      offset: 0,
+      runs: new Map(),
+      draft: { run: "thr-8", n: 1, text: "Stale" },
+      source: asideSource,
+    });
+    await none.scan(none.rows);
+    expect(await none.drafts()).toEqual([]);
+    expect(none.asides()).toEqual([]);
+
+    const some = project();
+    writeFileSync(some.turns, some.line("thr-9", 0, "Old."));
+    some.writeDraft("thr-9", 1, "Stale");
+    await some.scan(some.rows);
+    const live2 = [...some.cursors.values()][0];
+    live2.draft = null;
+    const aside2 = join(some.headless, "cellar-cask.codex.turns.aside-1.jsonl");
+    writeFileSync(aside2, "");
+    some.cursors.set(`${some.name}\u0000cellar-cask\u0000${aside2}`, {
+      offset: 0,
+      runs: new Map(),
+      draft: { run: "thr-9", n: 1, text: "Stale" },
+      source: { ...live2.source, file: aside2, aside: true },
+    });
+    some.writeDraft("thr-10", 2, "Fresh");
+    await some.scan(some.rows);
+    expect(await some.drafts()).toEqual(["thr-10 2 Fresh"]);
   });
 });
