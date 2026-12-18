@@ -283,7 +283,7 @@ interface Plan {
 const check: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   if (` ${args.join(" ")} `.includes(" --times ")) return checkTimes(args, h, env, start);
-  const name = hereName(h.dir, h.loops);
+  const name = hereName(h.dir, h.loops, h.top);
   if (!name) return refuse(`run ${configText(h, "tool.prd")} check inside a .loops worktree`);
   const dir = `${h.loops}/${name}`;
   let quick = false;
@@ -477,7 +477,7 @@ function trailingLine(h: Here, what: string, names: string[]): string {
 }
 
 function syncIn(args: string[], h: Here, env: Env): number {
-  const name = hereName(h.dir, h.loops);
+  const name = hereName(h.dir, h.loops, h.top);
   if (!name) return refuse(`run ${configText(h, "tool.prd")} sync inside a PRD's worktree`);
   const dir = `${h.loops}/${name}`;
   const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
