@@ -1,4 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/prompts/skeptic-run-sections.test.mjs	with no agents key leaves out skeptic-run and renders without a fault	RISA-4528
-loops/prompts/skeptic-run-sections.test.mjs	with a Claude skeptic leaves out skeptic-run and renders without a fault	RISA-4529
 loops/sessions/headless-codex.test.mjs	session.sh --headless --cli codex stops by the signal when the spec can't be read, and says why	RISA-4534
