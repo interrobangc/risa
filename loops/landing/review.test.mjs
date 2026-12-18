@@ -4,7 +4,9 @@
 // --wait on a stale verdict asks again once per head itself; a clean verdict carries
 // over docs-only commits after it. A throwaway repo
 // with these scripts copied in and a stubbed `gh` serving a fixture PR state
-// (codex-review.fixtures/); the run log is a temp file.
+// (codex-review.fixtures/); the run log is a temp file. loops/ is copied once per
+// file and each case's repo takes that copy, and every node start shares the file's
+// compile cache: a run is several TS node starts, recompiled per case without it (RISA-4498).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -17,10 +19,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { listAsks } from "../asks/asks.ts";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);
@@ -54,7 +57,14 @@ case "$1 $2" in
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
-let root, repo;
+let root, repo, loopsCopy;
+const compileCache = useCompileCache();
+
+beforeAll(() => {
+  loopsCopy = join(tempDir("review-loops-"), "loops");
+  cpSync(join(HERE, ".."), loopsCopy, { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });
+});
+afterAll(() => removeTemp(join(loopsCopy, "..")));
 
 beforeEach(() => {
   root = realpathSync(tempDir("review-"));
@@ -68,10 +78,7 @@ beforeEach(() => {
     chmodSync(join(root, "bin", stub), 0o755);
   }
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-  cpSync(join(HERE, ".."), join(repo, "loops"), {
-    recursive: true,
-    filter: (src) => !src.endsWith(".test.mjs"),
-  });
+  cpSync(loopsCopy, join(repo, "loops"), { recursive: true });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -83,6 +90,7 @@ const env = () => {
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     RISA_RUN_LOG: log(),
     RISA_ASKS_DIR: asksDir(),
+    ...compileCache(root),
   };
   delete e.RISA_ASK_NOTIFY;
   return e;
@@ -105,7 +113,7 @@ const headOf = (name) => JSON.parse(readFileSync(fixture(name), "utf8")).headRef
 
 describe("review.sh's run log", () => {
   it("polling one head several times records one verdict", () => {
-    for (let i = 0; i < 3; i++) expect(review("clean").status).toBe(0);
+    for (let i = 0; i < 2; i++) expect(review("clean").status).toBe(0);
     expect(review("clean", "--wait", "1").status).toBe(0);
     expect(events()).toEqual([
       expect.objectContaining({

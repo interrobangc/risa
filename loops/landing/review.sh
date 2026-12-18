@@ -87,6 +87,8 @@ done
 [[ -n $what ]] || fail "which branch? (${prd_cmd} review <topic|branch>)"
 branch=$(pr_branch "$what")
 
+# The repo's name once, in this shell: gh_repo's cache set in a $(…) is lost, a host start per read.
+_gh_repo=$(gh_repo) || fail "gh couldn't read the repo's name (gh auth status?)"
 number=$(pr_for "$branch") || fail "gh couldn't list $branch's PRs (gh auth status?)"
 [[ -n $number ]] || fail "no open PR from $branch into $trunk (${prd_cmd} pr ${branch#"$prd_prefix"})"
 
@@ -124,8 +126,24 @@ if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
 fi
-# field NAME → a field of the verdict's JSON ($v), or nothing.
-field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
+# read_fields → the verdict's ($v) fields this script reads, one node start for all
+# of them (a start per field made a run a dozen node starts, RISA-4498): state,
+# headSha, summaryAt, carriedFrom, url and the findings' count (nfind).
+read_fields() {
+  local out
+  out=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const f = ["state", "headSha", "summaryAt", "carriedFrom", "url"].map((k) => String(v[k] ?? "").replace(/\n/g, " "));
+    process.stdout.write([...f, String((v.findings ?? []).length)].join("\n") + "\n")' <<< "$v")
+  { IFS= read -r state; IFS= read -r f_headSha; IFS= read -r f_summaryAt; IFS= read -r f_carriedFrom
+    IFS= read -r f_url; IFS= read -r nfind; } <<< "$out"
+}
+# field NAME → that field of the verdict read last (read_fields), or nothing.
+field() {
+  case $1 in
+    state) echo "$state" ;; headSha) echo "$f_headSha" ;; summaryAt) echo "$f_summaryAt" ;;
+    carriedFrom) echo "$f_carriedFrom" ;; url) echo "$f_url" ;;
+  esac
+}
 
 # codex_verdict [--line|--text] → the verdict on the PR's state (stdin). A clean one
 # carries over dev merges and docs-only commits (docs_re), unless --again asked
@@ -139,7 +157,7 @@ codex_verdict() {
 verdict() {
   raw=$(pr_state "$number") || fail "gh couldn't read PR #$number"
   v=$(codex_verdict <<< "$raw")
-  state=$(field state)
+  read_fields
 }
 
 # ask_again → comment "@codex review" on the PR.
@@ -217,7 +235,6 @@ case $state in
   clean | findings | out-of-credits)
     answer=review
     [[ $state != out-of-credits ]] || answer=out-of-credits
-    nfind=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(String((v.findings ?? []).length))' <<< "$v" 2>/dev/null || echo 0)
     run_log --once pr,head,answer codex "pr:=$number" "head=$(field headSha)" "branch=$branch" "answer=$answer" \
       "state=$state" "findings:=${nfind:-0}" "carried=$(field carriedFrom)"
     # The user hears once per outage (landing/codex-credits.ts): out of credits sets

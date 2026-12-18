@@ -1736,7 +1736,13 @@ describe("pnpm prd check's check lease", SLOW, () => {
         /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
           r.err,
         );
-      const settled = (n) => () => lines().length === 2 && runs.filter(waiting).length === n;
+      // A taker that announced a wait can take on its next poll: one that found a slot
+      // "(being taken)" by a racer that then yielded to the queue (RISA-3961: CI's run
+      // 50329056830, run 2 waited, then "Took check lease 2"), so the count is of those
+      // still waiting, not of every announcement.
+      const took = (r) => /Took check lease \d+ of 2/.test(r.err);
+      const settled = (n) => () =>
+        lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === n;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
         [
@@ -1764,7 +1770,8 @@ describe("pnpm prd check's check lease", SLOW, () => {
       const ended = (r) => r.child.exitCode !== null || r.child.signalCode !== null;
       await until(() => runs.every(ended), 20_000, state);
       expect(await Promise.all(runs.map((r) => r.exit))).toEqual([0, 0, 0, 0, 0]);
-      expect(runs.filter(waiting)).toHaveLength(3);
+      // The three beyond the limit waited, and took after it (a racer may have waited a poll too).
+      expect(runs.filter((r) => waiting(r) && took(r)).length).toBeGreaterThanOrEqual(3);
       let running = 0;
       let most = 0;
       for (const line of lines()) {
@@ -2423,9 +2430,17 @@ describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, (
     const two = await hold("check", "two", { ...extra, RISA_LEASE_CORES: "8" });
     expect([one.n, two.n]).toEqual([1, 2]);
     rmSync(log, { force: true });
-    const r = cli(["take", "check", "--wait", "2", "--pid", String(process.pid)], shimmed(extra));
-    expect(r.status).toBe(75);
-    expect(started("sleep").length).toBeGreaterThanOrEqual(5);
+    // The waiter polls until five sleeps have started, not for a fixed --wait: under
+    // load a round slows and a 2 s wait saw one poll (RISA-3961, slice 245).
+    const w = start(["take", "check", "--wait", "600", "--pid", String(process.pid)], shimmed(extra));
+    await until(
+      () => started("sleep").length >= 5,
+      20_000,
+      () => readFileSync(log, "utf8") + w.err,
+    );
+    w.child.kill("SIGTERM");
+    await w.exit;
+    expect(holdLine(w)).toBeNull();
     expect(started("sysctl").filter((l) => l === "sysctl -n hw.ncpu")).toHaveLength(1);
     for (const h of [one, two]) h.child.stdin.end();
     await Promise.all([one.exit, two.exit]);
