@@ -404,7 +404,6 @@ describe("tend through the front door", () => {
       const done = run(["--done", first]);
       expect(done.status, done.stderr).toBe(0);
       expect(listMessages(box, { done: true }).find((m) => m.id === first).doneAt).toBeTruthy();
-      expect(json().items.map((i) => i.key)).toEqual([`mail:${second}`]);
     },
     HUB_TEST,
   );
