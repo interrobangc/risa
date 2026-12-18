@@ -906,17 +906,6 @@ async function main() {
   const end = await runLoop({
     onError: hub.onError,
     every: o.every,
-    onError: (e) => {
-      if (!hubOut(e)) return null;
-      if (!hubTold) {
-        console.log(
-          `${stamp(nowOf())} dispatch: the hub went down (${firstLine(e)}); the dispatcher waits and goes on`,
-        );
-        hubTold = true;
-      }
-      hubBackoff = hubBackoff ? Math.min(hubBackoff * 2, 60) : 5;
-      return hubBackoff * 1000;
-    },
     once: o.once,
     woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
