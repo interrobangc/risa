@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.5
+
 ### Changes a project may need to act on
 
 - **Fast start runs one Node on nvm's Node 24:** `bin/risa` now execs `launch.ts --exec` when the PATH's node is nvm's 24+, read from its folder with no process started. The launch runs the plan itself and the front door (`cli.ts`) in its own process, so a `risa` line boots one Node before its command where it booted two, with no temp files. Any other node keeps the plan-on-stdout path and its old-Node retry. A process line of the fast start now reads as its `risa` command, and the fast start hands its plan SIGPIPE at its default. A project does nothing. (RISA-4449)
