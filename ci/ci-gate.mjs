@@ -109,6 +109,8 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
         },
         // The branch held it before the sync: its own verdict covers it.
         held: (commit) => io.git(["merge-base", "--is-ancestor", commit, `${merge}^1`]).ok,
+        // Files both sides changed that only docs or tooling read keep the vouch (RISA-4229).
+        keepsShared: (files) => keepsVerdict(files),
       });
     },
   });
