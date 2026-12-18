@@ -296,6 +296,10 @@ describe("the risa command a process line runs", () => {
     expect(
       commandLineArgs(`node /h/.risa/releases/v9.9.9/loops/commands/cli.ts --route ${record} land fixes-x`),
     ).toBe("land fixes-x");
+    expect(commandLineArgs("node /h/loops/commands/launch.ts --exec check fixes-x")).toBe("check fixes-x");
+    expect(commandLineArgs("node /h/loops/commands/launch.ts --exec --no-pin land fixes-x")).toBe(
+      "land fixes-x",
+    );
     expect(commandLineArgs("node /h/loops/asks/message.mjs messages --wait --main /m")).toBe(
       "messages --wait --main /m",
     );
