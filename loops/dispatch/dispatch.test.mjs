@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
@@ -47,13 +47,6 @@ import { waveMinOf, writeGo } from "./wave-min.ts";
 import { workSwitch } from "../config/machine.ts";
 
 useDispatchRepo();
-// Each dispatcher run is a node start that strips the types of its whole import graph: seconds
-// alone, 10-20 s at a load of 10-15 (RISA-4400). Node's compile cache, the file's own and
-// warmed once here, keeps that work across this file's runs: a start some 2.5 times faster.
-beforeAll(() => {
-  env.NODE_COMPILE_CACHE = join(root, "compile-cache");
-  dispatch(["--help"]);
-});
 
 /** One tick's result as fields (`dispatch --json`): the pick, caps, load, work switch, drain, swap. */
 const result = (args = ["--once"], extra) => JSON.parse(ok([...args, "--json"], extra));

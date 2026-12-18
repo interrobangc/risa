@@ -372,6 +372,10 @@ export function useDispatchRepo() {
       RISA_CLAUDE_CONFIG: claudeConfig,
       STUB_STATE: state,
       STUB_ROWS: rowsFile,
+      // Node's compile cache, the file's own: each dispatcher run is a node start that strips
+      // the types of its whole import graph, seconds alone and 10-20 s under load; the cache
+      // keeps that work across the file's runs, a start some 2.5 times faster (RISA-4400, RISA-4426).
+      NODE_COMPILE_CACHE: join(root, "compile-cache"),
     };
   });
   afterAll(() => removeTemp(root));
