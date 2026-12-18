@@ -14,10 +14,14 @@ function rig({
   up = false,
   dbs = /** @type {string[]} */ ([]),
   alivePids = /** @type {number[]} */ ([]),
+  locales = ["C", "POSIX", "en_US.UTF-8"],
+  env = /** @type {Record<string, string>} */ ({}),
 } = {}) {
   const dir = testTempDir("test-db-");
   const server = { up, dbs: new Set(dbs), urls: /** @type {string[]} */ ([]) };
   const calls = /** @type {string[]} */ ([]);
+  /** The locale env each initdb and pg_ctl ran with, by tool. */
+  const envs = /** @type {Record<string, Record<string, string> | undefined>} */ ({});
   const out = /** @type {string[]} */ ([]);
   const err = /** @type {string[]} */ ([]);
   const client = async (/** @type {string} */ url) => {
@@ -42,8 +46,14 @@ function rig({
       end: async () => {},
     };
   };
-  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
-    const tool = cmd.split("/").pop();
+  const run = (
+    /** @type {string} */ cmd,
+    /** @type {string[]} */ args,
+    /** @type {Record<string, string> | undefined} */ childVars,
+  ) => {
+    if (cmd === "locale") return { status: 0, out: `${locales.join("\n")}\n` };
+    const tool = String(cmd.split("/").pop());
+    envs[tool] = childVars;
     const verb = tool === "pg_ctl" ? args[args.length - 1] : "init";
     calls.push(`${tool} ${verb}`);
     if (tool === "initdb") {
@@ -59,7 +69,12 @@ function rig({
     return { status: 0, out: "" };
   };
   const deps = {
-    env: childEnv({ RISA_TEST_DB_PORT: "5999", RISA_TEST_DB_DIR: dir, PATH: "" }),
+    env: {
+      ...childEnv({ RISA_TEST_DB_PORT: "5999", RISA_TEST_DB_DIR: dir, PATH: "" }),
+      LC_ALL: "",
+      LANG: "",
+      ...env,
+    },
     client,
     bin: () => (installed ? "/fake/pg/bin" : null),
     run,
@@ -68,7 +83,7 @@ function rig({
     print: (/** @type {string} */ l) => out.push(l),
     warn: (/** @type {string} */ l) => err.push(l),
   };
-  return { deps, server, calls, out, err, dir };
+  return { deps, server, calls, envs, out, err, dir };
 }
 
 describe("test-db.mjs, the testDb hook", () => {
@@ -169,6 +184,38 @@ describe("test-db.mjs, the testDb hook", () => {
     };
     expect(await main(["up"], r.deps)).toBe(1);
     expect(r.err[0]).toMatch(/^test-db: the test Postgres didn't start on :5999 .*could not start server$/);
+  });
+
+  it("runs initdb and pg_ctl under an installed locale, keeping the caller's when it is one (RISA-4353)", async () => {
+    const missing = rig({ env: { LC_ALL: "C.UTF-8" } }); // Codex's, absent on macOS
+    expect(await main(["up"], missing.deps)).toBe(0);
+    for (const tool of ["initdb", "pg_ctl"])
+      expect(missing.envs[tool]).toEqual({ LC_ALL: "en_US.UTF-8", LANG: "en_US.UTF-8" });
+    const bare = rig({ locales: ["C", "POSIX"] });
+    await main(["up"], bare.deps);
+    expect(bare.envs.pg_ctl).toEqual({ LC_ALL: "C", LANG: "C" });
+    const kept = rig({ env: { LANG: "de_DE.utf8" }, locales: ["C", "de_DE.utf8", "en_US.utf8"] });
+    await main(["up"], kept.deps);
+    for (const tool of ["initdb", "pg_ctl"])
+      expect(kept.envs[tool]).toEqual({ LC_ALL: "de_DE.utf8", LANG: "de_DE.utf8" });
+  });
+
+  it("a failed start's Error carries the server log's last FATAL line", async () => {
+    const r = rig();
+    const fatal = "2026-12-18 09:00:01.000 CET [42] FATAL:  postmaster became multithreaded during startup";
+    const run = r.deps.run;
+    r.deps.run = (cmd, args, childVars) => {
+      if (!cmd.endsWith("pg_ctl")) return run(cmd, args, childVars);
+      const log = args[args.indexOf("-l") + 1];
+      writeFileSync(
+        log,
+        `LOG:  starting\n2026-12-18 09:00:00.000 CET [41] FATAL:  an older one\n${fatal}\nLOG:  exit\n`,
+      );
+      return { status: 1, out: "pg_ctl: could not start server\n" };
+    };
+    expect(await main(["up"], r.deps)).toBe(1);
+    expect(r.err[0]).toContain(fatal);
+    expect(r.err[0]).not.toContain("an older one");
   });
 
   it("drop, drop-db, list and orphans; drop-db leaves a database that isn't a test one", async () => {
