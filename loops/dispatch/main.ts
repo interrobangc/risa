@@ -351,6 +351,7 @@ import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
+import { risaBin } from "./autostart.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -510,23 +511,6 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
   return { main: checkout, why: null };
 }
 
-/** The host's refusals that mean no service host here: none on this platform, or a test that names none. */
-const NO_HOST = /^host: (no autostart host on |a test must set )/;
-
-/**
- * Whether the dispatcher service (dispatcher-service.ts) is installed. A machine with no
- * service host (NO_HOST) has none; any other host error throws, so a restart never falls
- * back to a loose dispatcher without a trace.
- */
-function serviceOn(env: NodeJS.ProcessEnv = process.env) {
-  try {
-    return dispatcherService.installed(env);
-  } catch (e) {
-    if (e instanceof Error && NO_HOST.test(e.message)) return false;
-    throw e;
-  }
-}
-
 /** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
 async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   const was = lockHolder(p.lock);
@@ -570,6 +554,7 @@ async function restartThroughService(
 ) {
   const was = await stopForRestart(p);
   const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
+  const before = readState(p.state).restartedFrom ?? null;
   updateState(p.state, (s) => {
     s.stopped = null;
     s.restartedFrom = from;
@@ -582,6 +567,10 @@ async function restartThroughService(
     }
     dispatcherService.reload();
   } catch (e) {
+    // The mark is for the start this hands keep-alive stops to; none came, so put it back.
+    updateState(p.state, (s) => {
+      s.restartedFrom = before;
+    });
     console.error(`${toolCmd.prd}: couldn't start the dispatcher service: ${firstLine(e)}`);
     process.exit(1);
   }
@@ -737,7 +726,10 @@ async function main() {
     return;
   }
   // With the service installed, a restart and a plain start go through it: never a loose copy beside it.
-  if ((o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) && serviceOn()) {
+  if (
+    (o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) &&
+    dispatcherService.serviceInstalled()
+  ) {
     await restartThroughService(p, o, log);
     return;
   }
@@ -746,7 +738,10 @@ async function main() {
     const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
     const was = await stopForRestart(p);
     // Through the tool's command, so the new one runs the release it points to now.
-    const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
+    // The watchdog's PATH may hold no `risa`: for risa itself, this release's absolute bin/risa
+    // (the project's pin still applies); another tool command runs as it is.
+    const cmd = toolCmd.prd === "risa" ? sh(risaBin(HERE)) : toolCmd.prd;
+    const line = `cd ${sh(p.main)} && ${cmd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
     // A detached process of its own (a node process: it needs no terminal), its output in the
     // dispatcher's log.
     try {

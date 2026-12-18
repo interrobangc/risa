@@ -10,7 +10,7 @@ import { lockHolder } from "../dispatch.mjs";
 import { write } from "./dispatcher-service.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import "../test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The tool's command: a detached start through it would show here.
@@ -24,6 +24,7 @@ const LAUNCHCTL = `#!/bin/sh
 echo "$*" >> "$STUB_STATE/launchctl.calls"
 case $1 in
   bootstrap)
+    [ -f "$STUB_STATE/fail-load" ] && exit 5
     touch "$STUB_STATE/loaded"
     every=$(grep -A1 '<string>--every</string>' "$3" | tail -1 | sed 's/[^0-9]//g')
     perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' node "$STUB_MAIN/loops/dispatch.mjs" --every "$every" --service </dev/null >>"$STUB_MAIN/.loops/.dispatch.log" 2>&1 &
@@ -46,11 +47,11 @@ setInterval(() => {}, 1000);
 let root, main, loops, state, env, lock;
 const git = (cwd, ...a) => runShort("git", ["-C", cwd, ...a], { encoding: "utf8" }).stdout.trim();
 // A timeout: a start that wrongly keeps running fails the test, never hangs it.
-const dispatch = (args) =>
+const dispatch = (args, over = {}) =>
   runGroup("node", [join(main, "loops/dispatch.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
-    env,
+    env: { ...env, ...over },
     limit: 30,
   });
 const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
@@ -317,6 +318,50 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       expect(r.status).toBe(0);
       expect(lockHolder(lock)).toBe(holder.pid);
       expect(logText()).toContain(`already running (pid ${holder.pid})`);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a failed service load puts restartedFrom back to what it was",
+    async () => {
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ restartedFrom: null }));
+      writeFileSync(join(state, "fail-load"), "");
+      const holder = await looseHolder();
+      const r = dispatch(["--restart"]);
+      expect(r.status).toBe(1);
+      expect(await holder.exited).toBe(0);
+      expect(dstate().restartedFrom).toBeNull();
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a loose --restart with no service and no risa on PATH starts this release's own bin/risa",
+    async () => {
+      rmSync(join(root, "LaunchAgents"), { recursive: true, force: true });
+      // The tool's command is `risa`; no `risa` is on the PATH, only main/bin/risa.
+      const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+      config.tool.prd = "risa";
+      writeFileSync(join(main, "risa.json"), JSON.stringify(config));
+      mkdirSync(join(main, "bin"), { recursive: true });
+      writeFileSync(
+        join(main, "bin/risa"),
+        `#!/bin/sh\nshift\nexec node "${join(main, "loops/dispatch.mjs")}" "$@"\n`,
+      );
+      chmodSync(join(main, "bin/risa"), 0o755);
+      const withoutRisa = env.PATH.split(":")
+        .filter((d) => !existsSync(join(d, "risa")))
+        .join(":");
+      const holder = await looseHolder();
+      const r = dispatch(["--restart"], { RISA_CONFIG: join(main, "risa.json"), PATH: withoutRisa });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(await holder.exited).toBe(0);
+      const now = lockHolder(lock);
+      expect(now).toBeTruthy();
+      expect(now).not.toBe(holder.pid);
+      expect(calls("pnpm")).toEqual([]);
     },
     scaledWait(60_000),
   );

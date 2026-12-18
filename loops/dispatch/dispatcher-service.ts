@@ -102,6 +102,21 @@ export function write(
 }
 
 export const installed = (env: NodeJS.ProcessEnv = process.env): boolean => existsSync(file(env));
+/** The host's refusals that mean no service host here: none on this platform, or a test that names none. */
+const NO_HOST = /^host: (no autostart host on |a test must set )/;
+
+/**
+ * Whether the service is installed. A machine with no service host (NO_HOST) has none; any
+ * other host error throws, so a restart never falls back to a loose dispatcher without a trace.
+ */
+export function serviceInstalled(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    return installed(env);
+  } catch (e) {
+    if (e instanceof Error && NO_HOST.test(e.message)) return false;
+    throw e;
+  }
+}
 export const loaded = (env: NodeJS.ProcessEnv = process.env): boolean => host(env).loaded(label());
 export const pid = (env: NodeJS.ProcessEnv = process.env): number | null => host(env).pidOf(label());
 
