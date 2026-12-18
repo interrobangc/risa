@@ -95,6 +95,11 @@ const TICK_USAGE = "usage: risa job tick [--drain <state>] [--codex-drain <state
 const HELD = ["draining", "limited"];
 /** The states a job has ended in. */
 export const ENDED = ["done", "failed", "stopped", "lost"];
+/**
+ * Whether a live record whose runner is gone ended by the exit its command wrote
+ * (jobState's `done`/`failed`, RISA-4407): the tick neither reports nor re-arms it.
+ */
+const endedByExit = (r: any) => ["done", "failed"].includes(jobState(r, false));
 /** How long one tell of an ended wait may run. */
 export const TELL_LIMIT_MS = 30_000;
 /** How many failed tells the tick tries before it gives up and reports. */
@@ -203,6 +208,8 @@ export function tickActions(
     }
     if (r.state !== "waiting" && r.state !== "running") continue;
     if (alive(r)) continue;
+    // Its command wrote its exit: it ended (done or failed), never lost (RISA-4407).
+    if (endedByExit(r)) continue;
     if (r.watch?.stopAsked) {
       actions.push({ type: "finish-stop", id: r.id, why: "a stop was asked and its runner is gone" });
       continue;
@@ -669,11 +676,14 @@ export function tick(
     const stale =
       a.type === "tell"
         ? !untold([r], alive).length
-        : r.state !== readIn.get(a.id) || alive(r) || (a.type === "signal" && r.reported);
+        : r.state !== readIn.get(a.id) ||
+          alive(r) ||
+          (a.type !== "signal" && endedByExit(r)) ||
+          (a.type === "signal" && r.reported);
     if (stale) {
       if (dry)
         out(
-          `job tick: won't ${verb} ${a.id}: it ${ENDED.includes(r.state) ? `ended (${r.state})` : "changed"} since the tick read it\n`,
+          `job tick: won't ${verb} ${a.id}: it ${ENDED.includes(jobState(r, false)) ? `ended (${jobState(r, false)})` : "changed"} since the tick read it\n`,
         );
       continue;
     }
