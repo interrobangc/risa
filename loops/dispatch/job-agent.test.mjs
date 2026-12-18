@@ -217,7 +217,8 @@ describe("parseAgentArgs", () => {
 });
 
 describe("the job modules alone", () => {
-  it("load and run with only shared/ts-hook-args.ts beside them", () => {
+  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules.
+  it("load and run with only shared/ts-hook-args.ts and dispatch/tick-reads.ts beside them", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
@@ -225,6 +226,7 @@ describe("the job modules alone", () => {
         "dispatch/job-tick.ts",
         "dispatch/job-agent.ts",
         "dispatch/job-watch-rules.ts",
+        "dispatch/tick-reads.ts",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
