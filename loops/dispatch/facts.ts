@@ -39,6 +39,7 @@ import {
   readRecord,
   readRecords,
   isClaudeProcess,
+  isClaudeService,
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.ts";
@@ -92,7 +93,8 @@ export const staleProcesses = (processes: () => ProcessTable) =>
  * worktrees within), so another project's session of the same name is never ended
  * (RISA-1506). One running a call (landing/finish.ts idleOf) is `busy`: never ended mid-call, the
  * launch waits a tick. The scan's ends are signalled, so it never takes a background session's
- * versioned claude (isClaudeProcess without BACKGROUND, RISA-4249); a live record's own pid, such a
+ * versioned claude (isClaudeProcess without BACKGROUND, RISA-4249), nor Claude Code's own service
+ * (isClaudeService, RISA-4491); a live record's own pid, such a
  * claude included, is taken by the record (a headless one through `headless.ts stop`, RISA-4463). Pure.
  */
 export function supersededOf(
@@ -128,6 +130,7 @@ export function supersededOf(
   for (const pid of table.keys())
     if (
       isClaudeProcess(table.get(pid)?.args ?? "", claude) &&
+      !isClaudeService(table.get(pid)?.args ?? "") &&
       wrappedAs(pid, table, claude) === session &&
       ours(pid)
     )
