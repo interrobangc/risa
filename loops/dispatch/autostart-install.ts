@@ -94,8 +94,9 @@ export async function install(main: string, env: NodeJS.ProcessEnv = process.env
 export async function remove(main: string, env: NodeJS.ProcessEnv = process.env) {
   const w = where(env);
   const was = w.loaded(LABEL);
-  if (was) w.unload(LABEL);
   const had = w.files.some((f) => existsSync(f));
+  // installed but not loaded still unloads, to drop what enable left (RISA-4160)
+  if (had || was) w.unload(LABEL);
   for (const f of w.files) {
     rmSync(f, { force: true });
     rmSync(`${f}.tmp`, { force: true });

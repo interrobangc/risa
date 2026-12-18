@@ -1,13 +1,15 @@
 // autostart status (autostart.ts's main loads this on demand): the watchdog's job
 // installed and loaded, each tool it needs resolving on its PATH, the stay-down mark,
 // the watchdog's last decision and attempt, then the dispatcher service's lines; false
-// when something is off.
+// when something is off (a service stopped by dispatch --stop is not).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
+// lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
+import { pathsOf, readStateFile } from "./lock-holder.ts";
 import { HERE, LABEL, TOOLS, jobOf, pathOf, runsRelease, unitPathOf, where, which } from "./autostart.ts";
 
 const readObject = (p: string) => {
@@ -26,7 +28,11 @@ export async function status(main: string, env: NodeJS.ProcessEnv = process.env)
   const watchdog = await watchdogStatus(main, env);
   const lines = dispatcherService.statusLines(env);
   for (const l of lines) console.log(l);
-  const service = dispatcherService.installed(env) && dispatcherService.loaded(env);
+  // systemd's is-active is false after a deliberate dispatch --stop (RISA-4177)
+  const service =
+    dispatcherService.installed(env) &&
+    (dispatcherService.loaded(env) ||
+      readStateFile<{ stopped?: { by?: string } | null }>(pathsOf(main, env).state).stopped?.by === "--stop");
   if (!service) console.log(`  not running as a service: ${toolCmd.prd} autostart install`);
   return watchdog && service;
 }
