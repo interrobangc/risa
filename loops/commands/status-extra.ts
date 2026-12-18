@@ -943,8 +943,8 @@ if (isMain(import.meta.url)) {
   const at = process.argv.indexOf("--parts");
   if (at > 0) {
     // The parts, one after another, for boundedTexts.
-    const names = (process.argv[at + 1] ?? "").split(",").filter(Boolean);
-    if (!names.length || !names.every((n) => partsOf(n))) process.exit(2);
+    const names: string[] = (process.argv[at + 1] ?? "").split(",").filter(Boolean);
+    if (!names.length || !names.every((n: string) => partsOf(n))) process.exit(2);
     runParts(names, writeAll);
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
