@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+/** The dispatcher's paths but the landing folder (state.ts adds it through landingDirOf, which isn't light). */
 export function pathsOf(main: string, env = process.env) {
   const loops = join(main, ".loops");
   return {
@@ -26,7 +27,6 @@ export function pathsOf(main: string, env = process.env) {
     waveGo: join(loops, ".wave-go"),
     watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
     usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
-    landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
   };
 }
 

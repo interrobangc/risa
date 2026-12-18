@@ -301,6 +301,10 @@ const check: Command = (_word, args, h, start) => {
   const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
   if (git(["status", "--porcelain"]).out !== "")
     return refuse("commit your changes first: the check is recorded against a commit");
+  // The commit the check names, pinned as it starts: the lint and tests read the working tree,
+  // so a tree that moves while the check runs (an edit made while it waits for its lease) gets no
+  // verdict on it, pass or fail (RISA-4452).
+  const named = git(["rev-parse", "HEAD"]).out;
   const record = libChild("checked_file", [dir], h.dir, env, { read: true });
   if (record.status !== 0) return record.status;
   const branch = () => git(["branch", "--show-current"]).out;
@@ -343,23 +347,43 @@ const check: Command = (_word, args, h, start) => {
   const rc = leaseRun(dir, h, env, { mode, tooling, own, base, why, priority, capped });
   const cappedText = capped && existsSync(capped) ? " --capped" : "";
   if (capped) rmSync(capped, { force: true });
-  if (rc) {
-    put(
-      2,
-      `${mode} check failed (exit ${rc}) on ${git(["rev-parse", "--short", "HEAD"]).out}: no passing record written\n`,
+  const short = named.slice(0, 7);
+  const moved = treeMoved(git, named);
+  if (moved)
+    return refuse(
+      `${mode} check refused on ${short}: ${moved} while it ran, so it checked no commit (exit ${rc} on that tree); no record written. Edit nothing while a check runs, then check again`,
     );
+  if (rc) {
+    put(2, `${mode} check failed (exit ${rc}) on ${short}: no passing record written\n`);
     return rc;
   }
-  const head = git(["rev-parse", "HEAD"]).out;
   if (mode === "quick" || mode === "slice") {
-    writeFileSync(record.out, `${head} quick ${base}${cappedText} ${why}\n`);
-    put(1, `quick check passed on ${git(["rev-parse", "--short", "HEAD"]).out} (${branch()}): ${why}\n`);
+    writeFileSync(record.out, `${named} quick ${base}${cappedText} ${why}\n`);
+    put(1, `quick check passed on ${short} (${branch()}): ${why}\n`);
   } else {
-    writeFileSync(record.out, `${head} full${cappedText}\n`);
-    put(1, `pnpm check passed on ${git(["rev-parse", "--short", "HEAD"]).out} (${branch()})\n`);
+    writeFileSync(record.out, `${named} full${cappedText}\n`);
+    put(1, `pnpm check passed on ${short} (${branch()})\n`);
   }
   return 0;
 };
+
+/**
+ * How the worktree moved from the clean commit NAMED since the check started: HEAD now another
+ * commit, or the files `git status` lists (the first three), or "" when it stands as it did (RISA-4452).
+ */
+function treeMoved(git: (args: string[]) => { out: string; status: number | null }, named: string): string {
+  const head = git(["rev-parse", "HEAD"]).out;
+  if (head !== named) return `HEAD moved to ${head.slice(0, 7) || "an unreadable commit"}`;
+  const st = git(["status", "--porcelain"]);
+  if (st.status !== 0) return "git couldn't read the tree's status";
+  const files = st.out.split("\n").filter(Boolean);
+  if (!files.length) return "";
+  const shown = files
+    .slice(0, 3)
+    .map((l) => l.slice(3))
+    .join(", ");
+  return `the tree changed (${shown}${files.length > 3 ? `, and ${files.length - 3} more` : ""})`;
+}
 
 /** A bash exit under errexit (`set -e`, or `die`): the code the command ends with. */
 class Exit {

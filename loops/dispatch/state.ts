@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { staleCode } from "./base.ts";
-import { lockHolder, readStateFile, updateStateFile } from "./lock-holder.ts";
+import { lockHolder, pathsOf as lockPaths, readStateFile, updateStateFile } from "./lock-holder.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
@@ -28,10 +28,11 @@ import type { DigestState } from "../fleet/fleet-digest.ts";
 import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
+import { landingDirOf } from "../landing/journal-store.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import type { Offer } from "../fleet/fleet-claims.ts";
 
-export { alive, lockHolder, pathsOf, stopHolder } from "./lock-holder.ts";
+export { alive, lockHolder, stopHolder } from "./lock-holder.ts";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
@@ -162,6 +163,11 @@ export function projectName(env = process.env) {
     console.error(`state: the config failed to load: ${(e as Error).message}`);
     return null;
   }
+}
+
+/** The dispatcher's paths: lock-holder.ts's, with the landing folder read through landingDirOf (RISA-4216). */
+export function pathsOf(main: string, env = process.env) {
+  return { ...lockPaths(main, env), landing: landingDirOf(main, env) };
 }
 
 /** The highest --cap: the slots (lib.sh, 1-19). */

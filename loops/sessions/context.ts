@@ -1039,6 +1039,9 @@ export function hookTurn(
   const session = readRecord(sessions, name);
   if (!session) return quiet;
   const input = JSON.parse(raw);
+  // A retired session's conversation, resumed by Claude Code's job host, stands down (RISA-4382).
+  const down = standDownOf(input, session, name, sessions, env);
+  if (down !== null) return { ...quiet, output: down };
   const pid = sessionPidFor(env, session, input);
   if (!pid) return quiet;
   try {
@@ -1117,6 +1120,23 @@ const MACHINE_GUARD = {
  * the call and says so on stderr, which context-link.sh shows the session as the hook's
  * systemMessage (RISA-2928).
  */
+function standDownOf(
+  input: any,
+  session: SessionRecord,
+  name: string,
+  sessions: string,
+  env: NodeJS.ProcessEnv,
+): string | null {
+  try {
+    // Loaded when first used, as slice-handoff.ts is: a copy of the scripts without it has none.
+    const { standDown }: typeof import("./stand-down.ts") = require("./stand-down.ts");
+    return standDown(input, session, name, sessions, env);
+  } catch (e) {
+    say("the stand-down check failed", e); // it never hurts the hook
+    return null;
+  }
+}
+
 function guardDenial(raw: string): string {
   let text: unknown;
   let guards: { file: string; name: string; field: string; args?: string[] }[];

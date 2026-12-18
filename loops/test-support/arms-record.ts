@@ -86,12 +86,18 @@ case \${1:-} in
 esac
 `;
 
-/** The lease: what it was given, on stdout; STUB_LEASE a code to exit with, or capped (exit 0). */
+/**
+ * The lease: what it was given, on stdout; STUB_LEASE a code to exit with, or capped (exit 0);
+ * edit-CODE writes an untracked file in the worktree first, commit-CODE commits one there
+ * (shared/check-quick.test.mjs: the tree moving while the check runs, RISA-4452).
+ */
 const LEASE = `#!/usr/bin/env bash
 ${SHELL_LINES}
 stub_lines "$@"
 case \${STUB_LEASE:-0} in
   capped) touch "$RISA_CHECK_CAPPED"; exit 0 ;;
+  edit-*) echo x > during-check.txt; exit "\${STUB_LEASE#edit-}" ;;
+  commit-*) echo x > during-check.txt; git add during-check.txt; git commit -qm "feat: during the check"; exit "\${STUB_LEASE#commit-}" ;;
   *) exit "\${STUB_LEASE:-0}" ;;
 esac
 `;
