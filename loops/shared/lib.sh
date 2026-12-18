@@ -733,11 +733,23 @@ doc_budget_note() {
 # own, not the checkout the shell is in: a worktree made from an older branch may
 # not have the hook's script, and the tool lives outside the project (B-846,
 # RISA-972); the config's repo root (config.ts dump's _root: a .risa folder's
-# parent) when it is in no checkout. ARGs that name a worktree must be absolute.
+# parent) when it is in no checkout. ARGs that name a worktree must be absolute. A caller
+# that sets stack_hook_top (stack_hook_top_load) gives the main checkout once for every call.
+stack_hook_top_load() {
+  local cfg_root
+  cfg_root=$(config_get _root) || return 0
+  git_main_to stack_hook_top "$cfg_root" || stack_hook_top=""
+}
 stack_hook() {
   local cfg_root top
   cfg_root=$(config_get _root) || return 1
-  top=$(git -C "$cfg_root" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || top=""
+  # Read from .git where the shell can vouch for it, or once per run where the caller set
+  # stack_hook_top (status calls this per worktree, RISA-4457).
+  if [[ -n ${stack_hook_top+set} ]]; then
+    top=$stack_hook_top
+  else
+    git_main_to top "$cfg_root" || top=""
+  fi
   hook_top=${top:-$cfg_root} run_hook "$@"
 }
 
@@ -1089,9 +1101,11 @@ stop_pids() {
 # worktree_listeners DIR → "<pid>\t<port>" for each process listening on a TCP port
 # whose cwd (lsof's) is DIR, a real path, or inside it: never one elsewhere (the main
 # checkout's, another worktree's), nor this shell or its ancestors. Without lsof, one
-# line on stderr and nothing (RISA-3335).
+# line on stderr and nothing (RISA-3335). One lsof (RISA-4430: two machine-wide scans cost
+# rm seconds): its selections are ORed, so `-iTCP -sTCP:LISTEN -d cwd` lists each process's
+# cwd and the TCP ports it listens on, under its pid.
 worktree_listeners() {
-  local root=$1 mine=" " p listening pids pid cwd
+  local root=$1 mine=" " p
   if ! command -v lsof >/dev/null 2>&1; then
     echo "No lsof here: a listener left in $root isn't looked for." >&2
     return 0
@@ -1101,17 +1115,20 @@ worktree_listeners() {
     mine+="$p "
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') || p=""
   done
-  listening=$({ lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null || true; } |
-    awk '/^p/ { pid = substr($0, 2) } /^n/ { n = substr($0, 2); sub(/.*:/, "", n); print pid "\t" n }' | sort -u)
-  [[ -n $listening ]] || return 0
-  pids=$(cut -f1 <<<"$listening" | sort -u | paste -sd, -)
-  { lsof -a -p "$pids" -d cwd -Fpn 2>/dev/null || true; } |
-    awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }' |
-    while IFS=$'\t' read -r pid cwd; do
-      [[ $cwd == "$root" || $cwd == "$root"/* ]] || continue
-      [[ $mine != *" $pid "* ]] || continue
-      awk -F'\t' -v p="$pid" '$1 == p' <<<"$listening"
-    done
+  { lsof -nP -iTCP -sTCP:LISTEN -d cwd -Fpfn 2>/dev/null || true; } |
+    awk -v root="$root" -v mine="$mine" '
+      function flush(p) {
+        if (pid != "" && inside && index(mine, " " pid " ") == 0) for (p in ports) print pid "\t" p
+        split("", ports)
+      }
+      /^p/ { flush(); pid = substr($0, 2); inside = 0; fd = ""; next }
+      /^f/ { fd = substr($0, 2); next }
+      /^n/ {
+        n = substr($0, 2)
+        if (fd == "cwd") inside = (n == root || index(n, root "/") == 1)
+        else { sub(/.*:/, "", n); ports[n] = 1 }
+      }
+      END { flush() }' | sort -u
 }
 
 # stop_worktree_listeners NAME DIR → stops each listener worktree_listeners finds in

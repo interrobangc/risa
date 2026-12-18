@@ -59,7 +59,7 @@ import {
 function topicArg(args: string[], h: Here): { topic: string; rest: string[] } | null {
   const first = args[0] ?? "";
   if (first !== "" && !first.startsWith("-")) return { topic: first, rest: args.slice(1) };
-  const name = hereName(h.dir, h.loops);
+  const name = hereName(h.dir, h.loops, h.top);
   if (!name) return null;
   return { topic: topicOf(name, h.loops, h.prefixes), rest: args };
 }
@@ -470,7 +470,7 @@ const testDb: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   let argv = args;
   if (argv.length === 1 && (argv[0] === "use" || argv[0] === "create")) {
-    const name = hereName(h.dir, h.loops);
+    const name = hereName(h.dir, h.loops, h.top);
     if (name) argv = [argv[0], name];
   }
   const hook = stackHook(h, env, "testDb");

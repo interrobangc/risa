@@ -14,7 +14,7 @@
 // the hub call, the logger, the cache folder, the clock and the env (store/hub-kinds.ts's).
 // The lander folder is RISA_LANDER_DIR, else the main checkout's .loops/.lander, found from
 // the git common dir whichever worktree the command runs in.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -28,6 +28,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockHolder, releaseLock, takeLock } from "../fleet/state-tender.ts";
+import { gitCommonDir } from "./tick-reads.ts";
 
 export const KIND = "lander";
 
@@ -134,12 +135,7 @@ export function landerDir({
   cwd = process.cwd(),
 }: { env?: NodeJS.ProcessEnv; cwd?: string } = {}) {
   if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const common = r.status === 0 ? r.stdout.trim() : "";
+  const common = gitCommonDir(cwd) ?? "";
   const main = common && basename(common) === ".git" ? dirname(common) : cwd;
   return join(main, ".loops", ".lander");
 }

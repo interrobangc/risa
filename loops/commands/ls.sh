@@ -85,6 +85,18 @@ if [[ ${1:-} == --json ]]; then
     exec node "$(dirname "$0")/status-extra.ts" --json
 fi
 
+# The worktrees' branches and HEADs, and the slice parents' merges, read once (stack-lib.sh
+# wt_load, RISA-4457), and the stack hook's main checkout; counted from them, the PRD worktrees.
+wt_load
+stack_hook_top_load
+status_prd_count() {
+  local d n=0
+  for d in "$loops"/*/; do
+    [[ -d $d && $(wt_branch "$d") == "$prd_prefix"* ]] && n=$((n + 1))
+  done
+  echo "$n"
+}
+
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
 # sessions live), the holds, the dispatcher's one line and anything stuck or dead
 # in full (status-extra.ts --short: a stuck session, a check over its usual time,
@@ -92,9 +104,9 @@ fi
 if [[ ${1:-} == --short ]]; then
   slices=0
   for dir in "$loops"/*/; do
-    [[ -d $dir && $(git -C "$dir" branch --show-current 2>/dev/null) == "$slice_prefix"* ]] && slices=$((slices + 1))
+    [[ -d $dir && $(wt_branch "$dir") == "$slice_prefix"* ]] && slices=$((slices + 1))
   done
-  counts="PRD worktrees: $(prd_count) of $max_prds · slices in flight: $slices"
+  counts="PRD worktrees: $(status_prd_count) of $max_prds · slices in flight: $slices"
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
     node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   [[ -n $short ]] || short="$counts · sessions live: ?"
@@ -119,7 +131,7 @@ for dir in "$loops"/*/; do
   [[ -d $dir ]] || continue
   dir=${dir%/}; name=$(basename "$dir")
   # A worktree removed while this reads (gc, a landing) gets no row, and git's fatal: stays off the terminal (RISA-2540).
-  branch=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+  branch=$(wt_branch "$dir") || continue
   [[ -d $dir ]] || continue
   parent=$(parent_of "$branch")
   ahead=$(git -C "$dir" rev-list --count "$parent..HEAD" 2>/dev/null || echo '?')
@@ -129,6 +141,8 @@ for dir in "$loops"/*/; do
     dirty=? cut+="$(skipped "git status ($name)")"$'\n'
   else
     dirty=$([[ -n $porcelain ]] && echo dirty || echo clean)
+    # Kept for the Slices section's slice_state.
+    ((bounded_rc)) || wt_dirty_put "$dir" "$porcelain"
   fi
   # One stack hook call per worktree: its project, slot, containers, port and stopped-since.
   bounded facts stack_hook stackReady "$dir" 2>/dev/null
@@ -168,7 +182,7 @@ for dir in "$loops"/*/; do
   [[ -z $cut ]] || printf '%s' "$cut"
 done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
-echo "PRD worktrees: $(prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
+echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
 
 # The held PRDs: nothing, heading included, when none is held.
 holds=$(held_prds) || holds=""
@@ -198,7 +212,9 @@ if ((${#slice_dirs[@]})); then
   echo
   echo "Slices"
   for dir in "${slice_dirs[@]}"; do
-    b=$(git -C "$dir" branch --show-current 2>/dev/null) || continue
+    # Gone since the table (gc, a landing): its kept facts would still answer (RISA-2540).
+    [[ -d $dir ]] || continue
+    b=$(wt_branch "$dir") || continue
     t=${b#"$slice_prefix"}; t=${t%%/*}
     going=0
     grep -qE "^  $(re_escape "$prd_prefix$t"): (running|.*\(a run is going\))" <<<"$ci" && going=1

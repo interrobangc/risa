@@ -2,7 +2,7 @@
 // loops/, each fixture runs `source loops/shared/lib.sh` and here.ts in the same folder with the
 // same environment, and every fact (and every failure's stderr and exit code) must agree.
 // The parity test goes when lib.sh does.
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -233,6 +233,28 @@ describe("here.ts against lib.sh", () => {
 
   it("RISA_MACHINE_CONFIG set empty", () => {
     same(join(loops, "topic-1"), { extra: { RISA_MACHINE_CONFIG: "" } });
+  });
+
+  it("a session's worktree, RISA_MAIN inherited, starts one git child (RISA-4461)", () => {
+    const stub = join(root, "git-stub");
+    mkdirSync(stub, { recursive: true });
+    const calls = join(root, "git-calls");
+    const real = runGroup("bash", ["-c", "command -v git"], { encoding: "utf8", limit: 60 }).stdout.trim();
+    writeFileSync(
+      join(stub, "git"),
+      `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\nexec ${JSON.stringify(real)} "$@"\n`,
+    );
+    chmodSync(join(stub, "git"), 0o755);
+    const r = runGroup(process.execPath, [join(main, "loops/commands/here.ts"), "main", "env", "hereName"], {
+      cwd: join(loops, "topic-1"),
+      env: { ...env, PATH: `${stub}:${env.PATH}`, RISA_MAIN: main },
+      encoding: "utf8",
+      limit: 60,
+    });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("== hereName\ntopic-1\n");
+    const started = readFileSync(calls, "utf8").trim().split("\n");
+    expect(started, started.join("; ")).toHaveLength(1);
   });
 
   it("a checkout holding both config forms: the refusal, its lines and code", () => {

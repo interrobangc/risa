@@ -211,3 +211,37 @@ describe("the digest's backlog read (RISA-3734)", () => {
     expect(digests[0].lanes.cap).toBe(cap);
   });
 });
+
+describe("a tick's shared git reads (RISA-4427)", () => {
+  it("each tick lists the branches and reads the common dir once, and the next tick reads them again", async () => {
+    const saved = { ...process.env };
+    const cwd = process.cwd();
+    onTestFinished(() => {
+      process.chdir(cwd);
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    });
+    // A `git` first on PATH that logs each call's arguments, then runs the real one.
+    const bin = testTempDir("dispatch-tick-git-");
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8", limit: 10 }).stdout.trim();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$*" >> "$STUB_STATE/git.calls"\nexec "${real}" "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    Object.assign(process.env, fixtureEnv, { PATH: `${bin}:${fixtureEnv.PATH}` });
+    process.chdir(main);
+    // An idle planned row: the finish reads its landing (landedTopics, then landedWithCode).
+    setRows([{ topic: "a", state: "idle", flags: [] }]);
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const reads = (secs) => {
+      rmSync(join(root, "state", "git.calls"), { force: true });
+      setClock(T0 + secs);
+      tick(pathsOf(main, process.env), { env: process.env, say: () => {} });
+      const lines = calls("git");
+      return {
+        branches: lines.filter((l) => l.includes("for-each-ref") && l.includes("refs/heads")).length,
+        common: lines.filter((l) => l.includes("--git-common-dir")).length,
+      };
+    };
+    expect(reads(0)).toEqual({ branches: 1, common: 1 });
+    expect(reads(60)).toEqual({ branches: 1, common: 1 });
+  });
+});
