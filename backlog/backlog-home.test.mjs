@@ -4,13 +4,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { removeTemp, tempDir, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
+import { connect } from "../loops/store/hub-db.ts";
+import { heldHub } from "../loops/store/hub-worker.ts";
+import { freshHub } from "../loops/test-support/test-hub.ts";
+import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./backlog-home.ts";
 import { BRANCH } from "./inbox-store-read.ts";
 import { storeFor } from "./inbox-store-write.ts";
+import { BACKLOG, backlog, hubItems, useQueueFixture } from "./test-backlog-queue-fixture.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -244,4 +249,59 @@ describe("the backlog's home", () => {
     expect(calls).toBe(1);
     expect(said).toEqual([]);
   });
+});
+
+// RISA-4475: the read and the write each started a hub-ops Node.
+describe("a backlog command's hub calls", () => {
+  useQueueFixture("backlog-home-hub-");
+
+  it(
+    "a set on a moved project reads and writes the hub with no hub child",
+    async () => {
+      const dir = testTempDir("backlog-home-nodes-");
+      const file = join(dir, "starts");
+      const hook = join(dir, "starts.mjs");
+      writeFileSync(
+        hook,
+        `import { appendFileSync } from "node:fs";
+import { isMainThread } from "node:worker_threads";
+if (isMainThread) appendFileSync(${JSON.stringify(file)}, process.argv[1] + "\\n");
+`,
+      );
+      const r = await backlog(["set", "B-2", "status=dropped"], {
+        env: { NODE_OPTIONS: `--import ${hook}` },
+      });
+      expect(r, r.err).toMatchObject({ status: 0 });
+      expect(hubItems().find((x) => x.id === "B-2").status).toBe("dropped");
+      expect(readFileSync(file, "utf8").trim().split("\n")).toEqual([BACKLOG]);
+    },
+    scaledWait(60_000),
+  );
+
+  const SERVER = process.env.RISA_TEST_PG_URL ?? "";
+  it.skipIf(!SERVER)(
+    "its calls share one connection, closed by drop",
+    async () => {
+      const { url, drop } = await freshHub(testTempDir("backlog-home-held-"), SERVER);
+      onTestFinished(drop);
+      const admin = await connect(SERVER);
+      onTestFinished(() => admin.end());
+      const pids = async () =>
+        (
+          await admin.query("select pid from pg_stat_activity where datname = $1", [
+            new URL(url).pathname.slice(1),
+          ])
+        ).map((r) => r.pid);
+      const held = heldHub();
+      const read = () => held.call("claims.export", null, { env: { ...process.env, RISA_HUB_URL: url } });
+      read();
+      const first = await pids();
+      expect(first).toHaveLength(1);
+      read();
+      expect(await pids()).toEqual(first);
+      held.drop();
+      await expect.poll(pids, { timeout: scaledWait(5_000) }).toEqual([]);
+    },
+    scaledWait(60_000),
+  );
 });

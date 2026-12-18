@@ -1,7 +1,8 @@
 // Tests only: a hub to inject into a backlog command run as a child. Loaded with
 // `NODE_OPTIONS=--import=<this file's URL>` (hubHookEnv), it wraps child_process's
-// execFileSync, through which loops/store/hub.ts hubCall runs each hub operation, and reads its
-// orders from the environment:
+// execFileSync, through which loops/store/hub.ts hubCall runs each hub operation, and
+// worker_threads' Worker, through which loops/store/hub-worker.ts runs a backlog command's own,
+// and reads its orders from the environment:
 //
 //   T_HUB_LOG       a file: one line `<pid> <op>` per hub call
 //   T_HUB_DELAY_MS  each call first waits this long
@@ -13,7 +14,8 @@
 //   T_HUB_ON_WRITE  a shell command run before each backlog.write
 //   T_HUB_INPROC    set, with no order above but T_HUB_LOG: each call on a test hub (a PGlite
 //                   one or freshHub's Postgres database) runs in this process
-//                   (test-hub-inproc.mjs inProcUrl), not a child (hubInProcEnv)
+//                   (test-hub-inproc.mjs inProcUrl), not a child (hubInProcEnv);
+//                   the command's own calls are in this process already
 //
 // With none set it changes nothing.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -30,6 +32,8 @@ export const hubInProcEnv = () => ({ ...hubHookEnv(), T_HUB_INPROC: "1" });
 const require = createRequire(import.meta.url);
 const cp = require("node:child_process");
 const orig = cp.execFileSync;
+const wt = require("node:worker_threads");
+const { MessageChannel } = wt;
 const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const E = process.env;
 const timedOut = () => Object.assign(new Error("timed out"), { signal: "SIGKILL", stdout: "", stderr: "" });
@@ -59,7 +63,39 @@ function execFileSync(file, args, opts) {
   return inProc(opts) ? inProcExec(opts) : orig.call(cp, file, args, opts);
 }
 
-if (Object.keys(E).some((k) => k.startsWith("T_HUB_"))) {
+/** hub-worker.ts's thread, each hub call asked of it under the same orders. */
+class Worker extends wt.Worker {
+  /** @param {any} msg @param {any} [transfer] */
+  postMessage(msg, transfer) {
+    const op = msg?.ask?.op;
+    if (!op) return super.postMessage(msg, transfer);
+    const answer = (/** @type {any} */ a) => {
+      msg.port.postMessage(a);
+      Atomics.store(msg.flag, 0, 1);
+    };
+    const down = { ok: false, error: { name: "HubDown", message: `the hub call ${op} took over 10 s` } };
+    if (E.T_HUB_LOG) appendFileSync(E.T_HUB_LOG, `${process.pid} ${op}\n`);
+    if (E.T_HUB_DELAY_MS) sleep(Number(E.T_HUB_DELAY_MS));
+    if (E.T_HUB_DOWN) return answer(down);
+    if (E.T_HUB_OLD) return answer({ ok: false, error: { name: "HubOld", schema: 1, lowest: 99 } });
+    if (op === "backlog.write") {
+      if (E.T_HUB_STALE) return answer({ ok: true, result: { ok: false } });
+      if (E.T_HUB_ON_WRITE) orig.call(cp, "bash", ["-c", E.T_HUB_ON_WRITE], { stdio: "ignore" });
+      if (E.T_HUB_LOSE && !existsSync(E.T_HUB_LOSE)) {
+        const { port2 } = new MessageChannel();
+        const flag = new Int32Array(new SharedArrayBuffer(4));
+        super.postMessage({ ask: msg.ask, port: port2, flag }, [port2]);
+        Atomics.wait(flag, 0, 0);
+        writeFileSync(E.T_HUB_LOSE, "");
+        return answer(down);
+      }
+    }
+    super.postMessage(msg, transfer);
+  }
+}
+
+if (wt.isMainThread && Object.keys(E).some((k) => k.startsWith("T_HUB_"))) {
   cp.execFileSync = execFileSync;
+  wt.Worker = Worker;
   syncBuiltinESMExports();
 }

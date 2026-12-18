@@ -123,6 +123,8 @@ export interface BacklogRun extends Loaded {
    * write's edit sets it to the state it edits, and the write's end clears it.
    */
   hubTexts: { backlog: string | null; archive: string | null } | null;
+  /** The command's hub calls, in this process on one connection (RISA-4475); undefined: hubCall's child. */
+  hub: import("./backlog-confirm.ts").Hub | undefined;
   /** Once seen, a moved project stays moved for the command (it never moves back). */
   movedSeen: boolean;
   /** frozenDrift's answer, once a command: undefined until asked. */
@@ -269,6 +271,7 @@ export function newRun(
     storeFetched: false,
     storeCached: false,
     hubTexts: null,
+    hub: undefined,
     movedSeen: false,
     drift: undefined,
     contextMap: undefined,

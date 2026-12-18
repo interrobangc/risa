@@ -1,6 +1,7 @@
 // The bridge to the hub (fleet-state, RISA-1325): callers stay synchronous, so each call
 // is one child process (loops/store/hub-ops.ts) that connects, runs the named operation and
-// prints its JSON result; an async caller runs it in its own process instead (hubCallHere).
+// prints its JSON result; an async caller runs it in its own process instead (hubCallHere), and
+// a synchronous command in a thread of its own (hub-worker.ts).
 //
 // hubCall(op, args, { env, timeoutMs, maxBuffer }) returns the operation's result, or throws:
 // HubDown when the hub can't be reached (no URL, no client package, no answer, or the child
@@ -12,6 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { HubDown, HubOld } from "./hub-db.ts";
+import type { KeptDb } from "./hub-ops.ts";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.ts", import.meta.url));
 const TS_HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
@@ -20,8 +22,8 @@ export const HUB_TIMEOUT_MS = 30_000;
 /** The most one call may print: a project's whole cost ledger (cost.rows) runs to megabytes. */
 export const HUB_MAX_BUFFER = 512 * 1024 * 1024;
 
-/** The child's printed error as the error to throw. */
-function rethrown(error: any) {
+/** The child's printed error (or hub-worker.ts's thread's) as the error to throw. */
+export function rethrown(error: any) {
   const { name = "Error", message = "the hub call failed", schema, lowest } = error ?? {};
   if (name === "HubDown") return new HubDown(message);
   if (name === "HubOld") return new HubOld(schema, lowest);
@@ -43,10 +45,10 @@ function parsed(stdout: unknown) {
 }
 
 /**
- * The child's node arguments: hub-ops.ts, after the ts-hook preload when FILE (this module)
- * sits under a node_modules folder and ENV's NODE_OPTIONS doesn't name the hook.
+ * The ts-hook preload's node arguments when FILE (this module) sits under a node_modules
+ * folder and ENV's NODE_OPTIONS doesn't name the hook; else none.
  */
-export function hubOpsArgs({
+export function hookArgs({
   env,
   file = fileURLToPath(import.meta.url),
 }: {
@@ -54,8 +56,11 @@ export function hubOpsArgs({
   file?: string;
 }) {
   const hooked = env.NODE_OPTIONS?.includes(TS_HOOK);
-  return file.split(/[\\/]/).includes("node_modules") && !hooked ? ["--import", TS_HOOK, HUB_OPS] : [HUB_OPS];
+  return file.split(/[\\/]/).includes("node_modules") && !hooked ? ["--import", TS_HOOK] : [];
 }
+
+/** The child's node arguments: hub-ops.ts, after hookArgs' preload. */
+export const hubOpsArgs = (opts: { env: NodeJS.ProcessEnv; file?: string }) => [...hookArgs(opts), HUB_OPS];
 
 /** The most hubCallHere waits, past its deadline, for the call's cancel and close. */
 export const HUB_STOP_MS = 1_000;
@@ -66,15 +71,20 @@ export const HUB_STOP_MS = 1_000;
  * (HubDown past TIMEOUTMS too). For an async caller, whose line then starts no second Node.
  * Past TIMEOUTMS the operation is stopped as hubCall's child is killed (RISA-4486): its query
  * cancelled and its connection closed, waited for up to HUB_STOP_MS before the HubDown.
+ * KEEP holds the connection for the next call (hub-ops.ts KeptDb).
  */
 export async function hubCallHere(
   op: string,
   args: any = null,
-  { env = process.env, timeoutMs = HUB_TIMEOUT_MS }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+  {
+    env = process.env,
+    timeoutMs = HUB_TIMEOUT_MS,
+    keep,
+  }: { env?: NodeJS.ProcessEnv; timeoutMs?: number; keep?: KeptDb } = {},
 ): Promise<any> {
   const { runOp } = await import("./hub-ops.ts");
   const stop = new AbortController();
-  const run = runOp(env.RISA_HUB_URL, { op, args }, { signal: stop.signal });
+  const run = runOp(env.RISA_HUB_URL, { op, args }, { signal: stop.signal, env, keep });
   const after = (ms: number) => {
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<"late">((resolve) => {

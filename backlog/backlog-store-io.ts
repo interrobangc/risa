@@ -99,11 +99,14 @@ export const onHubNow = (run: BacklogRun, { fetch = false }: { fetch?: boolean }
 export const storeText = (run: BacklogRun, which: "backlog" | "archive"): string | null => {
   const h = run.home as NonNullable<BacklogRun["home"]>;
   if (onHubNow(run)) {
-    run.hubTexts ??= h.backlogTexts(run.config, run.mainCheckout, { fetch: false });
+    run.hubTexts ??= h.backlogTexts(run.config, run.mainCheckout, { fetch: false, hub: run.hub });
     return run.hubTexts[which];
   }
   const textAt = (fetch: boolean): string | null =>
-    (which === "backlog" ? h.backlogText : h.archiveText)(run.config, run.mainCheckout, { fetch });
+    (which === "backlog" ? h.backlogText : h.archiveText)(run.config, run.mainCheckout, {
+      fetch,
+      hub: run.hub,
+    });
   let text = textAt(!run.storeFetched && !run.storeCached);
   if (text === null && !run.storeFetched && run.storeCached) text = textAt(true);
   run.storeFetched = true;
