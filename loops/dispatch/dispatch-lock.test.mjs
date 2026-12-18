@@ -79,7 +79,15 @@ describe("the lock, pause, resume and stop", () => {
 });
 
 describe("a backlog command that hangs (RISA-1094)", () => {
-  const hang = { STUB_BACKLOG_HANG: "1", RISA_DISPATCH_RUN_SECS: "1" };
+  // The tick's one backlog child is the unblock pass (RISA-4473), run with a blocked item.
+  const hang = { STUB_BACKLOG_HANG: "1", RISA_DISPATCH_RUN_SECS: "1", STUB_ITEMS: "" };
+  beforeEach(() => {
+    hang.STUB_ITEMS = join(state, "items.json");
+    writeFileSync(
+      hang.STUB_ITEMS,
+      JSON.stringify([{ id: "RISA-7", type: "task", status: "blocked", prd: "a", waits: "SAMPLE-3" }]),
+    );
+  });
   /** The hung stub's pid, once it has started hanging; 0 before. */
   const hungPid = () => {
     try {
@@ -102,10 +110,10 @@ describe("a backlog command that hangs (RISA-1094)", () => {
     if (pid && alive(pid)) process.kill(pid, "SIGKILL");
   });
 
-  it("ends the tick with a line naming the command and its limit, starting and closing nothing", () => {
-    setRows([{ topic: "a", state: "planned" }]);
+  it("is killed at its limit with a line naming it, starting and closing nothing", () => {
+    setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     const out = ok(["--once"], hang);
-    expect(out).toMatch(/nothing: couldn't gather the facts \(.*prd list timed out after 1s \(killed\)\)/);
+    expect(out).toMatch(/unblock: failed \(exit timeout\): timed out after 1s \(killed\)/);
     expect(calls("new")).toEqual([]);
     expect(calls("rm")).toEqual([]);
     expect(openCalls()).toEqual([]);
@@ -113,7 +121,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
   });
 
   it("a SIGTERM sent while it hangs stops the dispatcher within a few seconds", async () => {
-    setRows([{ topic: "a", state: "planned" }]);
+    setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], {
       cwd: main,
       env: { ...env, ...hang, RISA_DISPATCH_RUN_SECS: "2" },
@@ -124,7 +132,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
       child.kill("SIGTERM");
       expect(await exited).toBe(0);
       const log = logText();
-      expect(log).toMatch(/prd list timed out after 2s \(killed\)/);
+      expect(log).toMatch(/unblock: failed \(exit timeout\): timed out after 2s \(killed\)/);
       expect(log).toContain("stopped (SIGTERM)");
       expect(log).not.toContain("start a");
       expect(calls("new")).toEqual([]);

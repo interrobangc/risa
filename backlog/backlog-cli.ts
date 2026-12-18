@@ -10,7 +10,7 @@ import * as fmt from "./format.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
-import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
+import { HUB_EXIT, hubErrorLine, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun, Loaded } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
@@ -169,13 +169,8 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
   if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
   if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
-  // On the hub every other command files the queue first, waiting for no one; a drain that
-  // was skipped or stopped changes nothing for it.
-  if (run.queueing && !SIX.has(cmd)) {
-    const queue = await import("./backlog-filing-queue.ts");
-    if (queue.queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(config))
-      queue.drainQueue(run, loaded);
-  }
+  // On the hub every other command files the queue first.
+  if (run.queueing && !SIX.has(cmd)) (await import("./backlog-filing-queue.ts")).fileWaiting(run, loaded);
   switch (cmd) {
     case "list":
       return (await import("./backlog-read.ts")).list(run, opts);
@@ -250,15 +245,9 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
 
 /** The error E of a run on CONFIG to its exit code and its lines on stderr; any other rethrown. */
 function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"]): never {
-  const hubError = e instanceof Error ? e.name : "";
-  if (hubError === "NoHub" || hubError === "HubDown" || hubError === "HubOld") {
-    console.error(
-      hubError === "NoHub"
-        ? `backlog: ${storeNameOf(config)}'s backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)`
-        : hubError === "HubDown"
-          ? `backlog: the hub is down (${(e as Error).message}); nothing was read or written`
-          : "backlog: the hub's schema is older than this release (risa db migrate)",
-    );
+  const hubLine = hubErrorLine(e, config);
+  if (hubLine) {
+    console.error(hubLine);
     process.exit(HUB_EXIT);
   }
   if (e instanceof LookAlikeStop) {

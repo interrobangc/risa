@@ -28,6 +28,7 @@ import {
   runsPrdCommand,
 } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.ts";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -565,6 +566,7 @@ describe("the tick", () => {
     writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
+    stubBacklogRead(main);
     writeFileSync(join(root, "load"), "1 1 1");
     env = {
       ...process.env,

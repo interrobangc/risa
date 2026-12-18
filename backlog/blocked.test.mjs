@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./format.ts";
+import { tickRead } from "./tick-read.ts";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
@@ -161,7 +162,12 @@ describe("the blocked status", () => {
       const read = JSON.parse(cli(main, "prd", "list", "--json", "--items", "--digest"));
       expect(read.items).toEqual(JSON.parse(cli(main, "list", "--json")));
       expect(read.closed).toEqual(["B-9"]);
-      expect(JSON.parse(cli(main, "prd", "list", "--json", "--items"))).not.toHaveProperty("closed");
+      const plain = JSON.parse(cli(main, "prd", "list", "--json", "--items"));
+      expect(plain).not.toHaveProperty("closed");
+      // The dispatcher tick's read, in this process, is the command's (RISA-4473).
+      const json = (v) => JSON.parse(JSON.stringify(v));
+      expect(json(tickRead(main, { fetch: true, digest: true }))).toEqual(read);
+      expect(json(tickRead(main))).toEqual(plain);
     } finally {
       rmSync(archive);
     }
