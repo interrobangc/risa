@@ -11,7 +11,8 @@
 //     pid exists and that process started when the record says (within
 //     START_SLACK_MS), so a reused pid isn't taken for the session.
 //   - ancestorClaude(pid, table, name): walking parent pids up from PID, the
-//     first process whose command (or its script, for `bash <stub>`) is NAME:
+//     first claude process (isClaudeProcess: its command, or its script for
+//     `bash <stub>`, is NAME, or it is Claude Code's versioned binary):
 //     the calling shell's own claude, for a session started before the wrapper.
 //   - endTarget(name, record, facts): the claude process `end <name>`
 //     may end (B-810): the record's pid only while it is a claude process of
@@ -61,7 +62,10 @@
 //                                             CLI's parent by default; exit 1: none)
 //   node sessions.ts self [<name>]           the calling session: "<pid> record"
 //                                             when NAME's record is live, else
-//                                             "<pid> ancestor" (exit 1: neither)
+//                                             "<pid> ancestor" (exit 1: neither);
+//                                             with --named, an ancestor that is another
+//                                             live record's claude is refused (exit 3,
+//                                             saying why: namedTarget)
 //   node sessions.ts target <name> [--twins] the process `end <name>` ends
 //                                             (endTarget): "<pid> record" (then
 //                                             with --twins "<pid> twin" per twin), or
@@ -207,6 +211,18 @@ export function isClaudeService(args: string): boolean {
 }
 
 /**
+ * Whether a ps command line is a claude process: one that runs NAME (runs), or Claude Code's
+ * versioned binary (`…/claude/versions/<v> --resume …`: a background session's claude, whose
+ * argv[0] names no `claude`, RISA-4366). The one test every ancestor walk shares; a service
+ * (isClaudeService) is still one, and the walks stop at it first.
+ */
+export function isClaudeProcess(args: string, name: string): boolean {
+  if (runs(args, name)) return true;
+  const first = (args ?? "").trim().split(/\s+/)[0] ?? "";
+  return /(?:^|\/)claude\/versions\/[^/]+$/.test(first);
+}
+
+/**
  * The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every
  * process. The walk ends, with none, at Claude Code's background service (isClaudeService):
  * above it nothing is the calling shell's session (RISA-4249).
@@ -218,7 +234,7 @@ export function ancestorClaude(pid: number, table: ProcTable, name: string): num
     seen.add(p);
     const row = table.get(p);
     if (!row || isClaudeService(row.args)) return null;
-    if (runs(row.args, name)) return p;
+    if (isClaudeProcess(row.args, name)) return p;
     p = row.ppid;
   }
   return null;
@@ -250,7 +266,7 @@ export function wrappedAs(pid: number, table: ProcTable, claude: string): string
     if (!row) return null;
     const w = wrapperName(row.args);
     if (w) return w;
-    if (runs(row.args, claude)) return null;
+    if (isClaudeProcess(row.args, claude)) return null;
     p = row.ppid;
   }
   return null;
@@ -297,7 +313,7 @@ export function endTarget(
   },
 ): { pid: number; how: "record" | "reopened"; twins?: number[] } | { ended: true } | { refuse: string } {
   const dir = record?.dir;
-  const isClaude = (pid: number) => runs(table.get(pid)?.args ?? "", claude);
+  const isClaude = (pid: number) => isClaudeProcess(table.get(pid)?.args ?? "", claude);
   const inDir = (pid: number) => !!dir && cwdOf(pid) === dir;
   const ofSession = (pid: number) =>
     isClaude(pid) && (pid === caller || wrappedAs(pid, table, claude) === name || inDir(pid));
@@ -329,6 +345,36 @@ export function endTarget(
       ? `a claude neither under session.sh ${name}, nor in ${dir ?? "its record's dir"}, nor this shell's own`
       : `it runs ${row.args.slice(0, 80)}`;
   return { refuse: `pid ${pid} in ${name}'s record isn't its claude (${what}): refusing to end it` };
+}
+
+/**
+ * The session `rotate <topic>` ends (RISA-4268: from a coordinator's shell in the PRD worktree it
+ * ended the coordinator): NAME's live record's pid (RECORDPID) whenever there is one; else the
+ * calling shell's ancestor claude, unless that claude has a live record of its own under another
+ * name: then a refusal naming both, never that other session's claude.
+ */
+export function namedTarget(
+  name: string,
+  {
+    recordPid,
+    ancestor,
+    records,
+    live,
+  }: {
+    recordPid: number | null;
+    ancestor: number | null;
+    records: { name: string; record: SessionRecord | null }[];
+    live: (record: SessionRecord) => boolean;
+  },
+): { pid: number; how: "record" | "ancestor" } | { refuse: string } | { none: true } {
+  if (recordPid) return { pid: recordPid, how: "record" };
+  if (!ancestor) return { none: true };
+  const other = records.find(({ name: n, record }) => n !== name && record?.pid === ancestor && live(record));
+  if (other)
+    return {
+      refuse: `no live record ${name}, and this shell's claude (pid ${ancestor}) is ${other.name}'s session, not ${name}'s: refusing to end it`,
+    };
+  return { pid: ancestor, how: "ancestor" };
 }
 
 /**
@@ -1208,7 +1254,18 @@ if (isMain(import.meta.url)) {
       }
       case "self": {
         const r = args[0] ? liveRecord(args[0]) : null;
-        if (r) console.log(`${r.pid} record`);
+        if (args[0] && args[1] === "--named") {
+          // rotate <topic>'s target: never another recorded session's claude (namedTarget).
+          const t = namedTarget(args[0], {
+            recordPid: r?.pid ?? null,
+            ancestor: r ? null : ancestor(process.pid),
+            records: r ? [] : readRecords(dir),
+            live: (x) => recordLive(x),
+          });
+          if ("refuse" in t) fail(t.refuse, 3);
+          else if ("none" in t) fail("");
+          else console.log(`${t.pid} ${t.how}`);
+        } else if (r) console.log(`${r.pid} record`);
         else {
           const p = ancestor(process.pid);
           if (!p) fail("");
