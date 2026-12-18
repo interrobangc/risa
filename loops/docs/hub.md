@@ -24,9 +24,9 @@ Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); 
 
 One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or at most once a second on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (last 30 turns), `presence` (`fleet/presence-facts.ts`), and every kept `session-record` and `job` (ended too; views `session_records`, `jobs`) to `machine_facts` in one insert, on a change and every 20 s (60 s life). Each connected round it sends new turns (`fleet/turn-publish.ts`, below). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
-- **Turns:** a Codex turns file or a transcript (its name is the Claude run, `claudeRunOf`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`. Each project's folder is read in its own attempt; a turns file newer than the round's rows waits a round.
-- **Gone:** a gone Codex session's turns file, or one on disk with no row (unseen), is set aside before any hub call, then sent; its draft is cleared after, unless a live session holds its name. A project whose scan failed keeps its sessions.
-- **Drafts:** sent in their own attempt (`draft of …`). A restarted tender knows no draft: a session with no draft file gets one clear (`text: null`). A draft file that doesn't parse reads as none, logged once.
+- **Turns:** a Codex turns file or a transcript (named by the Claude run, `claudeRunOf`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`. Each project folder gets its own attempt; a turns file newer than the rows waits a round.
+- **Gone:** a gone or unseen Codex turns file is set aside before any hub call, then sent; its draft is cleared after, unless a live Codex session holds the name (its draft step clears it). A failed project scan keeps its sessions; a repo off the config ends them.
+- **Drafts:** sent in their own attempt (`draft of …`). A restarted tender knows no draft: a session with no draft file gets one clear (`text: null`). An unparsable draft file reads as none, logged once.
 
 ## Releases and machines
 
