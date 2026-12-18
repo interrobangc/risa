@@ -1,10 +1,19 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./test-temp.mjs";
 import ProgressReporter from "./test-progress.mjs";
 
 const reporter = (options = {}) => {
   const lines = [];
   let t = 0;
-  const r = new ProgressReporter({ now: () => t, write: (l) => lines.push(l), tty: false, ...options });
+  const r = new ProgressReporter({
+    now: () => t,
+    write: (l) => lines.push(l),
+    tty: false,
+    record: "",
+    ...options,
+  });
   return { r, lines, at: (ms) => (t = ms) };
 };
 
@@ -38,5 +47,14 @@ describe("ProgressReporter", () => {
     at(120_000);
     r.onTestModuleEnd();
     expect(lines).toEqual([]);
+  });
+
+  it("records each ended test file with a record to write (RISA_UNIT_RAN, RISA-4471)", () => {
+    const record = join(tempDir("progress-record-"), "unit-ran");
+    const { r } = reporter({ record });
+    r.onTestRunStart([1, 2]);
+    r.onTestModuleEnd({ moduleId: "/repo/loops/a.test.mjs" });
+    r.onTestModuleEnd({ moduleId: "/repo/loops/b.test.mjs" });
+    expect(readFileSync(record, "utf8")).toBe("/repo/loops/a.test.mjs\n/repo/loops/b.test.mjs\n");
   });
 });
