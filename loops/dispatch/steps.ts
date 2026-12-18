@@ -946,7 +946,9 @@ export function requestStep(
     out(`session request ${request.id}: would ${d.action} ${request.session} (${d.why})`);
     return false;
   }
-  let opened = false;
+  // A request whose session is up already is served by it: opened and confirmed at once (RISA-4453).
+  const served = d.action === "serve";
+  let opened = served;
   let why = d.why;
   if (d.action === "open") {
     const bin = launchBin({ main: p.main, env });
@@ -975,10 +977,13 @@ export function requestStep(
   }
   settleRequest(p.requests, request.id, {
     state: opened ? "opened" : "refused",
-    ...(opened ? {} : { why }),
+    ...(opened && !served ? {} : { why }),
+    confirmed: served,
     now,
   });
-  out(`session request ${request.id}: ${opened ? `opened ${request.session}` : `refused (${why})`}`);
+  out(
+    `session request ${request.id}: ${served ? `served (${why})` : opened ? `opened ${request.session}` : `refused (${why})`}`,
+  );
   // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
   if (!opened && fromCoordinator(request))
     tellCoordinator(p, request, coordinatorText(request, { outcome: "refused", why }), { tell, out });
@@ -996,7 +1001,8 @@ export function requestStep(
     try {
       settleRequest(p.requests, request.id, {
         state: opened ? "opened" : "refused",
-        ...(opened ? {} : { why }),
+        ...(opened && !served ? {} : { why }),
+        confirmed: served,
         noticeFailed,
         now,
       });
