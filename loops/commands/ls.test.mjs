@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -340,22 +341,17 @@ describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
   );
 
   it(
-    "gone at any read in the Slices loop: no empty state line and no fatal:",
+    "gone at any of its reads: no empty state line and no fatal:",
     () => {
       worktrees();
       const whole = run(0);
       clean(whole);
       expect(whole.stdout).toMatch(/^gone +- +slice\/demo\/1 /m);
       expect(whole.stdout).toMatch(/^ {2}gone: \S/m);
-      // The Slices loop's read is the last branch read before slice_state's own one.
-      const reads = whole.calls.flatMap((c, i) => (/ branch --show-current$/.test(c) ? [i + 1] : []));
-      const first = reads[reads.length - 2];
-      expect(first).toBeGreaterThan(1);
-      // That read, slice_state's own branch read, its checked-file read (the call before its
-      // status read) and its last call: each run of ls.sh takes seconds, so not every call.
-      const porcelain = whole.calls.findLastIndex((c) => / status --porcelain$/.test(c)) + 1;
-      expect(porcelain).toBeGreaterThan(first);
-      for (const n of new Set([first, first + 1, porcelain - 1, whole.calls.length])) {
+      // Its branch and HEAD come from the one worktree list (RISA-4457), so its own reads are few:
+      // each run of ls.sh takes seconds, so the first, the second and the last.
+      expect(whole.calls.length).toBeGreaterThan(1);
+      for (const n of new Set([1, 2, whole.calls.length])) {
         worktrees();
         const r = run(n);
         expect(existsSync(gone()), `call ${n}`).toBe(false);
@@ -363,5 +359,72 @@ describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
       }
     },
     scaledWait(120_000),
+  );
+});
+
+// RISA-4457: status read each worktree's branch and HEAD with a git of its own, five times
+// over, and the worktree list once per stack hook call: ~300 gits on a busy machine.
+describe("prd status: one worktree list for the run (RISA-4457)", () => {
+  it(
+    "reads the worktree list once, and asks git the branch only of a folder the list lacks",
+    () => {
+      if (!git(main, "branch", "--list", "prd/four")) git(main, "branch", "prd/four");
+      const four = [
+        ["four", "prd/four"],
+        ["four-1", "slice/four/1"],
+        ["four-2", "slice/four/2"],
+        ["four-3", "slice/four/3"],
+      ].map(([name, branch]) => {
+        const dir = join(main, ".loops", name);
+        if (!existsSync(dir))
+          git(
+            main,
+            "worktree",
+            "add",
+            "-q",
+            ...(branch === "prd/four" ? [dir, branch] : ["-b", branch, dir, "prd/four"]),
+          );
+        return dir;
+      });
+      // A folder in .loops that is no worktree of the repo.
+      const plain = join(main, ".loops", "notes");
+      mkdirSync(plain, { recursive: true });
+      const bin = testTempDir("ls-count-");
+      const log = join(bin, "calls.log");
+      const realGit = String(process.env.PATH)
+        .split(":")
+        .map((d) => join(d, "git"))
+        .find((f) => existsSync(f));
+      // Each git with the command line of the process that started it.
+      writeFileSync(
+        join(bin, "git"),
+        `#!/usr/bin/env bash\nprintf '%s\\t%s\\n' "$(ps -o args= -p "$PPID")" "$*" >>"${log}"\nexec '${realGit}' "$@"\n`,
+      );
+      chmodSync(join(bin, "git"), 0o755);
+      // The config in the checkout, as a project keeps it: the stack hook's main checkout is
+      // then read from .git, not from a worktree list of its own.
+      const config = join(main, "risa.json");
+      writeFileSync(config, readFileSync(configAt("risa-count.json"), "utf8"));
+      const r = runGroup("bash", [join(main, "loops", "commands", "ls.sh")], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, PATH: `${bin}:${process.env.PATH}`, RISA_CONFIG: config },
+        input: "",
+      });
+      rmSync(config);
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      for (const dir of four) expect(r.stdout).toMatch(new RegExp(`^${dir.split("/").pop()} `, "m"));
+      const own = readFileSync(log, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((l) => l.split("\t"))
+        .filter(([parent]) => parent.includes("commands/ls.sh"))
+        .map(([, args]) => args);
+      expect(own.filter((a) => / worktree list --porcelain$/.test(a))).toHaveLength(1);
+      expect(own.filter((a) => / branch --show-current$/.test(a))).toEqual([
+        `-C ${plain} branch --show-current`,
+      ]);
+    },
+    scaledWait(60_000),
   );
 });

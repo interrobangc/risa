@@ -733,11 +733,23 @@ doc_budget_note() {
 # own, not the checkout the shell is in: a worktree made from an older branch may
 # not have the hook's script, and the tool lives outside the project (B-846,
 # RISA-972); the config's repo root (config.ts dump's _root: a .risa folder's
-# parent) when it is in no checkout. ARGs that name a worktree must be absolute.
+# parent) when it is in no checkout. ARGs that name a worktree must be absolute. A caller
+# that sets stack_hook_top (stack_hook_top_load) gives the main checkout once for every call.
+stack_hook_top_load() {
+  local cfg_root
+  cfg_root=$(config_get _root) || return 0
+  git_main_to stack_hook_top "$cfg_root" || stack_hook_top=""
+}
 stack_hook() {
   local cfg_root top
   cfg_root=$(config_get _root) || return 1
-  top=$(git -C "$cfg_root" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || top=""
+  # Read from .git where the shell can vouch for it, or once per run where the caller set
+  # stack_hook_top (status calls this per worktree, RISA-4457).
+  if [[ -n ${stack_hook_top+set} ]]; then
+    top=$stack_hook_top
+  else
+    git_main_to top "$cfg_root" || top=""
+  fi
   hook_top=${top:-$cfg_root} run_hook "$@"
 }
 
