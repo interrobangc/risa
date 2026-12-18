@@ -161,14 +161,17 @@ describe("publishTurns' drafts", () => {
   it("reads a broken draft file as none, logged once, and clears the sent draft", async () => {
     const pr = project();
     writeFileSync(pr.turns, pr.line("thr-1", 0, "Turned."));
-    pr.writeDraft("thr-1", 1, "Grin");
+    // n 5, past the turn below, so only the draft clear (not turns.append) can remove it.
+    pr.writeDraft("thr-1", 5, "Grin");
     await pr.scan(pr.rows);
-    expect(await pr.drafts()).toEqual(["thr-1 1 Grin"]);
-    writeFileSync(pr.draft, '{"run": "thr-1", "n": 1, "te');
+    expect(await pr.drafts()).toEqual(["thr-1 5 Grin"]);
+    writeFileSync(pr.draft, '{"run": "thr-1", "n": 5, "te');
     writeFileSync(pr.turns, pr.line("thr-1", 0, "Turned.") + pr.line("thr-1", 1, "Ground fine."));
-    expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 0 });
-    expect(await pr.scan(pr.rows)).toEqual({ sent: 0, failed: 0 });
+    const c = drafting();
+    expect(await pr.scan(pr.rows, { call: c.call })).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.scan(pr.rows, { call: c.call })).toEqual({ sent: 0, failed: 0 });
     expect(pr.lines).toHaveLength(1);
+    expect(c.asked.map((a) => [a.run, a.n, a.text])).toEqual([["thr-1", 5, null]]);
     expect(await pr.drafts()).toEqual([]);
   });
 });

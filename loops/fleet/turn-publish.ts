@@ -170,7 +170,10 @@ function readDraft(file: string, cursor: Cursor, log: (line: string) => void): D
   return null;
 }
 
-/** A clear's run: a null text deletes by machine, project and session, so any non-empty run does. */
+/**
+ * A clear's run: the cursor's last-added run, else the session's name. A null text deletes by
+ * machine, project and session, so any non-empty run does.
+ */
 function anyRun(cursor: Cursor, session: string): string {
   return [...cursor.runs.keys()].at(-1) || session;
 }
