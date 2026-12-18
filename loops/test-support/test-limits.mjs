@@ -32,6 +32,10 @@
 // keeps for 30 s, as scaledWait asks at each call. It changes neither the worker count nor
 // the check budget.
 //
+// The cores (RISA-4416): on macOS the load is against the machine's physical cores when it has
+// fewer than 15 (testCores, test-load.ts): an Intel Mac's 16 threads are 8 cores, and its rm.sh
+// cases, a dozen node starts each, ran 21-25 s at a load of 7-10 under the unstretched 20 s.
+//
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
 //
@@ -45,7 +49,7 @@
 import { availableParallelism } from "node:os";
 import { loadScale } from "../check-budget.ts";
 import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.ts";
-import { testLoad, testScale, testSpeed } from "./test-load.ts";
+import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 
 // The limits, the load and the speed live in the leaf test-load.ts, which the setup step imports.
 export {
@@ -57,6 +61,7 @@ export {
   SPEED_KEPT_MS,
   START_LIMITS,
   STEEP,
+  testCores,
   testLimits,
   testLoad,
   testScale,
@@ -64,14 +69,15 @@ export {
 } from "./test-load.ts";
 
 /**
- * MS, a test's own wait, scaled as the limits are: unchanged at a load of 15 or
- * under on a full-speed CPU, up to five times past either. Unless given, the load is
- * read at each call and the speed as machineSpeed keeps it.
+ * MS, a test's own wait, scaled as the limits are: unchanged at a load of 15 (or
+ * the Mac's physical cores, if fewer) or under on a full-speed CPU, up to five times
+ * past either. Unless given, the load is read at each call, the speed as
+ * machineSpeed keeps it and the cores as testCores reads them.
  * @param {number} ms
- * @param {{ load?: number | null, speed?: number | null }} [facts]
+ * @param {{ load?: number | null, speed?: number | null, cores?: number | null }} [facts]
  */
-export function scaledWait(ms, { load = testLoad(), speed = testSpeed() } = {}) {
-  return Math.round(ms * testScale(load, speed));
+export function scaledWait(ms, { load = testLoad(), speed = testSpeed(), cores = testCores() } = {}) {
+  return Math.round(ms * testScale(load, speed, cores));
 }
 
 /**
