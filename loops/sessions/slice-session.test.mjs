@@ -498,13 +498,13 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     );
     const fd = openSync(out, "w");
     try {
-      const r = spawnSync("node", [join(main, "loops/sessions/slice-session.ts"), "start", "t", "2"], {
+      const r = runGroup("node", [join(main, "loops/sessions/slice-session.ts"), "start", "t", "2"], {
         cwd: main,
         env,
         encoding: "utf8",
         stdio: ["ignore", fd, "pipe"],
       });
-      expect(r.status, r.stderr).toBe(0);
+      expect(r.status, String(r.stderr)).toBe(0);
       expect(readFileSync(seen, "utf8")).toContain("started headless: slice-t-2");
     } finally {
       closeSync(fd);

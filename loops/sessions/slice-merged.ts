@@ -20,11 +20,10 @@ export function readBranchMerged(
     execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {
     const head = git(["rev-parse", "HEAD"]).trim();
-    let text = merges?.get(prd);
-    if (text === undefined) {
-      text = git(["rev-list", "--first-parent", "--merges", "--parents", prd, ...(merges ? [] : ["^HEAD"])]);
-      merges?.set(prd, text);
-    }
+    const text =
+      merges?.get(prd) ??
+      git(["rev-list", "--first-parent", "--merges", "--parents", prd, ...(merges ? [] : ["^HEAD"])]);
+    merges?.set(prd, text);
     return {
       merged: text.split("\n").some((l: string) => l.split(" ").slice(2).includes(head)),
       error: null,
