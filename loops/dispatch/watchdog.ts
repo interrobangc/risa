@@ -729,6 +729,18 @@ async function main() {
       `${stamp(nowOf(env))} usage notice: nothing told this tick (${e instanceof Error ? e.message : String(e)})`,
     );
   }
+  // The machine sweep (RISA-4350): the leader keeps every working project's watchdog job; one line each, never a stop.
+  try {
+    const { leads, sweep } = await import("./machine-sweep.ts");
+    const { loadMachineConfig } = await import("../config/machine.ts");
+    const machine = loadMachineConfig({ env });
+    if (leads(mainDir, machine, { env }))
+      sweep({ main: mainDir, env, machine, out: (l) => console.log(`${stamp(nowOf(env))} ${l}`) });
+  } catch (e) {
+    console.log(
+      `${stamp(nowOf(env))} sweep: nothing swept this tick (${e instanceof Error ? e.message : String(e)})`,
+    );
+  }
   // The restart cap: file its ask, or read its answer; "Restart it" recovers.
   let state: WatchdogState = facts.state;
   let act: Decision = d;
