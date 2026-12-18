@@ -5,7 +5,9 @@
 //   a `pglite:<folder>` URL opens PGlite on that folder (dev and tests; `pglite:` alone is
 //   in memory). It resolves once the database answers, to { query, exec, tx, end, listen }:
 //   query(text, params) → the rows; exec(script) runs several statements, no params;
-//   tx(fn) runs fn({ query, exec }) in one transaction; end() closes;
+//   tx(fn) runs fn({ query, exec }) in one transaction; end() closes; abort() (`postgres` only)
+//   cancels every call in flight on the server (waiting at most CANCEL_WAIT_MS for the cancels
+//   to go out), then closes the connection at once (RISA-4486);
 //   listen(channel, onNotify, onListen) listens on CHANNEL, calling onNotify(payload) for each
 //   notification and onListen() each time the listen is (re)established, and resolves to an
 //   async stop function. On `postgres` it is the client's sql.listen (4.1.1: a dedicated
@@ -75,6 +77,8 @@ export const LOWEST_SCHEMA = 3;
 export const CONNECT_SECONDS = 5;
 /** Seconds a `postgres:` query, exec or transaction may take (RISA_HUB_QUERY_SECS overrides). */
 export const QUERY_SECONDS = 60;
+/** The most abort() waits for its cancels to reach the server before it closes the connection. */
+export const CANCEL_WAIT_MS = 500;
 // pg_advisory_lock's key for migrate: one migrator at a time, across machines.
 const MIGRATE_LOCK = 1325_0001;
 const FILE = /^(\d+)-(.+)\.sql$/;
@@ -218,6 +222,8 @@ export type Tx = { query: Query; exec: Exec };
 export type Db = Tx & {
   tx: <T>(fn: (t: Tx) => Promise<T>) => Promise<T>;
   end: () => Promise<void>;
+  /** Cancel what runs and close now; absent where a call can't be cancelled (PGlite). */
+  abort?: () => Promise<void>;
   listen: (
     channel: string,
     onNotify: (payload: string) => void,
@@ -327,10 +333,16 @@ async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
     onnotice: false,
     idle_timeout: 0,
   });
+  // The calls in flight, for abort to cancel.
+  const live = new Set<any>();
+  const run = (q: any) => {
+    live.add(q);
+    return Promise.resolve(q).finally(() => live.delete(q));
+  };
   // The client is loaded by name, so its connections and transactions are untyped here.
   const face = (s: any): Tx => ({
-    query: (text, params = []) => hubCall(url, secs, async () => [...(await s.unsafe(text, params))]),
-    exec: (script) => hubCall(url, secs, async () => void (await s.unsafe(script).simple())),
+    query: (text, params = []) => hubCall(url, secs, async () => [...(await run(s.unsafe(text, params)))]),
+    exec: (script) => hubCall(url, secs, async () => void (await run(s.unsafe(script).simple()))),
   });
   try {
     await sql.unsafe("select 1");
@@ -342,6 +354,13 @@ async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
     ...face(sql),
     tx: (fn) => hubCall(url, secs, () => sql.begin((t: unknown) => fn(face(t)))),
     end: () => sql.end({ timeout: CONNECT_SECONDS }),
+    abort: async () => {
+      let timer: NodeJS.Timeout | undefined;
+      const wait = new Promise((done) => (timer = setTimeout(done, CANCEL_WAIT_MS)));
+      await Promise.race([Promise.all([...live].map((q) => q.cancel().catch(() => {}))), wait]);
+      clearTimeout(timer);
+      await sql.end({ timeout: 0 });
+    },
     listen: async (channel, onNotify, onListen) => {
       const { unlisten } = await sql.listen(
         channel,
