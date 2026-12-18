@@ -1,15 +1,20 @@
 // The message pickup (message-pickup.ts) on its one route, the hub (direct-messaging-2 slice
-// 5, RISA-2397): a fake hub call (op, args) holds the rows, signed by a key made here, the
-// mailbox in the test's own main checkout. A temp bare repo stands in for the inbox store where
-// one is read (the pickup pass's homes file, a leftover queue file, the store's head). The
-// watcher runs against that temp store and no hub, and every one started is killed after its
-// test. The projects (sample, other) and machines (mac-a, mac-b) are fictional.
+// 5, RISA-2397), into a moved checkout (direct-messaging-4 slice 5): the file's one hub
+// (test-support/hub-mailbox-fixture.ts) holds the rows, signed by mac-b's key made here and
+// published there once, and the test's main checkout's mailboxes are on it (hubMailbox), each
+// test's under a fictional project of its own; the pickup files them there (pickupFromHub's
+// mailbox.file) and listMessages lists them from it. A stub hub call (op, args) stands in where
+// a case needs one the hub can't be (a crash mid-pickup, no keys). Cases on the file mailbox
+// itself are marked `file form`. A temp bare repo stands in for the inbox store where one is
+// read (the pickup pass's homes file, a leftover queue file, the store's head). The watcher
+// runs against that temp store and no hub, and every one started is killed after its test.
+// The projects (pier-*, other) and machines (mac-a, mac-b) are fictional.
 import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -27,6 +32,8 @@ import {
   watchSec,
 } from "./message-pickup.ts";
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
+import { hubCall } from "../store/hub.ts";
+import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -53,11 +60,14 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "T",
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
-const PROJECT = "sample";
 const SCRIPT = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
 /** mac-b's key: every row here is signed by it. */
 const KEY = generateKeyPairSync("ed25519").privateKey;
 
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+/** This test's project: its store name (its inbox file's stem) and the hub's project of its mailboxes. */
+/** @type {string} */ let PROJECT;
+let projects = 0;
 /** @type {string} */ let root;
 /** @type {string} */ let remote;
 /** @type {string} */ let main;
@@ -70,43 +80,40 @@ const store = (name = "home", repo = remote) =>
   storeFor(repo, { env: { RISA_INBOX_STORE: join(root, `clones-${name}`) } });
 const onRemote = (...args) => spawnSync("git", ["-C", remote, ...args], { encoding: "utf8" }).stdout.trim();
 const commits = () => Number(onRemote("rev-list", "--count", BRANCH) || 0);
-/** The pickup's env: the main checkout's mailboxes, this machine mac-a with its own key file. */
+/** The pickup's env: the main checkout's mailboxes, this machine mac-a, the file's hub and key. */
 const env = () => ({
   RISA_MESSAGES_DIR: undefined,
   RISA_MACHINE_NAME: "mac-a",
-  RISA_MACHINE_KEY: join(root, "machine.key"),
+  RISA_MACHINE_KEY: hub.key,
+  RISA_HUB_URL: hub.url,
+});
+const hubEnv = () => ({ ...process.env, ...env() });
+
+/** Rows sent and not yet on the hub: the next pickup (flush) syncs them in one call. */
+/** @type {any[]} */ let pending = [];
+const flush = () => {
+  if (pending.length) hubCall("messages.sync", { entries: pending }, { env: hubEnv() });
+  pending = [];
+};
+/** The ids of this project's untaken rows on the hub, in id order. */
+const untaken = () => {
+  flush();
+  const r = hubCall("messages.untaken", { project: PROJECT }, { env: hubEnv() });
+  return r.records.map((/** @type {any} */ m) => m.id).sort();
+};
+/** Moves the main checkout's mailboxes to the hub, under this test's project. */
+const onHub = () => hubMailbox(main, { ...hub, project: PROJECT, machine: "mac-a" });
+
+beforeAll(async () => {
+  hub = await mailboxHub("message-pickup-hub-");
+  hubCall("keys.publish", { machine: "mac-b", publicKey: publicKeyOf(KEY) }, { env: hubEnv() });
+}, scaledWait(60_000));
+afterAll(async () => {
+  await hub?.drop();
 });
 
-/**
- * The fake hub: ROWS untaken until taken or dropped; mac-b's key published; every call in CALLS.
- */
-function fakeHub() {
-  /** @type {any[]} */ const rows = [];
-  /** @type {Set<string>} */ const gone = new Set();
-  /** @type {any[][]} */ const calls = [];
-  const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
-    calls.push([op, args]);
-    if (op === "messages.untaken") return { records: rows.filter((m) => !gone.has(m.id)) };
-    if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(KEY) } };
-    if (op === "messages.taken") {
-      for (const id of args.ids) gone.add(id);
-      return { taken: args.ids.length };
-    }
-    if (op === "messages.drop") {
-      gone.add(args.id);
-      return { dropped: true };
-    }
-    if (op === "messages.sync") return { taken: args.entries.map((/** @type {any} */ e) => e.id) };
-    return {};
-  };
-  const untaken = () => rows.filter((m) => !gone.has(m.id)).map((m) => m.id);
-  const ops = (/** @type {string} */ name) => calls.filter(([op]) => op === name).map(([, a]) => a);
-  return { rows, hub, calls, untaken, ops };
-}
-/** @type {ReturnType<typeof fakeHub>} */ let hubOf;
-
 let seq = 0;
-/** A message another project sends, sent AGO ms before now: a signed row on the fake hub. */
+/** A message another project sends, sent AGO ms before now: a signed row for the hub (flush). */
 function send(text, extra = {}, ago = 0) {
   const message = signEnvelope(
     {
@@ -119,26 +126,29 @@ function send(text, extra = {}, ago = 0) {
     },
     KEY,
   );
-  hubOf.rows.push(message);
+  pending.push(message);
   return message;
 }
-/** One pickup at this machine (the home, unless HOME is false), on the fake hub. */
-const take = (/** @type {any} */ opts = {}) =>
-  /** @type {import("./message-pickup.ts").PickupResult} */ (
+/** One pickup at this machine (the home, unless HOME is false), on the hub. */
+const take = (/** @type {any} */ opts = {}) => {
+  flush();
+  return /** @type {import("./message-pickup.ts").PickupResult} */ (
     pickup({
       main,
       project: PROJECT,
       out: quiet,
       env: env(),
-      hub: hubOf.hub,
       stateDir: join(root, "state"),
       ...opts,
     })
   );
+};
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
   delete process.env.RISA_MESSAGES_DIR;
+  PROJECT = `pier-${process.pid}-${++projects}`;
+  pending = [];
   root = realpathSync(tempDir("message-pickup-"));
   remote = join(root, "store.git");
   spawnSync("git", ["init", "-q", "--bare", remote]);
@@ -147,9 +157,8 @@ beforeEach(() => {
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(
     join(main, "risa.json"),
-    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: `${PROJECT}.md` } }, null, 2),
+    JSON.stringify({ ...fixture, name: PROJECT, inbox: { repo: remote, file: `${PROJECT}.md` } }, null, 2),
   );
-  hubOf = fakeHub();
 });
 afterEach(() => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
@@ -160,6 +169,8 @@ afterEach(() => {
 });
 
 describe("the pickup reads only the hub", () => {
+  beforeEach(onHub);
+
   it("with a leftover queue file in the store, files the hub's row alone and leaves the file and the store untouched", async () => {
     const leftover = `${JSON.stringify([{ id: "git-1", from: { project: "other", machine: "mac-b" }, to: PROJECT, text: "through git", sentAt: new Date().toISOString() }])}\n`;
     const s = store("seed");
@@ -169,16 +180,16 @@ describe("the pickup reads only the hub", () => {
     });
     const before = commits();
     const a = send("on the hub");
+    flush();
     /** @type {string[]} */ const err = [];
     const r = await pickupPass({
       main,
-      env: { ...process.env, ...env(), RISA_INBOX_STORE: join(root, "clones-home"), RISA_MESSAGES_WATCH: "" },
-      hub: hubOf.hub,
+      env: { ...hubEnv(), RISA_INBOX_STORE: join(root, "clones-home"), RISA_MESSAGES_WATCH: "" },
       stateDir: join(root, "state"),
       err: (l) => err.push(l),
     });
     expect(r?.removed).toEqual([a.id]);
-    expect(listMessages(mailboxDir(main)).map((m) => [m.storeId, m.text])).toEqual([[a.id, "on the hub"]]);
+    expect(listMessages(mailboxDir(main)).map((m) => [m.hubId, m.text])).toEqual([[a.id, "on the hub"]]);
     expect(store("peek").read(`${PROJECT}.messages.json`)).toBe(leftover);
     expect(commits()).toBe(before);
   });
@@ -189,9 +200,8 @@ describe("the pickup reads only the hub", () => {
     const r = take({ dryRun: true, out: (l) => lines.push(l) });
     expect(r).toEqual({ delivered: [], already: [], removed: [], dropped: [], commit: null });
     expect(lines).toEqual([`pickup: would deliver ${a.id} from other on mac-b`]);
-    expect(hubOf.ops("messages.taken")).toEqual([]);
-    expect(existsSync(mailboxDir(main))).toBe(false);
-    expect(hubOf.untaken()).toEqual([a.id]);
+    expect(listMessages(mailboxDir(main))).toEqual([]);
+    expect(untaken()).toEqual([a.id]);
   });
 });
 
@@ -209,6 +219,7 @@ describe("two parts of one message, picked up and read at the home", () => {
     RISA_CONSOLE_DIR: join(root, "console"),
   });
   beforeEach(() => {
+    onHub();
     mkdirSync(sessionsDir(), { recursive: true });
     writeFileSync(
       join(sessionsDir(), "backlog.json"),
@@ -289,30 +300,29 @@ function liveRecord(name) {
 }
 
 describe("the pickup of session-addressed rows", () => {
+  beforeEach(onHub);
+
   it("files a row for a live session in its own mailbox, keeping console, and the backlog's in its own; stamps both taken", () => {
     liveRecord("prd-alpha");
     const a = forSession("prd-alpha", "for alpha");
     const b = send("for the backlog", { session: "backlog" });
     const r = take();
     expect(r.removed).toEqual([a.id, b.id]);
-    expect(hubOf.ops("messages.taken")).toEqual([{ ids: [a.id, b.id] }]);
     const box = listMessages(sessionMailbox(main, "prd-alpha"));
-    expect(box.map((m) => [m.storeId, m.text, m.via, m.session, m.console])).toEqual([
+    expect(box.map((m) => [m.hubId, m.text, m.via, m.session, m.console])).toEqual([
       [a.id, "for alpha", "console", "prd-alpha", a.console],
     ]);
-    expect(listMessages(sessionMailbox(main, "backlog")).map((m) => [m.storeId, m.session])).toEqual([
+    expect(listMessages(sessionMailbox(main, "backlog")).map((m) => [m.hubId, m.session])).toEqual([
       [b.id, "backlog"],
     ]);
-    expect(hubOf.untaken()).toEqual([]);
+    expect(untaken()).toEqual([]);
   });
 
   it("leaves a row for a session with no record here untaken across two pickups", () => {
     const a = forSession("prd-beta", "for beta");
     for (let i = 0; i < 2; i++) expect(take()).toMatchObject({ removed: [], dropped: [] });
-    expect(hubOf.ops("messages.taken")).toEqual([]);
-    expect(hubOf.ops("messages.drop")).toEqual([]);
-    expect(hubOf.untaken()).toEqual([a.id]);
-    expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
+    expect(untaken()).toEqual([a.id]);
+    expect(listMessages(sessionMailbox(main, "prd-beta"))).toEqual([]);
   });
 
   it("drops one older than 24 hours on the hub, with its line, keeping a younger one untaken", () => {
@@ -322,12 +332,11 @@ describe("the pickup of session-addressed rows", () => {
     const r = take({ out: (l) => lines.push(l) });
     expect(r.removed).toEqual([]);
     expect(r.dropped).toEqual([old.id]);
-    expect(hubOf.ops("messages.drop").map((d) => d.id)).toEqual([old.id]);
     expect(lines).toContain(
       `pickup: ${old.id} from other on mac-b for prd-beta is dropped: no machine took it within 24 hours`,
     );
-    expect(hubOf.untaken()).toEqual([young.id]);
-    expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
+    expect(untaken()).toEqual([young.id]);
+    expect(listMessages(sessionMailbox(main, "prd-beta"))).toEqual([]);
   });
 
   it("away from the home: files only a live session's row, leaving the backlog's and a stale one untaken", () => {
@@ -338,9 +347,8 @@ describe("the pickup of session-addressed rows", () => {
     const r = take({ home: false });
     expect(r.removed).toEqual([a.id]);
     expect(r.dropped).toEqual([]);
-    expect(hubOf.ops("messages.drop")).toEqual([]);
-    expect(hubOf.untaken()).toEqual([b.id, old.id]);
-    expect(existsSync(sessionMailbox(main, "backlog"))).toBe(false);
+    expect(untaken()).toEqual([b.id, old.id].sort());
+    expect(listMessages(sessionMailbox(main, "backlog"))).toEqual([]);
   });
 
   /** An unknown-key row R from mac-c; HUB stubbed: rows R, no keys, each call in CALLS, DROP's answer. */
@@ -426,6 +434,8 @@ describe("the pickup of session-addressed rows", () => {
   });
 });
 
+// file form: goes with direct-messaging-5 (a session's mailbox folder, its sweep and the
+// createMessage race are the file mailbox's; a moved checkout's boxes are rows on the hub)
 describe("ended sessions' mailbox folders (RISA-2726)", () => {
   /** Session NAME's folder, made empty, or holding one message with TEXT. */
   const folder = (/** @type {string} */ name, /** @type {string} */ text = "") => {
@@ -469,6 +479,7 @@ describe("ended sessions' mailbox folders (RISA-2726)", () => {
   });
 });
 
+// No mailbox, either form: entryStep, the store's head and watchSec are pure or the store's.
 describe("entryStep", () => {
   const now = Date.parse("2026-11-30T12:00:00Z");
   const entry = (session, ago = 0) => ({
@@ -531,6 +542,7 @@ describe("watchSec", () => {
   });
 });
 
+// No mail: the watcher's own lock and log (`.messages-watch.lock`, `.log`), on no hub.
 describe("the watcher", () => {
   const dispatchLock = () => join(main, ".loops/.dispatch.lock");
   const watchLock = () => join(main, ".loops/.messages-watch.lock");
@@ -577,7 +589,7 @@ describe("the watcher", () => {
   it("holds its lock while it runs, and exits once the dispatcher's lock is removed", async () => {
     writeFileSync(dispatchLock(), `${process.pid}\n`);
     const { child, exited } = start();
-    expect(await until(() => /watching sample's messages/.test(log()))).toBe(true);
+    expect(await until(() => log().includes(`watching ${PROJECT}'s messages`))).toBe(true);
     expect(readFileSync(watchLock(), "utf8").trim()).toBe(String(child.pid));
     rmSync(dispatchLock());
     expect(await within(exited)).toBe(0);

@@ -21,6 +21,7 @@ import {
 import { machineProblems } from "../config/machine.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { shellWord } from "./start-arms.ts";
+import { sweepTabs } from "./tabs.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -51,6 +52,43 @@ ${status}
 `;
 
 let root, main, loops, log, state, projects, env;
+
+/**
+ * A stub iTerm2 (RISA-4128): an osascript answering the tab list from $FAKE_STATE/tabs.json
+ * and logging each closed id to $FAKE_STATE/closed, and a ps naming a process only on the
+ * ttys in $FAKE_STATE/live.json. The env the host layer reads them from.
+ */
+const fakeTabs = (tabs, live) => {
+  const bin = join(root, "tabs-bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "osascript"),
+    `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require("node:fs");
+const s = process.env.FAKE_STATE;
+const script = readFileSync(0, "utf8");
+if (script.includes("close s")) { appendFileSync(s + "/closed", process.argv[3] + "\\n"); console.log("closed"); }
+else for (const t of JSON.parse(readFileSync(s + "/tabs.json", "utf8"))) console.log([t.id, t.tty, t.name].join("\\t"));
+`,
+  );
+  writeFileSync(
+    join(bin, "ps"),
+    `#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const live = JSON.parse(readFileSync(process.env.FAKE_STATE + "/live.json", "utf8"));
+if (live.includes(process.argv.at(-1))) console.log("  4242"); else process.exitCode = 1;
+`,
+  );
+  for (const f of ["osascript", "ps"]) chmodSync(join(bin, f), 0o755);
+  writeFileSync(join(state, "tabs.json"), JSON.stringify(tabs));
+  writeFileSync(join(state, "live.json"), JSON.stringify(live));
+  rmSync(join(state, "closed"), { force: true });
+  return { RISA_OSASCRIPT: join(bin, "osascript"), RISA_PS: join(bin, "ps") };
+};
+const closedTabs = () =>
+  existsSync(join(state, "closed"))
+    ? readFileSync(join(state, "closed"), "utf8").split("\n").filter(Boolean)
+    : [];
 /** The opener itself: the front door starts this same script (cli.test.mjs and routes.test.mjs prove it). */
 const open = (args, extra = {}) =>
   spawnSync("bash", [join(main, "loops/sessions/open-session.sh"), ...args], {
@@ -717,6 +755,19 @@ exec '${process.execPath}' "$@"
     expect(readFileSync(join(state, "launched"), "utf8")).toBe(words);
   });
 
+  it("a background reopen closes the session's ended tab, never one whose process is live, nor another session's (RISA-4128)", () => {
+    const tabs = fakeTabs(
+      [
+        { id: "ended", tty: "/dev/ttys001", name: "prd-auto" },
+        { id: "live", tty: "/dev/ttys002", name: "prd-auto" },
+        { id: "other", tty: "", name: "prd-asks" },
+      ],
+      ["ttys002"],
+    );
+    ok(["auto"], { ...shimmed(choice), ...tabs });
+    expect(closedTabs()).toEqual(["ended"]);
+  });
+
   it("a failed headless launch with no fallback (Codex's) fails naming its line, the record kept (RISA-4042)", () => {
     const record = { headless: "true", sessionId: "s-1", configDir: "/c" };
     writeRecord("prd-auto", record);
@@ -724,6 +775,26 @@ exec '${process.execPath}' "$@"
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("codex said no");
     expect(JSON.parse(readFileSync(join(loops, ".sessions", "prd-auto.json"), "utf8"))).toMatchObject(record);
+  });
+});
+
+describe("the sweep of Risa's ended tabs (RISA-4128)", () => {
+  const tabs = [
+    { id: "a", tty: "/dev/ttys001", name: "prd-gone (bash)" },
+    { id: "b", tty: "/dev/ttys002", name: "backlog" },
+    { id: "c", tty: "/dev/ttys003", name: "zsh" },
+  ];
+
+  it("lists Risa's tabs whose process ended and closes none unless told", () => {
+    const sweep = sweepTabs({ env: { VITEST: "1", ...env, ...fakeTabs(tabs, ["ttys002"]) } });
+    expect(sweep?.ended.map((t) => t.id)).toEqual(["a"]);
+    expect(closedTabs()).toEqual([]);
+  });
+
+  it("told to close, closes only those: a live tab and another program's stay", () => {
+    const sweep = sweepTabs({ close: true, env: { VITEST: "1", ...env, ...fakeTabs(tabs, ["ttys002"]) } });
+    expect(sweep?.closed.map((t) => t.id)).toEqual(["a"]);
+    expect(closedTabs()).toEqual(["a"]);
   });
 });
 

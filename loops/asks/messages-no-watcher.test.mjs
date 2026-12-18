@@ -4,7 +4,8 @@
 // (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
 // (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional. The store
 // and its fetched clone are written once, each case taking a copy (RISA-4433: its two writes were
-// twenty git calls a case).
+// twenty git calls a case). The two pickup cases file into a mailbox of files, so they stay on
+// files (marked); the --sent cases touch no mailbox.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -110,6 +111,8 @@ const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
 });
 
 describe("risa messages with no pickup watcher", () => {
+  // file form: goes with direct-messaging-5 (a pickup into a mailbox of files: the fake hub serves
+  // messages.untaken and taken only; a moved box is filed by mailbox.file)
   it("on the hub: files the row and stamps it taken once; a hub that can't serve says so", async () => {
     const p = project();
     const rows = [row("beta-1-bbbbbb", "is the fictional wave landed?")];
@@ -155,6 +158,8 @@ describe("risa messages with no pickup watcher", () => {
     expect(listMessages(mailboxDir(p.main)).map((m) => m.storeId)).toEqual(["beta-1-bbbbbb"]);
   });
 
+  // file form: goes with direct-messaging-5 (a pickup into a mailbox of files: the fake hub serves
+  // messages.untaken and taken only; a moved box is filed by mailbox.file)
   it("on the hub: one failed connect is tried again and the pass files the row (RISA-3446)", async () => {
     const p = project();
     const rows = [row("beta-3-dddddd", "is the fictional hull sealed?")];

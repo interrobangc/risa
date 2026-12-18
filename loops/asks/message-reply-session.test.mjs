@@ -1,10 +1,10 @@
 // A hotfix session's sends and reads by its worktree (RISA-2624): message.ts callerSession,
 // the reply it gets, and the refusal of a reply with no sending session. A temp main checkout
 // with a linked worktree stands in for the hotfix's; its record is live as this test's own
-// process. The project (sample) and machine (alpha) are fictional. Its inbox store has
-// `messages` on the hub and no hub is reachable: a send is the signed envelope in the
-// machine's outbox, its `session` the one it is addressed to; a wait reads mailboxes, so a
-// send it reads is then filed as the pickup files it. The store and its fetched clone are written
+// process. The project (sample) and machine (alpha) are fictional. Its checkout's mailboxes are
+// on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4): a send is a row on the hub,
+// its `session` the one it is addressed to; a wait reads mailboxes, so a send it reads is first
+// filed as the machine's pickup files it (`sent`). The store and its fetched clone are written
 // once, each case taking a copy (RISA-4433: its two writes were twenty git calls a case).
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,16 +15,14 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { callerSession } from "./message.ts";
-import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
-import { entries, outboxDir } from "./outbox.ts";
+import { listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
+import { hubDeliver, hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
 const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
-// Nothing listens on port 1: every send queues in the outbox.
-const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",
@@ -34,9 +32,13 @@ const IDENTITY = {
 
 const compileCache = useCompileCache();
 
+let projects = 0;
+
 /** The store every case copies: its folder and bare repo, sample's home alpha and messages on the hub. */
 /** @type {{ dir: string, remote: string }} */ let template;
-beforeAll(() => {
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("message-reply-hub-");
   const dir = tempDir("message-reply-store-");
   const remote = join(dir, "store.git");
   expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
@@ -48,7 +50,10 @@ beforeAll(() => {
   store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   template = { dir, remote };
 });
-afterAll(() => template && removeTemp(template.dir));
+afterAll(async () => {
+  if (template) removeTemp(template.dir);
+  await hub?.drop();
+});
 
 /** The template's store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
 function copyStore(/** @type {string} */ dir) {
@@ -62,21 +67,20 @@ function copyStore(/** @type {string} */ dir) {
 }
 
 /**
- * Project sample on machine alpha, its inbox store's messages on the hub: a main checkout (a git repo) with a linked
+ * Project sample on machine alpha, its mailboxes on the hub: a main checkout (a git repo) with a linked
  * worktree `hotfix-x`, and live records for the coordinator, the backlog and the hotfix (its
- * `dir` the worktree). Returns its env, folders, a CLI run from a folder, the outbox's sends
- * and the pickup's filing of a send.
+ * `dir` the worktree). Returns its env, folders, a CLI run from a folder and the messages sent
+ * (filed by the pickup, oldest first, each with the `session` whose folder holds it).
  */
 function project() {
   const dir = testTempDir("message-reply-session-");
   const remote = copyStore(dir);
+  const name = `sample-${process.pid}-${++projects}`;
   const main = join(dir, "sample");
   mkdirSync(main, { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-  writeFileSync(
-    join(main, "risa.json"),
-    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote } }),
-  );
+  writeFileSync(join(main, "risa.json"), JSON.stringify({ ...fixture, name, inbox: { repo: remote } }));
+  const moved = hubMailbox(main, { ...hub, project: name, machine: "alpha" });
   const machineFile = join(dir, "machine.json");
   writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }] }));
   const env = {
@@ -87,13 +91,12 @@ function project() {
     RISA_MACHINE_CONFIG: machineFile,
     RISA_MACHINE_NAME: "alpha",
     RISA_INBOX_STORE: join(dir, "clones"),
-    RISA_MESSAGES_DIR: join(dir, "box"),
+    RISA_MESSAGES_DIR: "",
     RISA_SESSIONS_DIR: "",
     RISA_SESSION: "",
     // A hotfix session's env: session.sh unsets the name for kinds without hooks.
     RISA_SESSION_NAME: "",
-    RISA_HUB_URL: DEAD,
-    RISA_MACHINE_KEY: join(dir, "alpha.key"),
+    ...moved.env,
     ...compileCache(dir),
   };
   const git = (/** @type {string[]} */ args) => {
@@ -118,40 +121,42 @@ function project() {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
-  /** The signed envelopes in the outbox, oldest first. */
-  const sent = () => entries({ dir: outboxDir(env) }).sort((a, b) => a.sentAt.localeCompare(b.sentAt));
-  /** Files the envelope E as the pickup does: its session's folder, else the project mailbox. */
-  const pickedUp = (/** @type {any} */ e) =>
-    createMessage(e.session ? sessionMailbox(main, e.session, env) : ownMailbox(main, env), {
-      from: e.from,
-      to: e.to,
-      text: e.text,
-      sentAt: e.sentAt,
-      storeId: e.id,
-      hubId: e.id,
-      session: e.session,
-      inReplyTo: e.inReplyTo ?? null,
-    });
-  return { main, env, worktree, record, cli, sent, pickedUp };
+  /** The messages the sessions' folders hold once the pickup filed them (done ones too), oldest first. */
+  const sent = () => {
+    hubPickup(main, env);
+    const boxes = [
+      [null, ownMailbox(main, env)],
+      ...["hotfix-x", "prd-demo", "slice-demo-3"].map((name) => [name, sessionMailbox(main, name, env)]),
+    ];
+    return boxes
+      .flatMap(([session, box]) =>
+        listMessages(/** @type {string} */ (box), { done: true }).map((m) => ({ ...m, session })),
+      )
+      .sort((x, y) => x.sentAt.localeCompare(y.sentAt));
+  };
+  /** Sends TEXT into the folder BOX as the pickup files it (a hub row, filed): the message listed. */
+  const seed = (/** @type {string} */ box, /** @type {object} */ message) => {
+    const id = hubDeliver(main, box, message, env);
+    return /** @type {any} */ (listMessages(box).find((m) => m.hubId === id || m.storeId === id));
+  };
+  return { name, main, env, worktree, record, cli, sent, seed };
 }
 
 describe("a hotfix session's message and its reply", () => {
   it("names the hotfix by its worktree, so the coordinator's reply and its wait meet in its folder", () => {
     const p = project();
-    const sent = p.cli(p.worktree, ["message", "sample", "the fictional fix is in"]);
+    const sent = p.cli(p.worktree, ["message", p.name, "the fictional fix is in"]);
     expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
     const [e] = p.sent();
     expect(e.from.session).toBe("hotfix-x");
-    const m = /** @type {any} */ (p.pickedUp(e));
 
-    const r = p.cli(p.main, ["message", "--reply", m.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
+    const r = p.cli(p.main, ["message", "--reply", e.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     const [, answer, ...more] = p.sent();
     expect(more).toEqual([]);
-    expect(answer).toMatchObject({ to: "sample", session: "hotfix-x", inReplyTo: e.id, text: "land it" });
-    p.pickedUp(answer);
+    expect(answer).toMatchObject({ to: p.name, session: "hotfix-x", inReplyTo: e.hubId, text: "land it" });
     const box = sessionMailbox(p.main, "hotfix-x", p.env);
 
     const wait = p.cli(p.worktree, ["messages", "--wait"]);
@@ -164,37 +169,36 @@ describe("a hotfix session's message and its reply", () => {
     const p = project();
     const r0 = runGroup("git", ["-C", p.main, "worktree", "remove", "--force", p.worktree], { env: p.env });
     expect(r0.status).toBe(0);
-    const sent = p.cli(p.main, ["message", "sample", "landed; worktree removed"], {
+    const sent = p.cli(p.main, ["message", p.name, "landed; worktree removed"], {
       RISA_SESSION_PID: String(process.pid),
     });
     expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
     const [e] = p.sent();
     expect(e.from.session).toBe("hotfix-x");
-    const m = /** @type {any} */ (p.pickedUp(e));
 
-    const r = p.cli(p.main, ["message", "--reply", m.id, "go ahead and bye"], {
+    const r = p.cli(p.main, ["message", "--reply", e.id, "go ahead and bye"], {
       RISA_SESSION_NAME: "coordinator",
     });
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(p.sent().slice(1)).toMatchObject([
-      { to: "sample", session: "hotfix-x", inReplyTo: e.id, text: "go ahead and bye" },
+      { to: p.name, session: "hotfix-x", inReplyTo: e.hubId, text: "go ahead and bye" },
     ]);
   });
 
   it("refuses a reply to an own-project message with no sending session, filing nothing", () => {
     const p = project();
     const own = ownMailbox(p.main, p.env);
-    const m = createMessage(own, {
-      from: { project: "sample", machine: "alpha", session: null },
-      to: "sample",
+    const m = p.seed(own, {
+      from: { project: p.name, machine: "alpha", session: null },
+      to: p.name,
       text: "the fictional fix is in",
     });
     const r = p.cli(p.main, ["message", "--reply", m.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--to <session>/);
-    expect(p.sent()).toEqual([]);
+    expect(p.sent().filter((x) => x.id !== m.id)).toEqual([]);
     expect(listMessages(own, { done: true })).toMatchObject([{ id: m.id, doneAt: null }]);
   });
 });
@@ -211,12 +215,12 @@ describe("a headless slice's question and its orchestrator's reply", () => {
     const p = project();
     p.record("prd-demo", { kind: "prd", topic: "demo", dir: p.main });
     p.record("slice-demo-3", { kind: "slice", topic: "demo", headless: "true", dir: p.worktree });
-    const q = p.cli(p.worktree, ["message", "sample", "--to", "prd-demo", "A or B?"], SLICE);
+    const q = p.cli(p.worktree, ["message", p.name, "--to", "prd-demo", "A or B?"], SLICE);
     expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
     const [question] = p.sent();
     expect(question).toMatchObject({ session: "prd-demo", from: { session: "slice-demo-3" } });
-    const { id } = /** @type {any} */ (p.pickedUp(question));
+    const { id } = question;
     const replyArgs = ["message", "--reply", id, "A, the fictional one"];
     return { ...p, question, replyArgs, box: sessionMailbox(p.main, "slice-demo-3", p.env) };
   }
@@ -232,14 +236,15 @@ describe("a headless slice's question and its orchestrator's reply", () => {
       `import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { createMessage, sessionMailbox } from ${url("./messages.ts")};
-import { entries, outboxDir } from ${url("./outbox.ts")};
 fs.watch = (dir, notice) => {
   setTimeout(() => {
     const { NODE_OPTIONS, ...env } = { ...process.env, ...${JSON.stringify(ORCH)} };
     execFileSync(process.execPath, ${JSON.stringify([CLI, ...p.replyArgs, "--main", p.main])}, { env });
-    const e = entries({ dir: outboxDir(env) }).find((x) => x.inReplyTo);
-    createMessage(sessionMailbox(${JSON.stringify(p.main)}, e.session, env), { ...e, storeId: e.id });
+    // The orchestrator's reply, filed as this machine's pickup does: in a process of its own
+    // (the fixture imports message.ts, which this preload would run before the wait it stands in for).
+    execFileSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(
+      `import { hubPickup } from ${url("../test-support/hub-mailbox-fixture.ts")}; hubPickup(process.argv[1], process.env);`,
+    )}, ${JSON.stringify(p.main)}], { env });
     notice();
   }, 0);
   return { on() {}, close() {} };
@@ -257,7 +262,7 @@ syncBuiltinESMExports();
     expect(wait.status, String(wait.stderr)).toBe(0);
     expect(wait.stdout).toMatch(/A, the fictional one/);
     expect(listMessages(p.box)).toMatchObject([
-      { inReplyTo: p.question.id, shownTo: [{ session: "slice-demo-3" }] },
+      { inReplyTo: p.question.hubId, shownTo: [{ session: "slice-demo-3" }] },
     ]);
   });
 
@@ -265,7 +270,7 @@ syncBuiltinESMExports();
     const p = asked();
     const r = p.cli(p.main, p.replyArgs, ORCH);
     expect(r.status, String(r.stderr)).toBe(0);
-    p.pickedUp(p.sent()[1]);
+    p.sent();
     const env = { ...p.env, ...SLICE, RISA_MESSAGES_WATCH: "off" };
     // Its output is this pipe, so the run returns once the detached wait has ended.
     const detached = runGroup(

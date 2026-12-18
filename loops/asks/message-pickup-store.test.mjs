@@ -1,8 +1,9 @@
 // The store-moved wake-up and the end of the 30 s fetch (fleet-state-2-2 slice 5): the
 // watcher's pure step (hubWatchStep's `moved` and `quiet`), the store's identity
 // (storeIdOf), the store write's `store.moved` call (backlog/inbox-store-write.ts, its hub call
-// injected) and the hub-mode watcher fetching on a notification naming its store, on one
-// in-memory PGlite in this process. Temp bare repos stand in for the inbox store; each test
+// injected) and the hub-mode watcher fetching on a notification naming its store, on the
+// file's one hub (test-support/hub-mailbox-fixture.ts), its ops called in this process; the
+// watcher's checkout has its mailboxes there too, so its pickups take the moved checkout's path. Temp bare repos stand in for the inbox store; each test
 // has its own clones folder and HOME, so the hub state file is the test's, never ~/.risa.
 // The projects (sample) and machines (mac-a, mac-b) are fictional.
 import { execFileSync } from "node:child_process";
@@ -12,10 +13,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeIdOf } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HubDown, connect, migrate } from "../store/hub-db.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.ts";
 import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.ts";
+import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -151,22 +153,29 @@ describe("the store write's wake-up", () => {
 });
 
 describe("the watcher on the hub, woken by the store", () => {
+  /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let mailHub;
   /** @type {any} */ let db;
   beforeAll(async () => {
-    db = await connect("pglite:", { cache: true });
-    await migrate(db);
+    mailHub = await mailboxHub("message-pickup-store-hub-");
+    db = await connect(mailHub.url);
   }, scaledWait(60_000));
   afterAll(async () => {
-    await db?.end();
+    try {
+      await db?.end();
+    } finally {
+      await mailHub?.drop();
+    }
   });
 
   it(
     "fetches the store on store.moved naming its store, not another's",
     async () => {
       const s = setup();
-      const envA = s.envFor("mac-a");
+      // The checkout's own mailboxes, on the hub.
+      const { RISA_MESSAGES_DIR: _box, ...envA } = s.envFor("mac-a");
       const main = join(s.dir, "main");
       mkdirSync(join(main, ".loops"), { recursive: true });
+      hubMailbox(main, { ...mailHub, project: PROJECT, machine: "mac-a" });
       const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
       writeFileSync(
         join(main, "risa.json"),
