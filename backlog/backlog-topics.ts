@@ -153,45 +153,49 @@ function writeRegistry(
   });
 }
 
+/** `prd list`'s read: the backlog and every topic's row with its worked-out state and counts. */
+export function listedRows(run: BacklogRun, { fetch = false }: { fetch?: boolean } = {}) {
+  const { config } = run;
+  // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
+  if (!fetch) run.storeCached = true;
+  // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
+  else if (onHubNow(run)) {
+    projectStore(run).read(run.home?.switchPath(config) as string);
+    checkFrozen(run);
+  }
+  const b = read(run);
+  // An After naming an archived (done) topic is met: the dispatcher reads this list.
+  const rows = checks.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
+  const facts = registryFacts(run, b.items);
+  const open = openItems(b.items);
+  // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
+  const all = rows.map((r) => ({
+    ...r,
+    // A row written before RISA-2806 may still hold a path no topic holds: left out (the
+    // project's own `hot.never` too, RISA-3325).
+    hot: liveHot(r.hot, neverHot(config)),
+    // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
+    hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
+    state: reg.stateOf(r, facts),
+    waiting: facts.waiting.get(r.topic) ?? 0,
+    waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
+    // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
+    featureIds: b.items
+      .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
+      .map((i) => i.id),
+    open: open.get(r.topic) ?? 0,
+    blocked: facts.blocked?.get(r.topic) ?? 0,
+  }));
+  return { b, all };
+}
+
 export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
-  const { config, ARCHIVE_NAME } = run;
+  const { ARCHIVE_NAME } = run;
   const [sub, topic = "", ...pairs] = pos;
   switch (sub) {
     case "list":
     case undefined: {
-      // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
-      if (!opts.fetch) run.storeCached = true;
-      // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
-      else if (onHubNow(run)) {
-        projectStore(run).read(run.home?.switchPath(config) as string);
-        checkFrozen(run);
-      }
-      const b = read(run);
-      // An After naming an archived (done) topic is met: the dispatcher reads this list.
-      const rows = checks.withoutAfter(
-        reg.rowsOf(b.preamble),
-        new Set(archivedRows(run).map((r) => r.topic)),
-      );
-      const facts = registryFacts(run, b.items);
-      const open = openItems(b.items);
-      // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
-      const all = rows.map((r) => ({
-        ...r,
-        // A row written before RISA-2806 may still hold a path no topic holds: left out (the
-        // project's own `hot.never` too, RISA-3325).
-        hot: liveHot(r.hot, neverHot(config)),
-        // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
-        state: reg.stateOf(r, facts),
-        waiting: facts.waiting.get(r.topic) ?? 0,
-        waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
-        // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
-        featureIds: b.items
-          .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
-          .map((i) => i.id),
-        open: open.get(r.topic) ?? 0,
-        blocked: facts.blocked?.get(r.topic) ?? 0,
-      }));
+      const { b, all } = listedRows(run, { fetch: !!opts.fetch });
       // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
       // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read
       // grew with every topic finished); --json keeps them, for its readers' state checks.

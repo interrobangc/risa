@@ -63,13 +63,11 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, the config reader, landing/pin.ts and the backlog CLI: status-extra.ts and
-  // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
-  // the machine's own sessions and workers never reach the output.
-  // landing/pin.ts and what it imports, with every script, not the modules they run (shell: false),
-  // and the loops/ modules the backlog command imports (context-map.ts, RISA-1908).
+  // The scripts, landing/pin.ts, the backlog CLI and status-extra.ts (every Node part ls.sh prints,
+  // RISA-4483) with what they import, not the modules the scripts run (shell: false). The env
+  // names the test's own folders, so the machine's sessions and workers never reach the output.
   copyLoops(dir, {
-    roots: ["loops/landing/pin.ts", "backlog/backlog.mjs"],
+    roots: ["loops/landing/pin.ts", "loops/commands/status-extra.ts", "backlog/backlog.mjs"],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))
@@ -202,7 +200,14 @@ describe("prd status: the pinned risa against the release running (RISA-1050)", 
 describe("prd status: its own steps are bounded (RISA-1129)", () => {
   /** A config whose stackReady and testDb hooks answer at once, or block for a minute under RISA_TEST_BLOCK=1. */
   let hooked;
+  // Its Node parts stay out: their bounds are status-extra.test.mjs's, and a one-second bound
+  // cuts each of them too on a busy machine.
+  const extra = () => join(main, "loops/commands/status-extra.ts");
+  let extraText = "";
+  afterAll(() => writeFileSync(extra(), extraText));
   beforeAll(() => {
+    extraText = readFileSync(extra(), "utf8");
+    writeFileSync(extra(), "");
     const hook = join(root, "slow-hook.sh");
     writeFileSync(
       hook,

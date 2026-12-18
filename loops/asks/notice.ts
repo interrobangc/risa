@@ -9,7 +9,7 @@
 //                             each shown to a session once (none: every call lists them all);
 //                             from a slice branch nothing: notices are for top-level
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
-//   status                    (commands/ls.sh) every live notice under a heading
+//   status                    the live notices' count (statusText, which commands/status-extra.ts calls)
 //
 // The hub outage line (loops/store/hub-outage.ts, never a stored notice) comes first in each:
 // `status` above the count (alone with no notices, or with no RISA_NOTICES_DIR), `notices`
@@ -124,18 +124,12 @@ function advisory<T>(fn: () => T): T | null {
   }
 }
 
-// Never fails: prints what it can, else nothing.
-function quietly(fn: (live: ReturnType<typeof listNotices>) => string) {
-  const outage = advisory(() => outageLine());
-  if (outage) process.stdout.write(`${outage}\n`);
-  try {
-    const dir = process.env.RISA_NOTICES_DIR;
-    if (!dir) return;
-    const out = fn(listNotices(dir));
-    if (out) process.stdout.write(out);
-  } catch {
-    /* advisory only */
-  }
+/** `status`'s text: the hub outage line and the live notices' count. Never fails: what it can read, else "". */
+export function statusText(env: NodeJS.ProcessEnv = process.env): string {
+  const outage = advisory(() => outageLine({ env }));
+  const dir = env.RISA_NOTICES_DIR;
+  const count = dir ? advisory(() => statusPart(listNotices(dir))) : null;
+  return `${outage ? `${outage}\n` : ""}${count ?? ""}`;
 }
 
 const main = (cmd: string | undefined, argv: string[]) => {
@@ -156,7 +150,7 @@ const main = (cmd: string | undefined, argv: string[]) => {
     }
     return;
   }
-  if (cmd === "status") return quietly((live) => statusPart(live));
+  if (cmd === "status") return void process.stdout.write(statusText());
   fail(`notice.mjs: unknown command ${cmd ?? ""} (notice, notices)`);
 };
 

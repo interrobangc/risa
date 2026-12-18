@@ -32,15 +32,30 @@
 // live recorded sessions (sessionRows: kind, topic, slice, context size and limits) and
 // the workers (workerRows), from the functions the text parts use.
 //
-//   node status-extra.ts [--short "<counts>" | --json]
+// `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
+// the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
+// place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
+// (RISA_STATUS_BRANCHES's, one a line) and the load gate.
+//
+//   node status-extra.ts [--short "<counts>" | --json | --into <dir>]
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
 //                              workers' worktrees, heartbeats, leases (RISA_LEASE_ROOT,
 //                              RISA_BROWSER_LEASES) and logs (RISA_RUN_LOG,
-//                              RISA_CHECK_LOG) are beside the sessions folder
+//                              RISA_CHECK_LOG) are beside the sessions folder; the worktrees
+//                              ls.sh has read are in RISA_STATUS_WORKTREES (workers.ts readProgress)
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -68,7 +83,7 @@ import { linkPart } from "../landing/link-check.ts";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
 import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";
-import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.ts";
+import { ancestorsOf, processCwds, readLeases, readProgress, workerFacts } from "./workers.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
 import { loadServicesFile, servicesFor } from "../config/service-config.ts";
@@ -533,6 +548,7 @@ function gatherWorkerInput(
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
+    read: readProgress(env.RISA_STATUS_WORKTREES),
   });
   const leases = readLeases(leaseRoot, { browserRoot }).filter((l) => l.live);
   const commands = table ? prdCommands(table, live) : [];
@@ -542,7 +558,15 @@ function gatherWorkerInput(
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
   });
-  return { facts, leases, commands, usual: (q) => usualTime(data, q), now };
+  // Each question once: every slice asks the same one, over the whole log (RISA-4483).
+  const answers = new Map<string, ReturnType<typeof usualTime>>();
+  const usual = (q: Parameters<typeof usualTime>[1]) => {
+    const key = JSON.stringify(q);
+    const known = answers.get(key) ?? usualTime(data, q);
+    answers.set(key, known);
+    return known;
+  };
+  return { facts, leases, commands, usual, now };
 }
 
 /**
@@ -717,11 +741,60 @@ export function stuckPart(stateFile: string, { now = Date.now() }: { now?: numbe
 /**
  * The parts only `status --short` prints, gathered as PARTS' are.
  */
-export const SHORT_PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
+export const SHORT_PARTS: Record<string, Part> = {
   live: (env) => `sessions live: ${liveSessions(env.RISA_SESSIONS_DIR as string)}\n`,
   stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
   watchdog: (env) => watchdogPart(env),
+  "short holds": async (env) => (await import("./status-holds.ts")).holdsPart(env, true),
 };
+
+/** A part: its text, gathered from the environment. */
+type Part = (env: NodeJS.ProcessEnv) => string | Promise<string>;
+
+/**
+ * The parts only the full `status` prints (`--into`, RISA-4483), each a Node of its own before.
+ * Each loads its modules when it runs: the other modes need none of them, and one that
+ * doesn't load loses its own part alone.
+ */
+export const FULL_PARTS: Record<string, Part> = {
+  holds: async (env) => (await import("./status-holds.ts")).holdsPart(env),
+  usage: async (env) => {
+    const { readUsage, staleMsOf, statusLine, usageDirOf } = await import("../cost/usage.ts");
+    const now = Date.now();
+    return `${statusLine(readUsage(usageDirOf(env), { now, env }), { now, staleMs: staleMsOf(env) })}\n`;
+  },
+  notices: async (env) => (await import("../asks/notice.ts")).statusText(env),
+  // Each live branch's latest whole-tier CI verdict: cached, and nothing when GitHub is away.
+  CI: async (env) => {
+    const branches = (env.RISA_STATUS_BRANCHES ?? "").split("\n").filter(Boolean);
+    if (!branches.length) return "";
+    const { ciStatus, realIo } = await import("../../ci/ci.mjs");
+    const lines: string[] = [];
+    ciStatus(branches, { ...realIo(), log: (line: string) => void lines.push(line) });
+    return lines.map((l) => `${l}\n`).join("");
+  },
+  "load gate": async (env) => {
+    const { readLoadGate, sayGate } = await import("../dispatch/load-gate.ts");
+    return `${sayGate(readLoadGate(env), env)}\n`;
+  },
+};
+
+/** `--into`'s files, each with the parts whose texts it holds. */
+export const INTO_FILES: Record<string, string[]> = {
+  holds: ["holds"],
+  extra: Object.keys(PARTS),
+  usage: ["usage"],
+  notices: ["notices"],
+  ci: ["CI"],
+  gate: ["load gate"],
+};
+
+/**
+ * The least bound, in seconds, of a part that may write (the holds' read files the backlog's
+ * queued entries first; the CI part withdraws fixed notices): both limit their own calls, and
+ * neither is cut off mid-write by a short RISA_STATUS_BOUND.
+ */
+const WRITER_BOUND_S: Record<string, number> = { holds: 60, "short holds": 60, CI: 60 };
 
 /**
  * The `watchdog:` line when the installed autostart job runs another release's watchdog
@@ -741,9 +814,19 @@ const WORKERS_HEADING = "WORKERS (age, usual time, state)";
  * lease or a `check` command) past its slowest usual time, each `RISA:` flag line and
  * each part skipped at its bound. Pure.
  * @param input `full`: PARTS'
- *   texts; `short`: SHORT_PARTS'
+ *   texts; `short`: SHORT_PARTS', less the holds; `holds`: theirs, printed after the counts
  */
-export function shortStatus({ counts = "", full, short }: { counts?: string; full: string; short: string }) {
+export function shortStatus({
+  counts = "",
+  full,
+  short,
+  holds = "",
+}: {
+  counts?: string;
+  full: string;
+  short: string;
+  holds?: string;
+}) {
   const lines = full.split("\n");
   const own = short.split("\n");
   const live = own.find((l) => l.startsWith("sessions live: ")) ?? "sessions live: ?";
@@ -757,6 +840,7 @@ export function shortStatus({ counts = "", full, short }: { counts?: string; ful
   return (
     [
       [counts, live].filter(Boolean).join(" · "),
+      ...holds.split("\n").filter(Boolean),
       ...lines.filter((l) => l.startsWith("DISPATCHER: ")),
       ...own.filter((l) => l.startsWith("stuck: ")),
       ...own.filter((l) => l.startsWith("watchdog: ")),
@@ -799,14 +883,15 @@ export function jsonStatus(texts: string[]) {
 }
 
 /** Which part set NAME is in. */
-const partsOf = (name: string) => [PARTS, SHORT_PARTS, JSON_PARTS].find((p) => Object.hasOwn(p, name));
+const partsOf = (name: string): Record<string, Part> | undefined =>
+  [PARTS, SHORT_PARTS, JSON_PARTS, FULL_PARTS].find((p) => Object.hasOwn(p, name));
 
 /**
  * One part's text, or "" when it fails (no git, an unreadable store).
  */
-export function partText(name: string, env: NodeJS.ProcessEnv = process.env) {
+export async function partText(name: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   try {
-    return (partsOf(name) as Record<string, (env: NodeJS.ProcessEnv) => string>)[name]!(env);
+    return (await partsOf(name)?.[name]?.(env)) ?? "";
   } catch {
     return "";
   }
@@ -821,8 +906,8 @@ export const skippedLine = (name: string, secs: number) => `status: ${name} skip
  * what it printed; a part still running at BOUND seconds from its start (the first one's
  * from the child's) is killed with the child's process group (a hung ps, lsof or git under
  * it goes too) and prints skippedLine instead, and the parts after it run in a fresh child
- * (RISA-1031).
- *   names: the parts to run (PARTS', SHORT_PARTS' or JSON_PARTS' names), PARTS' by default
+ * (RISA-1031), as they do when a part ends its child.
+ *   names: the parts to run (names of any part set), PARTS' by default
  *   started: told each part's name and its child's pid as the child starts it (for tests)
  * @returns the parts in NAMES' order
  */
@@ -842,10 +927,14 @@ export async function boundedParts(
  * The child's own lines: `{"start":name,"pid"}` as a part starts, `{"name","text"}` once it has
  * printed. Run by `--parts a,b,…`.
  */
-function runParts(names: string[], write: (line: string) => void, env: NodeJS.ProcessEnv = process.env) {
+async function runParts(
+  names: string[],
+  write: (line: string) => void,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   for (const name of names) {
     write(`${JSON.stringify({ start: name, pid: process.pid })}\n`);
-    write(`${JSON.stringify({ name, text: partText(name, env) })}\n`);
+    write(`${JSON.stringify({ name, text: await partText(name, env) })}\n`);
   }
 }
 
@@ -875,12 +964,14 @@ export async function boundedTexts({
   started,
 }: Parameters<typeof boundedParts>[0] = {}): Promise<string[]> {
   const texts = new Map<string, string>();
+  const secondsOf = (name: string) => Math.max(bound, WRITER_BOUND_S[name] ?? 0);
   /** Runs TODO in one child; resolves once each has a text, a skipped one's included. */
   const run = (todo: string[]) =>
     new Promise<void>((done) => {
       let buf = "";
       let current = todo[0];
       let over = false;
+      let begun = false;
       const child = spawn(process.execPath, [script, "--parts", todo.join(",")], {
         env,
         stdio: ["ignore", "pipe", "ignore"],
@@ -890,9 +981,11 @@ export async function boundedTexts({
         if (over) return;
         over = true;
         clearTimeout(timer);
-        // A child that ended with parts unprinted (a crash) leaves them empty, as a failed part is.
-        for (const n of todo) if (!texts.has(n)) texts.set(n, "");
-        done();
+        // A part that ended its child (a crash, an exit) is empty, as a failed one is, and the
+        // parts after it run in a fresh child; a child that began none leaves them all empty.
+        const rest = begun ? todo.slice(todo.indexOf(current) + 1) : [];
+        for (const n of todo) if (!texts.has(n) && !rest.includes(n)) texts.set(n, "");
+        (rest.length ? run(rest) : Promise.resolve()).then(done);
       };
       const cut = () => {
         if (over) return;
@@ -903,11 +996,11 @@ export async function boundedTexts({
           /* gone already */
         }
         child.stdout.destroy();
-        texts.set(current, skippedLine(current, bound));
+        texts.set(current, skippedLine(current, secondsOf(current)));
         const rest = todo.slice(todo.indexOf(current) + 1);
         (rest.length ? run(rest) : Promise.resolve()).then(done);
       };
-      let timer = setTimeout(cut, bound * 1000);
+      let timer = setTimeout(cut, secondsOf(current) * 1000);
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (d: string) => {
         if (over) return;
@@ -924,8 +1017,9 @@ export async function boundedTexts({
           }
           if (typeof msg.start === "string") {
             current = msg.start;
+            begun = true;
             clearTimeout(timer);
-            timer = setTimeout(cut, bound * 1000);
+            timer = setTimeout(cut, secondsOf(current) * 1000);
             started?.(msg.start, Number(msg.pid));
           } else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
         }
@@ -949,24 +1043,36 @@ if (isMain(import.meta.url)) {
     // The parts, one after another, for boundedTexts.
     const names: string[] = (process.argv[at + 1] ?? "").split(",").filter(Boolean);
     if (!names.length || !names.every((n: string) => partsOf(n))) process.exit(2);
-    runParts(names, writeAll);
+    await runParts(names, writeAll);
+    process.exit(0); // a module a part loaded may hold the loop open (a connection, a timer)
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
     const bound = Number.isFinite(n) && n > 0 ? n : PART_BOUND_S;
     const brief = process.argv.indexOf("--short");
-    let text;
+    const into = process.argv.indexOf("--into");
+    let text = "";
     if (process.argv.includes("--json")) {
       const texts = await boundedTexts({ bound, names: Object.keys(JSON_PARTS) });
       text = `${JSON.stringify(jsonStatus(texts))}\n`;
     } else if (brief > 0) {
       // One child for both sets.
       const full = Object.keys(PARTS);
-      const texts = await boundedTexts({ bound, names: [...full, ...Object.keys(SHORT_PARTS)] });
+      const own = Object.keys(SHORT_PARTS).filter((n) => n !== "short holds");
+      const texts = await boundedTexts({ bound, names: [...full, ...own, "short holds"] });
       text = shortStatus({
         counts: process.argv[brief + 1] ?? "",
         full: texts.slice(0, full.length).join(""),
-        short: texts.slice(full.length).join(""),
+        short: texts.slice(full.length, -1).join(""),
+        holds: texts[texts.length - 1],
       });
+    } else if (into > 0) {
+      const names = Object.values(INTO_FILES).flat();
+      const texts = await boundedTexts({ bound, names });
+      for (const [file, parts] of Object.entries(INTO_FILES))
+        writeFileSync(
+          join(process.argv[into + 1] ?? "", file),
+          parts.map((n) => texts[names.indexOf(n)]).join(""),
+        );
     } else text = await boundedParts({ bound });
     // Exit now: an orphan a killed part left can't keep status waiting.
     process.stdout.write(text, () => process.exit(0));

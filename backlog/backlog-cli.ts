@@ -8,7 +8,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
-import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
+import {
+  inboxStore,
+  loadConfig,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
@@ -160,6 +167,17 @@ async function sixCommand(
   }
 }
 
+/**
+ * On the hub every command but the six files the queue first, waiting for no one; a drain
+ * that was skipped or stopped changes nothing for it.
+ */
+async function queueFirst(run: BacklogRun, loaded: QueueLoaded): Promise<void> {
+  if (!run.queueing) return;
+  const queue = await import("./backlog-filing-queue.ts");
+  if (queue.queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(run.config))
+    queue.drainQueue(run, loaded);
+}
+
 /** The command line ARGV (the command first) run on RUN. */
 async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promise<void> {
   const { config, file, inboxFile } = run;
@@ -169,13 +187,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
   if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
   if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
-  // On the hub every other command files the queue first, waiting for no one; a drain that
-  // was skipped or stopped changes nothing for it.
-  if (run.queueing && !SIX.has(cmd)) {
-    const queue = await import("./backlog-filing-queue.ts");
-    if (queue.queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(config))
-      queue.drainQueue(run, loaded);
-  }
+  if (!SIX.has(cmd)) await queueFirst(run, loaded);
   switch (cmd) {
     case "list":
       return (await import("./backlog-read.ts")).list(run, opts);
@@ -281,14 +293,11 @@ function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"
   throw e;
 }
 
-/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
-export async function runBacklog(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const [cmd] = argv;
-  // A config that doesn't load has exited (2) inside.
-  const { config, path: configFile } = loadConfigOrExit("backlog") as NonNullable<
-    ReturnType<typeof loadConfigOrExit>
-  >;
+/** What a run of CMD needs, on the loaded config: its modules and its context. */
+async function openRun(
+  cmd: string | undefined,
+  { config, path: configFile }: NonNullable<ReturnType<typeof loadConfigOrExit>>,
+): Promise<{ run: BacklogRun; queueLoaded: QueueLoaded; store: Loaded["store"] }> {
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
     ? {
@@ -323,9 +332,28 @@ export async function runBacklog(): Promise<void> {
     // Only a claim reads main's log for commits naming its items (RISA-1734).
     landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,
   };
+  return { run, queueLoaded, store };
+}
+
+/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
+export async function runBacklog(): Promise<void> {
+  const argv = process.argv.slice(2);
+  // A config that doesn't load has exited (2) inside.
+  const loadedConfig = loadConfigOrExit("backlog");
+  const { run, queueLoaded, store } = await openRun(argv[0], loadedConfig);
   try {
     await main(run, argv, queueLoaded);
   } catch (e) {
-    exitFor(e, config, store);
+    exitFor(e, loadedConfig.config, store);
   }
+}
+
+/**
+ * `prd list --json`'s rows for a caller in its own process (status, RISA-4483), on the
+ * environment's config and the folder it runs in. Throws where the command would exit.
+ */
+export async function prdRows() {
+  const { run, queueLoaded } = await openRun("prd", loadConfig());
+  await queueFirst(run, queueLoaded);
+  return (await import("./backlog-topics.ts")).listedRows(run).all;
 }
