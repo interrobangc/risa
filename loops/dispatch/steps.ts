@@ -956,12 +956,13 @@ export function requestStep(
     });
   let d = decide(null);
   // Served by a gathered live record: read it again now; ended, the request is decided without it.
+  const servedBy = d.action === "serve" ? d.request.session : null;
   if (
-    d.action === "serve" &&
-    g.records.some((r: GatherRecord) => r.name === d.request.session && r.live) &&
-    recheck(readRecord(p.sessions, d.request.session)) === "dead"
+    servedBy &&
+    g.records.some((r: GatherRecord) => r.name === servedBy && r.live) &&
+    recheck(readRecord(p.sessions, servedBy)) === "dead"
   )
-    d = decide(d.request.session);
+    d = decide(servedBy);
   if (d.action === "none") {
     if (dryRun && d.why !== "no pending request") out(`session request: waits (${d.why})`);
     return false;
