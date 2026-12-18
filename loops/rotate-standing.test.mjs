@@ -77,14 +77,20 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it(
     "closes one whose waiting items are all blocked: rm runs, its session ends, none opens",
     async () => {
-      // Landed (nothing past dev), one item: under the wave minimum (RISA-1658).
-      setUp(idle());
+      // Landed (nothing past dev), while fy (four) waits: three items, only two fixes and a
+      // feature, under the wave minimum (RISA-1658, RISA-2285). One close serves both readings.
+      setUp(
+        item("B-1", "fx") +
+          item("B-2", "fx") +
+          item("B-3", "fx", "triaged", "", "feature") +
+          ["B-4", "B-5", "B-6", "B-7"].map((id) => item(id, "fy")).join(""),
+      );
       const { s } = await fxSession();
       const log = join(main, "..", "standing-run-log.jsonl");
       const r = run("commands/cli.ts", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(
-        "Closing prd-fx instead of rotating: 1 waiting, under the wave minimum of 3",
+        "Closing prd-fx instead of rotating: 2 waiting (1 more a feature), under the wave minimum of 3",
       );
       expect(r.stdout).toContain("Removed fx");
       expect(r.stdout).not.toContain("Rotating prd-fx");
@@ -106,18 +112,6 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     },
     scaledWait(60_000),
   );
-
-  it("closes one whose three items are only two fixes and a feature (RISA-2285)", async () => {
-    setUp(item("B-1", "fx") + item("B-2", "fx") + item("B-3", "fx", "triaged", "", "feature"));
-    const { s } = await fxSession();
-    const r = run("commands/cli.ts", ["rotate", "fx"], caps);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("Closing prd-fx instead of rotating: 2 waiting");
-    expect(r.stdout).toContain("under the wave minimum of 3");
-    expect(r.stdout).not.toContain("Rotating prd-fx");
-    expect((await s.done).code).toBe(143);
-    expect(existsSync(fxDir())).toBe(false);
-  });
 
   it("rotates one below the wave minimum on its go, spends the go and logs who and why (RISA-1658)", async () => {
     setUp(idle());
