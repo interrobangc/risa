@@ -19,13 +19,16 @@
 //                                     woken by the asks channel (asks/asks-listen.ts), and exit 0 printing
 //                                     the keys of items new since it started (a stall that
 //                                     appeared, a nudged stall whose wait has passed, a dead
-//                                     dispatcher, a report, a new ingest count); never on a timer.
+//                                     dispatcher, a report, a new ingest count, mail to the tender
+//                                     not yet shown to it, RISA-4138); never on a timer.
 //                                     It fetches the inbox store on its first read and then
 //                                     once every INBOX_FETCH_POLLS polls' time (ten minutes at
 //                                     the default poll), however often it wakes; plain `tend`
 //                                     always fetches it. While the asks can't be listed (a hub
 //                                     outage) it backs off and says so once, and once more when
 //                                     they can again (sessions/tend-backoff.ts, RISA-4335)
+//   tend --done <id>                  mark a message of the tender's own box done (read)
+//                                     (sessions/tend-mail.ts, RISA-4138)
 //
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
 // found from the asks folder (RISA_ASKS_DIR, as asks.ts factsPaths does): the dispatcher's
@@ -75,7 +78,10 @@
 //     prompt or a dialog) RISA_TEND_WAIT_MIN (5) minutes or more (key `waiting:<session>:<since>`,
 //     sessions/tend-waiting.ts): with a coordinator live, `line` is the `message` telling it;
 //     with none, the question to ask. Marked `handed`.
-// The file and ingest items come after the lane items.
+//   - read (RISA-4138): one per undone message in the tender's own box (key `mail:<id>`,
+//     sessions/tend-mail.ts), its `text` the message's: `line` is `tend --done <id>`, run once
+//     it is acted on. No mark: it goes when the message is done.
+// The file, read and ingest items come after the lane items.
 // Never `rotate it now`: a stall that outlasts its nudge goes to the user (or the coordinator). A stall whose
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
@@ -115,6 +121,7 @@ import { storeNameOf } from "../fleet/peers.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";
+import { TENDER, stampShown, tenderDone, tenderMail } from "./tend-mail.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
 
@@ -155,12 +162,13 @@ export type TendFacts = {
   undone?: { id: string; sentAt: string }[];
   inboxNew?: number;
   waiting?: Waiting[];
+  mail?: { id: string; text: string; from?: string }[];
 };
 export type TendState = { marks?: Record<string, { mark: string; at: string }>; restarts?: string[] };
 /** `text`: a file item's report */
 export type TendItem = {
   key: string;
-  step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest";
+  step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "read" | "ingest";
   session?: string;
   askId?: string;
   line: string;
@@ -332,6 +340,14 @@ export function tendPlan(
       text: r.text,
       why: `report ${r.id} is the tender's to file for its first ${reportMin} minutes; after that it is the coordinator's`,
     });
+  for (const m of facts.mail ?? [])
+    items.push({
+      key: `mail:${m.id}`,
+      step: "read",
+      line: `${cmd} tend --done ${m.id}`,
+      text: m.text,
+      why: `message ${m.id} was sent to the tender${m.from ? ` by ${m.from}` : ""}; act on it, then mark it done`,
+    });
   const n = facts.inboxNew ?? 0;
   if (n > 0)
     items.push({
@@ -447,8 +463,10 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   const ds = readJson(p.dispatchState);
   let sessions: { name: string; kind?: string; live: boolean }[] = [];
   let liveRecords: LiveRecord[] = [];
+  let tenderStarted: string | null = null;
   try {
     const read = readRecords(p.sessions);
+    tenderStarted = read.find((r: any) => r.name === TENDER)?.record?.started ?? null;
     const probe = passProbe(read, now);
     const records = read.map((r: any) => {
       const st = liveState(r.record, { now, probe });
@@ -499,6 +517,13 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     // An unreadable mailbox, or one on a hub that can't serve: no reports, said once per kind.
     mailbox.failed(e);
   }
+  // The tender's own box (RISA-4138): mail sent `--to tender`.
+  let own: ReturnType<typeof tenderMail> | null = null;
+  try {
+    own = tenderMail(p.main, tenderStarted, env, now);
+  } catch (e) {
+    mailbox.failed(e);
+  }
   const facts: TendFacts = {
     stuck: ds.stuck?.sessions ?? {},
     asks,
@@ -512,14 +537,15 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     undone,
     inboxNew: await inboxPending(p.main, { fetch }),
     waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
+    mail: (own?.mail ?? []).map(({ fresh: _, ...m }) => m),
   };
-  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true, asksError };
+  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true, asksError, own };
 }
 
 const minutes = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
 
 async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
-  const { facts, live, coordinator, asksError } = await gather(p, process.env, { fetch });
+  const { facts, live, coordinator, asksError, own } = await gather(p, process.env, { fetch });
   const items = tendPlan(facts, readJson(p.state), Date.now(), {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
     cmd: toolCmd.prd,
@@ -527,7 +553,9 @@ async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
     reportMin: reportMinOf(),
     waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
-  return { live, coordinator, items, asksError };
+  // The mail items not yet shown to the tender's session: a watch wakes on them even at its first read.
+  const fresh = new Set((own?.mail ?? []).filter((m) => m.fresh).map((m) => `mail:${m.id}`));
+  return { live, coordinator, items, asksError, own, fresh };
 }
 
 const sayAsksError = (e: unknown) => e && console.error(`tend: can't list the asks: ${(e as Error).message}`);
@@ -555,6 +583,19 @@ async function main(argv: string[]) {
       return 2;
     }
     console.log(`${key} ${mark}`);
+    return 0;
+  }
+  if (argv[0] === "--done") {
+    if (!argv[1] || argv.length !== 2) {
+      console.error("usage: tend --done <id>");
+      return 2;
+    }
+    try {
+      console.log(`${tenderDone(p.main, argv[1]).id} done`);
+    } catch (e) {
+      console.error(`tend: ${(e as Error).message}`);
+      return 1;
+    }
     return 0;
   }
   if (argv[0] === "--stop-stuck") {
@@ -587,7 +628,9 @@ async function main(argv: string[]) {
     const poll =
       (Number(process.env.RISA_TEND_POLL) > 0 ? Number(process.env.RISA_TEND_POLL) : POLL_S) * 1000;
     const first = await plan(p, { fetch: true });
-    const seen = new Set(first.items.map((i) => `${i.key} ${i.step}`));
+    // Mail not yet shown to the tender isn't seen: a watch started again wakes on what came while none ran.
+    const seen = new Set(first.items.filter((i) => !first.fresh.has(i.key)).map((i) => `${i.key} ${i.step}`));
+    let last = first;
     const backoff = asksBackoff();
     if (first.asksError) backoff.failed(first.asksError);
     // The inbox fetch is by time (one in INBOX_FETCH_POLLS polls' worth), however often a notification wakes it.
@@ -618,11 +661,21 @@ async function main(argv: string[]) {
         check: async () => {
           const fetch = Date.now() - fetchedAt >= INBOX_FETCH_POLLS * poll;
           if (fetch) fetchedAt = Date.now();
-          const { items, asksError } = await plan(p, { fetch });
+          last = await plan(p, { fetch });
+          const { items, asksError } = last;
           const keys = items.filter((i) => !seen.has(`${i.key} ${i.step}`)).map((i) => i.key);
           return { keys, asksError };
         },
       });
+      // Stamp the mail it wakes on shown, so the next watch doesn't wake on it again.
+      const shown = keys.filter((k) => k.startsWith("mail:")).map((k) => k.slice("mail:".length));
+      if (last.own) {
+        try {
+          stampShown(last.own.box, shown, last.own.who);
+        } catch (e) {
+          mailbox.failed(e);
+        }
+      }
       console.log(keys.join(" "));
       return 0;
     } finally {

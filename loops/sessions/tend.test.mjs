@@ -138,7 +138,7 @@ describe("tend through the front door", () => {
    * and resolves once its second read has begun: the first read, whose items the watch
    * takes as already seen, is over, so an event written now is one the watch must wake on.
    */
-  const startWatch = async () => {
+  const startWatch = async ({ ready = true } = {}) => {
     const psCalls = logPs();
     const reads = () => psCalls().filter((c) => c.includes("etime=")).length;
     const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
@@ -152,6 +152,7 @@ describe("tend through the front door", () => {
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     const exit = new Promise((r) => child.once("exit", (code) => r(code)));
+    if (!ready) return { exit, out: () => out };
     await vi.waitFor(
       () => {
         expect(child.exitCode, err).toBe(null);
@@ -368,6 +369,45 @@ describe("tend through the front door", () => {
     expect(await watch.exit).toBe(0);
     expect(watch.out()).toBe(`report:${report.id}\n`);
   });
+
+  it(
+    "a message sent --to tender wakes the watch, a restarted one too, is listed and is marked read (RISA-4138)",
+    async () => {
+      liveTender();
+      const box = join(loops, ".messages-to", "tender");
+      const toTender = (text) => {
+        hubDeliver(
+          main,
+          box,
+          { from: { project: "demo-app", machine: "studio", session: "coordinator" }, to: "demo-app", text },
+          env,
+        );
+        return listMessages(box).find((m) => m.text === text).id;
+      };
+      // Filed while no watch ran (its worker restarting): the next watch wakes on it at once.
+      const first = toTender("The tender: file the export fault");
+      const restarted = await startWatch({ ready: false });
+      expect(await restarted.exit).toBe(0);
+      expect(restarted.out()).toBe(`mail:${first}\n`);
+      expect(json().items).toEqual([
+        expect.objectContaining({
+          key: `mail:${first}`,
+          step: "read",
+          text: "The tender: file the export fault",
+        }),
+      ]);
+      // Shown once: the next watch waits, and wakes on the next message.
+      const watch = await startWatch();
+      const second = toTender("The tender: check the lanes");
+      expect(await watch.exit).toBe(0);
+      expect(watch.out()).toBe(`mail:${second}\n`);
+      const done = run(["--done", first]);
+      expect(done.status, done.stderr).toBe(0);
+      expect(listMessages(box, { done: true }).find((m) => m.id === first).doneAt).toBeTruthy();
+      expect(json().items.map((i) => i.key)).toEqual([`mail:${second}`]);
+    },
+    HUB_TEST,
+  );
 
   it("--watch fetches the inbox store on its first read and not on a poll that isn't a fetch poll", async () => {
     // A project with an inbox store (a temp bare repo, as tend-inbox.test.mjs makes it) and
