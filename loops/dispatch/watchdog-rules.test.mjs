@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import { liveMainRefusal } from "./base.ts";
 import { drainDecision, probeAllowed } from "./drain-core.ts";
 import {
+  LEAVE_DOWN,
+  RESTART_IT,
   backoffMs,
+  capStep,
   decide,
   dropIntent,
   keepIntent,
@@ -263,6 +266,8 @@ describe("nextState", () => {
       lastAttempt: NOW,
       failures: 1,
       incident: { since: NOW, reported: true },
+      restarts: ["2026-11-24T12:00:00Z"],
+      lastFailed: [],
     });
     s = nextState(s, { ...rec, report: false }, 1, NOW + 10 * MIN);
     expect(s).toMatchObject({
@@ -286,6 +291,101 @@ describe("nextState", () => {
   it("takes recover's 75 (another one runs) as neither", () => {
     const s = { since: 1, failures: 1, lastAttempt: 5, incident: { since: 5, reported: true } };
     expect(nextState(s, rec, 75, NOW)).toEqual(s);
+  });
+});
+
+describe("the restart cap", () => {
+  const rec = { action: "recover", reason: "x", report: true };
+  const restartsAt = (...agoMin) => ({
+    since: NOW - 24 * 60 * MIN,
+    restarts: agoMin.map((m) => iso(NOW - m * MIN)),
+  });
+
+  it("caps at three restarts within 60 minutes; three spread wider recover", () => {
+    expect(decide(rebooted({ state: restartsAt(50, 30, 10) })).action).toBe("capped");
+    expect(decide(rebooted({ state: restartsAt(70, 30, 10) })).action).toBe("recover");
+  });
+
+  it("counts a failed recover as a restart, not one another recover ran, and prunes old ones", () => {
+    let s = nextState(restartsAt(65, 20), rec, 1, NOW);
+    expect(s.restarts.map(Date.parse)).toEqual([NOW - 20 * MIN, NOW]);
+    expect(nextState(s, rec, 75, NOW + MIN).restarts).toEqual(s.restarts);
+    s = nextState(s, { action: "nothing", reason: "paused" }, null, NOW + 45 * MIN);
+    expect(s.restarts.map(Date.parse)).toEqual([NOW]);
+  });
+
+  it("a dispatcher seen running clears the ask, never the restarts: a flapping one still reaches the cap", () => {
+    const running = { action: "nothing", reason: "all healthy", healthy: true };
+    let s = { since: NOW - 24 * 60 * MIN, capAsk: "a7" };
+    let t = NOW - 40 * MIN;
+    for (let i = 0; i < 3; i++) {
+      // dies, restarted, seen running
+      expect(decide(rebooted({ now: t, state: s })).action).toBe("recover");
+      s = nextState(s, rec, 0, t);
+      s = nextState(s, running, null, t + 5 * MIN, { running: true });
+      expect(s.capAsk).toBeNull();
+      t += 15 * MIN;
+    }
+    expect(s.restarts).toHaveLength(3);
+    expect(decide(rebooted({ now: t, state: s })).action).toBe("capped");
+  });
+
+  it("files one ask, reads its answer: Restart it recovers with a clear window, Leave it down nothing", () => {
+    const filed = [];
+    let answer = null;
+    const asker = {
+      file: (text, options) => (filed.push({ text, options }), `a${filed.length}`),
+      answer: () => answer,
+    };
+    const tick = (state) => capStep(state, { project: "alpha", now: NOW, asker });
+    const first = tick(restartsAt(50, 30, 10));
+    expect(first.recover).toBe(false);
+    expect(first.state.capAsk).toBe("a1");
+    expect(filed[0].options).toEqual([RESTART_IT, LEAVE_DOWN]);
+    expect(filed[0].text).toContain("alpha");
+    const second = tick(first.state);
+    expect(filed).toHaveLength(1);
+    expect(second.recover).toBe(false);
+
+    answer = LEAVE_DOWN;
+    const left = tick(second.state);
+    expect(left.recover).toBe(false);
+    expect(tick(left.state)).toMatchObject({ recover: false, lines: [] });
+
+    answer = RESTART_IT;
+    const restart = tick(left.state);
+    expect(restart.recover).toBe(true);
+    expect(restart.state).toMatchObject({ restarts: [], capAsk: null });
+    expect(filed).toHaveLength(1);
+    expect(decide(rebooted({ state: nextState(restart.state, rec, 0, NOW) })).action).toBe("recover");
+  });
+  it("main's sequence with the dispatcher live: a capped tick keeps its ask, files once, then acts on the answer", () => {
+    const filed = [];
+    let answer = null;
+    const asker = {
+      file: (text, options) => (filed.push({ text, options }), `a${filed.length}`),
+      answer: () => answer,
+    };
+    // decide -> capStep -> nextState(running: true), as main runs a tick
+    const tick = (state) => {
+      const d = decide(rebooted({ state }));
+      if (d.action !== "capped") return { d, state: nextState(state, d, 0, NOW, { running: true }) };
+      const c = capStep(state, { project: "alpha", now: NOW, asker });
+      const act = c.recover ? rec : d;
+      return { d: act, state: nextState(c.state, act, c.recover ? 0 : null, NOW, { running: true }) };
+    };
+    let t = tick(restartsAt(50, 30, 10));
+    expect(t.d.action).toBe("capped");
+    expect(t.state.capAsk).toBe("a1");
+    t = tick(t.state);
+    expect(filed).toHaveLength(1);
+    expect(t.state.capAsk).toBe("a1");
+    answer = RESTART_IT;
+    t = tick(t.state);
+    expect(t.d.action).toBe("recover");
+    expect(t.state.capAsk).toBeNull();
+    expect(t.state.restarts.map(Date.parse)).toEqual([NOW]);
+    expect(filed).toHaveLength(1);
   });
 });
 

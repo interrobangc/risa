@@ -36,7 +36,16 @@
 // A failed recover backs off (10, 20, then every 30 minutes) and only the first
 // failure of an incident files recover's report (RISA_RECOVER_REPORT=off for
 // the rest); a healthy tick or a good recover ends the incident. recover exiting
-// 75 means another one runs: no failure. State: .loops/.watchdog.json. It prints
+// 75 means another one runs: no failure.
+//
+// The restart cap: every recover it runs, good or failed, is a dispatcher restart (`restarts`,
+// the last CAP_WINDOW_MIN kept). At CAP_RESTARTS in the window it decides `capped` instead of
+// `recover`: the first capped tick files one ask (--waits, RESTART_IT / LEAVE_DOWN, its session
+// CAP_SESSION, one of the dispatcher's own: no skeptic) and keeps its id (`capAsk`); later ticks
+// read its answer without waiting (capStep). RESTART_IT clears the window and recovers; LEAVE_DOWN
+// is one line, then nothing. A dispatcher seen running clears the ask only: restarts leave the
+// window by age alone, so one that restarts and dies minutes later still reaches the cap. A
+// recover or dispatcher start by hand is never blocked. State: .loops/.watchdog.json. It prints
 // a line only when its decision changes (launchd's log, .loops/.watchdog.log),
 // and it never fails: a reading or write that breaks is logged and it exits 0.
 // After deciding, unless --dry-run, it retires the reports the state has moved past
@@ -63,7 +72,7 @@
 import { toolCmd } from "../config/config.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.ts";
@@ -78,6 +87,13 @@ const MIN_MS = 60_000;
 export const BACKOFF_MAX_MIN = 30;
 export const backoffMs = (failures: number) =>
   failures > 0 ? Math.min(5 * 2 ** failures, BACKOFF_MAX_MIN) * MIN_MS : 0;
+/** The restart cap: this many dispatcher restarts within the window, then an ask. */
+export const CAP_RESTARTS = 3;
+export const CAP_WINDOW_MIN = 60;
+/** The cap ask's options, and its asker (asks.ts DISPATCHER_SESSIONS: no skeptic). */
+export const RESTART_IT = "Restart it";
+export const LEAVE_DOWN = "Leave it down";
+export const CAP_SESSION = "dispatch-watchdog";
 /** The session kinds a recover brings back (the recovery agent reopens them). */
 const RECOVERED_KINDS = new Set(["prd", "plan"]);
 
@@ -96,6 +112,14 @@ export type WatchdogState = {
   failures?: number;
   incident?: { since: number; reported: boolean } | null;
   lastLine?: string;
+  /** each dispatcher restart's time (ISO), the last CAP_WINDOW_MIN */
+  restarts?: string[];
+  /** the cap's ask id, while one is open */
+  capAsk?: string | null;
+  /** LEAVE_DOWN was read and logged */
+  capLeft?: boolean;
+  /** the last failed recover's "Didn't recover" lines */
+  lastFailed?: string[];
 };
 /** dispatcher.tickAge: its last tick's age in seconds (null: unknown); staleS: the stale limit */
 export type WatchdogFacts = {
@@ -118,9 +142,9 @@ export type WatchdogFacts = {
   usage: { limited: boolean; why: string };
   state: WatchdogState;
 };
-/** stop: a stuck dispatcher's pid, stopped before recover runs */
+/** stop: a stuck dispatcher's pid, stopped before recover runs (capped: before a recover the user allows) */
 export type Decision = {
-  action: "recover" | "nothing";
+  action: "recover" | "capped" | "nothing";
   reason: string;
   report?: boolean;
   healthy?: boolean;
@@ -132,6 +156,14 @@ const ms = (v: unknown) => {
   return Number.isFinite(t) ? t : null;
 };
 const hhmm = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + "Z";
+
+/** The restarts still within the cap's window at NOW. Pure. */
+export function restartsIn(restarts: string[] | undefined, now: number) {
+  return (restarts ?? []).filter((t) => {
+    const at = ms(t);
+    return at !== null && now - at < CAP_WINDOW_MIN * MIN_MS;
+  });
+}
 
 /**
  * Whether the drain says limited: the dispatcher's own rule (drain-core.ts), so the two never
@@ -198,6 +230,13 @@ export function decide(f: WatchdogFacts): Decision {
       action: "nothing",
       reason: `backing off after ${failures} failed recover${failures > 1 ? "s" : ""}, until ${hhmm(next)} (${evidence.join("; ")})`,
     };
+  const recent = restartsIn(s.restarts, f.now);
+  if (recent.length >= CAP_RESTARTS)
+    return {
+      action: "capped",
+      reason: `${recent.length} restarts since ${hhmm(ms(recent[0]) as number)}: left to the user's answer (${evidence.join("; ")})`,
+      ...(stuck ? { stop: f.dispatcher.pid as number } : {}),
+    };
   return {
     action: "recover",
     reason: evidence.join("; "),
@@ -236,23 +275,129 @@ export function dropIntent(main: string, env = process.env) {
   rmSync(pathsOf(main, env).intent, { force: true });
 }
 
-/** The state after a tick. CODE is recover's exit (null when it didn't run). Pure. */
+/**
+ * The state after a tick. CODE is recover's exit (null when it didn't run); RUNNING: the
+ * dispatcher was seen running this tick, which clears the cap's ask (never the restarts), except
+ * on a capped tick, whose ask stays open for its answer.
+ * FAILED: the recover's "Didn't recover" lines. Pure.
+ */
 export function nextState(
   state: WatchdogState,
   d: Decision,
   code: number | null,
   now: number,
+  { running = false, failed = [] }: { running?: boolean; failed?: string[] } = {},
 ): WatchdogState {
-  const s = { ...state, since: state.since ?? now };
-  if (d.action === "nothing") return d.healthy ? { ...s, failures: 0, incident: null } : s;
+  const base = { ...state, since: state.since ?? now };
+  const restarts = restartsIn(base.restarts, now);
+  const s: WatchdogState = {
+    ...base,
+    ...(base.restarts ? { restarts } : {}),
+    // A capped tick keeps its ask (a live dispatcher with crashed sessions still caps): only a
+    // dispatcher seen running on another tick clears it, so the ask is filed once and read.
+    ...(running && base.capAsk && d.action !== "capped" ? { capAsk: null, capLeft: false } : {}),
+  };
+  if (d.action !== "recover") return d.healthy ? { ...s, failures: 0, incident: null } : s;
   if (code === 75) return s;
-  if (code === 0) return { ...s, lastAttempt: now, lastSuccess: now, failures: 0, incident: null };
+  const restarted = { ...s, restarts: [...restarts, stamp(now)] };
+  if (code === 0)
+    return { ...restarted, lastAttempt: now, lastSuccess: now, failures: 0, incident: null, lastFailed: [] };
   return {
-    ...s,
+    ...restarted,
     lastAttempt: now,
     failures: (s.failures ?? 0) + 1,
     incident: { since: s.incident?.since ?? now, reported: true },
+    lastFailed: failed,
   };
+}
+
+/** The cap's ask: file one (its id, or null when filing failed), and read an answer (null: none yet). */
+export type CapAsker = {
+  file: (text: string, options: string[]) => string | null;
+  answer: (id: string) => string | null;
+};
+
+/** The cap ask's question: the project, the restart times, the last recover's failed lines. Pure. */
+export function capQuestion(project: string, state: WatchdogState, now: number) {
+  const times = restartsIn(state.restarts, now).map((t) => hhmm(ms(t) as number));
+  const failed = state.lastFailed?.length ? state.lastFailed.join("; ") : "none listed";
+  return `${project}'s dispatcher was restarted ${times.length} times within ${CAP_WINDOW_MIN} min (${times.join(", ")}) and is down again; the watchdog stops restarting it until you answer. The last recover's failures: ${failed}. "${RESTART_IT}" clears the count and recovers; "${LEAVE_DOWN}" leaves it for you (\`${toolCmd.prd} recover\` by hand is never blocked).`;
+}
+
+/**
+ * A capped tick: with no ask open, file one and keep its id; with one, read its answer:
+ * RESTART_IT clears the window and the ask and recovers; LEAVE_DOWN is one line, once; none
+ * yet: nothing. Returns the state, whether to recover, and the lines to log.
+ */
+export function capStep(
+  state: WatchdogState,
+  { project, now, asker }: { project: string; now: number; asker: CapAsker },
+): { state: WatchdogState; recover: boolean; lines: string[] } {
+  if (!state.capAsk) {
+    const id = asker.file(capQuestion(project, state, now), [RESTART_IT, LEAVE_DOWN]);
+    return id
+      ? { state: { ...state, capAsk: id, capLeft: false }, recover: false, lines: [`capped: asked ${id}`] }
+      : { state, recover: false, lines: ["capped: couldn't file the ask; tries again next tick"] };
+  }
+  const answer = asker.answer(state.capAsk);
+  if (answer === RESTART_IT)
+    return {
+      state: { ...state, restarts: [], capAsk: null, capLeft: false },
+      recover: true,
+      lines: [`capped: ${state.capAsk} answered "${RESTART_IT}": recovering`],
+    };
+  if (answer === LEAVE_DOWN && !state.capLeft)
+    return {
+      state: { ...state, capLeft: true },
+      recover: false,
+      lines: [`capped: ${state.capAsk} answered "${LEAVE_DOWN}": left down`],
+    };
+  return { state, recover: false, lines: [] };
+}
+
+/**
+ * The cap's asker on MAIN: files through the release's own `ask` (as a dispatcher session,
+ * --waits), handing the push to the dispatcher's push step when nobody relays it, and reads the
+ * answer from MAIN's asks.
+ */
+export async function capAskerOf(main: string, here: string, env: NodeJS.ProcessEnv): Promise<CapAsker> {
+  const { getAsk, queuePush } = await import("../asks/asks.ts");
+  const asks = pathsOf(main, env).asks;
+  return {
+    file: (text, options) => {
+      const args = [join(here, "..", "asks", "ask.ts"), "ask", "--topic", "watchdog", "--question", text];
+      for (const o of options) args.push("--option", o);
+      args.push("--session", CAP_SESSION, "--waits");
+      const r = spawnSync("node", args, {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, RISA_ASKS_DIR: asks },
+      });
+      const id = (r.stdout ?? "").split("\n")[0].trim();
+      if (r.status !== 0 || !/^a\d+$/.test(id)) {
+        console.log(
+          `watchdog.ts: filing the cap's ask failed: ${(r.stderr || r.stdout || "").trim().split("\n").pop()}`,
+        );
+        return null;
+      }
+      if (/Now send a PushNotification/.test(r.stdout)) queuePush(asks, id);
+      return id;
+    },
+    answer: (id) => getAsk(asks, id)?.answer ?? null,
+  };
+}
+
+/** recover's "Didn't recover:" lines from its stderr. Pure. */
+export function failedLinesOf(stderr: string) {
+  const lines = stderr.split("\n");
+  const at = lines.findIndex((l) => /^Didn't recover:/.test(l));
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (!/^\s{2}\S/.test(l)) break;
+    out.push(l.trim());
+  }
+  return out;
 }
 
 // ---- the facts
@@ -584,10 +729,30 @@ async function main() {
       `${stamp(nowOf(env))} usage notice: nothing told this tick (${e instanceof Error ? e.message : String(e)})`,
     );
   }
+  // The restart cap: file its ask, or read its answer; "Restart it" recovers.
+  let state: WatchdogState = facts.state;
+  let act: Decision = d;
+  if (d.action === "capped") {
+    const c = capStep(state, {
+      project: basename(mainDir),
+      now: nowOf(env),
+      asker: await capAskerOf(mainDir, here, env),
+    });
+    for (const l of c.lines) console.log(`${stamp(nowOf(env))} ${l}`);
+    state = c.state;
+    if (c.recover)
+      act = {
+        action: "recover",
+        reason: `${RESTART_IT}, the user said`,
+        report: !state.incident?.reported,
+        ...(d.stop ? { stop: d.stop } : {}),
+      };
+  }
   let code = null;
+  let failed: string[] = [];
   // A stuck dispatcher: keep the intent to reopen (recover's own file), then stop it, so
   // recover reopens one and there are never two. One that won't stop is a failed recover.
-  if (d.action === "recover" && d.stop) {
+  if (act.action === "recover" && act.stop) {
     try {
       keepIntent(mainDir, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" }, env);
     } catch (e) {
@@ -597,27 +762,34 @@ async function main() {
       code = 1;
     }
     if (code === null) {
-      const gone = await stopPid(d.stop, { env });
+      const gone = await stopPid(act.stop, { env });
       console.log(
-        `${stamp(nowOf(env))} ${gone ? `stopped the stuck dispatcher (pid ${d.stop})` : `the stuck dispatcher (pid ${d.stop}) didn't stop`}`,
+        `${stamp(nowOf(env))} ${gone ? `stopped the stuck dispatcher (pid ${act.stop})` : `the stuck dispatcher (pid ${act.stop}) didn't stop`}`,
       );
       if (!gone) code = 1;
     }
   }
-  if (d.action === "recover" && code === null) {
+  if (act.action === "recover" && code === null) {
     const recover = env.RISA_RECOVER_BIN || join(here, "..", "commands/recover.sh");
+    // stderr kept for the cap's ask (its "Didn't recover" lines) and passed on to the log.
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
-      stdio: ["ignore", "inherit", "inherit"],
-      env: { ...env, ...(d.report ? {} : { RISA_RECOVER_REPORT: "off" }) },
+      stdio: ["ignore", "inherit", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      env: { ...env, ...(act.report ? {} : { RISA_RECOVER_REPORT: "off" }) },
     });
+    if (r.stderr) process.stderr.write(r.stderr);
+    failed = failedLinesOf(r.stderr ?? "");
     code = r.status ?? 1;
     const end = nowOf(env);
     console.log(
-      `${stamp(end)} recover ${code === 0 ? "succeeded" : code === 75 ? "was already running" : `failed (exit ${code})${d.report ? "; reported" : "; already reported this incident"}`}`,
+      `${stamp(end)} recover ${code === 0 ? "succeeded" : code === 75 ? "was already running" : `failed (exit ${code})${act.report ? "; reported" : "; already reported this incident"}`}`,
     );
   }
-  writeState(p.state, { ...nextState(facts.state, d, code, nowOf(env)), lastLine: line });
+  // Seen running: a live lock that isn't stuck (a stuck one's decision names it to stop).
+  const running = facts.dispatcher.lock === "live" && d.stop === undefined;
+  writeState(p.state, { ...nextState(state, act, code, nowOf(env), { running, failed }), lastLine: line });
 }
 
 if (isMain(import.meta.url)) {
