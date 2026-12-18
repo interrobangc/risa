@@ -1,5 +1,5 @@
 // codex-driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, sandboxDenial } from "./codex-driver.ts";
 import {
   SOCKET_PATH_MAX,
   codexDraftFile,
@@ -54,14 +54,25 @@ function start(cues = [], spec = {}) {
   writeFileSync(specFile, JSON.stringify(full));
   // No sessions dir from the test's own env: the spec's env alone places the driver's readings.
   const { RISA_SESSIONS_DIR: _, ...env } = process.env;
+  // The latest run: a wait on the driver fails at once, naming the socket, when that run has exited (RISA-4384).
+  let current;
   const run = () => {
     const child = spawnGroup(process.execPath, [DRIVER, specFile], {
       stdio: ["ignore", "ignore", "inherit"],
       env: { ...env, PATH: bin + delimiter + process.env.PATH },
     });
-    return { child, exited: new Promise((r) => child.on("exit", (code) => r(code))) };
+    const r = { child, gone: undefined };
+    r.exited = new Promise((res) =>
+      child.on("exit", (code, signal) => {
+        r.gone = signal ? `signal ${signal}` : `code ${code}`;
+        res(code);
+      }),
+    );
+    current = r;
+    return r;
   };
-  const { child, exited } = run();
+  const first = run();
+  const { child } = first;
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
   const ask = (req) => driverRequest(full.socket, req, scaledWait(WAIT_MS));
@@ -72,7 +83,27 @@ function start(cues = [], spec = {}) {
           .filter((l) => l.startsWith('{"risa"'))
           .map((l) => JSON.parse(l))
       : [];
-  return { spec: full, dir, record, cue, exited, state, sent, ask, child, again: run, logged };
+  /** The last error the driver logged (its refusal names the socket), else "". */
+  const lastError = () => logged().findLast((l) => l.error)?.error ?? "";
+  /** Waits for the driver to run; one that exited first fails at once with its exit and last error. */
+  const running = () =>
+    wait(() => {
+      if (current.gone)
+        throw new Error(
+          `codex driver on ${full.socket} exited (${current.gone}) before running: ${lastError()}`,
+        );
+      return state()?.status === "running";
+    }, `codex driver on ${full.socket} running`);
+  /** Run R's exit code, failing past a wait's bound naming the socket: a driver that never exits fails loudly. */
+  const exit = (r = first) => {
+    let timer;
+    const ms = scaledWait(WAIT_MS);
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`codex driver on ${full.socket}: no exit in ${ms} ms`)), ms);
+    });
+    return Promise.race([r.exited, late]).finally(() => clearTimeout(timer));
+  };
+  return { spec: full, dir, record, cue, exit, running, state, sent, ask, child, again: run, logged };
 }
 
 const NAME = "slice-fable-1";
@@ -104,12 +135,22 @@ function mailDriver(cues = []) {
   return { ...d, sessions, writeRecord, mail, message };
 }
 
-const wait = (cond) =>
+/** Polls COND until true, failing past a wait's bound naming WHAT; a COND that throws fails it at once. */
+const wait = (cond, what = "a condition") =>
   new Promise((resolve, reject) => {
     const t0 = Date.now();
     const ms = scaledWait(WAIT_MS);
-    const tick = () =>
-      cond() ? resolve() : Date.now() - t0 > ms ? reject(new Error("timed out")) : setTimeout(tick, 20);
+    const tick = () => {
+      let met;
+      try {
+        met = cond();
+      } catch (e) {
+        return reject(e);
+      }
+      if (met) resolve();
+      else if (Date.now() - t0 > ms) reject(new Error(`timed out after ${ms} ms waiting for ${what}`));
+      else setTimeout(tick, 20);
+    };
     tick();
   });
 
@@ -133,7 +174,7 @@ const completed = (turnId, status = "completed") => ({
 describe("codex-driver", CASE, () => {
   it("starts the thread with the spec, steers a running turn, starts one when idle, and stops by interrupting", async () => {
     const d = start();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     expect(d.state()).toMatchObject({ threadId: "thread-fake-1", turnId: "turn-1" });
     const argv = fakeRecord(d.record).find((m) => m.argv).argv;
     // The trust bypass is a global option: before the subcommand, never after it (RISA-4354).
@@ -159,7 +200,7 @@ describe("codex-driver", CASE, () => {
 
     d.cue([{ on: "turn/interrupt", send: [completed("turn-2", "interrupted")] }]);
     expect(await d.ask({ op: "stop" })).toMatchObject({ ok: true });
-    expect(await d.exited).toBe(0);
+    expect(await d.exit()).toBe(0);
     expect(d.sent("turn/interrupt")[0].params).toMatchObject({ turnId: "turn-2" });
     expect(existsSync(d.spec.socket)).toBe(false);
     expect(d.state().status).toBe("ended");
@@ -167,7 +208,7 @@ describe("codex-driver", CASE, () => {
 
   it("starts a turn when the steer is refused because the turn just ended", async () => {
     const d = start([{ on: "turn/steer", error: { code: -32600, message: "no active turn" } }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     expect(await d.ask({ op: "input", text: "mail is waiting" })).toMatchObject({
       via: "start",
       turnId: "turn-2",
@@ -178,7 +219,7 @@ describe("codex-driver", CASE, () => {
 
   it("fails the input, starting no turn, when the steer is refused for any other reason", async () => {
     const d = start([{ on: "turn/steer", error: { code: -32602, message: "invalid params: input" } }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     expect(await d.ask({ op: "input", text: "mail is waiting" })).toMatchObject({ ok: false });
     expect(d.sent("turn/steer")).toHaveLength(1);
     expect(d.sent("turn/start")).toHaveLength(1);
@@ -187,9 +228,9 @@ describe("codex-driver", CASE, () => {
 
   it("interrupts a running turn before closing app-server when sent SIGTERM", async () => {
     const d = start([{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     d.child.kill("SIGTERM");
-    expect(await d.exited).toBe(143);
+    expect(await d.exit()).toBe(143);
     // The fake exits when its stdin closes: a recorded interrupt came before the close.
     expect(d.sent("turn/interrupt")[0]?.params).toMatchObject({ turnId: "turn-1" });
     expect(d.state().status).toBe("ended");
@@ -198,12 +239,12 @@ describe("codex-driver", CASE, () => {
   it("logs a SIGTERM that comes while a socket stop waits on the interrupted turn, the stop going on", async () => {
     // No cue ends the interrupted turn, so the stop waits out its grace.
     const d = start([], { stopGraceMs: 1_000 });
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     const stopped = d.ask({ op: "stop" });
     await wait(() => d.sent("turn/interrupt").length === 1);
     d.child.kill("SIGTERM");
     expect(await stopped).toMatchObject({ ok: true });
-    expect(await d.exited).toBe(0);
+    expect(await d.exit()).toBe(0);
     expect(d.logged().filter((l) => l.event === "signal ignored")).toMatchObject([{ signal: "SIGTERM" }]);
   });
 
@@ -226,7 +267,7 @@ describe("codex-driver", CASE, () => {
     };
     try {
       expect(await d.ask({ op: "stop" })).toMatchObject({ ok: true });
-      expect(await d.exited).toBe(0);
+      expect(await d.exit()).toBe(0);
       await wait(() => !alive(grandchild) && !alive(server));
     } finally {
       for (const pid of [grandchild, server]) if (alive(pid)) process.kill(pid, "SIGKILL");
@@ -235,7 +276,7 @@ describe("codex-driver", CASE, () => {
 
   it("resumes the spec's thread, never starting one", async () => {
     const d = start([], { threadId: "thread-old-7" });
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     expect(d.state().threadId).toBe("thread-old-7");
     expect(d.sent("thread/resume")[0].params.threadId).toBe("thread-old-7");
     expect(d.sent("thread/start")).toHaveLength(0);
@@ -244,10 +285,10 @@ describe("codex-driver", CASE, () => {
 
   it("ends, its state file saying so, when app-server dies under it", async () => {
     const d = start([{ on: "turn/steer", exit: 5 }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     // The ask isn't awaited: a driver that exits mid-ask leaves it to its own deadline, not the case's.
     void d.ask({ op: "input", text: "mail is waiting" }).catch(() => {});
-    expect(await d.exited).toBe(1);
+    expect(await d.exit()).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/exited/);
     expect(existsSync(d.spec.socket)).toBe(false);
@@ -256,22 +297,46 @@ describe("codex-driver", CASE, () => {
   it("fails a request app-server never answers at its deadline", async () => {
     // initialize gets its own roomy deadline: the fake's spawn under load can't stand in for thread/start's miss.
     const d = start([{ on: "thread/start", raw: [] }], { requestMs: 300, initializeMs: 60_000 });
-    expect(await d.exited).toBe(1);
+    expect(await d.exit()).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/thread\/start/);
   });
 
   it("exits, touching nothing, when another driver answers on its socket", async () => {
     const d = start();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     const first = d.state().pid;
     const second = d.again();
-    expect(await second.exited).not.toBe(0);
+    expect(await d.exit(second)).not.toBe(0);
     expect(d.logged().some((l) => l.event === "refused" && l.error.includes(d.spec.socket))).toBe(true);
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { pid: first } });
     expect(d.state().pid).toBe(first);
     expect(d.sent("thread/start")).toHaveLength(1);
     expect(d.sent("thread/resume")).toHaveLength(0);
+  });
+
+  it("fails at once, naming the socket, when a listener that never answers holds it (RISA-4384)", async () => {
+    const dir = testTempDir("cl-");
+    const socket = join(dir, "d.sock");
+    // A stale driver of another run: it takes connections and never answers one.
+    const holder = spawnGroup(
+      process.execPath,
+      [
+        "-e",
+        `require("node:net").createServer(() => {}).listen(${JSON.stringify(socket)}, () => console.log("up"))`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    await new Promise((r) => holder.stdout.once("data", r));
+    const d = start([], { socket });
+    // The driver refuses and exits; the wait on it fails with that, not at its bound.
+    const t0 = Date.now();
+    await expect(d.running()).rejects.toThrow(`${socket} answers: another driver holds it`);
+    expect(Date.now() - t0).toBeLessThan(scaledWait(WAIT_MS));
+    expect(await d.exit()).not.toBe(0);
+    expect(d.sent("thread/start")).toHaveLength(0);
+    // An ask to the holder fails at its deadline, naming the socket.
+    await expect(driverRequest(socket, { op: "state" }, 300)).rejects.toThrow(`on ${socket} in 300 ms`);
   });
 
   it("replaces a stale socket file no driver listens on", async () => {
@@ -288,7 +353,7 @@ describe("codex-driver", CASE, () => {
     await new Promise((r) => holder.on("exit", r));
     expect(existsSync(socket)).toBe(true);
     const d = start([], { socket });
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { pid: d.state().pid } });
   });
 
@@ -308,7 +373,7 @@ describe("codex-driver", CASE, () => {
       },
     };
     const d = start([{ on: "turn/steer", send: [usage, usage] }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     await wait(() => d.logged().some((l) => l.event === "steered"));
     await d.ask({ op: "state" });
@@ -331,7 +396,7 @@ describe("codex-driver", CASE, () => {
 
   it("writes a user and an agent message to its turns file, never other items", async () => {
     const d = start([{ on: "turn/steer", send: items }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
     await wait(() => existsSync(file) && readFileSync(file, "utf8").trim().split("\n").length >= 2);
@@ -347,11 +412,47 @@ describe("codex-driver", CASE, () => {
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
   });
 
+  // The slice that stalled (RISA-4381): git's lock refused by the sandbox, the turn ending "completed".
+  const LOCK = "fatal: Unable to create '/r/.git/worktrees/w/index.lock': Operation not permitted";
+  const denied = (id, output, status = "failed") =>
+    item({
+      type: "commandExecution",
+      id,
+      command: "git commit -m x",
+      status,
+      exitCode: 128,
+      aggregatedOutput: output,
+    });
+
+  it("files the first sandbox denial of a run with risa report, once, naming the session and the line", async () => {
+    const d = start([
+      {
+        on: "turn/steer",
+        send: [denied("c1", `warning: x\n${LOCK}\n`), denied("c2", "EPERM: mkdir '/h/.risa/workers'")],
+      },
+    ]);
+    // A stub risa on the driver's PATH, writing its arguments one a line.
+    const calls = join(d.dir, "risa-calls");
+    writeFileSync(join(d.dir, "bin", "risa"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\n`);
+    chmodSync(join(d.dir, "bin", "risa"), 0o755);
+    await d.running();
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.logged().some((l) => l.event === "sandbox denial reported"));
+    const args = readFileSync(calls, "utf8").trim().split("\n");
+    expect(args[0]).toBe("report");
+    expect(args[1]).toContain("slice-fable-1");
+    expect(args).toContain("--evidence");
+    expect(args.join("\n")).toContain(LOCK);
+    // One report a run: the second denial is not filed.
+    expect(args.filter((a) => a === "report")).toHaveLength(1);
+    expect(d.logged().filter((l) => l.event === "sandbox denial")).toHaveLength(1);
+  });
+
   const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
-  const stopIt = async (d, exited) => {
+  const stopIt = async (d, r) => {
     d.cue(interrupt);
     await d.ask({ op: "stop" });
-    await exited;
+    await d.exit(r);
     d.cue([{ on: "turn/steer", send: items }]);
   };
 
@@ -361,30 +462,30 @@ describe("codex-driver", CASE, () => {
     { timeout: scaledWait(3 * 40_000) },
     async () => {
       const d = start([{ on: "turn/steer", send: items }]);
-      await wait(() => d.state()?.status === "running");
+      await d.running();
       await d.ask({ op: "input", text: "go" });
       await wait(
         () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
       );
       expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
       await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
-      await stopIt(d, d.exited);
+      await stopIt(d);
       // A relaunch on the same thread continues at 2.
       const again = d.again();
-      await wait(() => d.state()?.status === "running");
+      await d.running();
       await d.ask({ op: "input", text: "more" });
       await wait(() => turnLines(d).length >= 4);
       expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
-      await stopIt(d, again.exited);
+      await stopIt(d, again);
       // A state with no counter and two lines for the run starts at 2 again.
       const { nextN: _, ...bare } = d.state();
       writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
       const third = d.again();
-      await wait(() => d.state()?.status === "running");
+      await d.running();
       await d.ask({ op: "input", text: "again" });
       await wait(() => turnLines(d).length >= 6);
       expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
-      await stopIt(d, third.exited);
+      await stopIt(d, third);
     },
   );
 
@@ -393,7 +494,7 @@ describe("codex-driver", CASE, () => {
     const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
     const good = (n) => JSON.stringify({ run: "thread-fake-1", n, role: "assistant", text: "x" });
     writeFileSync(file, [good(0), '{"run":"thread-fa', good(1)].join("\n") + "\n");
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     await wait(() => readFileSync(file, "utf8").trim().split("\n").length >= 4);
     const lines = readFileSync(file, "utf8").trim().split("\n");
@@ -421,7 +522,7 @@ describe("codex-driver", CASE, () => {
   it("keeps running when the turns file cannot be written", async () => {
     const d = start([{ on: "turn/steer", send: items }]);
     mkdirSync(codexTurnsFile(dirname(d.spec.state), d.spec.session));
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     await wait(() => existsSync(d.spec.log) && readFileSync(d.spec.log, "utf8").includes("turn not stored"));
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true });
@@ -466,7 +567,7 @@ describe("codex-driver draft", CASE, () => {
 
   it("writes the joined text so far as the next turn's draft, then appends that turn and removes the draft", async () => {
     const d = draftDriver();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     await wait(() => readDraft(d.draft)?.text === "on it");
     expect(readDraft(d.draft)).toMatchObject({ run: "thread-fake-1", n: 1, text: "on it" });
@@ -484,7 +585,7 @@ describe("codex-driver draft", CASE, () => {
   it("keeps running, the turn written, when the draft file cannot be written", async () => {
     const d = draftDriver();
     mkdirSync(d.draft);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     await d.ask({ op: "input", text: "go" });
     await wait(() => d.logged().some((l) => l.event === "draft not stored"));
     d.cue([{ on: "turn/steer", send: [done] }]);
@@ -502,7 +603,7 @@ describe("codex-driver mail", CASE, () => {
 
   it("steers a message filed while a turn runs into it, then marks it delivered and shown, once", async () => {
     const d = mailDriver();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     d.writeRecord();
     const { id } = d.mail(SECRET);
     await wait(() => d.sent("turn/steer").length === 1);
@@ -532,7 +633,7 @@ describe("codex-driver mail", CASE, () => {
 
   it("starts a turn with the message when its steer is refused", async () => {
     const d = mailDriver([{ on: "turn/steer", error: { code: -32600, message: "no active turn" } }]);
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     d.writeRecord();
     const { id } = d.mail(SECRET);
     await wait(() => d.sent("turn/start").length === 2);
@@ -542,7 +643,7 @@ describe("codex-driver mail", CASE, () => {
 
   it("releases a message it failed to hand over, undelivered and unshown, and hands it over on a later look", async () => {
     const d = mailDriver();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     const refused = { error: { code: -32600, message: "refused" } };
     // A refusal on a live turn falls back to no start (RISA-4142): the steer alone fails the hand-over.
     d.cue([{ on: "turn/steer", ...refused }]);
@@ -564,7 +665,7 @@ describe("codex-driver mail", CASE, () => {
     expect([0, 1, 2, 3].map((n) => mailRetryMs(n, 50))).toEqual([0, 50, 100, 200]);
     expect(mailRetryMs(40, 5_000)).toBe(MAIL_RETRY_MAX_MS);
     const d = mailDriver();
-    await wait(() => d.state()?.status === "running");
+    await d.running();
     const refused = { error: { code: -32600, message: "refused" } };
     d.cue([
       { on: "turn/steer", ...refused },
@@ -577,5 +678,30 @@ describe("codex-driver mail", CASE, () => {
     expect(log().split("mail not handed over").length - 1).toBe(1);
     d.cue([]);
     await wait(() => shown(d.message(id)));
+  });
+});
+
+describe("sandboxDenial", () => {
+  const cmd = (extra) => ({ type: "commandExecution", command: "x", ...extra });
+  it("finds the refused write in a failed command's output", () => {
+    const out =
+      "bash: warning: locale\nError: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'\n  at y";
+    expect(sandboxDenial(cmd({ status: "failed", aggregatedOutput: out }))).toBe(
+      "Error: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'",
+    );
+    expect(
+      sandboxDenial(
+        cmd({ status: "completed", exitCode: 1, aggregatedOutput: "touch: /a: Operation not permitted" }),
+      ),
+    ).toBe("touch: /a: Operation not permitted");
+  });
+  it("passes a command that succeeded, one with no denial, and any other item", () => {
+    const out = "touch: /a: Operation not permitted";
+    expect(sandboxDenial(cmd({ status: "completed", exitCode: 0, aggregatedOutput: out }))).toBeNull();
+    expect(
+      sandboxDenial(cmd({ status: "failed", aggregatedOutput: "fatal: not a git repository" })),
+    ).toBeNull();
+    expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
+    expect(sandboxDenial(null)).toBeNull();
   });
 });

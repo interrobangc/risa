@@ -24,6 +24,9 @@
 // session's usage reading (usage.ts writeCodexReading, under `codex:<home>`; codex-log.ts snapshotLimits maps it). A
 // reading that fails to write is logged; the session goes on.
 //
+// Sandbox denials: the first command of a run whose output shows the sandbox refusing a write (sandboxDenial) is
+// logged and filed with `risa report` as a fault (RISA-4381): the session stalls while its log stays fresh.
+//
 // Turns and the draft: each completed user or agent message is appended to the turns file (codex-driver-files.ts
 // appendTurn), numbered per run. Each `item/agentMessage/delta` adds to its item's text, and the text so far is
 // written to the draft file (writeDraft: `{run, n, text, at}`, `n` the turn it will be) at most every DRAFT_MS,
@@ -126,6 +129,22 @@ export const DRAFT_MS = 250;
 export const CARRY_ON_TEXT =
   "No new messages arrived while you waited. Carry on with your work where you left off; if you are still waiting on something, check it, then end your turn again to wait.";
 
+/** A line of a command's output saying the OS refused a write: the sandbox's denial (RISA-4381). */
+const DENIED = /Operation not permitted|EPERM/;
+
+/**
+ * The line of a failed command ITEM's output where the sandbox refused a write, else null: a
+ * `commandExecution` item whose status is failed (or exit code not 0) and whose output names
+ * EPERM or "Operation not permitted".
+ */
+export function sandboxDenial(item: unknown): string | null {
+  const it = item as { type?: unknown; status?: unknown; exitCode?: unknown; aggregatedOutput?: unknown };
+  if (it?.type !== "commandExecution" || typeof it.aggregatedOutput !== "string") return null;
+  if (it.status !== "failed" && (typeof it.exitCode !== "number" || it.exitCode === 0)) return null;
+  const line = it.aggregatedOutput.split("\n").find((l) => DENIED.test(l));
+  return line ? line.trim() : null;
+}
+
 /** App-server's refusal of a steer on a turn that has ended (any other refusal leaves the turn maybe live). */
 const TURN_ENDED = /no active turn/i;
 
@@ -139,7 +158,7 @@ export function driverRequest(socket: string, req: DriverRequest, ms = 10_000): 
     let buf = "";
     const timer = setTimeout(() => {
       conn.destroy();
-      reject(new Error(`codex driver: no answer to ${req.op} in ${ms} ms`));
+      reject(new Error(`codex driver: no answer to ${req.op} on ${socket} in ${ms} ms`));
     }, ms);
     conn.setEncoding("utf8");
     conn.on("connect", () => conn.write(JSON.stringify(req) + "\n"));
@@ -393,6 +412,34 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("turn not stored", { error: (e as Error).message });
     }
     if (role === "assistant") endDraft(item.id);
+  };
+  // A sandbox denial (RISA-4381): the session can't do its work and its turns end with nothing to show, while
+  // the carry-on wakes keep its log fresh, so no quiet-stall watch sees it. The first of a run goes to the
+  // backlog as a fault through `risa report` (run outside the sandbox, as the driver is), logged either way.
+  let denialReported = false;
+  const reportDenial = (p: ItemCompletedNotification) => {
+    const line = sandboxDenial(p?.item);
+    if (!line || denialReported) return;
+    denialReported = true;
+    const command = String((p.item as { command?: unknown }).command ?? "");
+    log("sandbox denial", { line, command });
+    const args = [
+      "report",
+      `Codex session ${spec.session}: its sandbox denied a write, so its work stalls`,
+      "--evidence",
+      `${line}\nCommand: ${command}\nThread: ${state.threadId ?? ""}, log: ${spec.log}`,
+      "--workaround",
+      "none inside the session: name the folder in its writable roots (agent-cli.ts homeFolders, headless.ts launchCodex) and restart it",
+    ];
+    try {
+      const r = spawn("risa", args, { cwd: spec.cwd, env, stdio: "ignore" });
+      r.on("error", (e: Error) => log("sandbox denial not reported", { error: e.message }));
+      r.on("exit", (code: number | null) =>
+        log(code === 0 ? "sandbox denial reported" : "sandbox denial not reported", { code }),
+      );
+    } catch (e) {
+      log("sandbox denial not reported", { error: (e as Error).message });
+    }
   };
   const storeLimits = (snapshot: RateLimitSnapshot | null | undefined) => {
     const dir = usageDirOf(env);
@@ -667,7 +714,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
       log("turn completed", { turnId: p.turn.id, status: p.turn.status });
       if (p.turn.id === state.turnId) toIdle();
     });
-    rpc.on<ItemCompletedNotification>("item/completed", storeTurn);
+    rpc.on<ItemCompletedNotification>("item/completed", (p) => {
+      storeTurn(p);
+      reportDenial(p);
+    });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", storeDelta);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", storeSize);
     rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>

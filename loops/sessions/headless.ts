@@ -85,8 +85,9 @@
 //       the only copy, kept for the session's life: the current folder, the session env
 //       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, the prompt
 //       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
-//       and its own Stop commands (a slice's hand-off writer) as Codex hooks, the outbox and the
-//       main checkout's .loops and .git as writable folders, and the log, state file and control
+//       and its own Stop commands (a slice's hand-off writer) as Codex hooks, Risa's home folders
+//       (agent-cli.ts homeFolders), the main checkout's .loops and .git and the worktree's own
+//       gitdir (worktreeGitdir) as writable folders, and the log, state file and control
 //       socket beside it (codex-runner.ts codexFiles). The runner starts the driver detached in its own
 //       process group, its output to <name>.codex.log, and waits (RISA_HEADLESS_WAIT) for its
 //       state file to name the thread; it prints pid (the driver's), started (the pid's start),
@@ -125,7 +126,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
-import { codexPreface, outboxFolder } from "./agent-cli.ts";
+import { codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
   CLAUDE,
@@ -435,10 +436,16 @@ function launchCodex(name: string, kind: string, rest: string[]) {
   if (refusal) throw new Error(refusal);
   const cwd = process.cwd();
   // What a Codex planner job writes (job-agent.ts writableFor): the records, heartbeats and
-  // checks under .loops, and the commits in .git. Codex refuses a missing --add-dir.
+  // checks under .loops, and the commits in .git and in the worktree's own gitdir, which Codex
+  // protects unless named (RISA-4381); and Risa's home folders. Codex refuses a missing root.
   const main = mainOf(cwd);
-  const writable = main ? [join(main, ".loops"), join(main, ".git")] : [];
-  for (const d of [outboxFolder(env), ...writable]) mkdirSync(d, { recursive: true });
+  const gitdir = worktreeGitdir(cwd);
+  const writable = [
+    ...homeFolders(env),
+    ...(main ? [join(main, ".loops"), join(main, ".git")] : []),
+    ...(gitdir ? [gitdir] : []),
+  ];
+  for (const d of writable) mkdirSync(d, { recursive: true });
   const stop = ownStopHook(kind)?.hooks.map((h) => h.command) ?? [];
   if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   const files = codexFiles(join(dir, ".headless"), name, launchId);
@@ -453,7 +460,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       model,
       prompt: `${codexPreface("long")}\n\n${prompt}`,
       hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
-      writable: [outboxFolder(env), ...writable],
+      writable,
       log: files.log,
       state: files.state,
       socket: files.socket,

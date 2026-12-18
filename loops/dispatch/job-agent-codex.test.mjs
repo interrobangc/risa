@@ -180,16 +180,19 @@ describe("codex-run", () => {
     };
     const home = join(s.root, ".risa");
     const outbox = join(home, "outbox");
+    // Risa's home folders (agent-cli.ts homeFolders): the outbox, the inbox store (the suite's own
+    // when it names one), the test-worker registry.
+    const homes = [outbox, s.env.RISA_INBOX_STORE || join(home, "inbox-store"), join(home, "workers")];
     const queue = join(main, ".loops", ".backlog-queue");
     expect(existsSync(home)).toBe(false);
     expect(existsSync(queue)).toBe(false);
     const review = added("review", tree);
-    expect(review).toEqual([outbox, join(main, ".loops", ".lander"), queue]);
-    // Codex refuses a missing --add-dir: the run makes the outbox and the queue that had none.
-    expect(existsSync(outbox)).toBe(true);
+    expect(review).toEqual([...homes, join(main, ".loops", ".lander"), queue]);
+    // Codex refuses a missing --add-dir: the run makes the home folders and the queue that had none.
+    for (const dir of homes) expect(existsSync(dir)).toBe(true);
     expect(statSync(queue).isDirectory()).toBe(true);
     const planner = added("planner", main);
-    expect(planner).toEqual([outbox, join(main, ".loops"), join(main, ".git")]);
+    expect(planner).toEqual([...homes, join(main, ".loops"), join(main, ".git")]);
     // Nothing the sandbox writes reaches the installed releases.
     for (const dir of [...review, ...planner]) {
       expect(dir).not.toBe(home);
@@ -204,17 +207,23 @@ describe("codex-run", () => {
     expect(run(s).status).toBe(0);
     expect(s.args().filter((_, i, all) => all[i - 1] === "--add-dir")).toEqual([
       join(s.root, ".risa", "outbox"),
+      s.env.RISA_INBOX_STORE || join(s.root, ".risa", "inbox-store"),
+      join(s.root, ".risa", "workers"),
     ]);
     expect(String(runShort("find", [s.root, "-name", ".backlog-queue"]).stdout)).toBe("");
     expect(readFileSync(join(s.root, "jobs", `${ID}.log`), "utf8")).toContain("no main checkout found");
   });
 
-  it("refuses a planner job in a worktree, and starts it from the main checkout or on Claude", () => {
+  /**
+   * A planner job's fixture: a repo with a worktree, a Claude-only machine config, and the stub
+   * claude (no real claude), which refuses the launch. `job` runs job.ts; `waited` starts a
+   * planner job and waits on it: each started job's runner ends by itself here, failed.
+   */
+  const plannerSetup = () => {
     const s = setup({});
     const { main, tree } = repo(s.root);
     const claude = join(s.root, "claude.json");
     writeFileSync(claude, JSON.stringify({ repos: [] }));
-    // The Claude start reaches only the stub claude (no real claude), which refuses the launch.
     const stubs = join(s.root, "claude-stub");
     mkdirSync(stubs);
     const env = {
@@ -223,6 +232,8 @@ describe("codex-run", () => {
       STUB_BG_FAIL: "Plan it.",
       RISA_SESSIONS_DIR: join(s.root, "sessions"),
       RISA_SIGNAL: "off",
+      // `wait` reads the record every 50 ms, not every second.
+      RISA_JOB_POLL_MS: "50",
     };
     const job = (/** @type {string[]} */ args, /** @type {string} */ cwd, extra = {}) => {
       const r = runGroup(process.execPath, [JOB, ...args], {
@@ -233,30 +244,53 @@ describe("codex-run", () => {
       return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
     };
     const plan = ["agent", "--planner", "card", "--", "Plan it."];
-    const refused = job(plan, tree);
-    expect(refused.status).toBe(1);
-    expect(refused.out).toBe("");
-    expect(refused.err).toMatch(/from a worktree: start it from the main checkout/);
-    expect(refused.err).toContain(main);
-    // Each started job's runner ends by itself here, failed, each on its own outcome.
     const waited = (/** @type {string} */ cwd, extra = {}) => {
       const started = job(plan, cwd, extra);
       expect(started.status, started.err).toBe(0);
       return job(["wait", started.out], cwd, extra);
     };
-    // From the main checkout, on Codex: the fake codex leaves no last message; claude is never run.
-    const onCodex = waited(main);
-    expect(onCodex.status).toBe(1);
-    expect(onCodex.out).toMatch(/^Job failed: the run left no last message$/m);
-    expect(onCodex.out).not.toMatch(/didn't start/);
-    expect(bgCalls(stubs)).toEqual([]);
-    // From the worktree, on Claude: session.sh's one launch goes to the stub, which refuses it.
-    const onClaude = waited(tree, { RISA_MACHINE_CONFIG: claude });
-    expect(onClaude.status).toBe(1);
-    expect(onClaude.out).toMatch(/didn't start \(session\.sh exited 1\)/);
-    expect(onClaude.out).not.toMatch(/Job failed/);
-    expect(bgCalls(stubs).map((c) => c.args[0])).toEqual(["--bg"]);
+    return { main, tree, claude, stubs, job, plan, waited };
+  };
+
+  // One start per case (RISA-4390): each start and wait runs job.ts, the runner and session.sh
+  // or codex-run as node processes, ~15 s (Codex) and ~29 s (Claude) alone at a load of 14-22;
+  // the limits are about twice that, scaled for the load.
+  it("refuses a planner job in a worktree", () => {
+    const { main, tree, job, plan } = plannerSetup();
+    const refused = job(plan, tree);
+    expect(refused.status).toBe(1);
+    expect(refused.out).toBe("");
+    expect(refused.err).toMatch(/from a worktree: start it from the main checkout/);
+    expect(refused.err).toContain(main);
   });
+
+  it(
+    "starts a planner job from the main checkout on Codex, never running claude",
+    () => {
+      const { main, stubs, waited } = plannerSetup();
+      // The fake codex leaves no last message.
+      const onCodex = waited(main);
+      expect(onCodex.status).toBe(1);
+      expect(onCodex.out).toMatch(/^Job failed: the run left no last message$/m);
+      expect(onCodex.out).not.toMatch(/didn't start/);
+      expect(bgCalls(stubs)).toEqual([]);
+    },
+    scaledWait(40_000),
+  );
+
+  it(
+    "starts a planner job from a worktree on Claude",
+    () => {
+      const { tree, claude, stubs, waited } = plannerSetup();
+      // session.sh's one launch goes to the stub, which refuses it.
+      const onClaude = waited(tree, { RISA_MACHINE_CONFIG: claude });
+      expect(onClaude.status).toBe(1);
+      expect(onClaude.out).toMatch(/didn't start \(session\.sh exited 1\)/);
+      expect(onClaude.out).not.toMatch(/Job failed/);
+      expect(bgCalls(stubs).map((c) => c.args[0])).toEqual(["--bg"]);
+    },
+    scaledWait(60_000),
+  );
 
   it("keeps the end of a failed run's stderr in the result, and passes all of it on", () => {
     const s = setup({ FAKE_EXIT: "3", FAKE_ERR: "stream error: model overloaded" });

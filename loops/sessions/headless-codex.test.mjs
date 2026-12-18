@@ -12,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -85,18 +86,23 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const run = (script, args, extra = {}) =>
+const run = (script, args, extra = {}, cwd = project) =>
   runShort(
     script.endsWith(".sh") ? "bash" : process.execPath,
     [join(tool, "loops/sessions", script), ...args],
     {
-      cwd: project,
+      cwd,
       encoding: "utf8",
       env: { ...env, ...extra },
     },
   );
-const startCodex = (extra = {}) =>
-  run("session.sh", [NAME, "--headless", "--cli", "codex", "--", "--model", "gpt-test", "a prompt"], extra);
+const startCodex = (extra = {}, cwd = project) =>
+  run(
+    "session.sh",
+    [NAME, "--headless", "--cli", "codex", "--", "--model", "gpt-test", "a prompt"],
+    extra,
+    cwd,
+  );
 const record = () => JSON.parse(readFileSync(join(sessions, `${NAME}.json`), "utf8"));
 const headlessFile = (ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`);
 const spec = () => JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
@@ -234,6 +240,44 @@ describe("session.sh --headless --cli codex", () => {
     const text = sent("turn/start")[0]?.params.input[0].text;
     expect(text.startsWith(codexPreface("long"))).toBe(true);
     expect(text.endsWith("a prompt")).toBe(true);
+  });
+
+  it("lets a session in a worktree write its own git folder and Risa's home folders, never the releases (RISA-4381)", () => {
+    // Codex keeps a worktree's git folder read-only under a writable .git unless it is named.
+    const git = (/** @type {string[]} */ ...args) =>
+      expect(runShort("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]).status).toBe(
+        0,
+      );
+    const tree = join(project, ".loops", "crust-1");
+    git("-C", project, "commit", "-q", "--allow-empty", "-m", "start");
+    git("-C", project, "worktree", "add", "-q", "--detach", tree);
+    try {
+      const r = startCodex({}, tree);
+      expect(r.status, r.stderr).toBe(0);
+      const [start] = sent("thread/start");
+      const roots = start.params.config["sandbox_workspace_write.writable_roots"];
+      const home = join(env.HOME, ".risa");
+      const wanted = [
+        join(home, "outbox"),
+        // The suite's own clones folder when it names one, as every inbox-store command reads it.
+        env.RISA_INBOX_STORE || join(home, "inbox-store"),
+        join(home, "workers"),
+        join(project, ".loops"),
+        join(project, ".git"),
+      ];
+      expect(roots).toEqual(expect.arrayContaining(wanted));
+      // The worktree's git folder, as git itself names it.
+      const gitdir = runShort("git", ["-C", tree, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" });
+      expect(roots.map((d) => realpathSync(d))).toContain(realpathSync(gitdir.stdout.trim()));
+      // Codex refuses a missing root: each is made.
+      for (const dir of roots) expect(statSync(dir).isDirectory()).toBe(true);
+      for (const dir of roots) {
+        expect(join(home, "releases").startsWith(join(dir, ""))).toBe(false);
+        expect(join(home, "machine.json").startsWith(join(dir, ""))).toBe(false);
+      }
+    } finally {
+      runShort("git", ["-C", project, "worktree", "remove", "--force", tree]);
+    }
   });
 
   it("reads live while the driver runs; stop interrupts the turn, ends the driver and records the end", async () => {

@@ -4,21 +4,30 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { createMessage, sessionMailbox } from "../asks/messages.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { ONE_SHOT_TURN_LINE, codexPreface } from "./agent-cli.ts";
 import { CARRY_ON_TEXT } from "./codex-driver.ts";
 import { readDriverState } from "./codex-driver-files.ts";
+import { START_SLACK_MS } from "./sessions.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 const NAME = "slice-fable-1";
+
+// Sized as codex-driver.test.mjs's (RISA-4359, RISA-4362): a driver's start takes seconds of a busy machine's time,
+// so a wait gets scaledWait(20 s) and a case scaledWait(40 s), the wait's bound under its case's so a condition
+// that never comes fails naming itself. The start's slack, counted from the driver's own start, is scaled with them,
+// or a slow start's idle comes past it and the in-slack cases see the driver end.
+const WAIT_MS = 20_000;
+const CASE = { timeout: scaledWait(40_000) };
 
 /** A driver on the fake whose turns end at once (CUES: the fake's script lines), waking every WAKEMS; SLACKMS: its start's slack. */
 function start({
   wakeMs = 60_000,
   cues = [{ on: "turn/start", send: [completed("turn-1")] }],
-  slackMs = undefined,
+  slackMs = scaledWait(START_SLACK_MS),
 } = {}) {
   // A short dir: the control socket's path must stay under SOCKET_PATH_MAX.
   const dir = testTempDir("cw-");
@@ -93,8 +102,9 @@ function completed(turnId) {
 const wait = (cond) =>
   new Promise((resolve, reject) => {
     const t0 = Date.now();
+    const ms = scaledWait(WAIT_MS);
     const tick = () =>
-      cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
+      cond() ? resolve() : Date.now() - t0 > ms ? reject(new Error("timed out")) : setTimeout(tick, 20);
     tick();
   });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,7 +117,7 @@ const alive = (pid) => {
   }
 };
 
-describe("codex-driver wake", () => {
+describe("codex-driver wake", CASE, () => {
   it("starts a carry-on turn on an idle thread with no mail once the wake interval passes", async () => {
     const d = start({ wakeMs: 200 });
     await wait(() => d.state()?.status === "idle");

@@ -4,8 +4,9 @@
 //
 // CLI: node agent-cli.ts cli <role>   prints the role's CLI (`claude` or `codex`), for
 //                                     the prompt scripts; exit 2 on a bad role or file
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
@@ -91,12 +92,44 @@ export const codexPreface = (run: "long" | "one-shot") =>
   ].join("\n");
 
 /**
- * The one folder under Risa's home a workspace-write Codex run may write: the outbox `risa ask`
- * and `risa message` send through. The rest of the home (the installed releases, the machine
- * config and key) stays outside the sandbox: code there runs outside it later.
+ * The outbox under Risa's home, the folder `risa ask` and `risa message` send through: one of
+ * homeFolders. The rest of the home (the installed releases, the machine config and key) stays
+ * outside the sandbox: code there runs outside it later.
  */
 export const outboxFolder = (env: Record<string, string | undefined> = process.env) =>
   join(env.HOME || homedir(), MACHINE_DIR, OUTBOX);
+
+/**
+ * The folders under Risa's home a workspace-write Codex run may write (RISA-4381): the outbox,
+ * the inbox-store clones `risa message`, `risa report` and the backlog commands write
+ * (inbox-store-write.ts storeRoot, not imported: its graph has a top-level await), and the
+ * test-worker registry `risa check` claims from (load-gate.ts workersDir: RISA_WORKERS_DIR, else
+ * the home's `workers`; os.homedir() there reads the run's HOME, as ENV's here). The installed releases and the
+ * machine config and key stay outside the sandbox, as outboxFolder says.
+ */
+export const homeFolders = (env: Record<string, string | undefined> = process.env): string[] => [
+  outboxFolder(env),
+  resolve(env.RISA_INBOX_STORE || join(env.HOME || homedir(), MACHINE_DIR, "inbox-store")),
+  env.RISA_WORKERS_DIR || join(env.HOME || homedir(), MACHINE_DIR, "workers"),
+];
+
+/**
+ * The git folder of the worktree CWD is in, when its `.git` is a pointer file (`gitdir: <path>`),
+ * else null (a main checkout, or no checkout). Codex's workspace-write sandbox makes a writable
+ * root's pointed-to gitdir read-only, even under a writable `.git` (RISA-4381): only the gitdir
+ * named as a root of its own takes commits, so a run in a worktree lists it.
+ */
+export function worktreeGitdir(cwd: string): string | null {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const dotGit = join(dir, ".git");
+    if (existsSync(dotGit)) {
+      if (!statSync(dotGit).isFile()) return null;
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"));
+      return m ? resolve(dir, m[1] as string) : null;
+    }
+    if (dirname(dir) === dir) return null;
+  }
+}
 
 /**
  * The argv of a one-shot run of PROMPT that leaves its final message in LASTMESSAGE.
@@ -121,7 +154,7 @@ export function oneShot({
   cwd: string;
   sandbox: "read-only" | "workspace-write";
   lastMessage: string;
-  /** Folders a workspace-write Codex run may write beside CWD and the outbox under Risa's home; unused otherwise. */
+  /** Folders a workspace-write Codex run may write beside CWD and Risa's home folders (homeFolders); unused otherwise. */
   writable?: string[];
   env?: Record<string, string | undefined>;
   /** The machine config (default: loadMachineConfig's), for Claude's permission mode. */
@@ -134,13 +167,13 @@ export function oneShot({
     return [claudeBin(env), "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
-  // A workspace-write run reaches the hub and writes the outbox under Risa's home (`risa ask`, `risa message`).
+  // A workspace-write run reaches the hub and writes Risa's home folders (homeFolders: `risa ask`, `risa message`, `risa check`).
   const writes =
     sandbox === "workspace-write"
       ? [
           "-c",
           "sandbox_workspace_write.network_access=true",
-          ...[outboxFolder(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
+          ...[...homeFolders(env), ...writable].flatMap((dir) => ["--add-dir", dir]),
         ]
       : [];
   const hooks = codexHooks({ hook });

@@ -115,7 +115,7 @@ const agentCliMod = (): {
     machine: import("../config/machine.ts").Machine | null | undefined,
   ) => { cli: string; model?: string };
   oneShot: (run: Record<string, unknown>) => string[];
-  outboxFolder: (env?: Record<string, string | undefined>) => string;
+  homeFolders: (env?: Record<string, string | undefined>) => string[];
 } => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
@@ -832,8 +832,9 @@ const BACKLOG_QUEUE = ".backlog-queue";
  * config it writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.ts
  * finishJob runs it with bash); a review, nothing: `.lander` holds locks, markers and job
  * ids only, and the queue entry files, locks, ids and marks, its drain running each entry
- * through the backlog commands, never as shell. Both also write the outbox under Risa's
- * home (agent-cli.ts outboxFolder), never the installed releases beside it.
+ * through the backlog commands, never as shell. Both also write Risa's home folders (agent-cli.ts
+ * homeFolders: the outbox, the inbox-store clones, the test-worker registry), never the
+ * installed releases or the machine config beside them.
  */
 const writableFor = (job: JobRecord, jobs: string) => {
   const main = mainCheckout(job.cwd);
@@ -886,8 +887,8 @@ export async function codexRun(
     const machine = machineMod().loadMachineConfig({ env });
     const lastMessage = lastMessagePath(jobs, id);
     rmSync(lastMessage, { force: true });
-    // Codex refuses a missing --add-dir, and a fresh machine has no outbox yet.
-    mkdirSync(agentCliMod().outboxFolder(env), { recursive: true });
+    // Codex refuses a missing --add-dir, and a fresh machine has no outbox or worker registry yet.
+    for (const dir of agentCliMod().homeFolders(env)) mkdirSync(dir, { recursive: true });
     // Nor the main checkout's folders, as a backlog queue no add has made yet.
     const writable = writableFor(job, jobs);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
