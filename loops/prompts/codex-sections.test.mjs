@@ -4,6 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const CASES = [
   ["plan", "T"],
@@ -18,7 +21,7 @@ describe.each([
   ["unset", {}, false],
 ])("with RISA_AGENT_CLI %s", (_name, env, codex) => {
   it(`${codex ? "chooses" : "leaves out"} codex`, () => {
-    for (const [i, r] of renderSections(SAMPLE_CONFIG, { cases: CASES, env }).entries()) {
+    for (const [i, r] of renderSections(SAMPLE_CONFIG, { cases: CASES, env, compileCache }).entries()) {
       const at = `${CASES[i].join(" ")}: ${r.stderr}`;
       expect(r.text, at).toMatch(/^===== .* \(exit 0\)\n/);
       expect(r.sections.includes("codex"), at).toBe(codex);
