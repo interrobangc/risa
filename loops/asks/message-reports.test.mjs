@@ -2,12 +2,14 @@
 // (messages.ts), and `messages` / `messages --wait` / `messages --done` (message.ts) over a
 // temp main checkout, mailbox and sessions folder. The live coordinator and tender are
 // sleeping children under records that started with them (as coordinator-mailbox.test.mjs).
+// The mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
-import { createMessage, isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.ts";
 import { reportMessage } from "./report.ts";
+import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -71,12 +73,21 @@ describe("leftToTender", () => {
   });
 });
 
-/** A temp main checkout with its sessions folder and mailbox, and the env every child runs with. */
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("message-reports-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
+
+/** A temp main checkout (moved to the hub) with its sessions folder and mailbox, and the env every child runs with. */
 function setup() {
   const root = testTempDir("message-reports-");
   const sessions = join(root, ".loops", ".sessions");
-  const box = join(root, "box");
   mkdirSync(sessions, { recursive: true });
+  const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
+  const box = moved.box;
   const env = childEnv({
     PATH: process.env.PATH,
     RISA_CONFIG: process.env.RISA_CONFIG,
@@ -84,13 +95,14 @@ function setup() {
     RISA_MESSAGES_DIR: box,
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MACHINE_NAME: "test-machine",
+    ...moved.env,
   });
   const write = (name, pid) =>
     writeFileSync(
       join(sessions, `${name}.json`),
       JSON.stringify({ pid, kind: name, started: new Date().toISOString() }),
     );
-  const send = (text) => createMessage(box, { from, to: "harbor", text, storeId: null });
+  const send = (text) => hubDeliver(root, box, { from, to: "harbor", text }, env);
   const delivered = () =>
     listMessages(box)
       .filter((m) => m.deliveredAt)
