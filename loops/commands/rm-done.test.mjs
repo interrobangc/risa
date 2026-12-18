@@ -779,3 +779,55 @@ exec "${REAL_GIT}" "$@"
     expect(existsSync(join(sessions, `slice-${name}.json`))).toBe(true);
   });
 });
+
+// RISA-4430, RISA-4360: a rm of a slice worktree took 10-20 s, most of it Node starts (one per
+// step after the removal) and two machine-wide lsof scans. Counted through stubs on PATH: a
+// node that logs each start and runs the real one, an lsof that logs each call and finds nothing.
+describe.concurrent("rm's Node starts and lsof scans", () => {
+  /** A case's copy with slice worktrees w-N (from prd/w), and `rmCounted`: rm with ARGS and the counts. */
+  const counted = (/** @type {Context} */ context, /** @type {number[]} */ ns) => {
+    const b = box(context);
+    for (const n of ns)
+      git(b.main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(b.loops, `w-${n}`), "prd/w");
+    const bin = join(b.root, "count-bin");
+    mkdirSync(bin);
+    const log = join(b.root, "starts");
+    writeFileSync(log, "");
+    writeFileSync(
+      join(bin, "node"),
+      `#!/usr/bin/env bash\necho node >> "${log}"\nexec "${process.execPath}" "$@"\n`,
+    );
+    writeFileSync(join(bin, "lsof"), `#!/usr/bin/env bash\necho lsof >> "${log}"\n`);
+    for (const f of ["node", "lsof"]) chmodSync(join(bin, f), 0o755);
+    const rmCounted = async (/** @type {string[]} */ args) => {
+      const r = await b.run("commands/rm.sh", args, { PATH: `${bin}:${b.env.PATH}` });
+      const lines = readFileSync(log, "utf8").split("\n");
+      return {
+        r,
+        node: lines.filter((l) => l === "node").length,
+        lsof: lines.filter((l) => l === "lsof").length,
+      };
+    };
+    return { ...b, rmCounted };
+  };
+
+  it("rm of one slice worktree starts at most three Node children", async (context) => {
+    const { loops, rmCounted } = counted(context, [81]);
+    const { r, node } = await rmCounted(["w-81"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(join(loops, "w-81"))).toBe(false);
+    expect(node).toBeLessThanOrEqual(3);
+  });
+
+  it("rm of two worktrees in one command removes both, with at most one lsof each", async (context) => {
+    const { main, loops, rmCounted } = counted(context, [82, 83]);
+    const { r, lsof } = await rmCounted(["w-82", "w-83"]);
+    expect(r.status, r.stderr).toBe(0);
+    for (const n of [82, 83]) {
+      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
+      expect(git(main, "branch", "--list", `slice/w/${n}`)).toBe("");
+    }
+    expect(lsof).toBeGreaterThan(0);
+    expect(lsof).toBeLessThanOrEqual(2);
+  });
+});

@@ -145,7 +145,7 @@ export function usage(n: Names): string {
     prototype <name>          a stackless worktree on review/<name> from the trunk, for a design steered in an outside
                               tool (reused if it exists); prints the opening prompt (risa doc prototype for the rest)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
-    rm <name> [--force]       remove a worktree, its stack, its test database and, if merged, its branch
+    rm <name>… [--force]      remove each worktree, its stack, its test database and, if merged, its branch
                               (from inside a ${n.prdPrefix} or ${n.planPrefix} worktree, by its own session: then ends it)
     gc [--list|--yes]         merged slice worktrees and stacks stopped over a day: list, ask, remove
     reclaim [--list|--yes]    disk: merged worktrees, dangling Docker volumes and images, check builds and
