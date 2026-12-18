@@ -17,6 +17,8 @@ import {
   backlog,
   start,
   until,
+  rotatedInto,
+  stopBackground,
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
 
@@ -132,8 +134,19 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     );
     process.kill(pid, "SIGTERM");
     await s.done;
+    await settled();
   });
 
+  /**
+   * A rotation's rotate-into runs detached, past the rotate that started it: its successor's
+   * launch writes the stub's state folder (BG_STUB's calls and rows) and leaves a sleeper. So a
+   * rotating case waits for it to finish and ends what it started, else the launch lands after
+   * the file's teardown and the temp root's removal fails, ENOTEMPTY (RISA-4352).
+   */
+  const settled = async () => {
+    await rotatedInto("prd-fx");
+    stopBackground(state);
+  };
   /** Nothing runnable: one item, under the wave minimum, while fy (four) waits. */
   const idle = () => item("B-1", "fx") + ["B-2", "B-3", "B-4", "B-5"].map((id) => item(id, "fy")).join("");
   const rotatesAsNow = async (args) => {
@@ -145,6 +158,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     expect(existsSync(fxDir())).toBe(true);
     process.kill(pid, "SIGTERM");
     await s.done;
+    await settled();
   };
 
   it("rotates as now while its wave's items are claimed in-progress, though none waits", async () => {
