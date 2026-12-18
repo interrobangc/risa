@@ -120,17 +120,24 @@ describe("worktreeGitdir", () => {
     expect(realpathSync(r.stdout.trim())).toBe(gitdir);
     expect(worktreeGitdir(main)).toBeNull();
     expect(worktreeGitdir(root)).toBeNull();
-    // A workspace-write run in the worktree (a planner's job) may write it: plans save's base and rm (RISA-4373, RISA-4378).
-    const argv = oneShot({
-      ...CODEX,
-      prompt: "Do it.",
-      cwd: tree,
-      sandbox: "workspace-write",
-      lastMessage: join(root, "last"),
-      env: { HOME: "/home/test" },
-    });
-    const added = argv.filter((_, i) => argv[i - 1] === "--add-dir");
-    expect(realpathSync(added.at(-1))).toBe(gitdir);
+    // A workspace-write run in the worktree may write its gitdir only when given the main `.git` (a planner's job:
+    // plans save's base and rm, RISA-4373, RISA-4378); a run given only other folders (a review's) never.
+    const addedFor = (writable) => {
+      const argv = oneShot({
+        ...CODEX,
+        prompt: "Do it.",
+        cwd: tree,
+        sandbox: "workspace-write",
+        lastMessage: join(root, "last"),
+        writable,
+        env: { HOME: "/home/test" },
+      });
+      return argv.filter((_, i) => argv[i - 1] === "--add-dir");
+    };
+    const planner = addedFor([join(main, ".loops"), join(main, ".git")]);
+    expect(planner.length).toBe(6);
+    expect(realpathSync(planner.at(-1))).toBe(gitdir);
+    expect(addedFor([join(main, ".loops", ".lander")]).length).toBe(4);
   });
 });
 
