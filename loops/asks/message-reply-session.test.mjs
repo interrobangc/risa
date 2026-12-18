@@ -15,8 +15,14 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { callerSession } from "./message.ts";
-import { listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
-import { hubDeliver, hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { ownMailbox, sessionMailbox } from "./messages.ts";
+import {
+  fileHere,
+  hubMailbox,
+  listHere,
+  mailboxHub,
+  pickupHere,
+} from "../test-support/hub-mailbox-fixture.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
@@ -122,39 +128,40 @@ function project() {
       env: { ...env, ...extra },
     });
   /** The messages the sessions' folders hold once the pickup filed them (done ones too), oldest first. */
-  const sent = () => {
-    hubPickup(main, env);
+  const sent = async () => {
+    await pickupHere(main, env);
     const boxes = [
       [null, ownMailbox(main, env)],
       ...["hotfix-x", "prd-demo", "slice-demo-3"].map((name) => [name, sessionMailbox(main, name, env)]),
     ];
-    return boxes
-      .flatMap(([session, box]) =>
-        listMessages(/** @type {string} */ (box), { done: true }).map((m) => ({ ...m, session })),
-      )
-      .sort((x, y) => x.sentAt.localeCompare(y.sentAt));
+    const lists = await Promise.all(
+      boxes.map(async ([session, box]) =>
+        (await listHere(/** @type {string} */ (box), { done: true })).map((m) => ({ ...m, session })),
+      ),
+    );
+    return lists.flat().sort((x, y) => x.sentAt.localeCompare(y.sentAt));
   };
-  /** Sends TEXT into the folder BOX as the pickup files it (a hub row, filed): the message listed. */
-  const seed = (/** @type {string} */ box, /** @type {object} */ message) => {
-    const id = hubDeliver(main, box, message, env);
-    return /** @type {any} */ (listMessages(box).find((m) => m.hubId === id || m.storeId === id));
+  /** Files MESSAGE in the folder BOX as the pickup leaves it (a hub row, filed): the message listed. */
+  const seed = async (/** @type {string} */ box, /** @type {any} */ message) => {
+    const [id] = await fileHere(main, [{ dir: box, message }], env);
+    return /** @type {any} */ ((await listHere(box)).find((m) => m.hubId === id || m.storeId === id));
   };
   return { name, main, env, worktree, record, cli, sent, seed };
 }
 
 describe("a hotfix session's message and its reply", () => {
-  it("names the hotfix by its worktree, so the coordinator's reply and its wait meet in its folder", () => {
+  it("names the hotfix by its worktree, so the coordinator's reply and its wait meet in its folder", async () => {
     const p = project();
     const sent = p.cli(p.worktree, ["message", p.name, "the fictional fix is in"]);
     expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
-    const [e] = p.sent();
+    const [e] = await p.sent();
     expect(e.from.session).toBe("hotfix-x");
 
     const r = p.cli(p.main, ["message", "--reply", e.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    const [, answer, ...more] = p.sent();
+    const [, answer, ...more] = await p.sent();
     expect(more).toEqual([]);
     expect(answer).toMatchObject({ to: p.name, session: "hotfix-x", inReplyTo: e.hubId, text: "land it" });
     const box = sessionMailbox(p.main, "hotfix-x", p.env);
@@ -162,10 +169,10 @@ describe("a hotfix session's message and its reply", () => {
     const wait = p.cli(p.worktree, ["messages", "--wait"]);
     expect(wait.status).toBe(0);
     expect(wait.stdout).toMatch(/land it/);
-    expect(listMessages(box)[0].shownTo).toMatchObject([{ session: "hotfix-x" }]);
+    expect((await listHere(box))[0].shownTo).toMatchObject([{ session: "hotfix-x" }]);
   });
 
-  it("names the hotfix by its RISA_SESSION_PID once its worktree is removed, and the reply reaches its folder", () => {
+  it("names the hotfix by its RISA_SESSION_PID once its worktree is removed, and the reply reaches its folder", async () => {
     const p = project();
     const r0 = runGroup("git", ["-C", p.main, "worktree", "remove", "--force", p.worktree], { env: p.env });
     expect(r0.status).toBe(0);
@@ -174,7 +181,7 @@ describe("a hotfix session's message and its reply", () => {
     });
     expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
-    const [e] = p.sent();
+    const [e] = await p.sent();
     expect(e.from.session).toBe("hotfix-x");
 
     const r = p.cli(p.main, ["message", "--reply", e.id, "go ahead and bye"], {
@@ -182,15 +189,15 @@ describe("a hotfix session's message and its reply", () => {
     });
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(p.sent().slice(1)).toMatchObject([
+    expect((await p.sent()).slice(1)).toMatchObject([
       { to: p.name, session: "hotfix-x", inReplyTo: e.hubId, text: "go ahead and bye" },
     ]);
   });
 
-  it("refuses a reply to an own-project message with no sending session, filing nothing", () => {
+  it("refuses a reply to an own-project message with no sending session, filing nothing", async () => {
     const p = project();
     const own = ownMailbox(p.main, p.env);
-    const m = p.seed(own, {
+    const m = await p.seed(own, {
       from: { project: p.name, machine: "alpha", session: null },
       to: p.name,
       text: "the fictional fix is in",
@@ -198,8 +205,8 @@ describe("a hotfix session's message and its reply", () => {
     const r = p.cli(p.main, ["message", "--reply", m.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--to <session>/);
-    expect(p.sent().filter((x) => x.id !== m.id)).toEqual([]);
-    expect(listMessages(own, { done: true })).toMatchObject([{ id: m.id, doneAt: null }]);
+    expect((await p.sent()).filter((x) => x.id !== m.id)).toEqual([]);
+    expect(await listHere(own, { done: true })).toMatchObject([{ id: m.id, doneAt: null }]);
   });
 });
 
@@ -211,22 +218,22 @@ describe("a headless slice's question and its orchestrator's reply", () => {
   const ORCH = { RISA_SESSION_NAME: "prd-demo" };
 
   /** The project with the slice and its orchestrator live, and the slice's question filed for the orchestrator. */
-  function asked() {
+  async function asked() {
     const p = project();
     p.record("prd-demo", { kind: "prd", topic: "demo", dir: p.main });
     p.record("slice-demo-3", { kind: "slice", topic: "demo", headless: "true", dir: p.worktree });
     const q = p.cli(p.worktree, ["message", p.name, "--to", "prd-demo", "A or B?"], SLICE);
     expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
-    const [question] = p.sent();
+    const [question] = await p.sent();
     expect(question).toMatchObject({ session: "prd-demo", from: { session: "slice-demo-3" } });
     const { id } = question;
     const replyArgs = ["message", "--reply", id, "A, the fictional one"];
     return { ...p, question, replyArgs, box: sessionMailbox(p.main, "slice-demo-3", p.env) };
   }
 
-  it("the reply lands in the slice's own folder and ends its running wait, which prints it", () => {
-    const p = asked();
+  it("the reply lands in the slice's own folder and ends its running wait, which prints it", async () => {
+    const p = await asked();
     // Once the wait has watched its folder and made its first pass: the orchestrator's reply,
     // filed as the pickup does, then the watch's notice.
     const preload = join(p.main, "reply-while-waiting.mjs");
@@ -243,7 +250,7 @@ fs.watch = (dir, notice) => {
     // The orchestrator's reply, filed as this machine's pickup does: in a process of its own
     // (the fixture imports message.ts, which this preload would run before the wait it stands in for).
     execFileSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(
-      `import { hubPickup } from ${url("../test-support/hub-mailbox-fixture.ts")}; hubPickup(process.argv[1], process.env);`,
+      `import { pickupHere } from ${url("../test-support/hub-mailbox-fixture.ts")}; await pickupHere(process.argv[1], process.env);`,
     )}, ${JSON.stringify(p.main)}], { env });
     notice();
   }, 0);
@@ -261,16 +268,16 @@ syncBuiltinESMExports();
     });
     expect(wait.status, String(wait.stderr)).toBe(0);
     expect(wait.stdout).toMatch(/A, the fictional one/);
-    expect(listMessages(p.box)).toMatchObject([
+    expect(await listHere(p.box)).toMatchObject([
       { inReplyTo: p.question.hubId, shownTo: [{ session: "slice-demo-3" }] },
     ]);
   });
 
-  it("a wait the slice started detached leaves the reply for the one it wakes on", () => {
-    const p = asked();
+  it("a wait the slice started detached leaves the reply for the one it wakes on", async () => {
+    const p = await asked();
     const r = p.cli(p.main, p.replyArgs, ORCH);
     expect(r.status, String(r.stderr)).toBe(0);
-    p.sent();
+    await p.sent();
     const env = { ...p.env, ...SLICE, RISA_MESSAGES_WATCH: "off" };
     // Its output is this pipe, so the run returns once the detached wait has ended.
     const detached = runGroup(
@@ -280,7 +287,7 @@ syncBuiltinESMExports();
     );
     expect(detached.stdout).toBe("");
     expect(detached.stderr).toMatch(/run_in_background/);
-    expect(listMessages(p.box)).toMatchObject([{ deliveredAt: null }]);
+    expect(await listHere(p.box)).toMatchObject([{ deliveredAt: null }]);
 
     const wait = p.cli(p.worktree, ["messages", "--wait"], { ...SLICE, RISA_MESSAGES_WATCH: "off" });
     expect(wait.status).toBe(0);
