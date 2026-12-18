@@ -773,9 +773,15 @@ async function main() {
   }
   if (act.action === "recover" && code === null) {
     const recover = env.RISA_RECOVER_BIN || join(here, "..", "commands/recover.sh");
-    // An open incident (RISA-4351) reports for the whole machine: this recover files none.
+    // An open incident (RISA-4351) reports for the whole machine: this recover files none, nor
+    // does one whose dispatcher is down (a stale lock, a kept intent, a stuck one stopped): the
+    // leader's tick opens an incident for it, after this recover if need be.
     const { quiet } = await import("./incident.ts");
-    const quietNow = quiet({ env, now: nowOf(env), bootAt: facts.bootAt });
+    const down =
+      act.stop !== undefined ||
+      facts.dispatcher.lock === "stale" ||
+      (Boolean(facts.intent) && facts.dispatcher.lock !== "live");
+    const quietNow = quiet({ env, now: nowOf(env), bootAt: facts.bootAt, main: mainDir, down });
     // stderr kept for the cap's ask (its "Didn't recover" lines) and passed on to the log.
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
