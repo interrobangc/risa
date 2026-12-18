@@ -107,6 +107,8 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.stderr).toMatch(/rlf's row isn't marked done/);
     expect(existsSync(dir)).toBe(false);
     expect(flagsOf("rlf")).not.toContain("done");
+    // RISA-4435: the branch stays, so the dispatcher's landed guard keeps the topic down.
+    expect(git(main, "branch", "--list", "prd/rlf")).not.toBe("");
   });
 
   it("with the row written, exits zero and ends its session", () => {
@@ -126,6 +128,7 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.stderr).toMatch(/prd set rmf flags=done`/);
     expect(existsSync(dir)).toBe(false);
     expect(flagsOf("rmf")).not.toContain("done");
+    expect(git(main, "branch", "--list", "prd/rmf")).not.toBe("");
   });
 
   it("from the main checkout, exits zero with the row written", () => {

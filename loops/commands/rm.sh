@@ -38,7 +38,9 @@
 # all the same, never marked done and its hold kept: its worktree alone made it read running.
 # Run by its own session from inside the worktree (which rm then ends), a topic it won't
 # mark done (work left, --force too, or a code tail) refuses, removing nothing, and a
-# row it fails to mark exits non-zero with the session left up (RISA-2505).
+# row it fails to mark exits non-zero with the session left up (RISA-2505). A row it fails
+# to mark keeps the branch, from anywhere (RISA-4435): the dispatcher's landed guard reads its
+# landing there, so the finished topic is never started again on a fresh branch.
 # A registry or item list it can't read is work left too (RISA-1976): it refuses, removing
 # nothing, unless --force, never deleting a finished topic's branch with its row unmarked.
 # Not marking done for another reason (a code tail, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
@@ -643,6 +645,12 @@ if [[ -n $detached_plan ]]; then
   echo "$done_what (a detached plan checkout: no branch to delete)"
 elif [[ -n $keep || -z $branch ]]; then
   echo "$done_what (branch ${branch:-?} kept)"
+elif [[ -n ${row_left:-} ]]; then
+  # A row it couldn't mark done (RISA-4435) keeps the branch too: deleted, the row read as planned
+  # work with no landing to guard it, and the dispatcher started the finished topic again on a
+  # fresh branch, each orchestrator's rm failing the same way. Kept, the landed guard holds it,
+  # and `rm <topic>` from the main checkout marks the row and deletes the branch.
+  echo "$done_what (branch $branch kept: its row isn't marked done, and the branch's landing keeps the dispatcher from starting it again)"
 elif [[ -n $parked ]]; then
   # A parked topic keeps its branch (RISA-4141): its row stays planned with its items waiting, and
   # the dispatcher's landed guard (landed.ts landedTopics) reads the landing on the branch; deleted,
@@ -673,12 +681,12 @@ fi
 # this was its last step, so end it, as prd end would; with its row not marked done,
 # it isn't ended but told, non-zero (RISA-2505).
 if [[ -n $end_self && -n ${row_left:-} ]]; then
-  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above), so $record isn't ended: mark it with \`cd $main && ${backlog_cmd} prd set $mark_done flags=$flags\`, then \`$(tool_command prd) end\`"
+  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above), so $record isn't ended: mark it with \`cd $main && $(tool_command prd) rm $mark_done\` (it marks the row and deletes the kept branch; or \`${backlog_cmd} prd set $mark_done flags=$flags\`), then \`$(tool_command prd) end\`"
 fi
 # From the main checkout a row left planned exits non-zero too (RISA-1976), so a caller
 # (a lander, a script) never reads a finished topic's removal as its close-out.
 if [[ -z $end_self && -n ${row_left:-} ]]; then
-  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above): mark it with \`cd $main && ${backlog_cmd} prd set $mark_done flags=$flags\`"
+  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above): mark it with \`cd $main && $(tool_command prd) rm $mark_done\` (it marks the row and deletes the kept branch; or \`${backlog_cmd} prd set $mark_done flags=$flags\`)"
 fi
 if [[ -n $end_self ]]; then
   echo "Ending $record (pid $end_self): its worktree is gone, so this was its last step."
