@@ -29,7 +29,8 @@
 # not its folder's, a fresh session; it prints `Reopened <name> headless (…)`. A launch
 # that fails exits 1 naming its last line, the record untouched (RISA-4042). A launch's
 # session.sh exiting 3 (--alone: another start of the name won the race, RISA-2123)
-# counts as opened.
+# counts as opened. A reopened session's iTerm2 tab from an earlier release closes once
+# no process runs in it (sessions/tabs.ts close-ended).
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
 # plan session the carry-on prompt as its first message (sessions/open-session.ts).
@@ -43,7 +44,7 @@ name="" carry=()
 while (($#)); do
   case $1 in
     --carry-on) carry=(--carry-on) ;;
-    -h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -72,6 +73,8 @@ out=$(bash -c "$command" 2>&1) || rc=$?
 if ((rc == 0)); then
   if [[ $mode == resume ]]; then how="resuming its conversation"; else how="a fresh session with the resume prompt"; fi
   echo "Reopened $session headless ($how)."
+  # Its tab from an earlier release, ended, closes (never one still running, RISA-4128).
+  node "$bin/sessions/tabs.ts" close-ended "$session" || true
   exit 0
 fi
 # session.sh --alone's exit 3 (RISA-2123): another start of this name won the race
