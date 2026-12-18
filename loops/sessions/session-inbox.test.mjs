@@ -25,9 +25,12 @@ import { heartbeatDirOf } from "./heartbeat.ts";
 import { processOf, writeRecord } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// session.sh's node starts share one compile cache: each session's own was a cold one (RISA-4433).
+const compileCache = useCompileCache();
 
 const LOOPS_COPY = {
   roots: [
@@ -119,6 +122,7 @@ beforeAll(() => {
     STUB_STATE: state,
     FAKE_CODEX_RECORD: join(state, "codex.jsonl"),
     FAKE_THREAD_ID: THREAD,
+    ...compileCache(root),
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", "RISA_CONTEXT_LINK"])
     delete env[k];

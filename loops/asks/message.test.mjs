@@ -4,10 +4,11 @@
 // unreachable, so a send is observed as its signed envelope queued in the machine's outbox
 // (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
 // RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { cloneName } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
@@ -28,6 +29,10 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+// The CLI's node starts share one compile cache (RISA-4433).
+const compileCache = useCompileCache();
 
 // Every child's bound, in seconds, scaled for the load: a `messages --wait` that never
 // woke once hung the run for 1h30m (RISA-2672).
@@ -250,6 +255,7 @@ describe("the CLI", () => {
       RISA_SESSION: "backlog",
       RISA_HUB_URL: DEAD_HUB,
       RISA_MACHINE_KEY: join(root, "mac-a.key"),
+      ...compileCache(root),
     };
     const store = storeFor(remote, { env });
     // faraway's home is another machine's.
@@ -459,6 +465,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       RISA_SESSION: "backlog",
       RISA_HUB_URL: DEAD_HUB,
       RISA_MACHINE_KEY: join(root, "mac-a.key"),
+      ...compileCache(root),
     };
     const store = storeFor(remote, { env });
     store.write(
@@ -575,14 +582,46 @@ describe("message --console to a session (console-direct)", () => {
   const LIVE = { pid: process.pid, started: new Date(self?.startedMs ?? Date.now()).toISOString() };
 
   /**
-   * A project "studio" with `inbox` on a fresh bare store, on mac-a, with records
+   * The stores the cases copy, by MARKER: each written once, in a bare repo with a fetched
+   * clone (RISA-4433: a case's own write was ten git calls).
+   * @type {Map<string, { dir: string, remote: string }>}
+   */
+  const templates = new Map();
+  afterAll(() => templates.forEach((t) => rmSync(t.dir, { recursive: true, force: true })));
+  /** MARKER's store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
+  const copyStore = (/** @type {string} */ marker, /** @type {string} */ dir) => {
+    let t = templates.get(marker);
+    if (!t) {
+      const at = realpathSync(tempDir("message-console-store-"));
+      const remote = join(at, "store.git");
+      must("git", ["init", "-q", "--bare", "-b", "main", remote]);
+      const env = { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com" };
+      Object.assign(env, { GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
+      storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(at, "clones") } }).write(
+        MARKER_FILE,
+        () => marker,
+        "fixture marker",
+        { log: () => {} },
+      );
+      templates.set(marker, (t = { dir: at, remote }));
+    }
+    const remote = join(dir, "store.git");
+    cpSync(t.remote, remote, { recursive: true });
+    const clone = join(dir, "clones", cloneName(remote));
+    cpSync(join(t.dir, "clones", cloneName(t.remote)), clone, { recursive: true });
+    const config = join(clone, "config");
+    writeFileSync(config, readFileSync(config, "utf8").replaceAll(t.remote, remote));
+    return remote;
+  };
+
+  /**
+   * A project "studio" with `inbox` on a store of its own, on mac-a, with records
    * prd-alpha (live, unless PRD is false) and plan-alpha (ended); MARKER in the store
    * (messages on the hub, unless given), the hub unreachable.
    */
   const studio = (marker = markerText(["messages"]), { prd = true } = {}) => {
     const dir = realpathSync(tempDir("message-console-"));
-    const remote = join(dir, "store.git");
-    must("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    const remote = copyStore(marker, dir);
     const main = join(dir, "studio");
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
@@ -623,9 +662,9 @@ describe("message --console to a session (console-direct)", () => {
       RISA_MESSAGES_DIR: join(dir, "box"),
       RISA_SESSIONS_DIR: join(dir, "elsewhere-sessions"),
       RISA_HUB_URL: DEAD_HUB,
+      ...compileCache(dir),
     };
     const store = storeFor(remote, { env });
-    store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
     const run = (/** @type {string} */ input) =>
       bounded(process.execPath, [CLI, "message", "--console", "--main", main], {
         input,
@@ -987,6 +1026,7 @@ describe("message --to (direct-messaging)", () => {
       RISA_SESSION_NAME: "coordinator",
       RISA_HUB_URL: DEAD_HUB,
       RISA_MACHINE_KEY: join(root, "alpha.key"),
+      ...compileCache(root),
     };
     const store = storeFor(remote, { env });
     // other's home is beta.
