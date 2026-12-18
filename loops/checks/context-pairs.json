@@ -84,7 +84,7 @@
     "store -> landing": 3,
     "store -> prompts": 1,
     "store -> test-support": 9,
-    "test-support -> asks": 4,
+    "test-support -> asks": 7,
     "test-support -> checks": 3,
     "test-support -> commands": 2,
     "test-support -> config": 7,
@@ -93,6 +93,6 @@
     "test-support -> landing": 4,
     "test-support -> prompts": 1,
     "test-support -> sessions": 5,
-    "test-support -> store": 1
+    "test-support -> store": 2
   }
 }
