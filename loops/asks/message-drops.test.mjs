@@ -29,7 +29,7 @@ const keyDir = tempDir("message-drops-key-");
 
 beforeAll(async () => {
   alphaKeyFile = join(keyDir, "alpha.key");
-  db = await connect("pglite:");
+  db = await connect("pglite:", { cache: true });
   await migrate(db);
   await OPS["keys.publish"](db, { machine: "beta", publicKey: publicKeyOf(KEYS.beta) });
 });
