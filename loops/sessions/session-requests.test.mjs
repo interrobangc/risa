@@ -722,7 +722,7 @@ describe("session wait rides out a dropped hub connection (RISA-4282)", () => {
     new RequestsDown("steady's session requests are on the hub, and the hub can't be asked", {
       cause: new HubDown("the hub at postgres://hub doesn't answer: CONNECT_TIMEOUT hub:5432"),
     }),
-    Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }),
+    new HubDown("the hub at postgres://hub doesn't answer: connect ECONNREFUSED 127.0.0.1:5432"),
   ];
 
   it.each(dropped.map((e) => [e.name, e]))("a %s once, then the session live, confirms it", async (_, e) => {

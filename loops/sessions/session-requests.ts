@@ -69,7 +69,6 @@ import {
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { type RetryOpts, connectFailure, withRetry } from "../landing/hub-retry.ts";
-import { lostConnection } from "../store/hub-db.ts";
 import { servedFromHub, unserved } from "../landing/land-queue-wait.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
@@ -1277,12 +1276,12 @@ export function waitOutcome(
 
 /**
  * Whether E, or an error it wraps (RequestsDown's cause), is a lost or refused hub connection:
- * the hub client's connect failure (hub-retry.ts connectFailure) or the driver's lost
- * connection (CONNECT_TIMEOUT, ECONNREFUSED, ECONNRESET, ...). A query error is not.
+ * the hub client's HubDown naming a connect timeout, a refused or reset connect or a dropped
+ * connection (hub-retry.ts connectFailure; the client wraps the driver's lost connection so).
+ * A query error is not.
  */
 export function droppedHub(e: unknown) {
-  for (let x: any = e, depth = 0; x && depth < 5; x = x.cause, depth++)
-    if (connectFailure(x) || lostConnection(x)) return true;
+  for (let x: any = e, depth = 0; x && depth < 5; x = x.cause, depth++) if (connectFailure(x)) return true;
   return false;
 }
 
