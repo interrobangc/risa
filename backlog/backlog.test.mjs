@@ -136,6 +136,17 @@ describe("backlog CLI", () => {
     expect(cliFails(main, "set", "B-3", "status=bogus")).toMatch(/status must be/);
   });
 
+  it("sets the fields and the note on several ids in one call (RISA-4332)", () => {
+    expect(cli(main, "set", "B-4", "B-6", "status=triaged", "--note", "both at once")).toBe(
+      "updated B-4, B-6",
+    );
+    for (const id of ["B-4", "B-6"]) {
+      const shown = cli(main, "show", id);
+      expect(shown).toContain("status: triaged");
+      expect(shown).toContain("both at once");
+    }
+  });
+
   it("derives ready → landed → staging → live from where the commit is", () => {
     writeFileSync(join(prd, "work.txt"), "w\n");
     git(prd, "add", "work.txt");
