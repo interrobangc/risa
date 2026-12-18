@@ -35,6 +35,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { hubOutage, runLoop } from "./state.ts";
 import { URGENT_TOPIC } from "./urgent-hotfix.ts";
 
 // Nothing listens on port 1.
@@ -278,4 +279,43 @@ describe("the queue drain's clock (RISA-1867)", () => {
     },
     CASE_MS,
   );
+});
+
+describe("the dispatcher's loop rides out a hub error (RISA-4349)", () => {
+  const down = () => Object.assign(new Error("no answer"), { name: "HubDown" });
+  const base = { every: 1, started: null, current: () => null };
+
+  it("goes on past two HubDown steps with 5 s then 10 s extra, one line", async () => {
+    const said = [];
+    const sleeps = [];
+    const hub = hubOutage((l) => said.push(l));
+    let n = 0;
+    await runLoop({
+      ...base,
+      onError: hub.onError,
+      sleep: async (ms) => void sleeps.push(ms),
+      step: () => {
+        if (++n <= 2) throw down();
+        if (n === 3) hub.clear();
+        else throw new Error("stop");
+      },
+    }).catch(() => {});
+    expect(n).toBe(4);
+    expect(sleeps.slice(0, 4)).toEqual([5000, 1000, 10000, 1000]);
+    expect(said).toHaveLength(1);
+  });
+
+  it("rejects on a plain Error", async () => {
+    const hub = hubOutage(() => {});
+    await expect(
+      runLoop({
+        ...base,
+        onError: hub.onError,
+        sleep: async () => {},
+        step: () => {
+          throw new Error("boom");
+        },
+      }),
+    ).rejects.toThrow("boom");
+  });
 });

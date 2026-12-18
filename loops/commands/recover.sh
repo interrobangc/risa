@@ -24,8 +24,10 @@
 #                                 6. the dispatcher, a detached process with its
 #                                    output in .loops/.dispatch.log (no tab), when it was running (the down
 #                                    record, a stale lock or a kept intent says
-#                                    so), only when every step above succeeded;
-#                                    it waits for the new one to hold its lock
+#                                    so), unless a lock couldn't be cleared or
+#                                    its intent couldn't be kept (a failed test
+#                                    Postgres, stack or server is listed but
+#                                    doesn't hold it); it waits for the new one to hold its lock
 #                                    (RISA_RECOVER_DISPATCH_SECS, 60) and only
 #                                    then drops the intent
 #                                 7. print the gc offers; delete the down
@@ -261,10 +263,21 @@ stack_up() {
   echo "  up and migrated ($(fact project "$facts"))"
 }
 
+# holds_dispatcher → 0 when `failed` holds a lock or the dispatcher's intent (or, for the
+# recovery agent after it, the dispatcher's own reopen: its intent is still kept). A test
+# Postgres, stack or server that didn't come up holds neither.
+holds_dispatcher() {
+  local f
+  for f in ${failed[@]+"${failed[@]}"}; do
+    case $f in "lock "* | "the dispatcher's intent" | dispatcher) return 0 ;; esac
+  done
+  return 1
+}
+
 # after_infrastructure SESSION… → the last step, once the machine is back: the
 # recovery agent (prompt.sh recover) in this terminal, in the main checkout. It
 # messages the live sessions and reopens the dead ones; with --no-agent, or when
-# something didn't recover, it only lists them.
+# a lock or the dispatcher (or its intent) didn't recover, it only lists them.
 after_infrastructure() {
   (($#)) || { echo; echo "No PRD or plan sessions to carry on or reopen."; return 0; }
   echo
@@ -275,7 +288,7 @@ after_infrastructure() {
     echo "  $(session_name "$w")  in $w"
   done
   echo
-  if ((${#failed[@]})); then
+  if holds_dispatcher; then
     echo "Not opening the recovery agent until everything above recovers. Then: ${prd_cmd} recover"
   elif ((agent == 0)); then
     echo "--no-agent: to message and reopen them, run ${prd_cmd} recover again without it, or ${prd_cmd} open <name> for each."
@@ -326,8 +339,10 @@ run_actions() {
         serve_stack "$target" </dev/null 2>&1 | sed 's/^/  /' || failed+=("server $target")
         ;;
       dispatch)
-        # Gated on every step above: no dispatcher (and so no managed session) on a broken machine.
-        if ((${#failed[@]})); then
+        # Held only by a lock that couldn't be cleared or the intent that couldn't be kept; a
+        # test Postgres, stack or server that didn't come up stays in `failed` (listed, exit 1)
+        # but no longer keeps the dispatcher shut.
+        if holds_dispatcher; then
           echo "• the dispatcher: not reopened while something above didn't recover (its intent is kept)"
         else
           reopen_dispatcher || failed+=("dispatcher")

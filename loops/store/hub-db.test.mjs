@@ -1,9 +1,12 @@
-// The hub's database module and migrator (loops/store/hub-db.ts), on PGlite.
+// The hub's database module and migrator (loops/store/hub-db.ts), on PGlite; a dropped or hung
+// query on the test Postgres (RISA_TEST_PG_URL).
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   HubDown,
+  connectFailure,
+  withRetry,
   LOWEST_SCHEMA,
   MIGRATIONS_DIR,
   connect,
@@ -15,6 +18,9 @@ import {
 } from "./hub-db.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+
+const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -242,5 +248,67 @@ describe("connect", () => {
     } finally {
       await second.end();
     }
+  });
+});
+
+describe.skipIf(!SERVER)("a postgres hub's dropped or hung query (RISA-4349)", () => {
+  let hub;
+  let db;
+  beforeAll(async () => {
+    // The folder is for PGlite only: on the server it goes unused.
+    hub = await freshHub("", SERVER, { migrate: false });
+    db = await connect(hub.url, { env: { ...process.env, RISA_HUB_QUERY_SECS: "1" } });
+  });
+  afterAll(async () => {
+    await db?.end();
+    await hub?.drop();
+  });
+
+  const pid = async () => (await db.query("select pg_backend_pid() as pid"))[0].pid;
+
+  it("a query whose backend is terminated rejects with HubDown, which connectFailure takes; the next query connects again", async () => {
+    const before = await pid();
+    const e = await db.query("select pg_terminate_backend(pg_backend_pid())").catch((x) => x);
+    expect(e).toBeInstanceOf(HubDown);
+    expect(e.cause?.code).toBe("57P01");
+    expect(connectFailure(e)).toBe(true);
+    expect(await pid()).not.toBe(before);
+  });
+
+  it("an exec blocked on a held lock past the deadline rejects with HubDown 'took over 1 s'", async () => {
+    await db.exec("create table if not exists berths (id int)");
+    const holder = await connect(hub.url);
+    try {
+      const e = await holder.tx(async (t) => {
+        await t.exec("lock table berths in access exclusive mode");
+        return db.exec("select * from berths").catch((x) => x);
+      });
+      expect(e).toBeInstanceOf(HubDown);
+      expect(e.message).toMatch(/took over 1 s$/);
+      expect(connectFailure(e)).toBe(true);
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it("a syntax error is not HubDown", async () => {
+    const e = await db.query("selec 1").catch((x) => x);
+    expect(e).not.toBeInstanceOf(HubDown);
+    expect(e.code).toBe("42601");
+  });
+
+  it("withRetry over a query whose connection drops once tries again and answers on a fresh connection", async () => {
+    const before = await pid();
+    let tries = 0;
+    const call = withRetry(
+      () =>
+        ++tries === 1
+          ? db.query("select pg_terminate_backend(pg_backend_pid())")
+          : db.query("select pg_backend_pid() as pid"),
+      { delays: [0], sleep: () => {}, log: () => {} },
+    );
+    const [{ pid: after }] = await call();
+    expect(tries).toBe(2);
+    expect(after).not.toBe(before);
   });
 });

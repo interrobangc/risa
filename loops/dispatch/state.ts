@@ -22,6 +22,7 @@ import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
 import type { HomeState } from "../fleet/home.ts";
+import { hubOut } from "./tick-steps.ts";
 import type { DigestState } from "../fleet/fleet-digest.ts";
 import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
@@ -45,6 +46,7 @@ export async function runLoop({
   current,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   woken,
+  onError,
 }: {
   every: number;
   once?: boolean;
@@ -53,14 +55,24 @@ export async function runLoop({
   current: () => string | null;
   sleep?: (ms: number) => Promise<unknown>;
   woken?: () => boolean;
+  /** A step threw E: the extra ms to wait on top of EVERY and go on, or null to rethrow. */
+  onError?: (e: unknown) => number | null;
 }) {
   for (let n = 0; ; n++) {
     if (n > 0) {
       const now = current();
       if (staleCode(started, now)) return { stale: true, from: started, to: now };
     }
-    await step();
+    let extra = 0;
+    try {
+      await step();
+    } catch (e) {
+      const wait = onError ? onError(e) : null;
+      if (wait === null || once) throw e;
+      extra = wait;
+    }
     if (once) return { stale: false };
+    if (extra) await sleep(extra);
     if (!woken) {
       await sleep(every * 1000);
       continue;
@@ -70,6 +82,31 @@ export async function runLoop({
       if (left > 1000 && woken()) break;
     }
   }
+}
+
+/**
+ * The loop's onError for a down hub: a hub error (hubOut) says one line per outage through SAY
+ * and gives the backoff, 5 s doubling to 60 s; any other error gives null. CLEAR, after a step
+ * that ended cleanly, resets both.
+ */
+export function hubOutage(say: (line: string) => void) {
+  let backoff = 0;
+  let told = false;
+  return {
+    onError(e: unknown) {
+      if (!hubOut(e)) return null;
+      if (!told) {
+        say(`dispatch: the hub went down (${firstLine(e)}); the dispatcher waits and goes on`);
+        told = true;
+      }
+      backoff = backoff ? Math.min(backoff * 2, 60) : 5;
+      return backoff * 1000;
+    },
+    clear() {
+      backoff = 0;
+      told = false;
+    },
+  };
 }
 
 /**

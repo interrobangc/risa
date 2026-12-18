@@ -158,16 +158,14 @@ describe("down and recover", () => {
     expect(existsSync(join(state, "agent-args"))).toBe(false);
   });
 
-  it("doesn't open the agent when something didn't recover", () => {
+  it("lists a stack that didn't recover, and still opens the agent", () => {
     allDown();
     rmSync(join(state, "agent-args"), { force: true });
     const r = recover([], { SAMPLE_STACK_FAIL: "start:t" }); // t's stack doesn't start
-    expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/Didn't recover:\n {2}stack t/);
-    expect(r.stdout).toMatch(/Not opening the recovery agent/);
+    expect(r.stdout).not.toMatch(/Not opening the recovery agent/);
     expect(r.stdout).not.toMatch(/Recovered\./);
-    expect(effects()).not.toContain(`claude --remote-control ${RECOVER} (agent)`);
-    expect(existsSync(join(state, "agent-args"))).toBe(false);
+    expect(existsSync(join(state, "agent-args"))).toBe(true);
   });
 
   it("without a record, brings back only the prd and active stacks and the prd server", () => {

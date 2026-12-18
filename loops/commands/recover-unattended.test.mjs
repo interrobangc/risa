@@ -65,20 +65,34 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     rmSync(asks(), { recursive: true, force: true });
   };
 
-  // One failed step stands for all: each joins the one list the gate reads (a failed
-  // stack's listing is recover-down's, a refused server's recover.test.mjs's).
-  it("a failed test-Postgres step leaves the dispatcher closed with its intent kept", () => {
+  // A failed test Postgres is listed and fails the run, but no longer holds the dispatcher
+  // or the recovery agent; only a lock or the dispatcher's own intent does.
+  it("a failed test-Postgres step still reopens the dispatcher, lists it and exits 1", () => {
     crashed();
-    const r = recover(["--no-agent"], { SAMPLE_STACK_FAIL: "test-db:up" });
+    const r = recover(["--no-agent"], { SAMPLE_STACK_FAIL: "test-db:up", RISA_RECOVER_DISPATCH_SECS: "10" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/Didn't recover:\n {2}test Postgres/);
-    expect(r.stdout).toMatch(
-      /the dispatcher: not reopened while something above didn't recover \(its intent is kept\)/,
-    );
-    expect(dispatches()).toEqual([]);
-    expect(existsSync(lock())).toBe(false); // the stale lock went, but only after the intent was kept
-    expect(JSON.parse(readFileSync(intent(), "utf8"))).toMatchObject({ at: expect.any(String) });
-    expect(json().dispatcher).toMatchObject({ running: false, reopen: true });
+    expect(r.stdout).not.toMatch(/the dispatcher: not reopened/);
+    expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
+    expect(existsSync(intent())).toBe(false);
+  });
+
+  it("a failed test-Postgres step with a dead hand-opened session still starts the recovery agent", () => {
+    crashed();
+    const sessions = join(loops, ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "prd-t.json"), JSON.stringify({ pid: DEAD_PID }));
+    try {
+      const r = recover(["--unattended"], {
+        SAMPLE_STACK_FAIL: "test-db:up",
+        RISA_RECOVER_DISPATCH_SECS: "10",
+      });
+      expect(r.status).toBe(1);
+      expect(r.stdout).not.toMatch(/Not opening the recovery agent/);
+      expect(effects().some((l) => l.startsWith(`claude --remote-control ${RECOVER}`))).toBe(true);
+    } finally {
+      rmSync(sessions, { recursive: true, force: true });
+    }
   });
 
   it(
@@ -167,7 +181,9 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     crashed();
     const failed = recover(["--unattended"], { SAMPLE_STACK_FAIL: "start:t" }); // t's stack doesn't start
     expect(failed.status).toBe(1);
-    expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
+    // A stack that didn't start holds neither the dispatcher nor the recovery agent.
+    expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
+    expect(effects().some((l) => l.startsWith("claude"))).toBe(true);
     const got = reports();
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: "report", topic: "recover" });
