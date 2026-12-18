@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { draftsSchema } from "../store/hub-turns.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -184,6 +185,19 @@ describe("publishTurns' folder reads", () => {
     expect(existsSync(pr.turns)).toBe(true);
   });
 
+  it("leaves a file stamped in the rows' second, sets aside one stamped a second before", async () => {
+    const rowsAt = 1_800_000_000_500;
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-1", 0, "Whole second."));
+    utimesSync(pr.turns, 1_800_000_000, 1_800_000_000);
+    expect(await pr.scan([], { at: rowsAt })).toEqual({ sent: 0, failed: 0 });
+    expect(existsSync(pr.turns)).toBe(true);
+    expect(pr.cursors.size).toBe(0);
+    utimesSync(pr.turns, 1_799_999_999, 1_799_999_999);
+    expect(await pr.scan([], { at: rowsAt })).toEqual({ sent: 1, failed: 0 });
+    expect(existsSync(pr.turns)).toBe(false);
+  });
+
   it("sets a gone session aside though another project's folder can't be read", async () => {
     const pr = project();
     const broken = join(dir, "mill-broken", ".sessions");
@@ -204,5 +218,30 @@ describe("publishTurns' folder reads", () => {
     expect(await pr.scan([], both)).toEqual({ sent: 0, failed: 1 });
     expect(readdirSync(pr.headless)).toEqual([]);
     expect(await pr.stored()).toEqual(["thr-1 0 Bagged."]);
+  });
+});
+
+describe("publishTurns on a hub below the session-drafts migration", () => {
+  it("treats the refused clears as done, and still fails a draft text send", async () => {
+    await db.query("delete from schema_migrations where n >= $1", [draftsSchema()]);
+    const live = project();
+    writeFileSync(live.turns, live.line("thr-1", 0, "Milled."));
+    const c = drafting();
+    expect(await live.scan(live.rows, { call: c.call })).toEqual({ sent: 1, failed: 0 });
+    await live.scan(live.rows, { call: c.call });
+    expect(c.asked).toHaveLength(1);
+
+    const ended = project();
+    const aside = join(ended.headless, `${SESSION}.codex.turns.aside-1.jsonl`);
+    writeFileSync(aside, ended.line("thr-1", 0, "Old."));
+    expect(await ended.scan([])).toEqual({ sent: 1, failed: 0 });
+    expect(existsSync(aside)).toBe(false);
+
+    const texted = project();
+    writeFileSync(texted.turns, texted.line("thr-1", 0, "Ground."));
+    texted.writeDraft("thr-1", 1, "Sift");
+    expect(await texted.scan(texted.rows)).toEqual({ sent: 1, failed: 1 });
+    expect(await texted.stored()).toEqual(["thr-1 0 Ground."]);
+    expect(texted.lines.filter((l) => l.startsWith("draft of "))).toHaveLength(1);
   });
 });
