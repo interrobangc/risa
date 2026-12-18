@@ -2,11 +2,12 @@
 // stall question on (`asks --to-coordinator`, asks.ts handToCoordinator), and heldFor keeps
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
 // `handedAt`, then it reaches the user by itself. Pure checks against asks.ts; command
-// checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders.
+// checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders;
+// the mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COORDINATOR_MIN,
   RELAY_MIN,
@@ -22,6 +23,7 @@ import {
 } from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { listMessages } from "./messages.ts";
+import { hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -31,12 +33,20 @@ const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 
-let root, dir, sessionsDir, box;
+let root, dir, sessionsDir, box, moved, hub;
+beforeAll(async () => {
+  hub = await mailboxHub("ask-coordinator-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
 beforeEach(() => {
   root = testTempDir("ask-coordinator-test-");
   dir = join(root, ".loops", ".asks");
   sessionsDir = join(root, ".loops", ".sessions");
-  box = join(root, "box");
+  // A fresh project per test (the default): the hub is the file's, so no case sees another's mail.
+  moved = hubMailbox(root, { ...hub, machine: "test-machine" });
+  box = moved.box;
   mkdirSync(dir, { recursive: true });
   mkdirSync(sessionsDir, { recursive: true });
 });
@@ -49,6 +59,7 @@ const env = (extra = {}) => {
     RISA_MESSAGES_DIR: box,
     RISA_MACHINE_NAME: "test-machine",
     RISA_ASK_NOTIFY_TIMEOUT: "10",
+    ...moved.env,
   };
   for (const k of [
     "RISA_ASK_NOTIFY",
@@ -180,6 +191,8 @@ describe("asks --to-coordinator", () => {
     createAsk(dir, stall());
     const r = prd(["asks", "--to-coordinator", "a1"]);
     expect(r.status, r.stderr).toBe(0);
+    // The message is a row on the hub; the pickup files it in the box.
+    hubPickup(root, env());
     expect(r.stdout.trim().split("\n")).toHaveLength(1);
     expect(r.stdout).toMatch(/^a1 handed to the coordinator/);
     expect(stored("a1").for).toBe("coordinator");
@@ -194,7 +207,8 @@ describe("asks --to-coordinator", () => {
     expect(m.text).toMatch(/answer a1 "<option>"/);
     expect(m.text).toMatch(/asks --to-user a1/);
     expect(m.from).toMatchObject({ machine: "test-machine", session: "tender" });
-    expect(m.to).toBe(m.from.project);
+    // To its own project: the one its mailbox is on the hub as.
+    expect(m.to).toBe(moved.project);
     // Again: not handed, no second message.
     const again = prd(["asks", "--to-coordinator", "a1"]);
     expect(again.stdout).toMatch(/^a1 not handed: it is the coordinator's already/);

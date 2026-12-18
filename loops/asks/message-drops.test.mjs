@@ -1,10 +1,11 @@
 // Drop notices (direct-messaging slice 9, US 6): every message dropped unread tells its
 // sender. The hub's pickup (loops/asks/message-pickup.ts) on one in-memory PGlite hub, its rows
 // signed by keys made here; the outbox's 7-day expiry (loops/asks/outbox.ts drain) with the hub
-// down; and messages.ts dropNotice itself. The projects (sample, other), machines (alpha,
+// down (its checkout on the file's one hub: hub-mailbox-fixture.ts, direct-messaging-4); and
+// messages.ts dropNotice itself. The projects (sample, other), machines (alpha,
 // beta) and session names are fictional; temp dirs come from loops/test-support/test-temp.mjs.
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
@@ -16,6 +17,7 @@ import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SESSION_KEEP_MS, pickup } from "./message-pickup.ts";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { KEEP_MS, drain, entries, put } from "./outbox.ts";
+import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const quiet = () => {};
@@ -26,15 +28,18 @@ const KEYS = { beta: generateKeyPairSync("ed25519").privateKey };
 /** Not testTempDir: it is the file's, outliving each test. */
 const keyDir = tempDir("message-drops-key-");
 /** @type {string} */ let alphaKeyFile;
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let mailbox;
 
 beforeAll(async () => {
   alphaKeyFile = join(keyDir, "alpha.key");
+  mailbox = await mailboxHub("message-drops-hub-");
   db = await connect("pglite:", { cache: true });
   await migrate(db);
   await OPS["keys.publish"](db, { machine: "beta", publicKey: publicKeyOf(KEYS.beta) });
 });
 afterAll(async () => {
   await db?.end();
+  await mailbox?.drop();
   removeTemp(keyDir);
 });
 beforeEach(async () => {
@@ -143,13 +148,17 @@ describe("the hub's pickup", () => {
   });
 });
 
-/** An outbox on alpha whose machine config has sample's checkout (and no other). */
-function outbox() {
+/**
+ * An outbox on alpha whose machine config has sample's checkout (and no other), on the hub unless
+ * MOVED is false (a file-form checkout).
+ */
+function outbox(moved = true) {
   const dir = realpathSync(testTempDir("message-drops-outbox-"));
   const main = join(dir, "sample");
   mkdirSync(main, { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(main, "risa.json"), JSON.stringify({ ...fixture, name: "sample" }));
+  if (moved) hubMailbox(main, { ...mailbox, machine: "alpha" });
   writeFileSync(join(dir, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
   const env = { ...process.env, HOME: join(dir, "home"), RISA_MACHINE_CONFIG: join(dir, "machine.json") };
   /** @type {string[]} */
@@ -163,6 +172,9 @@ function outbox() {
   return { main, box, lines, run };
 }
 
+/** What the checkout's project mailbox holds: nothing, when no notice was filed. */
+const noMail = (/** @type {{ main: string }} */ o) => listMessages(mailboxDir(o.main));
+
 const stale = (/** @type {Record<string, any>} */ over) => ({
   id: `alpha-${Date.now()}-${(n++).toString(36).padStart(6, "0")}`,
   from: { project: "sample", machine: "alpha", session: "prd-sample" },
@@ -174,8 +186,10 @@ const stale = (/** @type {Record<string, any>} */ over) => ({
 });
 
 describe("the outbox's 7-day expiry", () => {
+  // file form: goes with direct-messaging-5 (a moved checkout puts the notice in the outbox, signed,
+  // for the next drain, not in its folder: the notice is no longer a file to list)
   it("files the notice in the sender's own folder with the hub down", () => {
-    const o = outbox();
+    const o = outbox(false);
     const r = stale({});
     put(r, { dir: o.box });
     o.run();
@@ -195,7 +209,7 @@ describe("the outbox's 7-day expiry", () => {
     put(read, { dir: o.box });
     put(waiting, { dir: o.box });
     expect(await o.run(hub)).toEqual({ sent: true });
-    expect(existsSync(join(o.main, ".loops"))).toBe(false);
+    expect(noMail(o)).toEqual([]);
     expect(o.lines).toEqual([]);
     expect(readdirSync(o.box).filter((f) => f.endsWith(".json"))).toEqual([]);
   });
@@ -212,7 +226,7 @@ describe("the outbox's 7-day expiry", () => {
     put({ ...entry, sentAt: stale({}).sentAt }, { dir: o.box });
     expect(await o.run(hub)).toEqual({ sent: true });
     expect(entries({ dir: o.box })).toEqual([]);
-    expect(existsSync(join(o.main, ".loops"))).toBe(false);
+    expect(noMail(o)).toEqual([]);
     expect(o.lines).toEqual([]);
   });
 
@@ -221,7 +235,7 @@ describe("the outbox's 7-day expiry", () => {
     put(stale({ syncedAt: new Date().toISOString() }), { dir: o.box });
     o.run();
     expect(entries({ dir: o.box })).toEqual([]);
-    expect(existsSync(join(o.main, ".loops"))).toBe(false);
+    expect(noMail(o)).toEqual([]);
   });
 
   it("only logs when the sender's project has no checkout here", () => {
@@ -230,7 +244,7 @@ describe("the outbox's 7-day expiry", () => {
     put(r, { dir: o.box });
     o.run();
     expect(o.lines.some((l) => l.includes(r.id) && l.includes("no checkout"))).toBe(true);
-    expect(existsSync(mailboxDir(o.main))).toBe(false);
+    expect(noMail(o)).toEqual([]);
   });
 
   it("makes no notice for a dropped notice: a log line only", () => {
@@ -238,8 +252,8 @@ describe("the outbox's 7-day expiry", () => {
     const r = stale({ from: { project: "sample", machine: "alpha", session: RISA_SENDER } });
     put(r, { dir: o.box });
     o.run();
-    expect(existsSync(mailboxDir(o.main))).toBe(false);
-    expect(existsSync(join(o.main, ".loops", ".messages-to"))).toBe(false);
+    expect(noMail(o)).toEqual([]);
+    expect(listMessages(sessionMailbox(o.main, "prd-sample"))).toEqual([]);
     expect(o.lines.some((l) => l.includes(r.id) && l.includes("no notice"))).toBe(true);
     expect(dropNotice(r, "unknown name", { project: "other", machine: "beta", log: quiet })).toBeNull();
   });
