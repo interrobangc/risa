@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **One report per outage, and an ask for what stays down:** the leader's watchdog keeps one incident for the machine (`~/.risa/incident.json`): a reboot, a tick gap, a down hub or a down dispatcher opens it; when everything is back one report names what went down and came back; past `RISA_STILL_DOWN_MIN` (15) minutes with something still down, one ask. While it is open, recover's own reports are quiet, and a recover whose only failure is its down dispatcher stays quiet too. Projects pick up the machine sweep's jobs and the incident only once their first working repo runs this release. A project does nothing, or sets `RISA_STILL_DOWN_MIN`. (RISA-4351)
+
 ## v0.27.4
 
 ### Changes a project may need to act on
