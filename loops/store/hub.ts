@@ -57,10 +57,15 @@ export function hubOpsArgs({
   return file.split(/[\\/]/).includes("node_modules") && !hooked ? ["--import", TS_HOOK, HUB_OPS] : [HUB_OPS];
 }
 
+/** The most hubCallHere waits, past its deadline, for the call's cancel and close. */
+export const HUB_STOP_MS = 1_000;
+
 /**
  * Run hub operation OP with ARGS in this process (RISA-4461): hub-ops.ts's runOp, loaded on
  * the first call, with the URL from ENV; a promise of hubCall's answer, its errors the same
  * (HubDown past TIMEOUTMS too). For an async caller, whose line then starts no second Node.
+ * Past TIMEOUTMS the operation is stopped as hubCall's child is killed (RISA-4486): its query
+ * cancelled and its connection closed, waited for up to HUB_STOP_MS before the HubDown.
  */
 export async function hubCallHere(
   op: string,
@@ -68,21 +73,28 @@ export async function hubCallHere(
   { env = process.env, timeoutMs = HUB_TIMEOUT_MS }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<any> {
   const { runOp } = await import("./hub-ops.ts");
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new HubDown(`the hub call ${op} took over ${Math.round(timeoutMs / 1000)} s`)),
-      timeoutMs,
-    );
-    timer.unref();
-  });
-  try {
-    const v: any = await Promise.race([runOp(env.RISA_HUB_URL, { op, args }), late]);
-    if (!v.ok) throw rethrown(v.error);
-    return v.result;
-  } finally {
-    clearTimeout(timer);
+  const stop = new AbortController();
+  const run = runOp(env.RISA_HUB_URL, { op, args }, { signal: stop.signal });
+  const after = (ms: number) => {
+    let timer: NodeJS.Timeout | undefined;
+    const done = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), ms);
+      timer.unref();
+    });
+    return { done, clear: () => clearTimeout(timer) };
+  };
+  const deadline = after(timeoutMs);
+  const v: any = await Promise.race([run, deadline.done]);
+  deadline.clear();
+  if (v === "late") {
+    stop.abort();
+    const grace = after(HUB_STOP_MS);
+    await Promise.race([run, grace.done]);
+    grace.clear();
+    throw new HubDown(`the hub call ${op} took over ${Math.round(timeoutMs / 1000)} s`);
   }
+  if (!v.ok) throw rethrown(v.error);
+  return v.result;
 }
 
 /** Run hub operation OP with ARGS in a child process; its result, or a thrown error. */

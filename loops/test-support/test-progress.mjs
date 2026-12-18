@@ -8,6 +8,10 @@
 // progress.
 //
 // vitest.config.mjs adds it beside Vitest's own reporters.
+//
+// With RISA_UNIT_RAN set (check-hook.sh's unit step), it also appends each ended test
+// file's path to that file: the record the tooling step skips by (RISA-4471).
+import { appendFileSync } from "node:fs";
 
 /** @param {number} ms */
 const fmt = (ms) => {
@@ -17,15 +21,16 @@ const fmt = (ms) => {
 
 export default class ProgressReporter {
   /**
-   * @param {{ every?: number, now?: () => number, write?: (line: string) => void, tty?: boolean }} [options]
+   * @param {{ every?: number, now?: () => number, write?: (line: string) => void, tty?: boolean, record?: string }} [options]
    */
   constructor({
     every = 60_000,
     now = Date.now,
     write = (line) => void process.stdout.write(line),
     tty = !!process.stdout.isTTY,
+    record = process.env.RISA_UNIT_RAN ?? "",
   } = {}) {
-    Object.assign(this, { every, now, write, tty, total: 0, done: 0, start: 0, last: 0 });
+    Object.assign(this, { every, now, write, tty, record, total: 0, done: 0, start: 0, last: 0 });
   }
 
   /** @param {readonly unknown[]} specifications */
@@ -35,8 +40,10 @@ export default class ProgressReporter {
     this.start = this.last = this.now();
   }
 
-  onTestModuleEnd() {
+  /** @param {{ moduleId?: string }} [testModule] */
+  onTestModuleEnd(testModule) {
     this.done++;
+    if (this.record && testModule?.moduleId) appendFileSync(this.record, `${testModule.moduleId}\n`);
     if (this.tty) return;
     const t = this.now();
     if (t - this.last < this.every) return;

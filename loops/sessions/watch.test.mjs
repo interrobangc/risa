@@ -15,6 +15,7 @@ import {
   planStates,
   readBranchesMerged,
   readMarks,
+  readTipMerged,
   reading,
   readingClock,
   settingsFrom,
@@ -460,6 +461,79 @@ describe("a slice whose merge git couldn't read (RISA-2796)", () => {
     const line = text.split("\n").find((l) => l.includes("topic-5"));
     expect(line).toContain(r.unread[0].error);
     expect(r.unread[0].error).not.toBe("");
+  });
+});
+
+describe("a slice whose tip is already merged (RISA-4468)", () => {
+  const gone = {
+    name: "topic-7",
+    dir: "/fixture/topic-7",
+    branch: "slice/topic/7",
+    agents: [],
+    unknown: false,
+    lastActivityAt: null,
+    stopped: false,
+    running: [],
+    leases: [],
+    changes: [],
+    lastProgressAt: null,
+    headless: { live: false, name: "slice-topic-7", started: at(120), rotating: false },
+  };
+  const facts = (extra) =>
+    watchFacts({
+      topic: "topic",
+      facts: [gone],
+      plan: {},
+      asks: [],
+      checks: { 7: { head: "b".repeat(40), checked: "b".repeat(40) } },
+      ...extra,
+    }).workers[0];
+
+  it("reads merged, not lost, with a passing check and no hand-off", () => {
+    expect(facts({}).handoffMissing).not.toBeNull();
+    const w = facts({ tipsMerged: { 7: true } });
+    expect(w.handoffMissing).toBeNull();
+    const d = one(w);
+    expect(d.state).not.toBe("handoff-missing");
+    expect(d.action).toBe("none");
+  });
+
+  it("flags a hand-off naming a head other than the branch tip", () => {
+    const handoff = { at: at(2), head: "a".repeat(40), final: true, text: "Hand-off: slice 7\n" };
+    const off = facts({ handoffs: { 7: handoff } });
+    expect(off.handoffOffTip).toEqual({ named: "a".repeat(40), tip: "b".repeat(40) });
+    const d = one(off);
+    expect(d.action).toBe("handoff");
+    expect(d.reason).toContain("aaaaaaa");
+    expect(d.reason).toContain("bbbbbbb");
+    const on = facts({ handoffs: { 7: { ...handoff, head: "b".repeat(40) } } });
+    expect(on.handoffOffTip).toBeNull();
+    expect(one(on).reason).not.toContain("aaaaaaa");
+  });
+
+  it("readTipMerged: a fast-forwarded tip is merged; a fresh branch at its fork isn't", () => {
+    const dir = realpathSync(testTempDir("watch-tip-merged-"));
+    const git = (...args) => {
+      const r = runGroup(
+        "git",
+        ["-C", dir, "-c", "user.email=loop@example.test", "-c", "user.name=Fixture", ...args],
+        { encoding: "utf8" },
+      );
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return String(r.stdout).trim();
+    };
+    gitInit(["-q", "-b", "prd/topic", dir]);
+    git("commit", "-q", "--allow-empty", "-m", "chore: start");
+    git("checkout", "-q", "-b", "slice/topic/7");
+    const tip = () => readTipMerged(dir, git("rev-parse", "HEAD"), "slice/topic/7", "prd/topic");
+    expect(tip()).toBe(false);
+    git("commit", "-q", "--allow-empty", "-m", "fix: work");
+    expect(tip()).toBe(false);
+    git("checkout", "-q", "prd/topic");
+    git("merge", "-q", "--ff-only", "slice/topic/7");
+    git("checkout", "-q", "slice/topic/7");
+    expect(readBranchesMerged([{ n: "7", name: "topic-7", dir }], "topic").merged).toEqual({ 7: false });
+    expect(tip()).toBe(true);
   });
 });
 

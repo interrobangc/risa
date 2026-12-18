@@ -2,10 +2,11 @@
 // throwaway package.json of stub scripts (fictional): two failing and one passing
 // all run, both failures print under their names and the exit names both; all
 // passing exits 0; the failure digest still reads two failed sections from it.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { digest } from "./check-digest.ts";
+import { STATIC_SCRIPTS } from "./static-all.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SCRIPT = new URL("./static-all.ts", import.meta.url).pathname;
@@ -82,5 +83,46 @@ describe("static-all", () => {
     const kept = readFileSync(join(state, "static-times"), "utf8").trim().split("\n");
     expect(kept.map((l) => l.split(" ")[1])).toEqual(["a", "b"]);
     expect(kept.every((l) => /^\d+ /.test(l))).toBe(true);
+  });
+});
+
+// A slice's quick check scales with its diff (RISA-4447): with RISA_STATIC_CHANGED set,
+// on stub scripts (fictional) that each leave a mark naming the files they were given.
+describe("static-all scoped to a diff (RISA-4447)", () => {
+  const MARK = `const fs=require("fs");fs.writeFileSync("ran-"+process.argv[2].replace(":","_"),process.argv.slice(3).join(" "))`;
+  function scoped(changed) {
+    const dir = testTempDir("static-all-scoped-");
+    writeFileSync(join(dir, "mark.cjs"), MARK);
+    const names = [...STATIC_SCRIPTS.map((s) => s.script), "lint:files"];
+    const scripts = Object.fromEntries(names.map((n) => [n, `node mark.cjs ${n}`]));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
+    mkdirSync(join(dir, "loops/orchard"), { recursive: true });
+    writeFileSync(join(dir, "loops/orchard/grove.test.mjs"), "");
+    const r = runGroup(process.execPath, [SCRIPT], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: { ...process.env, RISA_STATIC_CHANGED: changed },
+    });
+    expect(r.status).toBe(0);
+    const ran = readdirSync(dir).filter((f) => f.startsWith("ran-"));
+    const args = (n) => readFileSync(join(dir, `ran-${n}`), "utf8");
+    return { ran: ran.map((f) => f.slice(4).replace("_", ":")).sort(), args };
+  }
+
+  it("a one-file test-only diff runs no whole-repo script whose inputs it doesn't touch", () => {
+    const { ran, args } = scoped("loops/orchard/grove.test.mjs\n");
+    expect(ran).toEqual(["format:check", "lines:check", "lint:files", "rules:check", "times:missing"]);
+    expect(args("lint_files")).toBe("loops/orchard/grove.test.mjs");
+    expect(args("format_check")).toBe("loops/orchard/grove.test.mjs");
+  });
+
+  it("runs every script whole when the diff touches the checks' config, or names nothing", () => {
+    const whole = STATIC_SCRIPTS.map((s) => s.script).sort();
+    for (const changed of ["loops/orchard/grove.test.mjs\npackage.json", ""]) {
+      const { ran, args } = scoped(changed);
+      expect(ran).toEqual(whole);
+      expect(args("lint")).toBe("");
+    }
   });
 });

@@ -225,6 +225,22 @@ describe("changes", () => {
     });
   });
 
+  it("sends no topics when rows differ only in jsonb key order (RISA-4474)", () => {
+    const row = {
+      ...before.topics[0],
+      held: { why: "waits", date: "2026-11-21" },
+      review: { sha: "a", at: "b" },
+    };
+    const same = { ...row, held: { date: "2026-11-21", why: "waits" }, review: { at: "b", sha: "a" } };
+    const a = { ...before, topics: [row, ...before.topics.slice(1)] };
+    const b = { ...before, topics: [same, ...before.topics.slice(1)] };
+    expect(changes(a, b).topics).toBeUndefined();
+    expect(
+      changes(a, { ...b, topics: [{ ...same, held: { date: "x", why: "waits" } }, ...b.topics.slice(1)] })
+        .topics,
+    ).toBeDefined();
+  });
+
   it("reads only the backlog for an edit that kept the archive, still refusing an archived id (RISA-4332)", () => {
     const noted = fmt.parse(BACKLOG);
     fmt.addNote(fmt.find(noted, "B-3"), { text: "seeds sorted", by: "dev keeper", date: "2026-12-01" });

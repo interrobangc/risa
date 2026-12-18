@@ -124,6 +124,47 @@ describe.concurrent("landing/land.sh on a synced tip", GATE_LANDING, () => {
   });
 });
 
+// RISA-4245: a Markdown-only branch at tier none behind a trunk that moved in a way only a
+// sync fixes has no run a sync would invalidate: land syncs it itself, pushes it and lands; a
+// conflict still refuses. (A code branch keeps today's path: the synced tip's CI run above.)
+describe.concurrent("landing/land.sh's sync of a Markdown-only branch", GATE_LANDING, () => {
+  const plan = "1\n2\n3\n4\n5\n6\n";
+  /** The branch holds only a Markdown edit of a plan; dev then brings a migration and THEIRS of the plan. */
+  const behind = (/** @type {any} */ g, /** @type {string} */ theirs) => {
+    g.commit({ "plans/p.md": plan }, "a plan");
+    g.git("push", "-q", "origin", "dev");
+    g.git("branch", "-f", g.branch, "dev");
+    g.onBranch({ "plans/p.md": plan.replace("1", "one") }, "fold the wave");
+    g.git("push", "-q", "origin", g.branch);
+    g.worktree();
+    // A migration is risky (dev-brought.ts): the landing can't go unsynced.
+    g.commit({ "plans/p.md": theirs, "db/migrations/0100_x.sql": "select 1;" }, "dev's migration");
+    g.git("push", "-q", "origin", "dev");
+  };
+  const land = (/** @type {any} */ g) => g.land({}, [], { PR_HEAD_REMOTE: "1", RISA_PUSH_RETRY_SLEEP: "0" });
+
+  it("lands after land's own sync, with no CI run", async ({ expect, onTestFinished }) => {
+    const g = gate({ onTestFinished });
+    behind(g, plan.replace("6", "six"));
+    const requested = watchRuns(g);
+    const r = await land(g);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain("land syncs prd/throwaway-x");
+    expect(g.merged()).toBe(true);
+    expect(g.git("show", "dev:plans/p.md")).toBe("one\n2\n3\n4\n5\nsix");
+    expect(requested()).toEqual([]);
+  });
+
+  it("still refuses when the merge conflicts, nothing landed", async ({ expect, onTestFinished }) => {
+    const g = gate({ onTestFinished });
+    behind(g, plan.replace("1", "uno"));
+    const r = await land(g);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("sync --force");
+    expect(g.merged()).toBe(false);
+  });
+});
+
 // RISA-3822: the push of the branch land synced itself (the PR path) is tried again after a
 // dropped connection, and a rejection stops at once naming git's reason, nothing landed.
 describe.concurrent("landing/land.sh's push of the branch it synced", GATE_LANDING, () => {
