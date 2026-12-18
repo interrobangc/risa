@@ -314,6 +314,32 @@ describe("a background session's start", () => {
     // No accounts: the env's folder as it is.
     expect(at({ ...env, RISA_MACHINE_CONFIG: "" }).CLAUDE_CONFIG_DIR).toBe("/acct/work");
   });
+
+  it("takes RISA_MAIN's repo pin when the launch's cwd is outside every repo", () => {
+    const machine = join(tmp, "start-pin-machine.json");
+    const repo = join(tmp, "fictional-pinned");
+    const accounts = [
+      { name: "personal", dir: "/acct/personal" },
+      { name: "work", dir: "/acct/work" },
+    ];
+    writeFileSync(
+      machine,
+      JSON.stringify({ repos: [{ path: repo, claudeConfigDir: "/acct/pinned" }], accounts }),
+    );
+    const state = join(tmp, "start-pin/account.json");
+    writeAccountState(state, { account: "personal" });
+    const env = {
+      HOME: join(tmp, "start-pin-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-pin-"), ".loops", ".sessions"),
+      CLAUDE_CONFIG_DIR: "/acct/work",
+      RISA_MAIN: repo,
+    };
+    expect(startEnv(env, { main: null, role: "inbox", session: "inbox" }).CLAUDE_CONFIG_DIR).toBe(
+      "/acct/pinned",
+    );
+  });
 });
 
 describe("risa account swap", () => {

@@ -207,14 +207,17 @@ export const currentAccountOf = (machine: Machine | null, env: Env = process.env
  * repo's pin, the session record's account, else the current account), never the folder ENV
  * carries from whoever started it: Claude Code runs one daemon per folder, and an inherited
  * folder hands the start a spare from that folder's daemon, on its account. ENV as it is when
- * nothing names a folder (no `accounts`, no pin). Throws on a machine config that doesn't load.
+ * nothing names a folder (no `accounts`, no pin). No MAIN (a launch whose cwd is outside every
+ * repo, an inbox's): ENV's RISA_MAIN, so the repo's pin still holds. Throws on a machine config
+ * that doesn't load.
  */
 export function startEnv<E extends Env>(
   env: E,
   { main, role, session }: { main?: string | null; role?: string; session?: string | null } = {},
 ): E {
   const host = hostLayer();
-  return host.claudeEnv(env, host.claudeChoiceFor({ main, role, session, env })) as E;
+  const repo = main || env.RISA_MAIN || null;
+  return host.claudeEnv(env, host.claudeChoiceFor({ main: repo, role, session, env })) as E;
 }
 
 /**
