@@ -2,13 +2,15 @@
 // resumes its background sessions under new pids (a daemon restart), so the record `risa
 // slice` wrote names a pid long gone while the session runs on. The wait asks the daemon's
 // `agents --json` (a fake claude here, its rows a file) for the session's pid. The record
-// marked ended still stops the wait with WAIT_ENDED_EXIT (RISA-2744).
+// marked ended still stops the wait with WAIT_ENDED_EXIT (RISA-2744). The mailboxes are on the
+// file's one hub (test-support/hub-mailbox-fixture.ts); a send is a row filed as the pickup files it.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.ts";
-import { createMessage, listMessages, sessionMailbox } from "./messages.ts";
+import { listMessages, sessionMailbox } from "./messages.ts";
+import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -19,6 +21,14 @@ const LAUNCH = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const BG = "5a6b7c8d";
 // Past any pid the OS hands out: the pid the record names, gone since the daemon's restart.
 const GONE = 99_999_999;
+
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("messages-wait-slice-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
 const from = { project: "lighthouse", machine: "test-machine", session: "prd-harbor" };
 
 /** A live process: a sleep in a group of its own. */
@@ -38,6 +48,7 @@ function setup(extra = {}) {
   const root = testTempDir("messages-wait-slice-");
   const sessions = join(root, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });
+  const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
   const record = {
     kind: "slice",
     topic: "harbor",
@@ -73,10 +84,12 @@ function setup(extra = {}) {
   daemonAt(null);
   const env = childEnv({
     PATH: process.env.PATH,
+    HOME: join(root, "home"),
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_CLAUDE_BIN: claude,
     RISA_SESSIONS_DIR: sessions,
-    RISA_MESSAGES_DIR: join(root, "box"),
+    RISA_MESSAGES_DIR: moved.box,
+    ...moved.env,
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MACHINE_NAME: "test-machine",
     RISA_MESSAGES_POLL_MS: "10",
@@ -84,7 +97,10 @@ function setup(extra = {}) {
     RISA_SESSION_ID: LAUNCH,
   });
   const who = { session: NAME, started: record.started };
-  return { root, env, who, daemonAt, box: sessionMailbox(root, NAME, env) };
+  const box = sessionMailbox(root, NAME, env);
+  /** Delivers TEXT to the session's box and files it, as the pickup does. */
+  const send = (text) => hubDeliver(root, box, { from, to: "lighthouse", text }, env);
+  return { root, env, who, daemonAt, box, send };
 }
 
 describe("a live headless slice's wait (RISA-3321)", () => {
@@ -99,7 +115,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       let polls = 0;
       const taken = waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, () => {
         // Waits past empty polls; the orchestrator's message comes on the fifth.
-        if (++polls === 5) createMessage(s.box, { from, to: "lighthouse", text: "slice 3: rerun the check" });
+        if (++polls === 5) s.send("slice 3: rerun the check");
         return Boolean(live?.());
       });
       expect(await taken).toBe("taken");
@@ -108,7 +124,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       // The session ends: its process gone, the daemon's row with it.
       session.stop();
       s.daemonAt(null);
-      createMessage(s.box, { from, to: "lighthouse", text: "after the end" });
+      s.send("after the end");
       const ended = waitedSessionLive(s.root, s.env, s.who);
       expect(await waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, ended)).toBe("ended");
     } finally {
