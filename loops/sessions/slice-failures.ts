@@ -3,7 +3,8 @@
 // orchestrator runs `prd slice <topic> <n> --redo check-failed-twice`.
 //
 // A failure is real when it is a `slice hand-off` check of that worktree that failed, and
-// not: every failed test file flaky; stopped by a limit (`breach`: budget or silence); or
+// not: every failed test file flaky; stopped by a limit (`breach`: budget or silence) or
+// refused because its tree moved while it ran (`breach` moved, RISA-4490); or
 // run under load: the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s) or started
 // it because the load wasn't falling (`loadGate` "trend", RISA-3676); or a time-gate
 // failure (verdict `fail`: its tests passed but it took too long); or Prettier's alone

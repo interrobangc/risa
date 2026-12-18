@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
+import { MAX_REOPENS, ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import {
   PICKUP_EVERY_S,
   TIDY_EVERY_MS,
@@ -231,20 +231,37 @@ describe("one tick per action", () => {
     expect(dry().pick).toMatchObject({ action: "plan", topic: "p" });
   });
 
-  it("a reopen whose tab never opens adds no count and files no ask: a later tick retries (B-468)", () => {
+  // RISA-4117: a reopen whose opener keeps failing (an untrusted folder, a daemon down) counts as
+  // a death does, so it ends in one ask, not a retry every tick; one that opens clears the count.
+  it("a reopen that keeps failing stops at MAX_REOPENS and files one ask; one that opens resets the count", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
-    // One failed open: no count (a count would reach the ask at the third), no ask.
-    const res = result(["--once"], { STUB_OPEN_FAIL: "a" });
-    expect(res.pick).toMatchObject({ action: "reopen", session: "prd-a" });
+    // Its last try before the limit, written (each tick is seconds of node children).
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": MAX_REOPENS - 1 } }));
+    const fails = { STUB_OPEN_FAIL: "a" };
+    expect(result(["--once"], fails).pick).toMatchObject({ action: "reopen", session: "prd-a" });
+    expect(dstate().reopens).toEqual({ "prd-a": MAX_REOPENS });
+    expect(result(["--once"], fails).pick).toMatchObject({ action: "ask", session: "prd-a" });
     expect(openCalls()).toHaveLength(1);
-    expect(dstate().reopens ?? {}).toEqual({});
-    expect(existsSync(asks)).toBe(false);
-    expect(calls("rm")).toEqual([]);
+    expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toHaveLength(1);
     expect(existsSync(join(loops, "a"))).toBe(true);
-    // The state holds nothing of the failure, so the next tick is the next case's: a reopen, counted.
-    expect(dstate()).not.toHaveProperty("codexFailed");
+  });
+
+  it("a reopen that opens after a failed one clears the failures' count before its own", () => {
+    worktree("a", "prd/a");
+    deadRecord("prd-a");
+    setRows([{ topic: "a", state: "running" }]);
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({
+        reopens: { "prd-a": MAX_REOPENS - 1 },
+        codexFailed: { "prd-a": "its reopen failed" },
+      }),
+    );
+    expect(result().pick).toMatchObject({ action: "reopen", session: "prd-a" });
+    expect(dstate().reopens).toEqual({ "prd-a": 1 });
+    expect(dstate().codexFailed ?? {}).toEqual({});
   });
 
   it("reopen: the opener in the background, counted", () => {
@@ -357,8 +374,9 @@ describe("one tick per action", () => {
         .split("\n")
         .filter((l) => l.includes("new.sh")),
     ).toHaveLength(1);
-    // No slot taken: no worktree (above) and no count, so the next tick starts a afresh.
-    expect(dstate()).not.toHaveProperty("reopens");
+    // No slot taken: no worktree (above), so the next tick starts a afresh; the failure counts
+    // toward MAX_REOPENS as a failed launch does (RISA-4460).
+    expect(dstate()).toMatchObject({ reopens: { "prd-a": 1 }, codexFailed: { "prd-a": expect.any(String) } });
   });
 
   it("a planner whose commands/new.sh fails after making its worktree doesn't hold the planner slot (B-452)", () => {
@@ -367,7 +385,7 @@ describe("one tick per action", () => {
     expect(calls("rm")).toEqual(["plan-p --no-registry --force"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(existsSync(join(sessions, "plan-p.json"))).toBe(false);
-    expect(dstate()).not.toHaveProperty("planRestarts");
+    expect(dstate()).toMatchObject({ planRestarts: { p: 1 }, codexFailed: { "plan-p": expect.any(String) } });
   });
 });
 

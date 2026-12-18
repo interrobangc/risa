@@ -144,6 +144,7 @@ import {
   withSettings,
 } from "../config/host.ts";
 import { loginRefusal } from "../config/login.ts";
+import { startEnv } from "../config/account.ts";
 import {
   daemonPid,
   defaultDir,
@@ -347,12 +348,17 @@ export function contextLink(here: string, path: string | undefined): string {
 
 /** A fresh headless session: the settings file, `--bg` and the row. */
 function launch(name: string, kind: string, display: string, rest: string[]) {
-  refuseLoggedOut(CLAUDE);
+  // The account's folder chosen again here, for every start (RISA-4379): session.sh's choice
+  // when it came through there, and never one inherited by a launch that didn't (the
+  // dispatcher's helper), which a daemon under that folder would serve from its spares.
+  const role = roleOfKind(kind === "tender" || kind === "coordinator" ? "backlog" : kind);
+  const start = startEnv(process.env, { main: mainOf(process.cwd()), role, session: name });
+  refuseLoggedOut(CLAUDE, start.CLAUDE_CONFIG_DIR ?? null);
   const dir = defaultDir();
   // The launch's own id (launchId), the env's RISA_SESSION_ID; --bg picks the session's (RISA-3012).
   const launchId = randomUUID();
   const env = {
-    ...process.env,
+    ...start,
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
     RISA_CONTEXT_HOOK: join(HERE, "context.ts"),

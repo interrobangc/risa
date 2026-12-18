@@ -16,6 +16,7 @@ import {
   handOffLine,
   readAccountState,
   sliceAccount,
+  startEnv,
   statusText,
   swapPercent,
   swapTarget,
@@ -279,6 +280,65 @@ describe("the hand-off line", () => {
       "`cd /m && x rotate --self`",
     );
     expect(handOffLine("loop", "", "main", "work")).toBeNull();
+  });
+});
+
+describe("a background session's start", () => {
+  it("opens on the current account's folder, not the one its env carries (RISA-4379)", () => {
+    const machine = join(tmp, "start-machine.json");
+    const accounts = [
+      { name: "personal", dir: "/acct/personal" },
+      { name: "work", dir: "/acct/work" },
+    ];
+    writeFileSync(machine, JSON.stringify({ repos: [], accounts }));
+    const state = join(tmp, "start/account.json");
+    writeAccountState(state, { account: "personal" });
+    const env = {
+      HOME: join(tmp, "start-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-start-"), ".loops", ".sessions"),
+      CLAUDE_CONFIG_DIR: "/acct/work",
+    };
+    const at = (/** @type {Record<string, string>} */ e) =>
+      startEnv(e, { main: join(tmp, "fictional-repo"), role: "orchestrator", session: "prd-flags" });
+    expect(at(env).CLAUDE_CONFIG_DIR).toBe("/acct/personal");
+    // The env it was given is left as it was.
+    expect(env.CLAUDE_CONFIG_DIR).toBe("/acct/work");
+    // The current account at Claude Code's default folder: the inherited folder unset.
+    writeFileSync(
+      machine,
+      JSON.stringify({ repos: [], accounts: [{ name: "personal", dir: "~/.claude" }, accounts[1]] }),
+    );
+    expect("CLAUDE_CONFIG_DIR" in at(env)).toBe(false);
+    // No accounts: the env's folder as it is.
+    expect(at({ ...env, RISA_MACHINE_CONFIG: "" }).CLAUDE_CONFIG_DIR).toBe("/acct/work");
+  });
+
+  it("takes RISA_MAIN's repo pin when the launch's cwd is outside every repo", () => {
+    const machine = join(tmp, "start-pin-machine.json");
+    const repo = join(tmp, "fictional-pinned");
+    const accounts = [
+      { name: "personal", dir: "/acct/personal" },
+      { name: "work", dir: "/acct/work" },
+    ];
+    writeFileSync(
+      machine,
+      JSON.stringify({ repos: [{ path: repo, claudeConfigDir: "/acct/pinned" }], accounts }),
+    );
+    const state = join(tmp, "start-pin/account.json");
+    writeAccountState(state, { account: "personal" });
+    const env = {
+      HOME: join(tmp, "start-pin-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-pin-"), ".loops", ".sessions"),
+      CLAUDE_CONFIG_DIR: "/acct/work",
+      RISA_MAIN: repo,
+    };
+    expect(startEnv(env, { main: null, role: "inbox", session: "inbox" }).CLAUDE_CONFIG_DIR).toBe(
+      "/acct/pinned",
+    );
   });
 });
 
