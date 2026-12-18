@@ -190,9 +190,7 @@ export function listRows(run: BacklogRun, { fetch = false }: { fetch?: boolean }
     blocked: facts.blocked?.get(r.topic) ?? 0,
     // Where the project files this topic's waiting items (backlog.redirects): the dispatcher
     // doesn't count the ones still here (RISA-4233).
-    ...(redirectedTopic(config, r.topic) === r.topic
-      ? {}
-      : { redirect: redirectedTopic(config, r.topic) }),
+    ...(redirectedTopic(config, r.topic) === r.topic ? {} : { redirect: redirectedTopic(config, r.topic) }),
   }));
   return { b, rows: all };
 }

@@ -37,7 +37,7 @@
   "loops/asks/message-pickup.ts": 9,
   "loops/asks/message.ts": 3,
   "loops/asks/messages.ts": 1,
-  "loops/asks/notice.ts": 2,
+  "loops/asks/notice.ts": 1,
   "loops/asks/notices.ts": 1,
   "loops/asks/outbox.ts": 1,
   "loops/asks/report.ts": 3,

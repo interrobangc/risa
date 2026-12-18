@@ -63,13 +63,11 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, the config reader, landing/pin.ts and the backlog CLI: status-extra.ts and
-  // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
-  // the machine's own sessions and workers never reach the output.
-  // landing/pin.ts and what it imports, with every script, not the modules they run (shell: false),
-  // and the loops/ modules the backlog command imports (context-map.ts, RISA-1908).
+  // The scripts, landing/pin.ts, the backlog CLI and status-extra.ts (every Node part ls.sh prints,
+  // RISA-4483) with what they import, not the modules the scripts run (shell: false). The env
+  // names the test's own folders, so the machine's sessions and workers never reach the output.
   copyLoops(dir, {
-    roots: ["loops/landing/pin.ts", "backlog/backlog.mjs"],
+    roots: ["loops/landing/pin.ts", "loops/commands/status-extra.ts", "backlog/backlog.mjs"],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))
@@ -107,6 +105,7 @@ beforeAll(() => {
   main = repoAt(join(root, "repo"));
   // A repo standing as a release install, v0.2.0: ls.sh runs from it.
   release = repoAt(join(home, ".risa", "releases", "v0.2.0"));
+  withoutParts(release);
   env = {
     ...process.env,
     HOME: home,
@@ -131,7 +130,14 @@ const status = (/** @type {string} */ tool, /** @type {string | null} */ pin = n
     input: "",
   });
 
+/** TOOL's status without its Node parts (status-extra.test.mjs's): a blank module in their place. */
+const withoutParts = (/** @type {string} */ tool) =>
+  writeFileSync(join(tool, "loops/commands/status-extra.ts"), "");
+
 describe("prd status: holds", () => {
+  // The holds alone come from the Node parts: every later block reads ls.sh's own lines, many runs each.
+  afterAll(() => withoutParts(main));
+
   it("shows a hold's date and reason beside it, and a hold with none alone (RISA-986)", () => {
     const r = status(main);
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);

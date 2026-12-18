@@ -259,6 +259,12 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     git(main, "config", "user.name", "T");
     git(main, "config", "core.hooksPath", "/dev/null");
     cpSync(HERE, join(main, "loops"), { recursive: true, filter: (s) => !s.endsWith(".test.mjs") });
+    // status-extra.ts, which prints status's notices (RISA-4483), reaches the backlog's and CI's modules.
+    for (const dir of ["backlog", "ci"])
+      cpSync(join(HERE, "..", dir), join(main, dir), {
+        recursive: true,
+        filter: (s) => !s.endsWith(".test.mjs"),
+      });
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", "-A");
     git(main, "commit", "-qm", "base");
