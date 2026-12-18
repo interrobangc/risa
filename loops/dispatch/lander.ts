@@ -51,6 +51,7 @@ import {
 import { thisMachine } from "../store/live-backend.ts";
 import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { lockHolder, stopText } from "./state.ts";
+import { gitCommonDir } from "./tick-reads.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { readReadings, stallHolds, usageDirOf } from "../cost/usage.ts";
@@ -155,12 +156,7 @@ export function configOf(deps: Deps) {
 
 /** The main checkout of CWD (its git common dir's parent). */
 function mainOf(cwd: string) {
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const common = r.status === 0 ? r.stdout.trim() : "";
+  const common = gitCommonDir(cwd) ?? "";
   return common && basename(common) === ".git" ? dirname(common) : cwd;
 }
 
