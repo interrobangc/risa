@@ -105,6 +105,14 @@ for id in ${resolve[@]+"${resolve[@]}"}; do
     -q '.data.resolveReviewThread.thread | "resolved \(.id)"') || fail "couldn't resolve thread $id"
   say "$out"
 done
+# A prd/ branch whose whole diff is Markdown (lib.sh, docs_only) needs no review:
+# land lands it without a verdict, and pr asks none (RISA-4124). --json prints
+# state "not-needed".
+if [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch"; then
+  say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
+  ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
+  exit 0
+fi
 # field NAME → a field of the verdict's JSON ($v), or nothing.
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 

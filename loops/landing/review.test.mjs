@@ -303,6 +303,23 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(existsSync(gh) ? readFileSync(gh, "utf8") : "").not.toContain("pr comment");
   });
 
+  // RISA-4124: land lands a Markdown-only prd/ diff without a verdict.
+  it("says a Markdown-only PR needs no review and exits 0, asking nothing", () => {
+    git("checkout", "-q", "dev");
+    git("branch", "-qD", "prd/throwaway-x");
+    git("checkout", "-qb", "prd/throwaway-x");
+    const head = commit({ "notes.md": "n\n" }, "docs");
+    const gh = join(root, "gh.log");
+    const r = spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/needs no Codex review: .*Markdown only/);
+    expect(existsSync(gh)).toBe(false);
+  });
+
   it("still reads stale when a code commit came after it", () => {
     commit({ "notes.md": "n\n" }, "status");
     const head = commit({ "mine.txt": "more work\n" }, "more work");
