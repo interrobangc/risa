@@ -147,8 +147,11 @@ describe("toolingStep with --ran (RISA-1369)", () => {
   });
   afterAll(() => removeTemp(dir));
 
-  /** The step on FILES with --ran, the list holding LIST (null: the list fails): its code, its runs and its lines. */
-  const ranStep = async (files, list) => {
+  /**
+   * The step on FILES with --ran, the list holding LIST (null: the list fails), and the unit
+   * step's record UNIT (absolute paths) when given: its code, its runs and its lines.
+   */
+  const ranStep = async (files, list, unit) => {
     writeFileSync(runs, "");
     process.env.STUB_RUNS = runs;
     process.env.STUB_LIST = (list ?? []).join(",");
@@ -163,6 +166,7 @@ describe("toolingStep with --ran (RISA-1369)", () => {
         projects: ["t:unit"],
         files,
         ran: true,
+        unitRan: unit ? writeRecord(unit) : "",
         vitest,
         load: () => null,
       });
@@ -196,6 +200,31 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     expect(r.code).toBe(0);
     expect(r.runs).toEqual(["run --project t:unit --passWithNoTests loops/a.test.mjs"]);
     expect(r.lines).toEqual([]);
+  });
+
+  const writeRecord = (paths) => {
+    const file = join(dir, "unit-ran");
+    writeFileSync(file, paths.map((p) => `${join(dir, p)}\n`).join(""));
+    return file;
+  };
+
+  it("runs no file the unit step's record names, though Vitest's list fails under load (RISA-4471)", async () => {
+    const r = await ranStep(["loops/sessions/rotate.test.mjs"], null, ["loops/sessions/rotate.test.mjs"]);
+    expect(r.code).toBe(0);
+    expect(r.runs).toEqual([]);
+    expect(r.lines).toEqual([
+      "tooling: the slice's unit step already ran and passed loops/sessions/rotate.test.mjs, so the tooling step doesn't run it again",
+    ]);
+  });
+
+  it("runs only the files the unit step's record doesn't name, asking no list", async () => {
+    const r = await ranStep(
+      ["loops/a.test.mjs", "loops/b.test.mjs"],
+      ["loops/a.test.mjs", "loops/b.test.mjs"],
+      ["loops/a.test.mjs", "loops/other.test.mjs"],
+    );
+    expect(r.code).toBe(0);
+    expect(r.runs).toEqual(["run --project t:unit --passWithNoTests loops/b.test.mjs"]);
   });
 
   it("runs the files as before without --ran", async () => {

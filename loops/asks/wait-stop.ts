@@ -22,7 +22,14 @@
 // RISA-4069 stopped one on that). Each is sent SIGTERM (the wait's endOnSignal exits 143);
 // one whose environment can't be read is skipped and named.
 //
-//   node wait-stop.ts [--orphans]
+// --orphans takes `asks --watch` processes too (RISA-4347: a rotated or ended backlog session left
+// its watch running), by the same owner test; the own-waits stop leaves them, a session's watch
+// being its listener. --owner <pid> stops the waits and asks watches whose session process
+// (CLAUDE_PID or RISA_SESSION_PID) is exactly PID: bye's close stops its own session's that way,
+// and rotate-into.sh the old session's once it has ended (rotate-facts.ts after-end). Exact pids
+// only, never a pattern kill.
+//
+//   node wait-stop.ts [--orphans | --owner <pid>]
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
@@ -42,13 +49,22 @@ export type StopFacts = {
   /** NAME's record in the records folder PROJECT: its `ended`, or null when there is none. */
   record?: (project: string, name: string) => { ended?: string } | null;
   orphans?: boolean;
+  /** The session process whose waits and watches to stop (--owner). */
+  owner?: number | null;
 };
 
 /** A wait's command line, from its start: never a substring of a longer line (a claude prompt, a shell). */
 const WAIT = /^\S*node\s+\S*\/loops\/(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b/;
 
-/** The rows of ROWS that are `messages --wait` processes. */
-export const waitProcesses = (rows: PsRow[]): PsRow[] => rows.filter((r) => WAIT.test(r.command.trimStart()));
+/** An `asks --watch` process's command line, from its start (asks/ask.ts; an older release's ask.mjs). */
+const WATCH = /^\S*node\s+\S*\/loops\/(?:asks\/)?ask\.(?:mjs|ts)\s+asks\s(?:.*\s)?--watch\b/;
+
+/** Whether COMMAND is an `asks --watch` process. */
+export const isAsksWatch = (command: string): boolean => WATCH.test(command.trimStart());
+
+/** The rows of ROWS that are `messages --wait` processes, and with WATCHES `asks --watch` ones too. */
+export const waitProcesses = (rows: PsRow[], { watches = false }: { watches?: boolean } = {}): PsRow[] =>
+  rows.filter((r) => WAIT.test(r.command.trimStart()) || (watches && isAsksWatch(r.command)));
 
 const pidOf = (v: string | undefined): number | null => {
   const n = Number(v);
@@ -105,10 +121,20 @@ export function ownerOf(w: PsRow, facts: StopFacts): { gone: boolean | null; why
   };
 }
 
+/** Whether wait W's session process (its CLAUDE_PID or RISA_SESSION_PID) is exactly OWNER. */
+const ownedBy = (w: PsRow, owner: number): boolean =>
+  pidOf(w.env?.CLAUDE_PID) === owner || pidOf(w.env?.RISA_SESSION_PID) === owner;
+
 /** The waits of WAITS (each with its env) to stop, by FACTS (see the header). */
 export function toStop(waits: PsRow[], facts: StopFacts): PsRow[] {
   return waits.filter(
-    (w) => !facts.self.includes(w.pid) && (facts.orphans ? ownerOf(w, facts).gone === true : isOwn(w, facts)),
+    (w) =>
+      !facts.self.includes(w.pid) &&
+      (facts.owner
+        ? ownedBy(w, facts.owner)
+        : facts.orphans
+          ? ownerOf(w, facts).gone === true
+          : isOwn(w, facts)),
   );
 }
 
@@ -186,31 +212,32 @@ export function runStop(
     project: string | null;
     claudePid?: number | null;
     claudeSession?: string | null;
+    owner?: number | null;
     self: number[];
   },
   deps: StopDeps,
 ): number {
-  if (!opts.orphans && !opts.session && !opts.claudePid) {
+  if (!opts.orphans && !opts.owner && !opts.session && !opts.claudePid) {
     deps.err(
       "messages: --stop stops your session's waits, and this shell has neither RISA_SESSION_NAME nor CLAUDE_PID to know them by (--orphans: the ones whose session is gone)",
     );
     return 1;
   }
-  if (!opts.orphans && opts.session && !opts.project) {
+  if (!opts.orphans && !opts.owner && opts.session && !opts.project) {
     deps.err(
       "messages: --stop stops your session's waits, and this shell names no project (RISA_SESSIONS_DIR or RISA_MAIN)",
     );
     return 1;
   }
   const waits: PsRow[] = [];
-  for (const w of waitProcesses(parsePs(deps.ps()))) {
+  for (const w of waitProcesses(parsePs(deps.ps()), { watches: Boolean(opts.orphans || opts.owner) })) {
     if (opts.self.includes(w.pid)) continue;
     const env = deps.env(w.pid, w.command);
     if (env) waits.push({ ...w, env });
     else deps.err(`messages: skipped ${w.pid}: its environment can't be read`);
   }
   const facts: StopFacts = { ...opts, alive: deps.alive, record: deps.record };
-  if (opts.orphans)
+  if (opts.orphans && !opts.owner)
     for (const w of waits) {
       const owner = ownerOf(w, facts);
       if (owner.gone === null)
@@ -232,17 +259,20 @@ export function runStop(
       continue;
     }
     stopped++;
-    const reason = opts.orphans ? `, ${ownerOf(w, facts).why}` : "";
+    const reason = opts.orphans && !opts.owner ? `, ${ownerOf(w, facts).why}` : "";
+    const kind = isAsksWatch(w.command) ? "asks watch, " : "";
     deps.out(
-      `stopped ${w.pid} (${w.env?.RISA_SESSION_NAME || "no session"}, ${releaseOf(w.command)}${reason})`,
+      `stopped ${w.pid} (${kind}${w.env?.RISA_SESSION_NAME || "no session"}, ${releaseOf(w.command)}${reason})`,
     );
   }
   if (stopped) deps.out(`messages: stopped ${stopped} ${stopped === 1 ? "wait" : "waits"}`);
   else
     deps.out(
-      opts.orphans
-        ? "messages: stopped no wait: none's session is gone"
-        : `messages: stopped no wait: none is this session's (${opts.session ? `RISA_SESSION_NAME ${opts.session}` : `CLAUDE_PID ${opts.claudePid}`})`,
+      opts.owner
+        ? `messages: stopped no wait: none is session process ${opts.owner}'s`
+        : opts.orphans
+          ? "messages: stopped no wait: none's session is gone"
+          : `messages: stopped no wait: none is this session's (${opts.session ? `RISA_SESSION_NAME ${opts.session}` : `CLAUDE_PID ${opts.claudePid}`})`,
     );
   return code;
 }
@@ -257,16 +287,35 @@ export const recordOf = (project: string, name: string): { ended?: string } | nu
   }
 };
 
+/** The real process table, environments, signals and records, writing to the console. */
+export const liveDeps = (): StopDeps => ({
+  ps: () =>
+    execFileSync("ps", ["-axo", "pid=,ppid=,command="], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  env: readEnv,
+  kill: (pid, signal) => process.kill(pid, signal),
+  alive: isAlive,
+  record: recordOf,
+  out: (line) => console.log(line),
+  err: (line) => console.error(line),
+});
+
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  if (argv.some((a: string) => a !== "--orphans")) {
-    console.error("usage: wait-stop.ts [--orphans]");
+  const at = argv.indexOf("--owner");
+  const owner = at >= 0 ? pidOf(argv[at + 1]) : null;
+  const rest = at >= 0 ? argv.filter((_: string, i: number) => i !== at && i !== at + 1) : argv;
+  if ((at >= 0 && (owner === null || rest.length)) || rest.some((a: string) => a !== "--orphans")) {
+    console.error("usage: wait-stop.ts [--orphans | --owner <pid>]");
     process.exit(2);
   }
   const env = process.env;
   process.exitCode = runStop(
     {
-      orphans: argv.includes("--orphans"),
+      orphans: rest.includes("--orphans"),
+      owner,
       session: env.RISA_SESSION_NAME || null,
       sessionPid: pidOf(env.RISA_SESSION_PID),
       project: projectOf(env),
@@ -274,18 +323,6 @@ if (isMain(import.meta.url)) {
       claudeSession: env.CLAUDE_CODE_SESSION_ID || null,
       self: [process.pid, process.ppid],
     },
-    {
-      ps: () =>
-        execFileSync("ps", ["-axo", "pid=,ppid=,command="], {
-          encoding: "utf8",
-          maxBuffer: 64 * 1024 * 1024,
-        }),
-      env: readEnv,
-      kill: (pid, signal) => process.kill(pid, signal),
-      alive: isAlive,
-      record: recordOf,
-      out: (line) => console.log(line),
-      err: (line) => console.error(line),
-    },
+    liveDeps(),
   );
 }

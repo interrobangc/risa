@@ -298,6 +298,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -351,6 +352,7 @@ import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
+import { risaBin } from "./autostart.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -510,23 +512,6 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
   return { main: checkout, why: null };
 }
 
-/** The host's refusals that mean no service host here: none on this platform, or a test that names none. */
-const NO_HOST = /^host: (no autostart host on |a test must set )/;
-
-/**
- * Whether the dispatcher service (dispatcher-service.ts) is installed. A machine with no
- * service host (NO_HOST) has none; any other host error throws, so a restart never falls
- * back to a loose dispatcher without a trace.
- */
-function serviceOn(env: NodeJS.ProcessEnv = process.env) {
-  try {
-    return dispatcherService.installed(env);
-  } catch (e) {
-    if (e instanceof Error && NO_HOST.test(e.message)) return false;
-    throw e;
-  }
-}
-
 /** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
 async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   const was = lockHolder(p.lock);
@@ -543,17 +528,47 @@ async function stopForRestart(p: ReturnType<typeof pathsOf>) {
  * A restart's last step: wait RISA_DISPATCH_START_SECS (60) for a new lock holder (not WAS)
  * whose start the state records. None in time exits 1, naming WHAT was started.
  */
-async function newHolder(p: ReturnType<typeof pathsOf>, was: number | null, what: string) {
+async function newHolder(
+  p: ReturnType<typeof pathsOf>,
+  was: number | null,
+  what: string,
+  gone: () => string | null = () => null,
+) {
   const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
   const deadline = Date.now() + limit;
   while (Date.now() < deadline) {
     const pid = lockHolder(p.lock);
     const code = readState(p.state).code;
     if (pid && pid !== was && code?.pid === pid) return { pid, hash: code.hash };
+    // The started process is gone without a start: no lock is coming, so say so now (RISA-4113).
+    const died = gone();
+    if (died) {
+      console.error(`${toolCmd.prd}: ${died}`);
+      return process.exit(1);
+    }
     await new Promise((res) => setTimeout(res, 100));
   }
-  console.error(`${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what})`);
+  console.error(
+    `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what}); its output is in ${p.log}`,
+  );
   return process.exit(1);
+}
+
+/** The last error-like line LOG gained past byte FROM, or null (RISA-4113). */
+function lastErrorLine(log: string, from: number) {
+  let text: string;
+  try {
+    text = readFileSync(log).subarray(from).toString("utf8");
+  } catch {
+    // fallback: no log to read: the error names the log file alone
+    return null;
+  }
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errors = lines.filter((l) => /error|fail|couldn't|cannot|can't|not found|stopped \(/i.test(l));
+  return errors.at(-1) ?? null;
 }
 
 /**
@@ -570,6 +585,7 @@ async function restartThroughService(
 ) {
   const was = await stopForRestart(p);
   const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
+  const before = readState(p.state).restartedFrom ?? null;
   updateState(p.state, (s) => {
     s.stopped = null;
     s.restartedFrom = from;
@@ -582,6 +598,10 @@ async function restartThroughService(
     }
     dispatcherService.reload();
   } catch (e) {
+    // The mark is for the start this hands keep-alive stops to; none came, so put it back.
+    updateState(p.state, (s) => {
+      s.restartedFrom = before;
+    });
     console.error(`${toolCmd.prd}: couldn't start the dispatcher service: ${firstLine(e)}`);
     process.exit(1);
   }
@@ -737,7 +757,10 @@ async function main() {
     return;
   }
   // With the service installed, a restart and a plain start go through it: never a loose copy beside it.
-  if ((o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) && serviceOn()) {
+  if (
+    (o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) &&
+    dispatcherService.serviceInstalled()
+  ) {
     await restartThroughService(p, o, log);
     return;
   }
@@ -746,9 +769,15 @@ async function main() {
     const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
     const was = await stopForRestart(p);
     // Through the tool's command, so the new one runs the release it points to now.
-    const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
+    // The watchdog's PATH may hold no `risa`: for risa itself, this release's absolute bin/risa
+    // (the project's pin still applies); another tool command runs as it is.
+    const cmd = toolCmd.prd === "risa" ? sh(risaBin(HERE)) : toolCmd.prd;
+    const line = `cd ${sh(p.main)} && ${cmd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
     // A detached process of its own (a node process: it needs no terminal), its output in the
     // dispatcher's log.
+    // Its exit before it holds the lock ends the wait at once, naming the log (RISA-4113).
+    let exited: string | null = null;
+    const from = existsSync(p.log) ? statSync(p.log).size : 0;
     try {
       const out = openSync(p.log, "a");
       const child = spawn("bash", ["-c", line], {
@@ -756,13 +785,23 @@ async function main() {
         detached: true,
         stdio: ["ignore", out, out],
       });
+      child.on("exit", (code: number | null, sig: NodeJS.Signals | null) => {
+        exited = sig ? `signal ${sig}` : `code ${code}`;
+      });
+      child.on("error", (e: Error) => {
+        exited = `error: ${e.message}`;
+      });
       child.unref();
       closeSync(out);
     } catch (e) {
       console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
       process.exit(1);
     }
-    const now = await newHolder(p, was, "it was started");
+    const now = await newHolder(p, was, "it was started", () => {
+      if (exited === null) return null;
+      const last = lastErrorLine(p.log, from);
+      return `the new dispatcher exited (${exited}) before taking its lock; its reason is in ${p.log}${last ? `: ${last}` : ""}`;
+    });
     log([`restart: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"}`], nowOf());
     console.log(
       `Restarted the dispatcher: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every}s${was ? ", keep-alive kept" : ""}).`,

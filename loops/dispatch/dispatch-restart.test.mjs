@@ -18,6 +18,8 @@ import { tempDir } from "../test-support/test-temp.mjs";
 // The tool's command: \`pnpm prd dispatch …\` runs the copied dispatcher.
 const PNPM = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/pnpm.calls"
+# A dispatcher that dies at once, before its lock (RISA-4113).
+[[ -n $STUB_DIE ]] && { echo "Error: $STUB_DIE" >&2; exit 3; }
 [[ $1 == prd ]] && shift
 [[ $1 == dispatch ]] && shift
 exec node "$STUB_MAIN/loops/dispatch.mjs" "$@"
@@ -255,6 +257,27 @@ describe("dispatch --restart (RISA-1009)", () => {
       );
       expect(calls("pnpm")).toEqual(["prd dispatch --every 5"]);
       expect(dstate().code).toMatchObject({ pid: now, every: 5 });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "one that dies at once fails at once, naming the dispatcher's log, not after the lock wait (RISA-4113)",
+    () => {
+      // A lock wait far past the spawn's own timeout: waiting it out fails the test.
+      const args = [join(main, "loops/dispatch.mjs"), "--restart", "--every", "5"];
+      const opts = {
+        cwd: main,
+        encoding: /** @type {const} */ ("utf8"),
+        env: { ...env, STUB_DIE: "no hub", RISA_DISPATCH_START_SECS: "600" },
+        timeout: scaledWait(30_000),
+      };
+      const r = spawnSync("node", args, opts); // raw-child: synchronous, ended by its own timeout; afterEach ends what it starts
+      expect(r.signal).toBeNull();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(join(loops, ".dispatch.log"));
+      expect(r.stderr).toContain("Error: no hub");
+      expect(lockHolder(lock)).toBeNull();
     },
     scaledWait(60_000),
   );

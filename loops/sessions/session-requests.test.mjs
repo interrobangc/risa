@@ -370,19 +370,19 @@ describe("the decision", () => {
     });
   });
 
-  it("refuses a live name: recorded, rotating, by hand, or just opened", () => {
+  // RISA-4453: a request for the very session already running was refused, and its wait exited 1.
+  it("serves a name already up, recorded or by hand; refuses one rotating or just opened", () => {
     const requests = [req("r2", "a")];
-    const refused = { action: "refuse", why: "`backlog - a` is already live" };
-    expect(decide({ requests, sessions: [live("backlog-a")] })).toMatchObject(refused);
+    const refused = { action: "refuse" };
+    const served = { action: "serve", request: { id: "r2" } };
+    expect(decide({ requests, sessions: [live("backlog-a")] })).toMatchObject(served);
+    expect(decide({ requests, processes: ["claude --remote-control backlog - a Hi"] })).toMatchObject(served);
     expect(
       decide({
         requests,
         sessions: [live("backlog-a", { live: false, rotating: true, rotatingAt: NOW - 1000 })],
       }),
     ).toMatchObject(refused);
-    expect(decide({ requests, processes: ["claude --remote-control backlog - a Hi"] })).toMatchObject(
-      refused,
-    );
     const opened = req("r1", "a", { state: "opened", doneAt: new Date(NOW - 1000).toISOString() });
     expect(decide({ requests: [opened, ...requests] })).toMatchObject(refused);
   });
@@ -1232,6 +1232,29 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     expect(after.openingAt).toBeUndefined();
     expect(lines.some((l) => l.includes(r.id) && l.includes("cancelled"))).toBe(true);
     expect(listNotices(p.notices, { now: NOW })).toHaveLength(0);
+  });
+
+  // RISA-4453: a request for the session already running it was refused, and its wait exited 1.
+  it("serves a request whose session is already live: opens nothing, tells no refusal, and its wait exits 0", () => {
+    const { p, env, box } = project("served");
+    const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: NOW });
+    const record = { pid: 1, kind: "backlog", started: new Date(NOW - 3_600_000).toISOString() };
+    const acted = requestStep(
+      p,
+      /** @type {any} */ ({
+        facts: { now: NOW, work: { on: true, why: "" } },
+        records: [{ name: "backlog-tides", record, live: true }],
+      }),
+      { dryRun: false, env, out: () => {}, starting: [] },
+    );
+    expect(acted).toBe(true);
+    expect(box()).toHaveLength(0);
+    const w = runGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "0"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_REQUESTS_DIR: p.requests, RISA_SESSIONS_DIR: p.sessions },
+      limit: 30,
+    });
+    expect(w.status).toBe(0);
   });
 
   it("notes a failed send on the request", () => {
