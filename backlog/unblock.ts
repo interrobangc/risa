@@ -14,6 +14,10 @@
 // note says finished, never landed). No digest for the prefix, one without `prefix` or
 // `max`, an absent id above `max`, or a list emptied or shortened for size: `unknown`,
 // which never unblocks. A digest with only its titles cut still lists every open row.
+// An ask's id (`a<n>`) reads ASKS, the asks by id as the asks module reads them: answered,
+// defaulted or settled is `met`; dismissed (`doneAt`) or archived unanswered `dropped`;
+// else `open`. A message's id (`m<n>`) reads MESSAGES, by id as the mailbox lists them:
+// done (a reply marks it done) is `met`, else `open`. An id neither map holds: `unknown`.
 
 export type WaitStateName = "met" | "dropped" | "open" | "unknown";
 export interface WaitState {
@@ -24,6 +28,24 @@ export interface WaitContext {
   own: { id: string; status: string }[];
   digests?: Record<string, any> | any[] | null;
   prefix?: string | null;
+  /** The waited-on asks by id ("a12"), as getAsk returns them; absent ones aren't known. */
+  asks?: Record<string, AskSeen | null> | null;
+  /** The waited-on messages by id ("m3"), as the mailbox lists them. */
+  messages?: Record<string, MessageSeen | null> | null;
+}
+/** The fields of an ask its wait reads. */
+export interface AskSeen {
+  answeredAt?: string | null;
+  defaulted?: boolean;
+  settled?: boolean;
+  doneAt?: string | null;
+  archived?: boolean;
+  [field: string]: unknown;
+}
+/** The fields of a message its wait reads. */
+export interface MessageSeen {
+  doneAt?: string | null;
+  [field: string]: unknown;
 }
 
 /** An own item's or a digest row's status that meets a wait. */
@@ -46,8 +68,37 @@ const fromStatus = (status: string): WaitState => ({
 
 const UNKNOWN: WaitState = { state: "unknown", seen: null };
 
+/** An ask's wait: answered, defaulted or decided is met; dismissed or archived unanswered dropped. */
+export function askState(ask: AskSeen | null | undefined): WaitState {
+  if (!ask) return UNKNOWN;
+  if (ask.defaulted === true) return { state: "met", seen: "defaulted" };
+  if (ask.settled === true) return { state: "met", seen: "decided" };
+  if (ask.answeredAt) return { state: "met", seen: "answered" };
+  if (ask.doneAt) return { state: "dropped", seen: "dismissed" };
+  if (ask.archived === true) return { state: "dropped", seen: "archived" };
+  return { state: "open", seen: "open" };
+}
+
+/** A message's wait: done (replied ones are marked done) is met, else open. */
+export function messageState(message: MessageSeen | null | undefined): WaitState {
+  if (!message) return UNKNOWN;
+  return message.doneAt ? { state: "met", seen: "done" } : { state: "open", seen: "open" };
+}
+
+/** An ask's or a message's id ("A12" → { kind: "a", key: "a12" }), else null. */
+export const askOrMessage = (waits: string) => {
+  const m = /^([am])(\d+)$/i.exec(String(waits ?? "").trim());
+  return m ? { kind: m[1].toLowerCase() as "a" | "m", key: `${m[1].toLowerCase()}${Number(m[2])}` } : null;
+};
+
 /** The state of the wait on WAITS. */
-export function waitState(waits: string, { own, digests, prefix = null }: WaitContext): WaitState {
+export function waitState(
+  waits: string,
+  { own, digests, prefix = null, asks = null, messages = null }: WaitContext,
+): WaitState {
+  const am = askOrMessage(waits);
+  if (am?.kind === "a") return askState(asks?.[am.key]);
+  if (am?.kind === "m") return messageState(messages?.[am.key]);
   const id = split(waits ?? "");
   if (!id) return UNKNOWN;
   const key = `${id.prefix}-${id.n}`;
@@ -74,7 +125,11 @@ export function waitState(waits: string, { own, digests, prefix = null }: WaitCo
 
 /** The note a flipped item gets. */
 export function unblockNote(waits: string, s: WaitState): string {
+  if (s.seen === "dismissed" || s.seen === "archived") return `unblocked: ${waits} was ${s.seen} unanswered`;
   if (s.state === "dropped") return `unblocked: ${waits} was dropped`;
+  if (s.seen === "answered" || s.seen === "defaulted" || s.seen === "decided")
+    return `unblocked: ${waits} was ${s.seen}`;
+  if (s.seen === "done") return `unblocked: ${waits} is done`;
   if (s.seen === "finished") return `unblocked: ${waits} finished in its project`;
   if (s.seen === "staging") return `unblocked: ${waits} reached staging`;
   if (s.seen === "live") return `unblocked: ${waits} is live`;
