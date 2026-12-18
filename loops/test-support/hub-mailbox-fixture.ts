@@ -7,7 +7,8 @@
 import { join } from "node:path";
 import { pickup } from "../asks/message-pickup.ts";
 import { deliverLocal } from "../asks/message.ts";
-import { mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
+import { localRecord, mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
+import { hubCall } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
@@ -101,4 +102,29 @@ export function hubPickup(main: string, env: NodeJS.ProcessEnv): void {
   const r = pickup({ main, project: moved.project, env, out: () => {} });
   if (r instanceof Promise) throw new Error("pickup answered a promise");
   if (r.hubDown) throw new Error(`${main}: the hub couldn't file its mail`);
+}
+
+/**
+ * Files each of SENDS (a mailbox DIR of the moved checkout MAIN and its MESSAGE) on the hub in two
+ * calls, as a pickup leaves them: their rows (messages.sync, unsigned) filed in their boxes
+ * (mailbox.file, verified), in order; listMessages lists them. For a test standing in for the
+ * pickup itself, where hubSend and hubPickup per message cost too many hub calls. Their ids.
+ */
+export function hubFile(
+  main: string,
+  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  env: NodeJS.ProcessEnv,
+): string[] {
+  const moved = movedBox(mailboxDir(main));
+  if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
+  const at = Date.now();
+  const rows = sends.map(({ dir, message }, i) => ({
+    record: localRecord(dir, { ...message, now: message.now ?? at + i }),
+    box: movedBox(dir)!.box,
+  }));
+  if (!rows.length) return [];
+  hubCall("messages.sync", { entries: rows.map((r) => r.record) }, { env });
+  const entries = rows.map((r) => ({ id: r.record.id, box: r.box, verified: true }));
+  hubCall("mailbox.file", { project: moved.project, machine: moved.machine, entries }, { env });
+  return rows.map((r) => r.record.id);
 }

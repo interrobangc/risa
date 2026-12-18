@@ -22,7 +22,7 @@ import { newRecord, writeRecord } from "../dispatch/job.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, listMessages, mailboxDir } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { hubDeliver, hubPickup, hubSend, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { hubDeliver, hubFile, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
   REPORT,
@@ -57,7 +57,9 @@ const IDENTITY = {
 
 /**
  * SETUP's main checkout made a project named `lighthouse` on a machine config of its own, for
- * `message`: its inbox store a bare repo with `messages` on the hub and no hub reachable.
+ * `message`: its inbox store a bare repo with `messages` on the hub and no hub reachable. Its
+ * HOME (its outbox and hub outage state) is its own: the mailboxes' live hub (SETUP's env) never
+ * reads the dead one's outage and backs off.
  */
 function asProject(s) {
   const remote = join(s.root, "store.git");
@@ -72,7 +74,7 @@ function asProject(s) {
   const env = {
     ...s.env,
     ...IDENTITY,
-    HOME: join(s.root, "home"),
+    HOME: join(s.root, "home", "dead-hub"),
     RISA_CONFIG: join(s.root, "risa.json"),
     RISA_MACHINE_CONFIG: machine,
     RISA_INBOX_STORE: join(s.root, "clones"),
@@ -94,18 +96,17 @@ const addressed = (env) => Object.fromEntries(outboxOf(env).map((e) => [e.text, 
 
 /**
  * Files the outbox as the pickup does: `backlog` in the backlog session's own folder, else the
- * project mailbox. Through the live hub, on a hub state of its own: ENV's knows the dead one.
+ * project mailbox. On the live hub (s.env): ENV's is the dead one.
  */
-const pickedUp = (s, env) => {
-  const live = { ...s.env, HOME: join(s.root, "pickup-home") };
-  for (const e of outboxOf(env))
-    hubSend(
-      e.session === "backlog" ? backlogMailbox(s.root) : s.box,
-      { from: e.from, to: e.to, text: e.text, sentAt: e.sentAt },
-      live,
-    );
-  hubPickup(s.root, live);
-};
+const pickedUp = (s, env) =>
+  hubFile(
+    s.root,
+    outboxOf(env).map((e) => ({
+      dir: e.session === "backlog" ? backlogMailbox(s.root) : s.box,
+      message: { from: e.from, to: e.to, text: e.text, sentAt: e.sentAt },
+    })),
+    s.env,
+  );
 
 /** `message lighthouse TEXT` run as NAME. */
 const sendAs = (s, env, name, text) =>
