@@ -590,10 +590,16 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(plan).toMatch(
       /"sessions\/session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/,
     );
-    // rotate-into.sh: every rotation but a slice's starts session.sh, through its one start_fresh.
+    // rotate-into.sh: every rotation but a slice's starts through its one start_fresh: session.sh,
+    // or for the inbox the front door's inbox arm (RISA-4100), which starts session.sh in its folder.
     const into = read("sessions/rotate-into.sh");
-    expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$bin\/sessions\/session\.sh" "\$@"/);
-    expect(into.match(/^\s*start_fresh (inbox|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
+    expect(into).toMatch(/^starter=\("\$bin\/sessions\/session\.sh"\)$/m);
+    expect(into).toMatch(/^\s*starter=\(node "\$bin\/commands\/cli\.ts" inbox\)$/m);
+    expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$\{starter\[@\]\}" "\$@"/);
+    expect(into.match(/^\s*start_fresh ("\$\{inbox_args|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
+    expect(plan).toMatch(
+      /startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, "--remote-control", "inbox"/,
+    );
     expect(read("sessions/session.sh")).toMatch(
       /--claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
