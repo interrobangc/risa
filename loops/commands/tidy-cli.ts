@@ -5,6 +5,8 @@
 //
 //   --json   the lists as JSON ({ safe, ask, kept }); nothing changes
 //   --facts  the raw facts as JSON
+//   --tabs   Risa's ended iTerm2 tabs instead (sessions/tabs.ts): listed; closed
+//            only with --close
 //   --yes    remove the safe ones (rm.sh, the testDb hook's drop-db, git fetch
 //            --prune, the stackLeftovers hook's remove, deleting tickets, logs and ended records,
 //            `ended` on a dead headless record (markEnded: only while its pid is the one read
@@ -49,6 +51,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { sweepMain } from "../sessions/tabs.ts";
 import { quarantineLines } from "../../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../../ci/outstanding.mjs";
 import { collectFacts, parentOf } from "./inventory-facts.ts";
@@ -1552,6 +1555,8 @@ function markEnded(
 
 function main() {
   const argv = process.argv.slice(2);
+  // Risa's ended iTerm2 tabs, a sweep of their own (sessions/tabs.ts, RISA-4128).
+  if (argv.includes("--tabs")) process.exit(sweepMain(argv));
   let mode = "text";
   let yes = false;
   for (const a of argv) {
@@ -1560,11 +1565,11 @@ function main() {
     else if (a === "--facts") mode = "facts";
     else if (a === "-h" || a === "--help") {
       console.log(
-        `${toolCmd.prd} tidy [--yes] [--json]: list leftovers (safe, ask); --yes removes the safe ones`,
+        `${toolCmd.prd} tidy [--yes] [--json]: list leftovers (safe, ask); --yes removes the safe ones\n${toolCmd.prd} tidy --tabs [--close] [--json]: list Risa's ended iTerm2 tabs; --close closes them`,
       );
       return;
     } else {
-      console.error(`tidy: unknown argument ${a} (--yes, --json)`);
+      console.error(`tidy: unknown argument ${a} (--yes, --json, --tabs)`);
       process.exit(2);
     }
   }

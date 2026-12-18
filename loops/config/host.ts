@@ -7,7 +7,10 @@
 //
 //   notifications  notify: a desktop notification (osascript, else notify-send),
 //                  the asks'
-//   autostart      autostartHost: a per-user job's files, loaded, unloaded,
+//   terminal tabs  terminalTabs, ttyLive, closeTerminalTab: iTerm2's sessions (osascript,
+//                  never launching it), whether a tty still runs a process (ps), and
+//                  one closed by id (sessions/tabs.ts's sweep, RISA-4128)
+//   autostart     autostartHost: a per-user job's files, loaded, unloaded,
 //                  forgotten once its files are gone or asked about by label, autostart's: a LaunchAgent (launchd,
 //                  launchctl) or a systemd user service and timer (systemctl --user)
 //   services       serviceHost: a long-running service's unit by label, where it
@@ -49,7 +52,8 @@
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
 // stub); NVM_DIR (default ~/.nvm); RISA_NOTIFY_SEND (the notify-send to run;
-// default notify-send on the PATH). Under Vitest notify-send is only ever
+// default notify-send on the PATH); RISA_OSASCRIPT and RISA_PS (the tab sweep's osascript
+// and ps; default on the PATH). Under Vitest notify-send and the tab sweep's are only ever
 // the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
 // started here gets, above the machine config's and risa.json's);
 // RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
@@ -210,6 +214,106 @@ export async function notify(title: string, text: string, seconds = 5, env = pro
     ],
     seconds,
   );
+}
+
+// ---- terminal tabs ---------------------------------------------------------------
+
+/** One iTerm2 session (a tab's pane): its unique id, its tty (`/dev/ttys003`, empty once ended) and its name. */
+export type TerminalTab = { id: string; tty: string; name: string };
+
+/** Seconds an osascript call on iTerm2 may take before it is killed. */
+const TAB_SECONDS = 15;
+
+// Lists every session of every window, one `<id>\t<tty>\t<name>` line each; nothing
+// when iTerm2 isn't running (never launching it).
+const LIST_TABS = `on run argv
+  set sep to character id 9
+  set nl to character id 10
+  if application "iTerm2" is not running then return ""
+  set out to ""
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          set out to out & (unique id of s) & sep & (tty of s) & sep & (name of s) & nl
+        end repeat
+      end repeat
+    end repeat
+  end tell
+  return out
+end run`;
+
+// Closes the session whose unique id is argv's first item: prints closed, else gone.
+const CLOSE_TAB = `on run argv
+  set target to item 1 of argv
+  if application "iTerm2" is not running then return "gone"
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if (unique id of s) is target then
+            close s
+            return "closed"
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+  return "gone"
+end run`;
+
+/** osascript's run of SCRIPT (on stdin) with ARGS, bounded: its trimmed stdout, or null when it can't run or fails. */
+function osascript(script: string, args: string[], env: Env) {
+  const bin = hostBin("osascript", "RISA_OSASCRIPT", env);
+  if (!bin) return null;
+  const r = spawnSync(bin, ["-", ...args], {
+    input: script,
+    encoding: "utf8",
+    timeout: TAB_SECONDS * 1000,
+    env: env as NodeJS.ProcessEnv,
+  });
+  return r.error || r.status !== 0 ? null : (r.stdout ?? "").trim();
+}
+
+/**
+ * iTerm2's open sessions, or null when there is no osascript (no Mac: RISA_OSASCRIPT
+ * under Vitest) or it fails; [] when iTerm2 isn't running (it is never launched).
+ */
+export function terminalTabs(env: Env = process.env): TerminalTab[] | null {
+  const out = osascript(LIST_TABS, [], env);
+  if (out === null) return null;
+  return out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [id = "", tty = "", ...name] = line.split("\t");
+      return { id, tty, name: name.join("\t") };
+    })
+    .filter((t) => t.id);
+}
+
+/**
+ * Whether a process still runs on TTY (`ps -t`, RISA_PS under Vitest): false only
+ * when ps ran and named none (an ended session's tty, or none at all); true when
+ * ps can't be read, so a tab is never closed on a guess.
+ */
+export function ttyLive(tty: string, env: Env = process.env) {
+  if (!tty.trim()) return false;
+  const ps = hostBin("ps", "RISA_PS", env);
+  if (!ps) return true;
+  const r = spawnSync(ps, ["-o", "pid=", "-t", tty.replace(/^\/dev\//, "")], {
+    encoding: "utf8",
+    timeout: TAB_SECONDS * 1000,
+    env: env as NodeJS.ProcessEnv,
+  });
+  if (r.error || (r.status !== 0 && r.status !== 1)) return true;
+  return /\d/.test(r.stdout ?? "");
+}
+
+/** Close iTerm2's session ID: "closed", "gone" (no such session now) or "failed". */
+export function closeTerminalTab(id: string, env: Env = process.env) {
+  const out = osascript(CLOSE_TAB, [id], env);
+  return out === "closed" || out === "gone" ? out : "failed";
 }
 
 // ---- autostart -------------------------------------------------------------------
