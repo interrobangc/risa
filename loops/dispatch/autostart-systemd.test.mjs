@@ -1,17 +1,18 @@
 // pnpm prd autostart (dispatch/autostart.ts) with a stub systemctl and a temp systemd user
 // folder (test-support/autostart-fixture.ts): nothing here touches the real systemd or its
 // units.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL, unitPathOf } from "./autostart.ts";
 import { autostartFixture, stub } from "../test-support/autostart-fixture.ts";
 import { label as dispatcherLabel } from "./dispatcher-service.ts";
+import { pathsOf } from "./lock-holder.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 
 describe("pnpm prd autostart (stub systemctl)", () => {
-  let fx, root, units, tools, calls, active, run;
+  let fx, root, units, tools, calls, active, wants, run;
   const service = () => join(units, `${LABEL}.service`);
   const timer = () => join(units, `${LABEL}.timer`);
   const systemctlCalls = () =>
@@ -24,15 +25,18 @@ describe("pnpm prd autostart (stub systemctl)", () => {
     ({ root, tools, run, unitDir: units } = fx);
     calls = join(root, "systemctl.log");
     active = join(root, "active");
-    // systemctl: logs each call; enable --now makes the timer active, disable --now ends it.
+    wants = join(root, "wants");
+    mkdirSync(wants);
+    // systemctl: logs each call; enable makes a wants link (and the timer active), disable ends both.
     stub(
       join(root, "sbin"),
       "systemctl",
       `echo "$*" >> "${calls}"
 [ "$1" = --user ] || exit 9
+for unit; do :; done
 case $2 in
-  enable) case $* in *${LABEL}.timer*) touch "${active}" ;; esac ;;
-  disable) case $* in *${LABEL}.timer*) rm -f "${active}" ;; esac ;;
+  enable) touch "${wants}/$unit"; case $* in *${LABEL}.timer*) touch "${active}" ;; esac ;;
+  disable) rm -f "${wants}/$unit"; case $* in *${LABEL}.timer*) rm -f "${active}" ;; esac ;;
   is-active) case $* in *${LABEL}.timer*) [ -f "${active}" ] ;; *) [ -f "${active}.d" ] ;; esac ;;
 esac`,
     );
@@ -119,5 +123,36 @@ esac`,
       "--user daemon-reload", // the dispatcher service's unit, forgotten
     ]);
     expect(run("remove").stdout).toMatch(/No watchdog systemd units were installed/);
+  });
+
+  it("remove unloads installed units that aren't active (a crashed one waiting to restart)", () => {
+    expect(run("install").status).toBe(0);
+    rmSync(active, { force: true });
+    rmSync(`${active}.d`, { force: true });
+    rmSync(calls, { force: true });
+    const unit = `${dispatcherLabel()}.service`;
+    writeFileSync(join(wants, unit), ""); // enabled by the unit's first start, which the pnpm stub skips
+    const r = run("remove");
+    expect(r.status, r.stderr).toBe(0);
+    const log = readFileSync(calls, "utf8").split("\n");
+    expect(log).toContain(`--user disable ${unit}`);
+    expect(log).toContain(`--user stop ${unit}`);
+    expect(log).toContain(`--user disable --now ${LABEL}.timer`);
+    expect(readdirSync(units)).toEqual([]);
+    expect(readdirSync(wants)).toEqual([]);
+  });
+
+  it("status takes an inactive dispatcher unit as healthy only when --stop stopped it", () => {
+    expect(run("install").status).toBe(0);
+    rmSync(`${active}.d`, { force: true });
+    const { state } = pathsOf(fx.main, fx.env);
+    expect(run("status").status).toBe(1);
+    writeFileSync(state, JSON.stringify({ stopped: { by: "--stop" } }));
+    try {
+      const r = run("status");
+      expect(r.status, r.stdout).toBe(0);
+    } finally {
+      rmSync(state);
+    }
   });
 });
