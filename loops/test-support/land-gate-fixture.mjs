@@ -181,6 +181,7 @@ function gateCase(root, onFinished, cache) {
       const what = g.branch.startsWith("hotfix/") ? [g.branch, "--pr"] : ["throwaway-x"];
       return run("loops/landing/land.sh", [...what, "-m", "feat(throwaway-x): t", ...own, ...args], {
         PR_HEAD: g.tip,
+        PR_BRANCH: g.branch,
         CI_FILE_LOG: fileLog,
         RISA_CI_POLL: "0",
         RISA_NOTICES_DIR: join(root, "notices"),
