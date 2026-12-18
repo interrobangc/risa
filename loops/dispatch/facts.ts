@@ -38,7 +38,7 @@ import {
   processTable,
   readRecord,
   readRecords,
-  runs,
+  isClaudeProcess,
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.ts";
@@ -91,7 +91,9 @@ export const staleProcesses = (processes: () => ProcessTable) =>
  * worktree went): its cwd under the record's dir or MAIN (the main checkout, its `.loops/`
  * worktrees within), so another project's session of the same name is never ended
  * (RISA-1506). One running a call (landing/finish.ts idleOf) is `busy`: never ended mid-call, the
- * launch waits a tick. Pure.
+ * launch waits a tick. The scan's ends are signalled, so it never takes a background session's
+ * versioned claude (isClaudeProcess without BACKGROUND, RISA-4249); a live record's own pid, such a
+ * claude included, is taken by the record (a headless one through `headless.ts stop`, RISA-4463). Pure.
  */
 export function supersededOf(
   session: string,
@@ -124,7 +126,11 @@ export function supersededOf(
     return !!cwd && roots.some((r) => cwd === r || cwd.startsWith(`${r}/`));
   };
   for (const pid of table.keys())
-    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session && ours(pid))
+    if (
+      isClaudeProcess(table.get(pid)?.args ?? "", claude) &&
+      wrappedAs(pid, table, claude) === session &&
+      ours(pid)
+    )
       pids.add(pid);
   const end: { pid: number; headless: boolean }[] = [];
   const busy: { pid: number; tool: string }[] = [];

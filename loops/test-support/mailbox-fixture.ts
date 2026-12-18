@@ -1,11 +1,13 @@
 // mailbox-fixture.ts: the coordinator-mailbox tests' shared fixture (asks/coordinator-mailbox*.test.mjs,
 // RISA-3428): a temp main checkout with its sessions folder and mailbox, live processes for
-// session records, and `messages --wait` run as a named session.
+// session records, and `messages --wait` run as a named session. Its mailboxes are on the test
+// file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
-import { createMessage, listMessages } from "../asks/messages.ts";
+import { listMessages } from "../asks/messages.ts";
+import { type MailboxHub, hubDeliver, hubMailbox } from "./hub-mailbox-fixture.ts";
 import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -35,26 +37,39 @@ export type Mailbox = {
 const made: string[] = [];
 
 /**
+ * The fixture homes under ROOT a child runs with: the root's `home`, and the dead hub's own
+ * beneath it (`home/dead-hub`, where a test keeps a dead hub's outage state apart).
+ */
+const homes = (root: string) => [join(root, "home"), join(root, "home", "dead-hub")];
+
+/**
  * The default inbox store under each fixture home made since the last call: a child that
  * resolved the store without RISA_INBOX_STORE cloned there (RISA-3987). Empty when none did.
  */
 export function strayStores(): string[] {
   const roots = made.splice(0);
-  return roots.map((root) => join(root, "home", ".risa", "inbox-store")).filter((dir) => existsSync(dir));
+  return roots
+    .flatMap(homes)
+    .map((home) => join(home, ".risa", "inbox-store"))
+    .filter((dir) => existsSync(dir));
 }
 
 /**
  * A temp main checkout with its sessions folder and mailbox, and the env every child runs with:
  * its inbox store's clones are under the checkout's root, never ~/.risa/inbox-store (RISA-2184),
  * and its HOME is the root's `home`, so a child that drops the store variable clones there, where
- * strayStores finds it, never into the account's home (RISA-3987).
+ * strayStores finds it, never into the account's home (RISA-3987). Its mailbox BOX is the
+ * checkout's project mailbox, moved to HUB (the test file's mailboxHub) under a fresh project on
+ * `test-machine`: `send` delivers there through the hub, `delivered` lists from it, and the env
+ * carries the hub's url and the file's machine key to the hook and wait children.
  */
-export function setup(): Mailbox {
+export function setup(hub: Pick<MailboxHub, "url" | "key">): Mailbox {
   const root = testTempDir("coordinator-mailbox-");
   made.push(root);
   const sessions = join(root, ".loops", ".sessions");
-  const box = join(root, "box");
   mkdirSync(sessions, { recursive: true });
+  const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
+  const box = moved.box;
   const env: Env = childEnv({
     PATH: process.env.PATH,
     HOME: join(root, "home"),
@@ -65,13 +80,14 @@ export function setup(): Mailbox {
     RISA_MACHINE_NAME: "test-machine",
     RISA_MESSAGES_POLL_MS: "200",
     RISA_INBOX_STORE: join(root, "clones"),
+    ...moved.env,
   });
   const record = (_name: string, kind: string, pid: number) =>
     JSON.stringify({ pid, kind, started: new Date().toISOString() });
   const write = (name: string, kind: string, pid: number) =>
     writeFileSync(join(sessions, `${name}.json`), record(name, kind, pid));
   write("backlog", "backlog", PID);
-  const send = (text: string) => createMessage(box, { from, to: "lighthouse", text, storeId: null });
+  const send = (text: string) => hubDeliver(root, box, { from, to: "lighthouse", text }, env);
   const delivered = (): string[] =>
     listMessages(box)
       .filter((m) => m.deliveredAt)
