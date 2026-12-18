@@ -83,6 +83,12 @@ export function codexTurnsFile(dir: string, name: string): string {
   return codexFileOf(dir, name, "turns.jsonl");
 }
 
+/** The session of a plain turns file, excluding drafts and files already set aside. */
+export function codexTurnsSession(file: string): string | null {
+  const suffix = codexTurnsFile("", "");
+  return file.length > suffix.length && file.endsWith(suffix) ? file.slice(0, -suffix.length) : null;
+}
+
 /** The ext of a turns file the publisher set aside (offload-hub-turns-3), up to its stamp. */
 const ASIDE_EXT = "turns.aside-";
 

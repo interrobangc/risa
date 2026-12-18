@@ -40,6 +40,7 @@ import {
   codexAsideSession,
   codexDraftFile,
   codexTurnsFile,
+  codexTurnsSession,
 } from "../sessions/codex-driver-files.ts";
 import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
@@ -217,8 +218,13 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
   }
 }
 
-/** Every aside turns file: those in DIRS's `.headless` folders, oldest first, then any only a cursor names. */
-function asides(dirs: Map<string, string>, cursors: Map<string, Cursor>): (Source & { aside: true })[] {
+/** Collect existing asides and give sessions that ended unseen a cursor for the gone pass (RISA-4303). */
+function discoverTurns(
+  dirs: Map<string, string>,
+  projects: Set<string>,
+  live: Map<string, Source>,
+  cursors: Map<string, Cursor>,
+) {
   const found = new Map<string, Source & { aside: true }>();
   for (const [project, sessions] of dirs) {
     const headless = join(sessions, ".headless");
@@ -226,11 +232,19 @@ function asides(dirs: Map<string, string>, cursors: Map<string, Cursor>): (Sourc
     try {
       names = readdirSync(headless);
     } catch (e) {
-      // fallback: a project with no headless folder has no aside files
+      // fallback: a project with no headless folder has no turns files
       if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
       throw e;
     }
     for (const name of names.sort()) {
+      const plain = codexTurnsSession(name);
+      if (plain !== null) {
+        if (!projects.has(project)) continue;
+        const source: Source = { file: join(headless, name), format: "codex", project, session: plain };
+        const key = keyOf(source);
+        if (!live.has(key) && !cursors.has(key)) cursors.set(key, { offset: 0, runs: new Map(), source });
+        continue;
+      }
       const session = codexAsideSession(name);
       if (session === null) continue;
       const source = {
@@ -243,9 +257,7 @@ function asides(dirs: Map<string, string>, cursors: Map<string, Cursor>): (Sourc
       found.set(keyOf(source), source);
     }
   }
-  for (const [key, cursor] of cursors)
-    if (cursor.source?.aside && !found.has(key)) found.set(key, { ...cursor.source, aside: true });
-  return [...found.values()];
+  return found;
 }
 
 /** Each scanned row's new turns sent to the hub's turn log, gone sources read once more; never throws. */
@@ -290,6 +302,7 @@ export async function publishTurns({
     }
 
   // Gone sources: a Codex one's turns file set aside, a Claude one's kept to read once more.
+  const asides = discoverTurns(dirs, projects, live, cursors);
   const gone: Source[] = [];
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
@@ -307,7 +320,10 @@ export async function publishTurns({
   // Each aside file's turns sent, then its sent draft cleared unless a live session holds its name
   // (the hub keeps one draft per session); a failure at either keeps the file and cursor (RISA-4307).
   const liveSessions = new Set([...live.values()].map((s) => `${s.project}\u0000${s.session}`));
-  for (const source of asides(dirs, cursors))
+  // Include newly renamed files and asides only a cursor names, after older files on disk.
+  for (const [key, cursor] of cursors)
+    if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
+  for (const source of asides.values())
     await attempt(source, async () => {
       const n = await publishOne(source, deps);
       const cursor = cursors.get(keyOf(source));

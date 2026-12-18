@@ -262,11 +262,11 @@ describe("publishTurns", () => {
     expect(existsSync(turns)).toBe(false);
     expect(existsSync(draft)).toBe(false);
 
-    // The driver appends after the rename: a fresh turns file, read once the session is seen again.
+    // The driver appends after the rename: a fresh turns file with no live row and no cursor is
+    // set aside as unseen and sent the same round as the older aside (RISA-4303).
     appendFileSync(turns, t(3, "assistant", "Bottled."));
-    expect(await pr.scan([])).toEqual({ sent: 1, failed: 0 });
-    expect(readdirSync(headless).filter((f) => f.includes(".aside-"))).toEqual([]);
-    expect(await pr.scan(rows)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.scan([])).toEqual({ sent: 2, failed: 0 });
+    expect(readdirSync(headless)).toEqual([]);
     expect(await pr.stored()).toEqual([
       "orchard-press thr-9 0 user press the cider",
       "orchard-press thr-9 1 assistant Pressing.",
