@@ -310,7 +310,7 @@ describe("review.sh over commits after Codex's approval", () => {
     git("checkout", "-qb", "prd/throwaway-x");
     const head = commit({ "notes.md": "n\n" }, "docs");
     const gh = join(root, "gh.log");
-    const r = spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
+    const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
