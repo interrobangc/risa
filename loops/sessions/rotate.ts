@@ -264,7 +264,9 @@ export function belowWave(facts: PickFacts, topic: string) {
  * A row's waiting items that count toward the wave minimum: less its features, no fix a slice
  * cuts (RISA-2285).
  */
-const cuttableOf = (row: PickRow | undefined) => (row?.waiting ?? 0) - (row?.featureIds?.length ?? 0);
+const cuttableOf = (row: PickRow | undefined) =>
+  // A redirected topic's waiting items are another's (RISA-4233): a go that starts it is its one wave, spent.
+  row?.redirect ? 0 : (row?.waiting ?? 0) - (row?.featureIds?.length ?? 0);
 
 /**
  * Whether TOPIC's hand-over after a landing closes it for a replan: flagged `replan`, not `done` or `hold`.

@@ -86,6 +86,8 @@
 //      diagnostic no declared wait names, RISA-2630) stays parked until a new item or a wave go. Nor does one whose waiting
 //      items all wait outside it (RISA-1972): each named by a live declared wait (facts.waited, a
 //      CI run's or a command's: `job watch --note <id>`); the wave minimum counts only the rest.
+//      Nor does one whose waiting items the project files in another topic (its row's `redirect`,
+//      from backlog.redirects, RISA-4233): they count for nothing here without a wave go.
 //   6. A `to-write` topic with waiting items, a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), or a `draft` one with no plan folder and no live planner (its
@@ -149,7 +151,8 @@ export const SHARE_WHY = "fixes topics hold";
  * counted (and their ids, and those of type feature), open ones (triaged or in-progress; none given: waiting), and
  * blocked ones (waiting on another item; in neither count); hotPaths: its hot list as paths, a
  * context:<name> claim expanded (RISA-1908), which the overlap rule and the park read (none, from
- * an older list: hot)
+ * an older list: hot); redirect: the topic the project files this one's waiting items in
+ * (backlog.redirects, RISA-4233)
  */
 export type PickRow = {
   topic: string;
@@ -163,6 +166,7 @@ export type PickRow = {
   featureIds?: string[];
   open?: number;
   blocked?: number;
+  redirect?: string;
   review?: { hash: string };
 };
 /**
@@ -760,11 +764,14 @@ export function pick(facts: PickFacts): Pick {
   /** Whether TOPIC has a slice worktree. */
   const hasSlice = (topic: string): boolean =>
     (facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === topic);
-  // A standing row with no item open (triaged or in-progress) and no slice worktree: nothing to reopen for.
-  const idleStanding = (r: PickRow | undefined): boolean =>
-    !!r && flags(r).includes("standing") && !(r.open ?? r.waiting ?? 0) && !hasSlice(r.topic);
   const standing = (r: PickRow | undefined): boolean => flags(r).includes("standing");
   const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
+  // A standing row's waiting items the project files in another topic, with no go: none is its work (RISA-4233).
+  const redirected = (r: PickRow): number =>
+    standing(r) && !urgent(r) && r.redirect && !facts.waveGo?.[r.topic] ? (r.waiting ?? 0) : 0;
+  // A standing row with no item of its own open (triaged or in-progress) and no slice worktree: nothing to reopen for.
+  const idleStanding = (r: PickRow | undefined): boolean =>
+    !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !hasSlice(r.topic);
   // A planned row's start is judged by its CLI's drain: the urgent topic's, while a lone urgent item
   // waits, is a hotfix (on Claude), not an orchestrator's start.
   const startKind = (r: PickRow): DrainKind => (urgent(r) && loneUrgent(facts) ? "hotfix" : "prd");
@@ -777,7 +784,7 @@ export function pick(facts: PickFacts): Pick {
   // What counts toward the wave minimum: the startable items less the waiting features, no fix a
   // slice cuts (RISA-2285; one on a declared wait is already out of startable).
   const cuttable = (r: PickRow): number =>
-    startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
+    redirected(r) ? 0 : startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
   // Under the wave minimum with no go (rule 5): a standing topic other than the urgent one that no path starts.
   const short = (r: PickRow): boolean =>
     standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
@@ -996,6 +1003,9 @@ export function pick(facts: PickFacts): Pick {
     if (hot) return sharesText(hot);
     const kept = reservedHold(r);
     if (kept) return reservedText(kept);
+    const elsewhere = redirected(r);
+    if (elsewhere)
+      return `nothing of its own: the project files its ${elsewhere} waiting item${elsewhere === 1 ? "" : "s"} in ${r.redirect} (backlog.redirects): move ${elsewhere === 1 ? "it" : "them"} (\`${toolCmd.backlog} set ${r.waitingIds?.join(" ") || "<ids>"} prd=${r.redirect}\`), or start it with \`${toolCmd.prd} dispatch --wave-go ${r.topic}\``;
     // A standing topic whose waiting items all wait outside it (a CI run, a declared wait) has
     // nothing an orchestrator could start now (RISA-1972): no start, only a restart and a close.
     const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
