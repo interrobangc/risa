@@ -16,6 +16,8 @@ import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const MIN = 60_000;
+// A hub-backed case runs many hub calls (each `tend` child lists from the hub): three times the usual.
+const HUB_TEST = scaledWait(BASE.testTimeout * 3);
 
 describe("tend through the front door", () => {
   const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
@@ -159,51 +161,59 @@ describe("tend through the front door", () => {
     return { exit, out: () => out };
   };
 
-  it("tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone", () => {
-    liveTender();
-    const report = send(REPORT);
-    send("A plain note for the backlog session");
-    expect(json().items).toEqual([]);
-    liveCoordinator();
-    const out = json();
-    expect(out.items).toEqual([
-      {
-        key: `report:${report.id}`,
-        step: "file",
-        line: expect.stringMatching(new RegExp(` messages --done ${report.id}$`)),
-        text: REPORT,
-        why: expect.any(String),
-      },
-    ]);
-    env.RISA_REPORT_MIN = "0";
-    expect(json().items).toEqual([]);
-    delete env.RISA_REPORT_MIN;
-    const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
-      cwd: root,
-      encoding: "utf8",
-      env,
-    });
-    expect(done.status, done.stderr).toBe(0);
-    expect(json().items).toEqual([]);
-  });
+  it(
+    "tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone",
+    () => {
+      liveTender();
+      const report = send(REPORT);
+      send("A plain note for the backlog session");
+      expect(json().items).toEqual([]);
+      liveCoordinator();
+      const out = json();
+      expect(out.items).toEqual([
+        {
+          key: `report:${report.id}`,
+          step: "file",
+          line: expect.stringMatching(new RegExp(` messages --done ${report.id}$`)),
+          text: REPORT,
+          why: expect.any(String),
+        },
+      ]);
+      env.RISA_REPORT_MIN = "0";
+      expect(json().items).toEqual([]);
+      delete env.RISA_REPORT_MIN;
+      const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      });
+      expect(done.status, done.stderr).toBe(0);
+      expect(json().items).toEqual([]);
+    },
+    HUB_TEST,
+  );
 
-  it("tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN", () => {
-    const old = send("A plain note for the backlog session", {
-      sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
-    });
-    send("A fresh note");
-    expect(json().items).toEqual([]);
-    liveCoordinator();
-    const items = json().items;
-    expect(items).toEqual([
-      expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
-    ]);
-    const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
-    expect(mark.status, mark.stderr).toBe(0);
-    expect(json().items).toEqual([]);
-    env.RISA_UNDONE_MIN = "60";
-    expect(json().items).toEqual([]);
-  });
+  it(
+    "tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN",
+    () => {
+      const old = send("A plain note for the backlog session", {
+        sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
+      });
+      send("A fresh note");
+      expect(json().items).toEqual([]);
+      liveCoordinator();
+      const items = json().items;
+      expect(items).toEqual([
+        expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
+      ]);
+      const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
+      expect(mark.status, mark.stderr).toBe(0);
+      expect(json().items).toEqual([]);
+      env.RISA_UNDONE_MIN = "60";
+      expect(json().items).toEqual([]);
+    },
+    HUB_TEST,
+  );
 
   it("with no inbox store configured tend prints no ingest item and exits 0", () => {
     const r = run([]);
