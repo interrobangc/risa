@@ -343,13 +343,17 @@ export function sliceWorktrees(loops: string) {
  * Whether a slice's branch is merged into its topic's prd branch (RISA-2577), by the reading
  * the watch shares (sessions/slice-merged.ts). The prd branch is the one `.loops/<topic>`
  * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
- * merged, so the slice may count live, and the reading names it).
+ * merged, so the slice may count live, and the reading names it). MERGES: readBranchMerged's.
  */
-export function isMergedSlice(loops: string, name: string): { merged: boolean; error: string | null } {
+export function isMergedSlice(
+  loops: string,
+  name: string,
+  merges?: Map<string, string>,
+): { merged: boolean; error: string | null } {
   const m = /^(.+)-(\d+)$/.exec(name);
   if (!m) return { merged: false, error: null };
   const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
-  return readBranchMerged(join(loops, name), prd);
+  return readBranchMerged(join(loops, name), prd, merges);
 }
 
 /** Every process's start time (ms), by pid, from one ps. */
@@ -427,8 +431,9 @@ export function readSlices(
     const loops = join(main, ".loops");
     const slices = sliceWorktrees(loops);
     if (!slices.length) continue;
+    const merges = new Map<string, string>();
     const merged = slices.filter((name) => {
-      const r = isMergedSlice(loops, name);
+      const r = isMergedSlice(loops, name, merges);
       if (r.error) unread.push({ slice: join(loops, name), error: r.error });
       return r.merged;
     });

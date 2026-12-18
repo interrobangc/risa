@@ -170,7 +170,7 @@
 // is no longer the tender's. It never lists the project's while another session is its reader.
 // With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
 // `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -180,7 +180,15 @@ import { findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-stor
 import { backlogText } from "../../backlog/backlog-home.ts";
 import { parseRegistry } from "../../backlog/registry.ts";
 import { age, tenderLive } from "./asks.ts";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  checkoutRoot,
+  configIn,
+  inboxStore,
+  loadConfig,
+  toolCmd,
+} from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
@@ -198,11 +206,13 @@ import {
   createMessage,
   hubFailed,
   listMessages,
+  listMessagesHere,
   localRecord,
   movedBox,
   isShownTo,
   markDelivered,
   markDone,
+  markDoneHere,
   markShown,
   newStoreId,
   isReport,
@@ -244,7 +254,7 @@ type HubSendOpts = {
   outbox?: string;
   stateDir?: string;
   now?: number;
-  queued?: () => void;
+  queued?: () => void | Promise<void>;
 };
 type ClaimOpts = { env: Env; hub?: HubCall; log?: (line: string) => void; now: number };
 /** send's arguments. */
@@ -714,7 +724,8 @@ function backlogOwned(sessions: string, env: Env): boolean {
  * signed envelope through the outbox (loops/asks/outbox.ts): put, then drained; the hub down, it
  * stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
- * QUEUED is called once the message is in the outbox (reply's, RISA-2455).
+ * QUEUED is called once the message is in the outbox, and a promise of it awaited before the
+ * drain (reply's, RISA-2455).
  */
 export function send(args: SendArgs): string {
   return sendResult(args).line;
@@ -890,8 +901,9 @@ function sendViaHub(
   const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   const rest = (): Sent | Promise<Sent> => {
     put(signEnvelope(message, key.privateKey), { dir });
-    onQueued?.();
-    return drainLine(message.to, home, { dir, ...opts });
+    const drained = () => drainLine(message.to, home, { dir, ...opts });
+    const noted = onQueued?.();
+    return noted ? noted.then(drained) : drained();
   };
   return isThen(published) ? published.then(rest) : rest();
 }
@@ -973,14 +985,14 @@ export const messageId = (id: string | number) => (/^\d+$/.test(String(id)) ? `m
  * tender's, where a reply to its sends is filed), with the folder it is in. Ids are numbered
  * per folder, so an ID in both is refused, naming both, never guessed.
  * BOX (`project` or `own`) reads that folder alone (RISA-2457).
- * Throws a MessageError when none or both.
+ * Rejects with a MessageError when none or both.
  */
-export function findForReply(
+export async function findForReply(
   main: string,
   id: string,
   env: Env,
   box: string | null = null,
-): { dir: string; message: any } {
+): Promise<{ dir: string; message: any }> {
   id = messageId(id);
   if (box != null && !BOXES.includes(box))
     throw new MessageError(`not sent: --box takes ${BOXES.join(" or ")}, not ${box}`);
@@ -993,10 +1005,11 @@ export function findForReply(
       `not sent: this session has no own folder apart from the project mailbox; reply without --box`,
     );
   const dirs = box === "own" ? [own as string] : box === "project" || !split ? [dir] : [dir, own as string];
-  const found = dirs.flatMap((d) => {
-    const message = listMessages(d, { done: true }).find((m: any) => m.id === id);
-    return message ? [{ dir: d, message }] : [];
-  });
+  const found: { dir: string; message: any }[] = [];
+  for (const d of dirs) {
+    const message = (await listMessagesHere(d, { done: true })).find((m: any) => m.id === id);
+    if (message) found.push({ dir: d, message });
+  }
   if (found.length > 1) {
     const said = (m: any) =>
       `from ${m.from?.project ?? "?"}${m.from?.session ? `/${m.from.session}` : ""}: "${String(m.text ?? "").slice(0, 60)}"`;
@@ -1027,9 +1040,10 @@ const BOXES = ["project", "own"];
  * it undone too, and the error says the reply went. Once the reply is in the outbox the original is done,
  * and a drain failing after that throws, saying so; the same reply again drains the queued
  * one rather than sending a second (RISA-2455). BOX (`project` or `own`) names the folder
- * findForReply reads (RISA-2457). SESSION is the replier's, as send's.
+ * findForReply reads (RISA-2457). SESSION is the replier's, as send's. Its hub calls, the
+ * mailbox's and the send's, run in this process (RISA-4482), the send's by HUB when given.
  */
-export function reply({
+export async function reply({
   main,
   id,
   text,
@@ -1044,16 +1058,16 @@ export function reply({
   box?: string | null;
   session?: string | null;
   env?: Env;
-}): string {
+}): Promise<string> {
   id = messageId(id);
-  const { dir, message: m } = findForReply(main, id, env, box);
+  const { dir, message: m } = await findForReply(main, id, env, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
   let marked = false;
-  const done = () => {
+  const done = async () => {
     if (marked) return;
-    if (!listMessages(dir, { done: true }).find((x: any) => x.id === m.id)?.doneAt)
-      markDone(dir, m.id, hubOpts.now);
+    if (!(await listMessagesHere(dir, { done: true })).find((x: any) => x.id === m.id)?.doneAt)
+      await markDoneHere(dir, m.id, hubOpts.now);
     marked = true;
   };
   const notMarked = (went: Went) =>
@@ -1063,11 +1077,12 @@ export function reply({
   // Once the reply is in the outbox it is durable: the original is done then, and a drain
   // that fails past that point is said, naming the queued reply a retry sends (RISA-2455).
   let queuedReply = false;
-  const queued = () => {
+  const queued = async () => {
     queuedReply = true;
-    done();
+    await done();
   };
   const outbox = hubOpts.outbox ?? outboxDir(env as NodeJS.ProcessEnv);
+  const hub = hubOpts.hub ?? hereHub(env as NodeJS.ProcessEnv);
   const linked = m.via === "console" ? (m.console?.id ?? m.storeId ?? m.id) : (m.storeId ?? m.id);
   // A retry of a reply whose drain failed: the one queued for this original with this text,
   // not yet taken by the hub, is drained, never a second one sent.
@@ -1078,9 +1093,10 @@ export function reply({
   let line: Went;
   try {
     if (waiting) {
-      queued();
-      line = settled(drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env }), "reply");
-    } else line = sendReply(main, id, m, text, session, linked, { ...hubOpts, outbox, env, queued });
+      await queued();
+      line = await drainLine(waiting.to, null, { dir: outbox, ...hubOpts, hub, env });
+    } else
+      line = await sendReply(main, id, m, text, session, linked, { ...hubOpts, hub, outbox, env, queued });
   } catch (e) {
     if (!queuedReply) throw e;
     if (!marked && unserved(e)) throw notMarked(`the reply to ${id} is queued in this machine's outbox`);
@@ -1089,7 +1105,7 @@ export function reply({
     );
   }
   try {
-    done();
+    await done();
   } catch (e) {
     if (!unserved(e)) throw e;
     throw notMarked(line);
@@ -1104,7 +1120,7 @@ type Went = string | { line: string; queued: boolean };
  * Sends reply() TEXT to the message M (ID in its mailbox), linked as LINKED; returns send's
  * line. QUEUED (in OPTS) is called once the reply is in the outbox.
  */
-function sendReply(
+async function sendReply(
   main: string,
   id: string,
   m: any,
@@ -1112,7 +1128,7 @@ function sendReply(
   session: string | null,
   linked: string,
   { env, ...hubOpts }: HubSendOpts & { env: Env },
-): string {
+): Promise<string> {
   if (m.via === "console") {
     const facts = gather(main, env, { fetch: false });
     const now = hubOpts.now ?? Date.now();
@@ -1125,7 +1141,7 @@ function sendReply(
       session: m.from?.session || "console",
       inReplyTo: linked,
     };
-    return settled(sendViaHub(answer, null, { ...hubOpts, now, env }), "reply").line;
+    return (await sendViaHub(answer, null, { ...hubOpts, now, env })).line;
   }
   const project = m.from?.project;
   if (typeof project !== "string" || !project)
@@ -1142,7 +1158,17 @@ function sendReply(
     typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
       ? addressed
       : null;
-  return send({ main, project, text, session, to, inReplyTo: linked, env, ...hubOpts });
+  const sent = await sendResultHere({
+    main,
+    project,
+    text,
+    session,
+    to,
+    inReplyTo: linked,
+    env,
+    ...hubOpts,
+  });
+  return sent.line;
 }
 
 /** A sent message's row: `shownAt`, when a session was first shown it (a mailbox on the hub only), else null. */
@@ -1182,9 +1208,10 @@ export function unpickedNote(
  * The caller's sent messages (this project's, from SESSION only when given), oldest first:
  * the hub's rows (messages.sent) by their state, then the outbox's entries the hub doesn't
  * hold, queued. A hub row still queued for a project whose watcher isn't running here carries
- * its `note` (unpickedNote). With the hub down: the outbox's alone, `hubDown` true.
+ * its `note` (unpickedNote). With the hub down: the outbox's alone, `hubDown` true. The hub is
+ * asked in this process (hereHub, RISA-4482) unless HUB is given.
  */
-export function sentList({
+export async function sentList({
   main,
   session = null,
   env = process.env,
@@ -1193,14 +1220,14 @@ export function sentList({
   outbox,
   stateDir,
   now,
-}: Omit<HubSendOpts, "queued"> & { main: string; session?: string | null; env?: Env }): {
+}: Omit<HubSendOpts, "queued"> & { main: string; session?: string | null; env?: Env }): Promise<{
   rows: SentRow[];
   hubDown: boolean;
-} {
+}> {
   const facts = gather(main, env, { fetch: false });
   const dir = outbox ?? outboxDir(env);
-  const call = hub ?? defaultHub(env);
-  const r: { down: boolean; result?: any } = viaHub(
+  const call = hub ?? hereHub(env);
+  const r: { down: boolean; result?: any } = await viaHub(
     () => call("messages.sent", { project: facts.self, ...(session ? { session } : {}) }),
     {
       log,
@@ -1540,16 +1567,9 @@ export function callerSession(main: string, env: Env, cwd: string = process.cwd(
   if (env.RISA_NO_SESSION) return null;
   const withDir = records.filter((r) => typeof r.record?.dir === "string" && r.record.dir);
   if (!withDir.length) return null;
-  let top: string;
-  try {
-    top = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return null;
-  }
-  const here = real(top);
+  // The folder walk, never a git child: a reply reads its session three times (RISA-4482).
+  const top = checkoutRoot(cwd);
+  const here = top && real(top);
   if (!here) return null;
   const now = Date.now();
   const matches = withDir.filter(({ record }) => {
@@ -2250,10 +2270,10 @@ async function messages(argv: string[], main: string) {
     const id = messageId(String(opts.done));
     let m: any;
     try {
-      m = markDone(dir, id);
+      m = await markDoneHere(dir, id);
     } catch (e) {
       if (!own || !(e instanceof MessageError)) throw e;
-      m = markDone(own, id);
+      m = await markDoneHere(own, id);
     }
     console.log(`${m.id} done`);
     return;
@@ -2261,7 +2281,9 @@ async function messages(argv: string[], main: string) {
   const unsures = noneUnsure();
   if (opts.wait) endOnSignal(name || "", sessionsDirOf(main, process.env), unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
-  const pass = () => pickupPass({ main });
+  // A one-shot read's hub calls run in this process (RISA-4482); a wait's stay children, so a
+  // signal's exit (endOnSignal) never cuts a pass between its turns.
+  const pass = () => pickupPass({ main, ...(opts.wait ? {} : { hub: hereHub() }) });
   // Its parent as it starts, before the pass, which can take seconds.
   const orphaned = opts.wait ? orphanTest() : null;
   const first = await pass();
@@ -2307,7 +2329,10 @@ async function messages(argv: string[], main: string) {
     return;
   }
   const now = Date.now();
-  const listed = [...listMessages(dir, { now }), ...(own ? listMessages(own, { now }) : [])];
+  const listed = [
+    ...(await listMessagesHere(dir, { now })),
+    ...(own ? await listMessagesHere(own, { now }) : []),
+  ];
   const { shown, held } = heldReports(listed, main, process.env, now);
   if (opts.held) {
     if (opts.json) console.log(JSON.stringify(heldRows(held, reportMinOf(process.env), now), null, 2));
@@ -2413,7 +2438,7 @@ async function message(argv: string[], main: string) {
   }
   if (opts.sent) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
-    const { rows, hubDown } = sentList({ main, session });
+    const { rows, hubDown } = await sentList({ main, session });
     if (opts.json) {
       if (hubDown)
         console.error(`${toolCmd.prd}: the hub is down: only this machine's outbox is listed (queued)`);
@@ -2425,7 +2450,7 @@ async function message(argv: string[], main: string) {
     if (rest.length !== 1)
       fail(`usage: ${toolCmd.prd} message --reply <id> [--box project|own] "<text>" (quote the text)`);
     const box = opts.box == null ? null : String(opts.box);
-    console.log(reply({ main, id: String(opts.reply), text: rest[0], box, session }));
+    console.log(await reply({ main, id: String(opts.reply), text: rest[0], box, session }));
     return;
   }
   if (opts.console) {

@@ -6,6 +6,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -16,10 +17,10 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
   LOCK,
@@ -599,6 +600,14 @@ describe("the scripts that wait or warn", () => {
   });
 
   it("pnpm prd status prints the load against the threshold", async () => {
+    // commands/status-extra.ts, which prints the line (RISA-4483), reaches the backlog's and CI's modules.
+    const added = ["backlog", "ci"].map((dir) => join(main, dir)).filter((dir) => !existsSync(dir));
+    onTestFinished(() => added.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    for (const dir of added)
+      cpSync(join(LOOPS, "..", basename(dir)), dir, {
+        recursive: true,
+        filter: (src) => !src.endsWith(".test.mjs"),
+      });
     busy();
     let r = await run("commands/cli.ts", ["status"]);
     expect(r.out).toContain(

@@ -232,7 +232,8 @@ export function formatNotices(notices: Notice[], now: number = Date.now()): stri
  * `seen` holds ids already shown to the caller: they are left out, and the
  * "… and N more" line counts only the unshown ones.
  * NOTICES: oldest first (listNotices). SELF: the calling session (its own are left out).
- * `shown`, when given, receives the ids the lines print.
+ * `shown`, when given, receives the ids the lines print. `tool`: the command the last line
+ * names (default: the config's).
  */
 export function gateLines(
   notices: Notice[],
@@ -242,7 +243,8 @@ export function gateLines(
     max = 5,
     seen = null,
     shown = [],
-  }: { now?: number; max?: number; seen?: Set<string> | null; shown?: string[] } = {},
+    tool,
+  }: { now?: number; max?: number; seen?: Set<string> | null; shown?: string[]; tool?: string } = {},
 ): string[] {
   const others = notices.filter((n) => (!self || n.session !== self) && !seen?.has(n.id)).reverse();
   if (!others.length) return [];
@@ -252,7 +254,7 @@ export function gateLines(
   shown.push(...printed.map((n) => n.id));
   const lines = printed.map(line);
   if (printed.length === others.length) return lines;
-  return [...lines, `… and ${others.length - printed.length} more: ${toolCmd.prd} notices`];
+  return [...lines, `… and ${others.length - printed.length} more: ${tool ?? toolCmd.prd} notices`];
 }
 
 /** Where the ids shown to each session are kept: `<dir>/.seen/<session>.json`. */
@@ -280,16 +282,16 @@ const readSeen = (file: string): string[] => {
 export function sessionGateLines(
   dir: string,
   self: string | null,
-  { now, max }: { now?: number; max?: number } = {},
+  { now, max, tool }: { now?: number; max?: number; tool?: string } = {},
 ): string[] {
   const at = now ?? Date.now();
   const live = listNotices(dir, { now: at });
-  if (!self) return gateLines(live, null, { now: at, max });
+  if (!self) return gateLines(live, null, { now: at, max, tool });
   const file = seenFile(dir, self);
   const liveIds = new Set(live.map((n) => n.id));
   const before = readSeen(file).filter((id) => liveIds.has(id));
   const shown: string[] = [];
-  const lines = gateLines(live, self, { now: at, max, seen: new Set(before), shown });
+  const lines = gateLines(live, self, { now: at, max, seen: new Set(before), shown, tool });
   if (shown.length) {
     mkdirSync(join(dir, SEEN_DIR), { recursive: true });
     const tmp = tmpName(join(dir, SEEN_DIR));

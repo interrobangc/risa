@@ -362,6 +362,7 @@ function storeWrite<T>(
         message,
         {
           inbox: tool === "ingest" || tool === "doctor",
+          hub: run.hub,
           queue: run.replaying?.queue,
           stopOnSwitch: direct,
           input: opts.input,

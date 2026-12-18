@@ -1,11 +1,13 @@
 // The mailbox module in a moved checkout (messages.ts, direct-messaging-3 slice 3): folders
 // whose project mailbox holds `.on-hub`, on one freshHub reached through hubCall's child
 // (RISA_HUB_URL), and the readers on a timer that go by the note. Each test has a checkout, a
-// project on the hub and a hub state folder (HOME) of its own. Each hub call is a child
-// process, so the cases are few. Projects, machines and sessions are fictional.
+// project on the hub and a hub state folder (HOME) of its own. Each hub call but a one-shot
+// command's (the last block) is a child process, so the cases are few. Projects, machines and sessions are fictional.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { undeliveredIds } from "../dispatch/state.ts";
 import {
   MessageError,
@@ -24,12 +26,16 @@ import {
   sessionMailbox,
   writeNote,
 } from "./messages.ts";
+import { HOMES_FILE } from "../fleet/home.ts";
+import { processOf } from "../sessions/sessions.ts";
 import { readUnreadMail } from "../sessions/watch.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -207,4 +213,119 @@ describe("the note", () => {
     writeNote(box, {}, T0);
     expect(read()).toEqual({ unread: {}, leftOut: [] });
   });
+});
+
+describe("a one-shot command's children (RISA-4482)", () => {
+  const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+
+  /**
+   * The checkout as a session's, known by its folder alone (no session name in the environment),
+   * its project in an inbox store, so `messages` runs a pickup pass. Returns RUN: a message.ts
+   * command there, with the git calls and the Node children it started.
+   */
+  function checkout() {
+    const git = (/** @type {string[]} */ ...a) => {
+      const r = runGroup("git", a, { encoding: "utf8", limit: 60 });
+      expect(r.status, String(r.stderr)).toBe(0);
+    };
+    const remote = join(main, "store.git");
+    git("init", "-q", "--bare", "-b", "main", remote);
+    git("init", "-q", "-b", "main", main);
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...config, name: project, inbox: { repo: remote } }),
+    );
+    writeFileSync(join(main, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions);
+    const started = new Date(/** @type {any} */ (processOf(process.pid)).startedMs).toISOString();
+    writeFileSync(
+      join(sessions, "prd-tarts.json"),
+      JSON.stringify({ kind: "prd", pid: process.pid, started, dir: main }),
+    );
+    const who = { NAME: "Fleet Test", EMAIL: "fleet@example.invalid" };
+    const log = join(main, "children.log");
+    const bin = join(main, "bin");
+    mkdirSync(bin);
+    const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8", limit: 60 }).stdout);
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nprintf 'git %s\\n' "$*" >> "$CHILD_LOG"\nexec ${real.trim()} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const preload = join(bin, "node-count.mjs");
+    writeFileSync(
+      preload,
+      'import { appendFileSync } from "node:fs";\n' +
+        'appendFileSync(process.env.CHILD_LOG, `node ${process.argv.slice(1).join(" ")}\\n`);\n',
+    );
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: who.NAME,
+      GIT_AUTHOR_EMAIL: who.EMAIL,
+      GIT_COMMITTER_NAME: who.NAME,
+      GIT_COMMITTER_EMAIL: who.EMAIL,
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_MACHINE_CONFIG: join(main, "machine.json"),
+      RISA_MACHINE_NAME: "alpha",
+      RISA_MACHINE_KEY: join(root, "alpha.key"),
+      RISA_INBOX_STORE: join(main, "clones"),
+      RISA_SESSION: "",
+      RISA_SESSION_NAME: "",
+      RISA_SESSION_PID: "",
+      RISA_NO_SESSION: "",
+      RISA_MESSAGES_WATCH: "",
+    };
+    const since = ANNA.started;
+    const homes = `${JSON.stringify({ [project]: { machine: "alpha", since }, bakery: { machine: "galley", since } })}\n`;
+    storeFor(remote, { env }).write(HOMES_FILE, () => homes, "homes", { log: () => {} });
+    return (/** @type {string[]} */ ...args) => {
+      writeFileSync(log, "");
+      const r = runGroup(process.execPath, [CLI, ...args, "--main", main], {
+        cwd: main,
+        encoding: "utf8",
+        limit: 60,
+        env: {
+          ...env,
+          PATH: `${bin}:${process.env.PATH}`,
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${pathToFileURL(preload).href}`.trim(),
+          CHILD_LOG: log,
+        },
+      });
+      const lines = readFileSync(log, "utf8").split("\n").filter(Boolean);
+      return {
+        status: r.status,
+        out: String(r.stdout),
+        err: String(r.stderr),
+        // The command's own Node logs itself first.
+        nodes: lines.filter((l) => l.startsWith("node ")).slice(1),
+        gits: lines.filter((l) => l.startsWith("git ")),
+      };
+    };
+  }
+
+  it(
+    "messages, --reply, --done and --sent start no hub-ops Node, nor a git for the session's own checkout",
+    () => {
+      const run = checkout();
+      file("prd-tarts", "prd-tarts");
+      const listed = run("messages");
+      expect([listed.status, listed.err, listed.nodes]).toEqual([0, "", []]);
+      expect(listed.out).toMatch(/^m1 .*for prd-tarts\nm2 .*for prd-tarts/s);
+
+      const replied = run("message", "--reply", "m1", "yes");
+      expect([replied.status, replied.err, replied.nodes]).toEqual([0, "", []]);
+      expect(replied.out).toMatch(/over the hub .*; m1 done\n$/);
+      // Only the inbox store's own clone is asked: none for the caller's folder, branch or topic.
+      expect(replied.gits.filter((c) => !c.includes(join(main, "clones")))).toEqual([]);
+
+      const done = run("messages", "--done", "m2");
+      expect([done.status, done.out, done.nodes]).toEqual([0, "m2 done\n", []]);
+      const sent = run("message", "--sent");
+      expect([sent.status, sent.err, sent.nodes]).toEqual([0, "", []]);
+      expect(sent.out).toMatch(/ yes$/m);
+    },
+    scaledWait(60_000),
+  );
 });

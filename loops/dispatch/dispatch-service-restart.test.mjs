@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder } from "../dispatch.mjs";
 import { write } from "./dispatcher-service.ts";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -118,6 +119,7 @@ beforeAll(() => {
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
+  stubBacklogRead(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");

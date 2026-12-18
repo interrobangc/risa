@@ -862,7 +862,7 @@ describe("the bound on each part (RISA-1031)", () => {
     expect(r.stdout).not.toContain("SESSIONS");
   });
 
-  it("prints every part as it would directly when nothing blocks", () => {
+  it("prints every part as it would directly when nothing blocks", async () => {
     const loops = join(main, ".loops");
     writeFileSync(join(loops, ".dispatch.lock"), `${process.pid}\n`);
     writeFileSync(
@@ -885,9 +885,7 @@ describe("the bound on each part (RISA-1031)", () => {
     expect(r.stdout).not.toContain("skipped");
     expect(r.stdout).toMatch(new RegExp(`^DISPATCHER: running \\(pid ${process.pid}\\), code current\n`));
     expect(r.stdout).toMatch(/^prd-alpha +prd +ended +4h/m);
-    const direct = Object.keys(PARTS)
-      .map((name) => partText(name, env()))
-      .join("");
+    const direct = (await Promise.all(Object.keys(PARTS).map((name) => partText(name, env())))).join("");
     expect(r.stdout).toBe(direct);
   });
 });
@@ -920,21 +918,21 @@ describe("the link part (RISA-1316)", () => {
     install("1.10.0");
   });
 
-  it("flags a link older than the newest install, with the step that links it", () => {
+  it("flags a link older than the newest install, with the step that links it", async () => {
     linkTo("1.2.0");
-    expect(part()).toBe(
+    expect(await part()).toBe(
       `RISA: installed v1.10.0 is newer than the linked v1.2.0: ln -sf ${join(releases, "v1.10.0")}/bin/risa ${link}\n\n`,
     );
   });
 
-  it("prints nothing once the link runs the newest install, or with no link", () => {
+  it("prints nothing once the link runs the newest install, or with no link", async () => {
     linkTo("1.10.0");
-    expect(part()).toBe("");
+    expect(await part()).toBe("");
     rmSync(link, { force: true });
-    expect(part()).toBe("");
+    expect(await part()).toBe("");
   });
 
-  it("names the repos the machine config holds whose pin is below the newest install", () => {
+  it("names the repos the machine config holds whose pin is below the newest install", async () => {
     linkTo("1.10.0");
     const repo = join(root, "link", "pinned");
     mkdirSync(repo, { recursive: true });
@@ -945,7 +943,7 @@ describe("the link part (RISA-1316)", () => {
     );
     const machine = join(root, "link", "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
-    const out = partText("link", {
+    const out = await partText("link", {
       ...process.env,
       RISA_BIN_LINK: link,
       RISA_RELEASES_DIR: releases,
@@ -1164,6 +1162,58 @@ describe("status --short (RISA-1322)", () => {
         expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
         expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
         expect(r.stdout).not.toContain("slices in flight");
+      },
+      scaledWait(60_000),
+    );
+
+    // RISA-4483: a dozen Nodes a status, and each worktree's git status read twice.
+    it(
+      "starts at most two Nodes, and reads each worktree's git status once",
+      () => {
+        const dir = join(base, "count");
+        mkdirSync(dir);
+        const [nodes, gits] = [join(dir, "nodes.log"), join(dir, "gits.log")];
+        // Every Node that starts under status, a Node's own children included, names itself.
+        writeFileSync(
+          join(dir, "count.mjs"),
+          `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(nodes)}, process.argv.slice(1).join(" ") + "\\n");\n`,
+        );
+        const realGit = stdoutOf("bash", ["-c", "command -v git"]).trim();
+        writeFileSync(
+          join(dir, "git"),
+          `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>'${gits}'\nexec '${realGit}' "$@"\n`,
+          { mode: 0o755 },
+        );
+        const r = runGroup("bash", [join(repo, "loops", "commands", "ls.sh")], {
+          cwd: repo,
+          encoding: "utf8",
+          env: {
+            ...env,
+            PATH: `${dir}:${process.env.PATH}`,
+            NODE_OPTIONS: `--import ${join(dir, "count.mjs")}`,
+            // Beside the worktrees, so the workers part reads them.
+            RISA_SESSIONS_DIR: join(repo, ".loops", ".sessions"),
+          },
+          input: "",
+          limit: 60,
+        });
+        expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+        // Each folded part still prints.
+        for (const line of [/^Holds\n {2}beta: /m, /^DISPATCHER: /m, /^USAGE: /m, /^load gate: /m])
+          expect(r.stdout).toMatch(line);
+        // lib.sh's own reads of the two configs are cached after a machine's first command.
+        const started = readFileSync(nodes, "utf8")
+          .trim()
+          .split("\n")
+          .filter((l) => !/\/config\/(machine\.ts repo|config\.ts dump)\b/.test(l));
+        expect(started.length, started.join("\n")).toBeGreaterThan(0);
+        expect(started.length, started.join("\n")).toBeLessThanOrEqual(2);
+        const reads = readFileSync(gits, "utf8")
+          .split("\n")
+          .filter((l) => / status --porcelain/.test(l));
+        expect(reads.map((l) => l.split(" ")[1]).sort()).toEqual(
+          ["alpha", "alpha-1"].map((n) => join(repo, ".loops", n)),
+        );
       },
       scaledWait(60_000),
     );

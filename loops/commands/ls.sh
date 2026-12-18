@@ -13,9 +13,10 @@
 # With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
 # with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
-# lease.sh holders, the load gate and df) are bounded as status-extra.ts's parts are:
+# lease.sh holders and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
-# `status: <part> skipped after <n>s` in its place (RISA-1129).
+# `status: <part> skipped after <n>s` in its place (RISA-1129). Every part in Node (the holds,
+# usage, notices, CI and load gate too) comes from status-extra.ts's one child (RISA-4483).
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
@@ -49,35 +50,6 @@ bounded() {
 # skipped PART → the line a step cut off at its bound prints in its place.
 skipped() { echo "status: $1 skipped after ${status_bound}s"; }
 
-# held_prds [--short] → the held PRDs (list's rows), one line each with its hold's date
-# and reason when it has one (registry.ts's heldText). With --short (RISA-1956), holds
-# whose reason is the same once its leading "<who>, YYYY-MM-DD: " or "follows <topic>: "
-# (either with a bracket before the colon) is dropped print as one line, `<reason>, <n>: <topic>, <topic>…`; any other keeps its
-# line, cut to about 100 characters.
-held_prds() {
-  cd "$main" && backlog_run prd list --json 2>/dev/null |
-    RISA_REGISTRY="$loops_lib_dir/../backlog/registry.ts" RISA_HOLDS_SHORT=${1:-} node --input-type=module -e '
-    const { heldText } = await import(process.env.RISA_REGISTRY);
-    let text = ""; for await (const c of process.stdin) text += c;
-    const held = JSON.parse(text).filter((r) => r.flags.includes("hold") && r.state !== "done");
-    const line = (r) => `${r.topic}: on hold${r.held ? ` since ${heldText(r)}` : ""}`;
-    if (!process.env.RISA_HOLDS_SHORT) {
-      for (const r of held) console.log(`  ${line(r)}`);
-      process.exit(0);
-    }
-    const meta = /^(?:[^,:]+, \d{4}-\d{2}-\d{2}|follows \S+)(?: \([^)]*\))?:\s+(?=\S)/;
-    const reasonOf = (r) => (r.held?.why ?? "").replace(meta, "");
-    const groups = new Map();
-    for (const r of held) {
-      const key = reasonOf(r) || `\0${r.topic}`;
-      groups.set(key, [...(groups.get(key) ?? []), r]);
-    }
-    const cut = (s) => (s.length > 100 ? `${s.slice(0, 99).trimEnd()}…` : s);
-    for (const [reason, rows] of groups)
-      console.log(`  ${rows.length > 1 ? `${reason}, ${rows.length}: ${rows.map((r) => r.topic).join(", ")}` : cut(line(rows[0]))}`);
-  ' 2>/dev/null
-}
-
 # --json (RISA-2904): one JSON object, the live sessions (kind, topic, slice, context)
 # and the workers (status-extra.ts --json). Nothing else.
 if [[ ${1:-} == --json ]]; then
@@ -109,18 +81,46 @@ if [[ ${1:-} == --short ]]; then
   counts="PRD worktrees: $(status_prd_count) of $max_prds · slices in flight: $slices"
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
     node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
-  [[ -n $short ]] || short="$counts · sessions live: ?"
-  printf '%s\n' "${short%%$'\n'*}"
-  holds=$(held_prds --short) || holds=""
-  [[ -z $holds ]] || printf 'Holds\n%s\n' "$holds"
-  [[ $short != *$'\n'* ]] || printf '%s\n' "${short#*$'\n'}"
+  printf '%s\n' "${short:-$counts · sessions live: ?}"
   exit 0
 fi
 
 # The project's pinned risa against the release running (landing/pin.ts): one warning line
-# when they differ, nothing otherwise (no pin, or a run from a checkout).
-pin=$(node "$(dirname "$0")/../landing/pin.ts" --root "$loops_lib_dir/.." 2>/dev/null || true)
-[[ -z $pin ]] || printf '%s\n\n' "$pin"
+# when they differ, nothing otherwise (no pin, or a run from a checkout). Node writes the line,
+# started only where there is one: an installed release, its folder not the pin's (RISA-4483).
+tool_dir=$(cd "$loops_lib_dir/.." && pwd -P)
+if installed && pin=$(config_get risaVersion 2>/dev/null) && [[ ${pin#v} != "$(basename "$tool_dir" | sed 's/^v//')" ]]; then
+  pin=$(node "$(dirname "$0")/../landing/pin.ts" --root "$loops_lib_dir/.." 2>/dev/null || true)
+  [[ -z $pin ]] || printf '%s\n\n' "$pin"
+fi
+
+# What this reads of the worktrees, kept for the workers part (workers.ts readProgress), and the
+# parts status-extra.ts writes: one folder, gone with the script.
+kept=$(mktemp -d "${TMPDIR:-/tmp}/risa-status.XXXXXX")
+trap 'rm -rf "$kept"' EXIT
+: >"$kept/worktrees"
+# Each HEAD's commit time, "<commit> <epoch seconds>" a line, from one git for them all.
+commit_times=""
+for head in ${wt_heads[@]+"${wt_heads[@]}"}; do [[ -z $head ]] || printf '%s\n' "$head"; done >"$kept/heads"
+[[ ! -s $kept/heads ]] || commit_times=$'\n'$(git -C "$main" log --no-walk=unsorted --format='%H %ct' --stdin <"$kept/heads" 2>/dev/null || true)
+# worktree_status FILE DIR → DIR's status into FILE, in the form workers.ts reads (gitProgress).
+worktree_status() { git -C "$2" status --porcelain=v2 --branch -z --untracked-files=all >"$1"; }
+# first_change FILE → the first change in a worktree_status FILE; nothing when there is none.
+first_change() {
+  local entry
+  while IFS= read -r -d '' entry; do
+    [[ $entry == "# "* ]] || { printf '%s\n' "$entry"; return 0; }
+  done <"$1"
+}
+# keep_worktree DIR FILE → a line for DIR in $kept/worktrees, its status in FILE ("": cut off).
+# None without its HEAD's time: the workers part then reads DIR itself.
+keep_worktree() {
+  local head at
+  head=$(wt_head "$1") || return 0
+  at=${commit_times#*$'\n'"$head "}
+  [[ -z $head || $at == "$commit_times" ]] ||
+    printf '%s\t%s\t%s\t%s\n' "$1" "$(wt_branch "$1")" "${at%%$'\n'*}" "$2" >>"$kept/worktrees"
+}
 
 fmt='%-22s %-4s %-28s %-22s %-6s %-10s %s\n'
 # shellcheck disable=SC2059
@@ -136,13 +136,15 @@ for dir in "$loops"/*/; do
   parent=$(parent_of "$branch")
   ahead=$(git -C "$dir" rev-list --count "$parent..HEAD" 2>/dev/null || echo '?')
   cut=""
-  bounded porcelain git -C "$dir" status --porcelain
+  bounded _ worktree_status "$kept/$name.status" "$dir"
   if ((bounded_rc == 124)); then
+    keep_worktree "$dir" ""
     dirty=? cut+="$(skipped "git status ($name)")"$'\n'
   else
+    porcelain=$(first_change "$kept/$name.status")
     dirty=$([[ -n $porcelain ]] && echo dirty || echo clean)
-    # Kept for the Slices section's slice_state.
-    ((bounded_rc)) || wt_dirty_put "$dir" "$porcelain"
+    # Kept for the Slices section's slice_state, and for the workers part.
+    ((bounded_rc)) || { wt_dirty_put "$dir" "$porcelain"; keep_worktree "$dir" "$kept/$name.status"; }
   fi
   # One stack hook call per worktree: its project, slot, containers, port and stopped-since.
   bounded facts stack_hook stackReady "$dir" 2>/dev/null
@@ -184,28 +186,21 @@ done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
 
-# The held PRDs: nothing, heading included, when none is held.
-holds=$(held_prds) || holds=""
-[[ -z $holds ]] || printf '\nHolds\n%s\n' "$holds"
-
-# The dispatcher, recorded sessions and open asks (status-extra.ts): sessions and asks print nothing,
-# heading included, when there are none.
-extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.ts" 2>/dev/null || true)
-[[ -z $extra ]] || printf '\n%s\n' "${extra%$'\n'}"
-# The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
-usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../cost/usage.mjs" status 2>/dev/null || true)
-[[ -z $usage ]] || printf '\n%s\n' "$usage"
-# The live notices' count (asks/notice.ts status): nothing when there are none.
-notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../asks/notice.ts" status 2>/dev/null || true)
-[[ -z $notices ]] || printf '\n%s\n' "${notices%$'\n'}"
-
-# Each live branch's latest whole-tier CI verdict (ci.mjs status; cached, and short when GitHub is away).
-# Never under Vitest: a test's fixture must not reach the real gh.
-ci=""
-if ((${#branches[@]})) && [[ -z ${VITEST:-} ]]; then
-  ci=$(node "$(dirname "$0")/../../ci/ci.mjs" status "${branches[@]}" 2>/dev/null || true)
-  [[ -z $ci ]] || printf '\n%s\n' "${ci%$'\n'}"
-fi
+# Every part in Node, from one child (status-extra.ts --into): each prints nothing, heading
+# included, when it has nothing to show. No CI under Vitest: a test's fixture must not reach the real gh.
+ci_branches=""
+[[ -n ${VITEST:-} ]] || ((${#branches[@]} == 0)) || ci_branches=$(printf '%s\n' "${branches[@]}")
+RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+  RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
+  RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
+  node "$(dirname "$0")/status-extra.ts" --into "$kept" 2>/dev/null || true
+# part NAME → the text status-extra.ts wrote for it; nothing when there is none.
+part() { [[ ! -f $kept/$1 ]] || cat "$kept/$1"; }
+for name in holds extra usage notices ci; do
+  text=$(part "$name")
+  [[ -z $text ]] || printf '\n%s\n' "$text"
+done
+ci=$(part ci)
 
 # Each slice's place in its wave; "waiting" reads the CI lines above, so it costs no extra call.
 if ((${#slice_dirs[@]})); then
@@ -254,8 +249,7 @@ load=$(load_avg) cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || e
 busy=${RISA_BROWSER_BUSY:-40} l1=${load%% *}
 echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo " · BUSY: over $busy, browser checks will wait before retrying")"
 # The load gate checks and slice starts wait on (dispatch/load-gate.ts).
-bounded gate node "$(dirname "$0")/../dispatch/load-gate.ts" --say 2>/dev/null
+gate=$(part gate)
 [[ -z $gate ]] || printf '%s\n' "$gate"
-((bounded_rc != 124)) || skipped "load gate"
 bounded disk disk_line
 if ((bounded_rc == 124)); then skipped "disk"; else printf '%s\n' "$disk"; fi

@@ -235,7 +235,7 @@ describe("here.ts against lib.sh", () => {
     same(join(loops, "topic-1"), { extra: { RISA_MACHINE_CONFIG: "" } });
   });
 
-  it("a session's worktree, RISA_MAIN inherited, starts one git child (RISA-4461)", () => {
+  it("a session's worktree, RISA_MAIN inherited, its session named too, starts one git child (RISA-4461, RISA-4482)", () => {
     const stub = join(root, "git-stub");
     mkdirSync(stub, { recursive: true });
     const calls = join(root, "git-calls");
@@ -245,14 +245,15 @@ describe("here.ts against lib.sh", () => {
       `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\nexec ${JSON.stringify(real)} "$@"\n`,
     );
     chmodSync(join(stub, "git"), 0o755);
-    const r = runGroup(process.execPath, [join(main, "loops/commands/here.ts"), "main", "env", "hereName"], {
+    const facts = ["main", "env", "hereName", "hereSession"];
+    const r = runGroup(process.execPath, [join(main, "loops/commands/here.ts"), ...facts], {
       cwd: join(loops, "topic-1"),
       env: { ...env, PATH: `${stub}:${env.PATH}`, RISA_MAIN: main },
       encoding: "utf8",
       limit: 60,
     });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toContain("== hereName\ntopic-1\n");
+    expect(r.stdout).toContain("== hereName\ntopic-1\n== hereSession\nprd-topic\n");
     const started = readFileSync(calls, "utf8").trim().split("\n");
     expect(started, started.join("; ")).toHaveLength(1);
   });
