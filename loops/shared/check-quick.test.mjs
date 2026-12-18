@@ -3,7 +3,8 @@
 // for its lease once failed it, reported as failed on the clean commit. Each case runs `risa check
 // --quick` through the front door in a temp project (test-support/arms-record.ts), its lease a stub
 // that edits or commits in the worktree before it ends; the case checks the exit code and the
-// record left, as data. No output is compared as text.
+// record left (where ./lib.sh's checked_file puts it, and its check_base the base it names), as
+// data. No output is compared as text.
 // Tests ../commands/arms-checkout.ts
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
